@@ -2,6 +2,8 @@
 import type { LayerSpecification, SourceSpecification } from "maplibre-gl";
 
 import type { LayerStyle } from "@/lib/style/generated/types";
+import type { RasterTileset, RasterValues } from "@/lib/style/raster/values";
+import type { Tone } from "@/lib/style/tone";
 
 /** A field's type as the data describes it (goatlib `FieldType`). */
 export type FieldType = "string" | "number" | "integer" | "boolean" | "date" | "datetime";
@@ -23,8 +25,25 @@ export type CompileSource =
       /** How many service layers the URL draws (WMS `LAYERS`). */
       layers?: number;
     }
-  /** A raster file served by geoapi: its tile and elevation URL templates (`{z}/{x}/{y}`), and its version (`v=`). */
-  | { type: "raster"; id: string; tiles: string; dem: string; version?: string };
+  /** A raster file served by geoapi: its image tile template (`{z}/{x}/{y}`), the colored tiles' description, its
+   * coverage tileset (value tiles), its version (`v=` of the image tiles), the file's bounds where the layer knows them
+   * and, once loaded, the description of the value tiles the style reads or of the colored tiles an image draws. */
+  | {
+      type: "raster";
+      id: string;
+      tiles: string;
+      /** The colored tiles' description (`tiles` without z/x/y): an image render draws once it has answered. */
+      tileset?: string;
+      coverage: string;
+      version?: string;
+      /** West, south, east and north in degrees: the map asks only for the tiles that touch them. */
+      bounds?: [number, number, number, number];
+      /** Null: an image drawn with its file's color table whose values failed (it draws the colored tiles instead). */
+      values?: RasterValues | null;
+      /** The colored tiles' description once answered: the file's bounds, native zoom and version, or null when there
+       * is none (the image draws with the layer's own bounds). */
+      image?: RasterTileset | null;
+    };
 
 export interface CompileInput {
   /** Layer ids are `${id}-<part>`. */
@@ -40,6 +59,9 @@ export interface CompileInput {
   highlight?: boolean;
   /** Where an icon reference's image comes from; the default resolves GOAT's library and built-in images. */
   resolveIcon?: (ref: string) => { url: string; sdf: boolean } | null;
+  /** The tone of the basemap the layer draws on (`basemapTone`), which a derived color's rule reads as `inputs.tone`;
+   * light by default. */
+  tone?: Tone;
 }
 
 /** An image the map must have before the layers draw: loaded at `height` px with `pixelRatio`. */

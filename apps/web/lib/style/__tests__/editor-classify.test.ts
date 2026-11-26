@@ -11,11 +11,14 @@ import {
   classColorsByHand,
   classValuesByHand,
   classesPending,
+  classifyCount,
   classifyTargets,
   clearClassValues,
   isIntentEdit,
   moveCategoryValue,
   moveClassification,
+  partDiffers,
+  pickClassPalette,
   pickClassRange,
   rangeValues,
   recolorClasses,
@@ -26,13 +29,15 @@ import {
   setClassificationField,
   setManualBound,
   setMethod,
+  withoutEmptyPart,
 } from "@/lib/style/editor/classify";
+import { getIn } from "@/lib/style/editor/paths";
 import { EditorStore } from "@/lib/style/editor/store";
 import type { LayerStyle } from "@/lib/style/generated/types";
 import { type SaveResult, StyleSaver, type StyleTransport } from "@/lib/style/save";
 
 const doc = (extra: object = {}) =>
-  ({ version: 1, kind: "vector", symbol: { fill: { color: "#cccccc" } }, ...extra }) as LayerStyle;
+  ({ version: "1.0.0", kind: "vector", symbol: { fill: { color: "#cccccc" } }, ...extra }) as LayerStyle;
 const classified = () => doc({ classify: [{ id: "c1", field: "density", method: "quantile", count: 5 }] });
 
 function setup(document: LayerStyle) {
@@ -287,6 +292,21 @@ describe("categories picked by hand", () => {
     expect(classify(moveCategoryValue(d, 0, "5", null))[0].classes).toEqual([{ values: [7] }]);
   });
 
+  it("on a number field a value matches in goatlib's spelling: a stored 7.0 is the value 7", () => {
+    const d = doc({
+      classify: [{ field: "n", method: "categories", classes: [{ values: ["7.0"] }, { values: [] }] }],
+    });
+    expect(classify(moveCategoryValue(d, 0, "7", 1, "number"))[0].classes).toEqual([
+      { values: [] },
+      { values: ["7"] },
+    ]);
+    // Without the field's type, as text.
+    expect(classify(moveCategoryValue(d, 0, "7", null))[0].classes).toEqual([
+      { values: ["7.0"] },
+      { values: [] },
+    ]);
+  });
+
   it("adds a class with fresh id and its own values, and removes one", () => {
     const added = addCategoryClass(top(), 0, { fill: { color: "#e78ac3" } });
     expect(classify(added)[0].classes).toContainEqual({ id: "c4", values: [], fill: { color: "#e78ac3" } });
@@ -317,7 +337,10 @@ describe("categories picked by hand", () => {
 
   it("reads a value as the field's type", () => {
     expect(categoryValue("42", "integer")).toBe(42);
-    expect(categoryValue("2.5", "number")).toBe(2.5);
+    // A number field's value as goatlib writes category classes: its text, without a trailing zero.
+    expect(categoryValue("2.5", "number")).toBe("2.5");
+    expect(categoryValue("2.50", "number")).toBe("2.5");
+    expect(categoryValue("1.0", "number")).toBe("1");
     expect(categoryValue("true", "boolean")).toBe(true);
     expect(categoryValue("0042", "string")).toBe("0042");
     expect(categoryValue("x", "integer")).toBe("x");
@@ -413,6 +436,141 @@ describe("colors picked by hand", () => {
     const manual = (colors: string[]) => ({ ...computed(colors), method: "manual" });
     expect(classColorsByHand(manual(["#111111", "#333333"]), "fill.color", PALETTE)).toBe(false);
     expect(classColorsByHand(manual(["#111111", "#FF0000"]), "fill.color", PALETTE)).toBe(true);
+  });
+
+  it("computed classes switched to manual keep the server's colors, which are the palette's", () => {
+    // A quantile classification as the server answers it: goatlib's `sample_colors` of GOAT green over 5 classes.
+    const server = ["#e6f6ef", "#a7e2c7", "#5fca9b", "#259e72", "#145c42"];
+    const classes = server.map((color, i) => ({
+      id: `c${i + 1}`,
+      ...(i ? { from: i } : {}),
+      ...(i < 4 ? { to: i + 1 } : {}),
+      fill: { color },
+    }));
+    const quantile = doc({
+      classify: [
+        {
+          id: "pop",
+          field: "pop",
+          method: "quantile",
+          count: 5,
+          palette: "goat:green",
+          classes,
+          computed: {
+            generated: {
+              target: "fill.color",
+              values: Object.fromEntries(classes.map((k) => [k.id, k.fill.color])),
+            },
+          },
+        },
+      ],
+    });
+    const c = (d: LayerStyle) => (d as unknown as { classify: Record<string, unknown>[] }).classify[0];
+    expect(classColorsByHand(c(quantile), "fill.color", "goat:green")).toBe(false);
+    expect(classColorsByHand(c(setMethod(quantile, 0, "manual")), "fill.color", "goat:green")).toBe(false);
+  });
+});
+
+describe("a palette picked for classes the server does not fill", () => {
+  const colors = (d: LayerStyle) =>
+    (
+      d as unknown as { classify: Array<{ classes: Array<{ fill?: { color: string } }> }> }
+    ).classify[0].classes.map((k) => k.fill?.color);
+  const manual = (n: number) =>
+    doc({
+      classify: [
+        {
+          id: "pop",
+          field: "pop",
+          method: "manual",
+          classes: Array.from({ length: n }, (_, i) =>
+            i === 0 ? { to: 1 } : i === n - 1 ? { from: i } : { from: i, to: i + 1 }
+          ),
+        },
+      ],
+    });
+
+  // The colors goatlib's `sample_colors` gives computed classes of the same count.
+  it.each([
+    ["goat:green", 5, false, ["#e6f6ef", "#a7e2c7", "#5fca9b", "#259e72", "#145c42"]],
+    ["goat:green", 5, true, ["#145c42", "#259e72", "#5fca9b", "#a7e2c7", "#e6f6ef"]],
+    [
+      "colorbrewer:BuGn",
+      13,
+      false,
+      [
+        "#f7fcfd",
+        "#ebf7fa",
+        "#ddf2f3",
+        "#ccece6",
+        "#aadfd3",
+        "#89d1bd",
+        "#66c2a4",
+        "#4eb585",
+        "#38a265",
+        "#238b45",
+        "#0e7734",
+        "#005f26",
+        "#00441b",
+      ],
+    ],
+    ["colorbrewer:YlOrRd", 4, false, ["#ffffb2", "#fecc5c", "#fd8d3c", "#e31a1c"]],
+    ["d3:viridis", 6, false, ["#440154", "#424385", "#2e788d", "#30a881", "#82d150", "#fde725"]],
+  ] as const)(
+    "%s for %i manual classes (reversed: %s) colors them as computed classes",
+    (id, n, reversed, want) => {
+      const out = pickClassPalette(manual(n), 0, "fill.color", id, reversed);
+      expect(colors(out)).toEqual(want);
+      const c = (out as unknown as { classify: Record<string, unknown>[] }).classify[0];
+      expect(c.palette).toBe(id);
+      expect(c.reverse).toBe(reversed || undefined);
+      expect(classColorsByHand(c, "fill.color", id)).toBe(false);
+    }
+  );
+
+  const byHand = () =>
+    doc({
+      classify: [
+        {
+          id: "use",
+          field: "use",
+          method: "categories",
+          classes: ["a", "b", "c", "d", "e"].map((v, i) => ({ id: `c${i + 1}`, values: [v] })),
+        },
+      ],
+    });
+
+  it("categories picked by hand: a qualitative palette and a list of colors repeat in order, as the server's", () => {
+    const set2 = pickClassPalette(byHand(), 0, "fill.color", "colorbrewer:Set2", false);
+    expect(colors(set2)).toEqual(["#66c2a5", "#fc8d62", "#8da0cb", "#e78ac3", "#a6d854"]);
+    const list = pickClassPalette(byHand(), 0, "fill.color", ["#111111", "#222222", "#333333"], false);
+    expect(colors(list)).toEqual(["#111111", "#222222", "#333333", "#111111", "#222222"]);
+  });
+
+  it("categories picked by hand: a sequential palette is spread over the classes, as the server's", () => {
+    const out = pickClassPalette(byHand(), 0, "fill.color", "goat:green", false);
+    expect(colors(out)).toEqual(["#e6f6ef", "#a7e2c7", "#5fca9b", "#259e72", "#145c42"]);
+  });
+
+  it("computed classes lose their colors: the server colors them again", () => {
+    const quantile = doc({
+      classify: [
+        {
+          id: "pop",
+          field: "pop",
+          method: "quantile",
+          count: 2,
+          classes: [
+            { id: "c1", to: 1, fill: { color: "#ff0000" } },
+            { id: "c2", from: 1, fill: { color: "#00ff00" } },
+          ],
+        },
+      ],
+    });
+    const out = pickClassPalette(quantile, 0, "fill.color", "goat:green", true);
+    expect(colors(out)).toEqual([undefined, undefined]);
+    const c = (out as unknown as { classify: Record<string, unknown>[] }).classify[0];
+    expect([c.palette, c.reverse]).toEqual(["goat:green", true]);
   });
 });
 
@@ -528,5 +686,189 @@ describe("scoped view", () => {
     expect(scopedView(d, { classify: 0, key: "other" }).writePath("symbol.fill.color")).toBe(
       "classify.0.other.fill.color"
     );
+  });
+});
+
+describe("classifyCount", () => {
+  const raster = (render: object) => ({ version: "1.0.0", kind: "raster", render }) as unknown as LayerStyle;
+  const classes = [{ to: 10 }, { from: 10, to: 20, visible: false }, { from: 20 }];
+
+  it("counts a vector style's classifications", () => {
+    expect(classifyCount(classified())).toBe(1);
+    expect(classifyCount(doc())).toBe(0);
+  });
+
+  it("counts a raster's classes and categories, hidden ones too", () => {
+    expect(
+      classifyCount(
+        raster({ type: "continuous", palette: "goat:elevation", classify: { method: "manual", classes } })
+      )
+    ).toBe(3);
+    expect(
+      classifyCount(
+        raster({
+          type: "categorical",
+          classes: [{ value: 1 }, { value: 2, visible: false }],
+        })
+      )
+    ).toBe(2);
+    expect(
+      classifyCount(
+        raster({ type: "hillshade", palette: "goat:elevation", classify: { method: "manual", classes } })
+      )
+    ).toBe(3);
+  });
+
+  it("a classification whose classes are still computed counts its count", () => {
+    expect(
+      classifyCount(
+        raster({
+          type: "continuous",
+          palette: "goat:elevation",
+          classify: { method: "equal_interval", count: 5 },
+        })
+      )
+    ).toBe(5);
+  });
+
+  it("own stops, shading without colors and an image have no classes", () => {
+    const stops = [
+      { value: 0, color: "#000000" },
+      { value: 9, color: "#ffffff" },
+    ];
+    expect(classifyCount(raster({ type: "continuous", stops, classify: { classes } }))).toBe(0);
+    expect(classifyCount(raster({ type: "hillshade", classify: { method: "manual", classes } }))).toBe(0);
+    expect(classifyCount(raster({ type: "image", classes: [{ value: 1 }] }))).toBe(0);
+  });
+});
+
+describe("whether a scoped record's part differs from all features", () => {
+  const styled = (symbol: object, classify: object[], extra: object = {}) =>
+    ({ version: "1.0.0", kind: "vector", symbol, classify, ...extra }) as unknown as LayerStyle;
+  const byColor = (records: object[], extra: object = {}) => ({
+    id: "c",
+    field: "kind",
+    method: "categories",
+    classes: records,
+    ...extra,
+  });
+  const FIRST = { classify: 0, key: 0 } as const;
+
+  it("not for the classification's own target, one for any other key", () => {
+    const d = styled({ fill: { color: "#ccc" } }, [
+      byColor([{ fill: { color: "#f00" } }, { fill: { color: "#0f0", opacity: 0.4 } }]),
+    ]);
+    expect(partDiffers(d, FIRST, "fill", "polygon")).toBe(false);
+    expect(partDiffers(d, { classify: 0, key: 1 }, "fill", "polygon")).toBe(true);
+  });
+
+  it("follows a target value by zoom, a compound target and a nested target", () => {
+    const zoom = styled({ fill: {} }, [
+      byColor([
+        {
+          fill: {
+            color: {
+              zoom: [
+                [9, "#f00"],
+                [15, "#0f0"],
+              ],
+            },
+          },
+        },
+      ]),
+    ]);
+    expect(partDiffers(zoom, FIRST, "fill", "polygon")).toBe(false);
+    const font = styled({ label: { text: "{kind}" } }, [
+      byColor([{ label: { font: { weight: "bold", style: "italic" } } }], { target: "label.font.weight" }),
+    ]);
+    expect(partDiffers(font, FIRST, "label", "point")).toBe(false);
+    const halo = (own: object) =>
+      styled({ label: { text: "{kind}" } }, [
+        byColor([{ label: { halo: own } }], { target: "label.halo.color" }),
+      ]);
+    expect(partDiffers(halo({ color: "#fff" }), FIRST, "label", "point")).toBe(false);
+    expect(partDiffers(halo({ color: "#fff", width: 2 }), FIRST, "label", "point")).toBe(true);
+  });
+
+  it("not for a key set once for the layer that the record holds (spec 6.1)", () => {
+    const d = styled({ line: { color: "#000" }, label: { text: "{kind}" } }, [
+      byColor([{ line: { color: "#f00" }, label: { placement: "line" } }], { target: "line.color" }),
+    ]);
+    expect(partDiffers(d, FIRST, "label", "line")).toBe(false);
+    const marker = styled({ marker: { color: "#ccc" } }, [
+      byColor([{ marker: { color: "#f00", allow_overlap: true } }]),
+    ]);
+    expect(partDiffers(marker, FIRST, "marker", "point")).toBe(false);
+  });
+
+  it("not for keys of a part the layer switches off: it stays off in every record (spec 3)", () => {
+    const d = styled({ fill: { color: "#ccc" }, outline: false }, [
+      byColor([{ fill: { color: "#f00" }, outline: { width: 2 } }]),
+    ]);
+    expect(partDiffers(d, FIRST, "outline", "polygon")).toBe(false);
+  });
+
+  it("switching off a part that is on, or on a part the layer leaves out", () => {
+    const off = styled({ fill: { color: "#ccc" }, outline: { width: 1 } }, [byColor([{ outline: false }])]);
+    expect(partDiffers(off, FIRST, "outline", "polygon")).toBe(true);
+    const on = styled({ fill: { color: "#ccc" } }, [byColor([{ outline: {} }])]);
+    expect(partDiffers(on, FIRST, "outline", "polygon")).toBe(true);
+    const empty = styled({ fill: { color: "#ccc" } }, [byColor([{ fill: {} }])]);
+    expect(partDiffers(empty, FIRST, "fill", "polygon")).toBe(false);
+  });
+
+  it("reads Other, No data and the targets of the scoped classification only", () => {
+    const d = styled({ fill: { color: "#ccc" } }, [
+      byColor([{ fill: { color: "#f00" } }], {
+        other: { fill: { color: "#999" } },
+        no_data: { fill: { opacity: 0.2 } },
+      }),
+      byColor([{ fill: { opacity: 0.5 } }], { field: "size", target: "fill.opacity" }),
+    ]);
+    expect(partDiffers(d, { classify: 0, key: "other" }, "fill", "polygon")).toBe(false);
+    expect(partDiffers(d, { classify: 0, key: "no_data" }, "fill", "polygon")).toBe(true);
+    expect(partDiffers(d, { classify: 1, key: 0 }, "fill", "polygon")).toBe(false);
+  });
+
+  it("any key of a rule", () => {
+    const d = styled({ fill: { color: "#ccc" } }, [], {
+      rules: [{ id: "r", when: {}, fill: { color: "#f00" } }],
+    });
+    expect(partDiffers(d, { rule: "r", index: 0 }, "fill", "polygon")).toBe(true);
+  });
+});
+
+describe("a reset's emptied part", () => {
+  const styled = (symbol: object, record: object) =>
+    ({
+      version: "1.0.0",
+      kind: "vector",
+      symbol,
+      classify: [{ id: "c", field: "kind", method: "categories", classes: [record], other: record }],
+    }) as unknown as LayerStyle;
+
+  it("goes over a part that is on, the main part left out included", () => {
+    const d = styled({ outline: { width: 1 } }, { id: "a", outline: {} });
+    expect(
+      getIn(withoutEmptyPart(d, "classify.0.classes.0", "outline", "polygon"), "classify.0.classes.0")
+    ).toEqual({ id: "a" });
+    const main = styled({}, { id: "a", fill: {} });
+    expect(
+      getIn(withoutEmptyPart(main, "classify.0.classes.0", "fill", "polygon"), "classify.0.classes.0")
+    ).toEqual({ id: "a" });
+    // Other stays, emptied.
+    const other = styled({ fill: {} }, { fill: {} });
+    expect(getIn(withoutEmptyPart(other, "classify.0.other", "fill", "polygon"), "classify.0.other")).toEqual(
+      {}
+    );
+  });
+
+  it("stays over a part the layer leaves out or switches off, and while it holds a key", () => {
+    for (const symbol of [{}, { outline: false }]) {
+      const d = styled(symbol, { id: "a", outline: {} });
+      expect(withoutEmptyPart(d, "classify.0.classes.0", "outline", "polygon")).toBe(d);
+    }
+    const kept = styled({ outline: { width: 1 } }, { id: "a", outline: { width: 2 } });
+    expect(withoutEmptyPart(kept, "classify.0.classes.0", "outline", "polygon")).toBe(kept);
   });
 });

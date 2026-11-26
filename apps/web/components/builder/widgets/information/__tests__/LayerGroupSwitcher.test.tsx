@@ -25,7 +25,9 @@ vi.mock("@/hooks/store/ContextHooks", () => ({
   useAppDispatch: () => dispatch,
   useAppSelector: (select: (state: unknown) => unknown) => select({ map: { currentZoom: mapZoom } }),
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
+}));
 vi.mock("@/components/builder/widgets/information/useWidgetLayerTree", () => ({
   useWidgetLayerTree: () => ({ projectId: "p", layers, layerGroups: [], setVisibility }),
 }));
@@ -38,7 +40,7 @@ const layer = (id: number, name: string, order: number, visibility: boolean, gro
   type: "feature",
   feature_layer_geometry_type: "polygon",
   entry: { type: "layer", id, visible: visibility },
-  style: { document: { version: 1, kind: "vector", symbol: { fill: { color: "#2bb381" } } } },
+  style: { document: { version: "1.0.0", kind: "vector", symbol: { fill: { color: "#2bb381" } } } },
 });
 
 const GROUP = 7;
@@ -172,7 +174,7 @@ describe("LayerGroupSwitcher", () => {
     // The legend caption shows above the legend, as in the layer list.
     (layers[2] as { style: object }).style = {
       document: {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { fill: { color: "#2bb381" } },
         legend: { caption: "Einwohner je Hektar" },
@@ -182,10 +184,89 @@ describe("LayerGroupSwitcher", () => {
     expect(screen.getByText("Einwohner je Hektar")).toBeInTheDocument();
   });
 
+  it("a long legend starts collapsed for each layer, whatever the layer before it showed", () => {
+    const zones = (prefix: string) => ({
+      document: {
+        version: "1.0.0",
+        kind: "vector",
+        symbol: { fill: { color: "#2bb381" } },
+        classify: [
+          {
+            id: "zone",
+            field: "zone",
+            method: "categories",
+            classes: Array.from({ length: 13 }, (_, i) => ({
+              id: `k${i}`,
+              values: [`${prefix} ${i + 1}`],
+              fill: { color: "#2166ac" },
+            })),
+          },
+        ],
+        legend: { classes: "all" },
+      },
+    });
+    (layers[2] as { style: object }).style = zones("Use");
+    (layers[0] as { style: object }).style = zones("Soil");
+    const view = renderSwitcher();
+    expect(screen.queryByText("Use 13")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "show_more_count" }));
+    expect(screen.getByText("Use 13")).toBeInTheDocument();
+    // The next layer of the group comes onto the map.
+    (layers[2] as { entry: { visible: boolean } }).entry.visible = false;
+    (layers[0] as { entry: { visible: boolean } }).entry.visible = true;
+    layers = [...layers];
+    view.rerender(<Switcher options={{}} extra={{}} />);
+    expect(screen.getByText("Soil 10")).toBeInTheDocument();
+    expect(screen.queryByText("Soil 13")).toBeNull();
+  });
+
+  it("a legend of the name only shows its own title, and nothing more than the name without one", () => {
+    const nameOnly = (legend: object) => ({
+      document: {
+        version: "1.0.0",
+        kind: "vector",
+        symbol: { fill: { color: "#2bb381" } },
+        classify: [
+          {
+            id: "zone",
+            field: "zone",
+            method: "categories",
+            classes: [{ id: "a", values: ["park"], fill: { color: "#2166ac" } }],
+          },
+        ],
+        legend: { display: "name_only", ...legend },
+      },
+    });
+    (layers[2] as { style: object }).style = nameOnly({ title: "Land use 2024" });
+    const titled = renderSwitcher();
+    // The name beside the layer's swatch as before, the title under it.
+    expect(screen.getAllByText("2018")).toHaveLength(2);
+    expect(screen.getByText("Land use 2024")).toBeInTheDocument();
+    expect(screen.queryByText("park")).toBeNull();
+    titled.unmount();
+
+    (layers[2] as { style: object }).style = nameOnly({});
+    renderSwitcher();
+    // once on the chip, once beside the layer's swatch
+    expect(screen.getAllByText("2018")).toHaveLength(2);
+    expect(screen.queryByTestId("legend-preview")).toBeNull();
+  });
+
+  it("a long name beside the layer's swatch stays on one line, cut, with the full name on hover", () => {
+    const long = "Copernicus_DSM_COG_10_N52_00_E013_00_DEM";
+    // A legend of the base look only: the layer's swatch and name in a row.
+    layers[2] = layer(2, long, 1, true);
+    renderSwitcher();
+    const name = screen.getAllByText(long).find((node) => node.tagName === "P");
+    expect(name?.getAttribute("title")).toBe(long);
+    expect(name?.className).toContain("MuiTypography-noWrap");
+    expect(getComputedStyle(name!).minWidth).toBe("0px");
+  });
+
   it("draws the layer's swatch at the zoom the map is at, not at the whole zoom nearest it", () => {
     // A fill color by zoom: at 12.6 the map blends 30% of the way, at 13 half of the way.
     const document = {
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: {
         fill: {

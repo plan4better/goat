@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { BASEMAPS } from "@/lib/constants/basemaps";
 import {
   lockSnapshot,
   mapElementLayers,
+  mapElementTone,
   materializeMapElements,
   visibleProjectLayers,
 } from "@/lib/print/mapElements";
@@ -21,7 +23,8 @@ const initialView = {
   max_zoom: 20,
 };
 
-const doc = (color: string) => ({ version: 1, kind: "vector", symbol: { fill: { color } } }) as LayerStyle;
+const doc = (color: string) =>
+  ({ version: "1.0.0", kind: "vector", symbol: { fill: { color } } }) as LayerStyle;
 
 const layer = (id: number, visible = true): MapLayer =>
   ({
@@ -136,8 +139,43 @@ describe("mapElementLayers", () => {
     // A snapshot taken before GOAT Style (layer properties) draws the live style.
     const old = mapElementLayers(changed, { ...config, locked_layer_styles: { 7: { color: "#777" } } });
     expect(old[0].style?.document).toEqual(RED);
+    // A frozen document of major 1 is drawn, the integer 1 of older snapshots too; another major draws the live style.
+    const frozen = (version: unknown) =>
+      mapElementLayers(changed, { ...config, locked_layer_styles: { 7: { ...doc("#777"), version } } })[0]
+        .style?.document.version;
+    expect([frozen("1.0.0"), frozen("1.2.0"), frozen(1), frozen("2.0.0")]).toEqual([
+      "1.0.0",
+      "1.2.0",
+      1,
+      RED.version,
+    ]);
     // Unlocked: the project's drawn layers with their live styles; an atlas page can hide its coverage layer.
     expect(mapElementLayers(changed, {}).map((l) => l.id)).toEqual([9]);
     expect(mapElementLayers(projectLayers, {}, { hide: 9 }).map((l) => l.id)).toEqual([7]);
+  });
+});
+
+describe("mapElementTone", () => {
+  const dark = BASEMAPS.find((b) => b.value === "dark")!;
+  const light = BASEMAPS.find((b) => b.value === "light")!;
+  const solid = (color: string) => ({
+    version: 8,
+    sources: {},
+    layers: [{ id: "background", type: "background", paint: { "background-color": color } }],
+  });
+
+  it("is the tone of the project's basemap while the layers are not locked", () => {
+    expect(mapElementTone({}, dark)).toBe("dark");
+    expect(mapElementTone({}, light)).toBe("light");
+    expect(mapElementTone({ locked_basemap_url: dark.url }, light)).toBe("light");
+    expect(mapElementTone({}, undefined)).toBe("light");
+  });
+
+  it("is the tone of the locked basemap where the layers are locked with it", () => {
+    expect(mapElementTone({ lock_layers: true, locked_basemap_url: dark.url }, light)).toBe("dark");
+    expect(mapElementTone({ lock_layers: true, locked_basemap_url: light.url }, dark)).toBe("light");
+    expect(mapElementTone({ lock_layers: true, locked_basemap_url: solid("#151515") }, light)).toBe("dark");
+    // Locked without a basemap: the project's draws.
+    expect(mapElementTone({ lock_layers: true }, dark)).toBe("dark");
   });
 });

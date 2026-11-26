@@ -60,6 +60,7 @@ def test_the_importer_registry_loads(
 
     assert registry.get_importer("street_network") is not None
     assert registry.get_importer("pt_network_gtfs") is not None
+    assert registry.get_importer("xplan") is not None
     # The converters and S3 discovery need pyproj and boto3, which neither
     # core's nor geoapi's image installs.
     for heavy in ("goatlib.io.converter", "goatlib.io.ingest", "goatlib.io.discover"):
@@ -137,7 +138,7 @@ def test_a_raster_style_with_a_band_formula_validates_without_the_raster_stack(
     context = importlib.import_module("goatlib.style.context")
     band = {"name": "NDVI", "expression": "(b4 - b1) / (b4 +"}
     doc = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "raster",
         "render": {"type": "continuous", "band": band, "domain": [-1, 1]},
     }

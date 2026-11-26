@@ -1,14 +1,20 @@
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { compileLayer } from "@/lib/style/compile";
 import { EditorStore } from "@/lib/style/editor/store";
 import type { LayerStyle } from "@/lib/style/generated/types";
+import type { RasterTileset, RasterValues } from "@/lib/style/raster/values";
 import type { RenderLayer } from "@/lib/style/render/mapLayers";
 import { StyleSaver, type StyleTransport } from "@/lib/style/save";
 
 import { StyledLayers, useLiveLayer } from "@/components/map/StyledLayers";
 
-const { syncMock, useMapMock } = vi.hoisted(() => ({ syncMock: vi.fn(), useMapMock: vi.fn() }));
+const { syncMock, useMapMock, valuesMock } = vi.hoisted(() => ({
+  syncMock: vi.fn(),
+  useMapMock: vi.fn(),
+  valuesMock: vi.fn(),
+}));
 vi.mock("@/lib/style/render/mapLayers", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   syncMapLayers: (...args: unknown[]) => {
@@ -17,6 +23,9 @@ vi.mock("@/lib/style/render/mapLayers", async (importOriginal) => ({
   },
 }));
 vi.mock("react-map-gl/maplibre", () => ({ useMap: () => useMapMock() }));
+vi.mock("@/lib/api/rasters", () => ({
+  loadRasterValues: (url: string, onLoad: () => void) => valuesMock(url, onLoad),
+}));
 // The custom basemap's layer settings are their own hook (Redux); nothing here sets any.
 vi.mock("@/hooks/map/useBasemapStacking", () => ({ useBasemapStacking: () => undefined }));
 
@@ -26,7 +35,8 @@ const fakeMap = {
   getStyle: () => ({ layers: [] }),
   isStyleLoaded: () => true,
 };
-const style = (color: string) => ({ version: 1, kind: "vector", symbol: { fill: { color } } }) as LayerStyle;
+const style = (color: string) =>
+  ({ version: "1.0.0", kind: "vector", symbol: { fill: { color } } }) as LayerStyle;
 const layer = (key: string, color: string): RenderLayer => ({
   key,
   style: style(color),
@@ -43,6 +53,7 @@ describe("StyledLayers", () => {
   beforeEach(() => {
     syncMock.mockReset();
     useMapMock.mockReset();
+    valuesMock.mockReset();
     useMapMock.mockReturnValue({ current: { getMap: () => fakeMap } });
   });
 
@@ -51,7 +62,7 @@ describe("StyledLayers", () => {
       saver: new StyleSaver({ transport, document: style("#111111"), revision: 1 }),
     });
     const layers = [layer("1", "#aaaaaa"), layer("2", "#bbbbbb")];
-    render(<StyledLayers layers={layers} editing={[{ key: "2", store }]} locale="de" />);
+    render(<StyledLayers layers={layers} editing={[{ key: "2", store }]} locale="de" tone="light" />);
     await waitFor(() => expect(syncMock).toHaveBeenCalled());
     const drawn = (call: unknown[]) =>
       (call[2] as RenderLayer[]).map((l) => (l.style as { symbol?: { fill?: unknown } }).symbol?.fill);
@@ -87,11 +98,22 @@ describe("StyledLayers", () => {
         }),
       },
     });
-    render(<StyledLayers layers={[layer("1", "#aaaaaa")]} locale="de" />);
+    render(<StyledLayers layers={[layer("1", "#aaaaaa")]} locale="de" tone="light" />);
     await waitFor(() => expect(syncMock).toHaveBeenCalled());
     expect((syncMock.mock.calls.at(-1) as unknown[])[3]).toMatchObject({
       overlay: "gl-draw-polygon-fill-inactive.cold",
     });
+  });
+
+  it("draws with the basemap's tone, and again when the basemap's tone changes", async () => {
+    const layers = [layer("1", "#aaaaaa")];
+    const { rerender } = render(<StyledLayers layers={layers} locale="en" tone="light" />);
+    await waitFor(() => expect(syncMock).toHaveBeenCalled());
+    expect((syncMock.mock.calls.at(-1) as unknown[])[3]).toMatchObject({ tone: "light" });
+    const draws = syncMock.mock.calls.length;
+    rerender(<StyledLayers layers={layers} locale="en" tone="dark" />);
+    await waitFor(() => expect(syncMock.mock.calls.length).toBeGreaterThan(draws));
+    expect((syncMock.mock.calls.at(-1) as unknown[])[3]).toMatchObject({ tone: "dark" });
   });
 
   it("waits for the map's style before it draws", async () => {
@@ -105,12 +127,104 @@ describe("StyledLayers", () => {
       off: vi.fn(),
     };
     useMapMock.mockReturnValue({ current: { getMap: () => loadingMap } });
-    render(<StyledLayers layers={[layer("1", "#aaaaaa")]} locale="en" />);
+    render(<StyledLayers layers={[layer("1", "#aaaaaa")]} locale="en" tone="light" />);
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(syncMock).not.toHaveBeenCalled();
     loaded = true;
     act(() => listeners.get("styledata")?.());
     await waitFor(() => expect(syncMock).toHaveBeenCalledTimes(1));
+  });
+
+  it("draws a raster layer once its values arrive and reports pending until then", async () => {
+    const values: RasterValues = {
+      encoding: { redFactor: 65536, greenFactor: 256, blueFactor: 1, baseShift: 1 },
+      range: [0, 255],
+      integer: true,
+      version: "1-e1",
+    };
+    const loaded: { values?: RasterValues } = {};
+    let onLoad: (() => void) | undefined;
+    valuesMock.mockImplementation((_url: string, callback: () => void) => {
+      if (!loaded.values) onLoad = callback;
+      return loaded.values;
+    });
+    const coverage = "https://geoapi/collections/r1/coverage/tiles/WebMercatorQuad";
+    const raster: RenderLayer = {
+      key: "r",
+      style: { version: "1.0.0", kind: "raster", render: { type: "continuous" } } as unknown as LayerStyle,
+      entry: {},
+      source: {
+        type: "raster",
+        id: "src-r",
+        tiles: "https://geoapi/collections/r1/raster/tiles/{z}/{x}/{y}.webp",
+        coverage,
+      },
+    };
+    const pending = vi.fn();
+    render(
+      <StyledLayers
+        layers={[layer("1", "#aaaaaa"), raster]}
+        locale="en"
+        tone="light"
+        onValuesPending={pending}
+      />
+    );
+    await waitFor(() => expect(pending).toHaveBeenCalledWith(true));
+    expect(valuesMock).toHaveBeenCalledWith(
+      `${coverage}?band=1&resampling=nearest&tilesize=512`,
+      expect.any(Function)
+    );
+    const drawnSource = () => ((syncMock.mock.calls.at(-1) as unknown[])[2] as RenderLayer[])[1].source;
+    expect(drawnSource()).not.toHaveProperty("values");
+
+    loaded.values = values;
+    act(() => onLoad?.());
+    await waitFor(() => expect(pending).toHaveBeenLastCalledWith(false));
+    expect(drawnSource()).toMatchObject({ type: "raster", coverage, values });
+    expect(pending.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("draws an image raster layer once its colored tiles' description arrives, pending until then", async () => {
+    const image: RasterTileset = {
+      version: "1-0a1b2c3d-e3",
+      maxzoom: 16,
+      bounds: [11.39, 47.25, 11.41, 47.27],
+    };
+    const loaded: { image?: RasterTileset } = {};
+    let onLoad: (() => void) | undefined;
+    valuesMock.mockImplementation((_url: string, callback: () => void) => {
+      if (!loaded.image) onLoad = callback;
+      return loaded.image;
+    });
+    const tileset = "https://geoapi/collections/r1/raster/tiles";
+    const raster: RenderLayer = {
+      key: "r",
+      style: { version: "1.0.0", kind: "raster", render: { type: "image" } } as unknown as LayerStyle,
+      entry: {},
+      source: {
+        type: "raster",
+        id: "src-r",
+        tiles: `${tileset}/{z}/{x}/{y}.webp`,
+        tileset,
+        coverage: "https://geoapi/collections/r1/coverage/tiles/WebMercatorQuad",
+        bounds: [11, 47, 12, 48],
+      },
+    };
+    const pending = vi.fn();
+    render(<StyledLayers layers={[raster]} locale="en" tone="light" onValuesPending={pending} />);
+    await waitFor(() => expect(pending).toHaveBeenCalledWith(true));
+    expect(valuesMock).toHaveBeenCalledWith(`${tileset}?tilesize=512`, expect.any(Function));
+    const drawn = () => ((syncMock.mock.calls.at(-1) as unknown[])[2] as RenderLayer[])[0];
+    const drawnSource = () => drawn().source;
+    // While the description loads the layer compiles to nothing: no tile is asked for.
+    const compiled = () => compileLayer({ id: "r", style: drawn().style, source: drawnSource() });
+    expect(compiled().sources).toEqual({});
+
+    loaded.image = image;
+    act(() => onLoad?.());
+    await waitFor(() => expect(pending).toHaveBeenLastCalledWith(false));
+    expect(drawnSource()).toMatchObject({ type: "raster", tileset, image });
+    expect(compiled().sources["src-r"]).toMatchObject({ maxzoom: 16, bounds: image.bounds });
   });
 
   it("popups follow the edited style: a layer's document comes from its open store", () => {

@@ -4,25 +4,30 @@ import logging
 import re
 import shutil
 import tempfile
-from pathlib import Path
-from typing import TYPE_CHECKING, List
-
-import duckdb
+import zipfile
+from contextlib import ExitStack, contextmanager
+from pathlib import Path, PurePosixPath
+from typing import TYPE_CHECKING, Iterator, List
 
 from goatlib.bundles.importers.base import (
     BundleImporter,
     ExtractedLayer,
     ValidationResult,
+    bound_duckdb,
     register_importer,
 )
-from goatlib.bundles.importers.xplan.schema import version_from_namespace
+from goatlib.bundles.importers.xplan.schema import (
+    unsupported,
+    version_from_namespace,
+)
 from goatlib.io.config import parquet_copy_options
-from goatlib.io.curves import linear_wkb
+from goatlib.io.sql import sql_literal
 from goatlib.models.bundle import BundleTypeName
 
-# pyarrow and pyogrio are loaded only when a plan is read: core imports the
-# importers but installs goatlib without them.
+# duckdb, pyarrow and shapely (io.gml, io.curves) are loaded only when a plan
+# is read: core imports the importers but installs goatlib without them.
 if TYPE_CHECKING:
+    import duckdb
     import pyarrow as pa
 
 logger = logging.getLogger(__name__)
@@ -55,10 +60,6 @@ PRESENTATION_CLASSES = frozenset(
 #: Role of the plan's text clauses, of whichever classes they come.
 TEXT_ROLE = "text"
 
-#: GDAL's GML driver: no `.gfs` schema cache beside the upload (a stale one
-#: breaks later reads), and no fetching of the schema a file points at.
-OPEN_OPTIONS = {"WRITE_GFS": "NO", "DOWNLOAD_SCHEMA": "NO"}
-
 _FAMILIES = {
     "POINT": "point",
     "MULTIPOINT": "point",
@@ -80,18 +81,71 @@ def xplan_namespace(path: str | Path) -> str | None:
     return match.group(1).decode() if match else None
 
 
-def _classes(path: str) -> list[str]:
-    """The file's object classes. `list_layers` takes no open options, so it
-    writes GDAL's `.gfs` cache; one it created is removed again."""
-    import pyogrio
+#: The plan in a plan's archive (XPlanArchiv): a ZIP that holds the plan
+#: under this name, its documents and raster images beside it.
+ARCHIVE_PLAN = "xplan.gml"
 
-    gfs = Path(path).with_suffix(".gfs")
-    existed = gfs.exists()
+
+def _archive_plans(path: str | Path) -> list[str] | None:
+    """The members named `xplan.gml` in a ZIP archive's directory, or None for
+    a file that is no ZIP. Told by content, since an upload is saved as
+    `<tmp>.zip` whatever it is; and before the namespace is looked for, since
+    an archive that only stores its members starts like the plan itself."""
+    if not zipfile.is_zipfile(path):
+        return None
     try:
-        return [name for name, _ in pyogrio.list_layers(path)]
-    finally:
-        if not existed:
-            gfs.unlink(missing_ok=True)
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+    except (zipfile.BadZipFile, OSError):
+        return []
+    return [n for n in names if PurePosixPath(n).name.lower() == ARCHIVE_PLAN]
+
+
+@contextmanager
+def plan_file(source_path: str) -> Iterator[str]:
+    """The plan's GML file: the upload itself, or the `xplan.gml` of an
+    uploaded archive.
+
+    An archive is unpacked by the dataset upload's own handling
+    (`io.discover.extract_zip_safely`: its limit on the unpacked size, no
+    member outside the archive), and what was unpacked is removed on exit.
+
+    Raises:
+        ValueError: the archive is refused, or holds no plan or several
+    """
+    if _archive_plans(source_path) is None:
+        yield source_path
+        return
+    # Loaded only here: `io.discover` needs the geospatial stack (see above).
+    from goatlib.io.discover import DiscoveryError, extract_zip_safely
+
+    with ExitStack() as stack:
+        try:
+            unpacked = stack.enter_context(extract_zip_safely(Path(source_path)))
+        except DiscoveryError as error:
+            raise ValueError(str(error)) from error
+        stack.callback(shutil.rmtree, unpacked, ignore_errors=True)
+        plans = sorted(
+            p
+            for p in unpacked.rglob("*")
+            if p.is_file() and p.name.lower() == ARCHIVE_PLAN
+        )
+        if not plans:
+            raise ValueError(f"The archive holds no {ARCHIVE_PLAN}.")
+        if len(plans) > 1:
+            raise ValueError(f"The archive holds more than one {ARCHIVE_PLAN}.")
+        yield str(plans[0])
+
+
+def _classes(path: str) -> list[str]:
+    """The file's object classes, as GDAL's GML driver reads them (`io/gml.py`).
+
+    Raises:
+        ValueError: the file is no GML that can be read
+    """
+    from goatlib.io.gml import gml_classes
+
+    return gml_classes(path)
 
 
 _XLINK = b'xmlns:xlink="http://www.w3.org/1999/xlink"'
@@ -133,18 +187,37 @@ def _sql_name(name: str) -> str:
 
 class XPlanImporter(BundleImporter):
     bundle_type = BundleTypeName.xplan
-    accepted_extensions = (".gml",)
+    accepted_extensions = (".gml", ".zip")
 
     def matches_filename(self, filename: str) -> bool:
-        # Any GML may be XPlan or not; only the content tells.
+        # Any GML may be XPlan or not, and any ZIP a plan's archive or not;
+        # only the content tells.
         return False
 
     def matches_source(self, source_path: str) -> bool:
+        # An archive by its directory alone: this runs in core's request, and
+        # `validate` reads the plan in it.
+        plans = _archive_plans(source_path)
+        if plans is not None:
+            return bool(plans)
         return xplan_namespace(source_path) is not None
 
     def validate(self, source_path: str) -> ValidationResult:
-        if xplan_namespace(source_path) is None:
+        try:
+            with plan_file(source_path) as plan:
+                return self._validate_plan(plan)
+        except ValueError as error:
+            return ValidationResult(valid=False, errors=[str(error)])
+
+    @staticmethod
+    def _validate_plan(source_path: str) -> ValidationResult:
+        namespace = xplan_namespace(source_path)
+        if namespace is None:
             return ValidationResult(valid=False, errors=["The file is not XPlanGML."])
+        # Decoding and the styles need the version's code lists.
+        refusal = unsupported(version_from_namespace(namespace))
+        if refusal:
+            return ValidationResult(valid=False, errors=[refusal])
         # A file without a plan object (one class from an XPlan WFS) still
         # imports; its plan columns stay empty.
         try:
@@ -165,35 +238,25 @@ class XPlanImporter(BundleImporter):
         return ValidationResult(valid=True, detected_roles=sorted(classes))
 
     @staticmethod
-    def _read(source_path: str) -> dict[str, tuple["pa.Table", str | None]]:
+    def _read(
+        con: "duckdb.DuckDBPyConnection", source_path: str
+    ) -> dict[str, tuple["pa.Table", str | None]]:
         """Every class's objects, arcs straightened into a `_wkb` column.
 
-        Returns class to (table, CRS of its geometry or None). Links between
-        objects (`xlink:href`) are XML attributes, which GDAL keeps as
-        `<field>_href` columns only when told to; the setting is process wide,
-        so it is set for these reads alone.
+        Returns class to (table, CRS of its geometry or None). Read by
+        `io/gml.py` with the GML driver alone; links between objects
+        (`xlink:href`) are XML attributes, kept as `<field>_href` columns.
         """
-        import pyarrow as pa
-        import pyogrio
+        from goatlib.io.gml import GmlFile
 
         tables: dict[str, tuple["pa.Table", str | None]] = {}
-        pyogrio.set_gdal_config_options({"GML_ATTRIBUTES_TO_OGR_FIELDS": "YES"})
-        try:
-            for cls in _classes(source_path):
+        with GmlFile(source_path, links=True) as gml:
+            for cls in gml.classes:
                 if cls in PRESENTATION_CLASSES:
                     continue
-                meta, table = pyogrio.read_arrow(source_path, layer=cls, **OPEN_OPTIONS)
+                table, crs = gml.read(con, cls)
                 if table.num_rows == 0:
                     continue
-                geometry = meta.get("geometry_name") or "wkb_geometry"
-                has_geometry = geometry in table.column_names
-                # A class with several geometry properties repeats the others
-                # as raw binary columns, which nothing reads.
-                binary = [
-                    f.name
-                    for f in table.schema
-                    if pa.types.is_binary(f.type) and f.name != geometry
-                ]
                 # A file declaring xlink on each link (WFS downloads) gets a
                 # `<field>_xlink` column per link holding only the namespace.
                 noise = [
@@ -201,19 +264,11 @@ class XPlanImporter(BundleImporter):
                     for c in table.column_names
                     if c in _BOUNDS_COLUMNS or c.endswith("_xlink")
                 ]
-                table = table.drop_columns(binary + noise)
-                if has_geometry:
-                    wkb = [linear_wkb(v) for v in table.column(geometry).to_pylist()]
-                    table = table.drop_columns([geometry]).append_column(
-                        "_wkb", pa.array(wkb, type=pa.binary())
-                    )
-                tables[cls] = (table, meta.get("crs") if has_geometry else None)
-        finally:
-            pyogrio.set_gdal_config_options({"GML_ATTRIBUTES_TO_OGR_FIELDS": None})
+                tables[cls] = (table.drop_columns(noise), crs)
         return tables
 
     @staticmethod
-    def _lists_to_text(con: duckdb.DuckDBPyConnection, table: str) -> None:
+    def _lists_to_text(con: "duckdb.DuckDBPyConnection", table: str) -> None:
         """Multi-valued fields as one text value each: GeoPackage stores no lists."""
         for column, column_type, *_ in con.execute(f"DESCRIBE {table}").fetchall():
             if column_type.endswith("[]"):
@@ -223,21 +278,53 @@ class XPlanImporter(BundleImporter):
                 )
 
     def extract_layers(self, source_path: str, workdir: str) -> List[ExtractedLayer]:
+        with plan_file(source_path) as plan:
+            layers = self._extract_plan(plan, workdir)
+        if not layers:
+            raise ValueError("The file holds no plan objects GOAT can read.")
+        return layers
+
+    def _extract_plan(self, source_path: str, workdir: str) -> List[ExtractedLayer]:
+        import duckdb
+
+        version = version_from_namespace(xplan_namespace(source_path) or "")
+        refusal = unsupported(version)
+        if refusal:
+            raise ValueError(refusal)
+        # Bounded, spilling into the work directory: see bound_duckdb.
+        con = bound_duckdb(duckdb.connect(), workdir)
+        try:
+            con.execute("INSTALL spatial; LOAD spatial;")
+            return self._layers(con, source_path, Path(workdir), version)
+        finally:
+            con.close()
+
+    def _layers(
+        self,
+        con: "duckdb.DuckDBPyConnection",
+        source_path: str,
+        out: Path,
+        version: str | None,
+    ) -> List[ExtractedLayer]:
         from goatlib.bundles.importers.xplan.decode import decorate
 
-        out = Path(workdir)
-        con = duckdb.connect()
-        con.execute("INSTALL spatial; LOAD spatial;")
-        version = version_from_namespace(xplan_namespace(source_path) or "")
         copy = out / "source.gml"
         copy_with_root_xlink(source_path, copy)
-        read = decorate(self._read(str(copy)), version)
+        read = decorate(self._read(con, str(copy)), version)
+        # Class to (table, CRS); the CRS is None for a class without geometry.
         tables: dict[str, tuple[str, str | None]] = {}
         for i, (cls, (arrow, crs)) in enumerate(read.items()):
             source, name = f"src_{i}", f"t_{i}"
+            has_geometry = "_wkb" in arrow.column_names
+            if has_geometry and crs is None:
+                raise ValueError(
+                    f"The geometry of {cls} states no coordinate system (srsName)."
+                )
             con.register(source, arrow)
             geometry_sql = (
-                " EXCLUDE (_wkb), ST_GeomFromWKB(_wkb) AS geometry" if crs else ""
+                " EXCLUDE (_wkb), ST_GeomFromWKB(_wkb) AS geometry"
+                if has_geometry
+                else ""
             )
             con.execute(f"CREATE TABLE {name} AS SELECT *{geometry_sql} FROM {source}")
             con.unregister(source)
@@ -295,7 +382,7 @@ class XPlanImporter(BundleImporter):
                 path = out / f"{i}_{family}.gpkg"
                 con.execute(
                     f"COPY (SELECT * FROM {table} WHERE {where}) TO '{path}' "
-                    f"(FORMAT GDAL, DRIVER 'GPKG', SRS '{crs}')"
+                    f"(FORMAT GDAL, DRIVER 'GPKG', SRS {sql_literal(crs)})"
                 )
                 layers.append(
                     ExtractedLayer(
@@ -306,9 +393,6 @@ class XPlanImporter(BundleImporter):
                         file_path=str(path),
                     )
                 )
-        con.close()
-        if not layers:
-            raise ValueError("The file holds no plan objects GOAT can read.")
         return layers
 
 

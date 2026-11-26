@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { equalIntervalClasses } from "@/lib/style/editor/raster";
 import {
   LEGEND_NEUTRAL,
   type LegendSection,
@@ -19,7 +20,7 @@ const WORDS = { under: "under", to: "to", andMore: "and more" };
 
 describe("H3 legends", () => {
   const STAMP = { at: "2026-10-26T00:00:00Z", data: "ducklake:1", scope: "dataset" };
-  const h3 = (render: object) => ({ version: 1, kind: "vector", render: { type: "h3", ...render } });
+  const h3 = (render: object) => ({ version: "1.0.0", kind: "vector", render: { type: "h3", ...render } });
 
   it("classes of the resolution the zoom draws, as ranges of the cell value", () => {
     const doc = h3({
@@ -106,7 +107,7 @@ describe("legend of the features' own opacity", () => {
 
   it("a heatmap's ramp shows its opacity, by zoom at the zoom; the layer's opacity is left out", () => {
     const heatmap = (render: object, layer?: number) => ({
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       ...(layer !== undefined ? { opacity: layer } : {}),
       render: { type: "heatmap", palette: ["#000000", "#ffffff"], ...render },
@@ -134,7 +135,7 @@ describe("legend of the features' own opacity", () => {
 
   it("a ramp by attribute shows its part's opacity, as the part's swatch has it", () => {
     const polygon = (fill: object, layer?: number) => ({
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       ...(layer !== undefined ? { opacity: layer } : {}),
       symbol: { fill: { color: palette, ...fill } },
@@ -168,7 +169,7 @@ describe("legend of the features' own opacity", () => {
     expect(
       rampOf(
         {
-          version: 1,
+          version: "1.0.0",
           kind: "vector",
           symbol: { fill: { pattern: "hatch_45", pattern_color: palette, opacity: 0.5 } },
         },
@@ -177,21 +178,21 @@ describe("legend of the features' own opacity", () => {
     ).not.toHaveProperty("opacity");
     // A marker's and a line's own opacity; a hollow marker is not faded by it.
     const marker = (own: object) => ({
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: { marker: { color: palette, ...own } },
     });
     expect(rampOf(marker({ opacity: 0.4 }), "point")).toMatchObject({ id: "marker.color", opacity: 0.4 });
     expect(rampOf(marker({ opacity: 0.4, fill: false }), "point")).not.toHaveProperty("opacity");
     expect(
-      rampOf({ version: 1, kind: "vector", symbol: { line: { color: palette, opacity: 0.7 } } }, "line")
+      rampOf({ version: "1.0.0", kind: "vector", symbol: { line: { color: palette, opacity: 0.7 } } }, "line")
     ).toMatchObject({ id: "line.color", opacity: 0.7 });
   });
 
   it("a raster's ramp has none: a raster's opacity is the layer's", () => {
     const [ramp] = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "raster",
         opacity: 0.5,
         render: { type: "continuous", palette: ["#000000", "#ffffff"], domain: [0, 1] },
@@ -236,7 +237,7 @@ describe("legend", () => {
   it("classifications of one field with the same classes are one list, each class with all it sets", () => {
     const legend = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { marker: { shape: "icon", icon: "goat:park", color: "#000000" } },
         classify: [
@@ -286,7 +287,7 @@ describe("legend", () => {
 
   it("a layer without classifications is one entry with its base look", () => {
     const legend = buildLegend(
-      { version: 1, kind: "vector", symbol: { marker: { color: "#f28e2b", size: 8 } } },
+      { version: "1.0.0", kind: "vector", symbol: { marker: { color: "#f28e2b", size: 8 } } },
       { geometry: "point", zoom: 12 }
     );
     expect(legend?.sections).toEqual([
@@ -309,7 +310,7 @@ describe("legend", () => {
   it("hollow markers carry fill: false and their icon takes the marker color; a class may be hollow on its own", () => {
     const legend = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { marker: { shape: "pin", color: "#f28e2b", icon: "goat:park" }, outline: { color: "fill" } },
         classify: [
@@ -333,7 +334,7 @@ describe("legend", () => {
     expect(marker("b")?.icon_color).toBe("#ffffff");
     const set = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { marker: { color: "#f28e2b", fill: false, icon: "goat:park", icon_color: "#3a3541" } },
       },
@@ -346,7 +347,7 @@ describe("legend", () => {
   it("categories with other and no data, classes left out, named rules, values by zoom at the given zoom", () => {
     const legend = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: {
           line: {
@@ -414,7 +415,7 @@ describe("legend", () => {
       ],
     });
     const at = (symbol: object, geometry: "point" | "polygon") =>
-      baseSwatch({ version: 1, kind: "vector", symbol }, { geometry, zoom: 12.5 });
+      baseSwatch({ version: "1.0.0", kind: "vector", symbol }, { geometry, zoom: 12.5 });
     const pin = at(
       {
         marker: {
@@ -454,7 +455,7 @@ describe("legend", () => {
   it("ramps for palettes by attribute and size samples for ranges", () => {
     const legend = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: {
           marker: {
@@ -483,7 +484,7 @@ describe("legend", () => {
   it("size samples follow the scale (spec 5.8)", () => {
     const legend = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { marker: { size: { field: "pupils", range: [0, 24], scale: "sqrt", domain: [0, 1500] } } },
       },
@@ -497,10 +498,13 @@ describe("legend", () => {
 
   it("is null when hidden", () => {
     expect(
-      buildLegend({ version: 1, kind: "vector", legend: false }, { geometry: "point", zoom: 12 })
+      buildLegend({ version: "1.0.0", kind: "vector", legend: false }, { geometry: "point", zoom: 12 })
     ).toBeNull();
     expect(
-      buildLegend({ version: 1, kind: "vector", legend: { show: false } }, { geometry: "point", zoom: 12 })
+      buildLegend(
+        { version: "1.0.0", kind: "vector", legend: { show: false } },
+        { geometry: "point", zoom: 12 }
+      )
     ).toBeNull();
   });
 });
@@ -516,7 +520,7 @@ describe("legend of values by zoom with values by attribute in the stops (spec 4
     computed: { ...STAMP, domain: [65, 1391] },
   });
   const circles = (size: object) => ({
-    version: 1,
+    version: "1.0.0",
     kind: "vector",
     symbol: { marker: { shape: "circle", color: "#1a6b4d", size } },
   });
@@ -570,7 +574,7 @@ describe("legend of values by zoom with values by attribute in the stops (spec 4
   it("between two stops by the stops' own curve, for a line's width too", () => {
     const traffic = (range: number[]) => ({ field: "traffic", range, domain: [0, 100] });
     const doc = {
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: {
         line: {
@@ -637,7 +641,7 @@ describe("legend of values by zoom with values by attribute in the stops (spec 4
   it("a color by attribute in zoom stops: on a stop or beyond the stops its ramp, between two the colors the map blends", () => {
     const palette = (colors: string[]) => ({ field: "d", palette: colors, domain: [0, 100] });
     const doc = (a: string[], b: string[]) => ({
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: {
         fill: {
@@ -679,12 +683,16 @@ describe("legend of values by zoom with values by attribute in the stops (spec 4
         [15, palette(["#0000ff", "#ff0000"])],
       ],
     };
-    const marker = (shape: string) => ({ version: 1, kind: "vector", symbol: { marker: { shape, color } } });
+    const marker = (shape: string) => ({
+      version: "1.0.0",
+      kind: "vector",
+      symbol: { marker: { shape, color } },
+    });
     expect(rampOf(marker("pin"), "point", 12.5)).toMatchObject({ colors: ["#000040", "#ff0000"] });
     expect(rampOf(marker("circle"), "point", 12.5)).toMatchObject({ colors: ["#000060", "#ff0000"] });
     expect(rampOf(marker("circle"), "polygon", 12.5)).toMatchObject({ colors: ["#000040", "#ff0000"] });
     const pattern = {
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: { fill: { pattern: "dots", pattern_color: color } },
     };
@@ -693,7 +701,7 @@ describe("legend of values by zoom with values by attribute in the stops (spec 4
 
   it("a main color by attribute in zoom stops has no one color: swatches draw it neutral grey", () => {
     const doc = {
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: {
         fill: {
@@ -715,7 +723,7 @@ describe("legend of a color by attribute on a scale", () => {
   const ramp = (scale?: string) =>
     buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: {
           fill: {
@@ -737,7 +745,7 @@ describe("legend of classes picked by hand", () => {
   it("leaves out a class that has no values yet", () => {
     const legend = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         classify: [
           {
@@ -785,7 +793,7 @@ describe("legend blocks by property", () => {
   };
   const points = (classify: object[]) =>
     buildLegend(
-      { version: 1, kind: "vector", symbol: { marker: { color: "#e01903", size: 8 } }, classify },
+      { version: "1.0.0", kind: "vector", symbol: { marker: { color: "#e01903", size: 8 } }, classify },
       { geometry: "point", zoom: 12 }
     )!.sections as Array<Extract<LegendSection, { kind: "entries" }>>;
 
@@ -888,7 +896,7 @@ describe("classifications of what a swatch does not draw", () => {
     ],
   };
   const doc = (classify: object[]) => ({
-    version: 1,
+    version: "1.0.0",
     kind: "vector",
     legend: { classes: "view" },
     symbol: { marker: { shape: "circle", color: "#fdae61", size: 10 }, label: { text: "{name}" } },
@@ -973,7 +981,7 @@ describe("legend data ends", () => {
   const STAMP = { at: "2026-10-26T00:00:00Z", data: "ducklake:1", scope: "dataset" };
   const classified = (c: object) =>
     buildLegend(
-      { version: 1, kind: "vector", symbol: { fill: { color: "#cccccc" } }, classify: [c] },
+      { version: "1.0.0", kind: "vector", symbol: { fill: { color: "#cccccc" } }, classify: [c] },
       { geometry: "polygon", zoom: 12 }
     )!.sections[0];
 
@@ -1042,7 +1050,7 @@ describe("rangeText", () => {
     expect(rangeText({ from: 2800, to: 3600 }, { locale: "en-US", words: WORDS })).toBe("2,800 to 3,600");
     expect(rangeText({ to: 2800 }, { locale: "en-US", words: WORDS })).toBe("under 2,800");
     expect(rangeText({ from: 6300 }, { locale: "en-US", words: WORDS, unit: "inhabitants" })).toBe(
-      "6,300 and more inhabitants"
+      "6,300 inhabitants and more"
     );
     expect(
       rangeText(
@@ -1051,12 +1059,25 @@ describe("rangeText", () => {
       )
     ).toBe("1,3 bis 2,5");
   });
+
+  it("an open end's unit goes with its number, in both languages", () => {
+    const en = { locale: "en-US", words: WORDS, unit: "m" };
+    const de = { locale: "de-DE", words: { under: "unter", to: "bis", andMore: "und mehr" }, unit: "m" };
+    expect(rangeText({ to: 49.4 }, en)).toBe("under 49.4 m");
+    expect(rangeText({ from: 101.6 }, en)).toBe("101.6 m and more");
+    expect(rangeText({ from: 49.4, to: 101.6 }, en)).toBe("49.4 to 101.6 m");
+    expect(rangeText({ to: 49.4 }, de)).toBe("unter 49,4 m");
+    expect(rangeText({ from: 101.6 }, de)).toBe("101,6 m und mehr");
+    expect(rangeText({ from: 49.4, to: 101.6 }, de)).toBe("49,4 bis 101,6 m");
+    // With a prefix and suffix of the number format, the unit after them.
+    expect(rangeText({ from: 5 }, { ...en, unit: "%", format: { prefix: "~" } })).toBe("~5 % and more");
+  });
 });
 
 describe("classes hidden with the eye", () => {
   const doc = (classify: object[]) =>
     buildLegend(
-      { version: 1, kind: "vector", symbol: { fill: { color: "#cccccc" } }, classify },
+      { version: "1.0.0", kind: "vector", symbol: { fill: { color: "#cccccc" } }, classify },
       {
         geometry: "polygon",
         zoom: 12,
@@ -1124,7 +1145,7 @@ describe("classes hidden with the eye", () => {
   it("a raster whose classes are all hidden has no legend", () => {
     const raster = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "raster",
         render: { type: "categorical", band: 1, classes: [{ value: 1, color: "#ff0000", visible: false }] },
       },
@@ -1146,7 +1167,7 @@ describe("valuesText", () => {
 
 describe("raster legends", () => {
   const raster = (render: object, legend?: object) =>
-    buildLegend({ version: 1, kind: "raster", render, ...(legend ? { legend } : {}) }, { zoom: 10 });
+    buildLegend({ version: "1.0.0", kind: "raster", render, ...(legend ? { legend } : {}) }, { zoom: 10 });
 
   it("a palette over a range is a ramp with its unit and end labels", () => {
     expect(
@@ -1264,6 +1285,25 @@ describe("raster legends", () => {
     ).toMatchObject({ entries: [{ id: "other", extra: "other" }] });
   });
 
+  it("a category entry without a value shifts no names: they stay with their colors", () => {
+    // The coloring leaves an entry without a value out, so the names are matched after the same filter.
+    const categories = raster({
+      type: "categorical",
+      classes: [
+        { name: "No value" },
+        { value: 1, name: "Water", color: "#4a90c2" },
+        { value: 3, name: "Forest", color: "#2e7d32" },
+      ],
+    });
+    expect(categories?.sections[0]).toMatchObject({
+      kind: "entries",
+      entries: [
+        { name: "Water", values: [1], swatch: { fill: { color: "#4a90c2" } } },
+        { name: "Forest", values: [3], swatch: { fill: { color: "#2e7d32" } } },
+      ],
+    });
+  });
+
   it("manual classes and categories list their visible classes with colors", () => {
     const classes = raster({
       type: "continuous",
@@ -1294,18 +1334,116 @@ describe("raster legends", () => {
     });
   });
 
+  it("raster classes and categories carry the legend unit", () => {
+    const classes = raster(
+      {
+        type: "continuous",
+        palette: "colorbrewer:BuGn",
+        domain: [40, 80],
+        classify: { method: "manual", classes: [{ to: 55 }, { from: 55, to: 65 }, { from: 65 }] },
+      },
+      { unit: "dB(A)" }
+    );
+    expect(classes?.sections[0]).toMatchObject({ kind: "entries", unit: "dB(A)" });
+    const categories = raster(
+      {
+        type: "categorical",
+        classes: [
+          { value: 55, color: "#fee8c8" },
+          { value: 65, color: "#e34a33" },
+        ],
+      },
+      { unit: "dB(A)" }
+    );
+    expect(categories?.sections[0]).toMatchObject({ kind: "entries", unit: "dB(A)" });
+    // No unit typed: the entries have none.
+    const without = raster({ type: "categorical", classes: [{ value: 55, color: "#fee8c8" }] });
+    expect(without?.sections[0]).not.toHaveProperty("unit");
+  });
+
+  it("an open first or last raster class reads the band's minimum and maximum, or where values outside stop", () => {
+    // Equal intervals 5 over the colour range [32, 119] of a band that holds -38.94 to 189.14: cells beyond the range
+    // take the end classes, so the ends read the band's.
+    const render = {
+      type: "continuous",
+      palette: "colorbrewer:BuGn",
+      domain: [32, 119],
+      classify: { method: "equal_interval", count: 5, classes: equalIntervalClasses([32, 119], 5) },
+    };
+    const band: [number, number] = [-38.94, 189.14];
+    const labels = (legend: ReturnType<typeof buildLegend>) => {
+      const section = legend?.sections[0];
+      if (section?.kind !== "entries") throw new Error("entries expected");
+      const opts = { locale: "en-US", words: WORDS, unit: section.unit, domain: section.domain };
+      return section.entries.map((e) => rangeText(e.range ?? {}, opts));
+    };
+    const legendOf = (r: object, range?: [number, number]) =>
+      buildLegend(
+        { version: "1.0.0", kind: "raster", render: r, legend: { unit: "m" } },
+        { zoom: 10, ...(range ? { valueRange: range } : {}) }
+      );
+    expect(labels(legendOf(render, band))).toEqual([
+      "-38.94 to 49.4 m",
+      "49.4 to 66.8 m",
+      "66.8 to 84.2 m",
+      "84.2 to 101.6 m",
+      "101.6 to 189.14 m",
+    ]);
+    // Values outside left out: the map draws the classes over the colour range only, and the ends read it.
+    expect(labels(legendOf({ ...render, outside: "hide" }, band))).toEqual([
+      "32 to 49.4 m",
+      "49.4 to 66.8 m",
+      "66.8 to 84.2 m",
+      "84.2 to 101.6 m",
+      "101.6 to 119 m",
+    ]);
+    expect(labels(legendOf({ ...render, outside: "hide" }))[0]).toBe("32 to 49.4 m");
+    // The classes' own outer ends come before the range; with the end colors they are open again.
+    const own = equalIntervalClasses([32, 119], 5).map((c, i, all) => ({
+      ...c,
+      ...(i === 0 ? { from: 40 } : {}),
+      ...(i === all.length - 1 ? { to: 110 } : {}),
+    }));
+    const ownEnds = { ...render, classify: { method: "manual", classes: own } };
+    const hidden = labels(legendOf({ ...ownEnds, outside: "hide" }, band));
+    expect([hidden[0], hidden[4]]).toEqual(["40 to 49.4 m", "101.6 to 110 m"]);
+    const clamped = labels(legendOf(ownEnds, band));
+    expect([clamped[0], clamped[4]]).toEqual(["-38.94 to 49.4 m", "101.6 to 189.14 m"]);
+    // The band's range not known: never the colour range; the bounds alone.
+    const unknown = labels(legendOf(render));
+    expect([unknown[0], unknown[4]]).toEqual(["under 49.4 m", "101.6 m and more"]);
+    // The range the check computed where the band's is not known, the band's over it; categories read none.
+    const quantiles = {
+      type: "continuous",
+      palette: "colorbrewer:BuGn",
+      computed: { at: "t", data: "url:x", domain: [5, 140] },
+      classify: { method: "quantile", count: 3, classes: [{ to: 40 }, { from: 40, to: 90 }, { from: 90 }] },
+    };
+    expect(labels(legendOf(quantiles))).toEqual(["5 to 40 m", "40 to 90 m", "90 to 140 m"]);
+    expect(labels(legendOf(quantiles, [2, 160]))).toEqual(["2 to 40 m", "40 to 90 m", "90 to 160 m"]);
+    const categories = buildLegend(
+      {
+        version: "1.0.0",
+        kind: "raster",
+        render: { type: "categorical", classes: [{ value: 55, color: "#fee8c8" }] },
+      },
+      { zoom: 10, valueRange: band }
+    );
+    expect(categories?.sections[0]).not.toHaveProperty("domain");
+  });
+
   it("an image or shading without colors has no legend; a map service shows its legend image", () => {
     expect(raster({ type: "image" })).toBeNull();
     expect(raster({ type: "hillshade" })).toBeNull();
     expect(
       buildLegend(
-        { version: 1, kind: "raster", render: { type: "image" } },
+        { version: "1.0.0", kind: "raster", render: { type: "image" } },
         { zoom: 10, serviceLegendUrl: "https://wms/l.png" }
       )
     ).toEqual({ sections: [{ kind: "image", id: "service", url: "https://wms/l.png" }] });
     expect(
       buildLegend(
-        { version: 1, kind: "raster", legend: false },
+        { version: "1.0.0", kind: "raster", legend: false },
         { zoom: 10, serviceLegendUrl: "https://wms/l.png" }
       )
     ).toBeNull();
@@ -1314,7 +1452,7 @@ describe("raster legends", () => {
 
 describe("classOf", () => {
   const STATUS = {
-    version: 1,
+    version: "1.0.0",
     kind: "vector",
     symbol: { line: { color: "#2166ac", width: 2 } },
     classify: [
@@ -1350,7 +1488,7 @@ describe("classOf", () => {
   });
 
   it("without classifications the base look", () => {
-    const doc = { version: 1, kind: "vector", symbol: { marker: { color: "#ff0000" } } };
+    const doc = { version: "1.0.0", kind: "vector", symbol: { marker: { color: "#ff0000" } } };
     expect(classOf(doc, { any: 1 }, { geometry: "point", zoom: 10 })).toEqual(
       baseSwatch(doc, { geometry: "point", zoom: 10 })
     );
@@ -1364,7 +1502,9 @@ describe("informative", () => {
 
   it("a legend that is only the base look says nothing a swatch does not", () => {
     expect(
-      informative(legendOf({ version: 1, kind: "vector", symbol: { fill: { color: "#000000" } } }, "polygon"))
+      informative(
+        legendOf({ version: "1.0.0", kind: "vector", symbol: { fill: { color: "#000000" } } }, "polygon")
+      )
     ).toBe(false);
     expect(informative(null)).toBe(false);
   });
@@ -1374,7 +1514,7 @@ describe("informative", () => {
     expect(
       informative(
         legendOf(
-          { version: 1, kind: "vector", render: { type: "heatmap", palette: ["#000000", "#ffffff"] } },
+          { version: "1.0.0", kind: "vector", render: { type: "heatmap", palette: ["#000000", "#ffffff"] } },
           "point"
         )
       )
@@ -1382,7 +1522,7 @@ describe("informative", () => {
     expect(
       informative(
         legendOf({
-          version: 1,
+          version: "1.0.0",
           kind: "raster",
           render: { type: "continuous", palette: ["#000000", "#ffffff"], domain: [0, 1] },
         })
@@ -1393,7 +1533,7 @@ describe("informative", () => {
 
 describe("height legends", () => {
   const poly = (symbol: object, extra: object = {}) =>
-    buildLegend({ version: 1, kind: "vector", symbol, ...extra }, { geometry: "polygon", zoom: 12 })!;
+    buildLegend({ version: "1.0.0", kind: "vector", symbol, ...extra }, { geometry: "polygon", zoom: 12 })!;
   const height = (legend: ReturnType<typeof poly>) => legend.sections.find((s) => s.kind === "height");
 
   it("one line after the colour entries, per value form", () => {
@@ -1469,7 +1609,7 @@ describe("height legends", () => {
     expect(height(poly({ extrude: false }))).toBeUndefined();
     const h3 = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         render: { type: "h3", value: { op: "sum", field: "residents" }, extrude: { tallest: 1000 } },
       },
@@ -1480,5 +1620,52 @@ describe("height legends", () => {
       op: "sum",
       field: "residents",
     });
+  });
+});
+
+describe('legend swatches of "auto"', () => {
+  const vector = (rest: object) => ({ version: "1.0.0", kind: "vector", ...rest });
+
+  it("an outline in auto shows the fill color darkened, class by class", () => {
+    const symbol = { fill: { color: "#7f3c8d" }, outline: { color: "auto", width: 1 } };
+    const style = vector({
+      symbol,
+      classify: [
+        {
+          id: "k",
+          field: "use",
+          method: "categories",
+          classes: [{ id: "a", values: ["a"], fill: { color: "#11a579" } }],
+          other: { fill: { color: "#e68310" } },
+        },
+      ],
+    });
+    expect(baseSwatch(vector({ symbol }), { geometry: "polygon", zoom: 12 }).outline?.color).toBe("#592a63");
+    const section = buildLegend(style, { geometry: "polygon", zoom: 12 })!.sections[0] as {
+      entries: Array<{ id: string; swatch: Swatch }>;
+    };
+    expect(section.entries.map((e) => [e.id, e.swatch.outline?.color])).toEqual([
+      ["a", "#0c7455"],
+      ["other", "#a15c0b"],
+    ]);
+  });
+
+  it("an outline in auto on points shows the marker color darkened", () => {
+    const swatch = baseSwatch(
+      vector({ symbol: { marker: { color: "#3969ac" }, outline: { color: "auto" } } }),
+      {
+        geometry: "point",
+        zoom: 12,
+      }
+    );
+    expect(swatch.outline?.color).toBe("#284a78");
+  });
+
+  it("a casing in auto shows the line color darkened", () => {
+    const swatch = baseSwatch(
+      vector({ symbol: { line: { color: "#f97b72" }, casing: { color: "auto", width: 1 } } }),
+      { geometry: "line", zoom: 12 }
+    );
+    expect(swatch.casing?.color).toBe("#ae5650");
   });
 });

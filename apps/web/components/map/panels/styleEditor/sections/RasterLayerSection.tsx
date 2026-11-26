@@ -1,7 +1,9 @@
 "use client";
 
 // Layer for raster files and map services (prototype 3.6, spec 9): opacity, resampling, the image adjustments, the
-// cell values drawn transparent, and the zooms. A map service has no cells, so no No data.
+// cell values drawn transparent, the zooms and the position among the basemap's layers (map state, as for vector
+// layers). A map service has no cells, so no No data; No data waits for the file's info, which names the file's own
+// no-data value.
 import { IconButton, Tooltip } from "@mui/material";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,11 +13,14 @@ import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 import { fetchRasterPoint } from "@/lib/api/rasters";
 import { noDataApplies } from "@/lib/style/editor/raster";
 import { type JsonObject, isObject } from "@/lib/style/json";
+import { bandFactsOf, shortNumber } from "@/lib/style/raster/metadata";
+import { drawsCodes, resamplingOf } from "@/lib/style/raster/values";
 
 import TextFieldInput from "@/components/map/panels/common/TextFieldInput";
 import {
   useEditor,
   useEditorMap,
+  useRasterWaiting,
   useStyleData,
   useStyleSelector,
   useStyleValue,
@@ -26,6 +31,7 @@ import {
 } from "@/components/map/panels/styleEditor/editors/AdjustmentsEditor";
 import { PropertyRow } from "@/components/map/panels/styleEditor/editors/PropertyRow";
 import type { PartRow } from "@/components/map/panels/styleEditor/editors/partRows";
+import { PLAIN } from "@/components/map/panels/styleEditor/plainText";
 import { ResetToDataset } from "@/components/map/panels/styleEditor/popovers/ResetToDataset";
 import {
   anchorTopOf,
@@ -33,7 +39,7 @@ import {
   usePopover,
 } from "@/components/map/panels/styleEditor/popovers/usePopover";
 import { ChoiceRow, NavRow, PanelSection, Row } from "@/components/map/panels/styleEditor/rows";
-import { VisibleRow } from "@/components/map/panels/styleEditor/sections/LayerSection";
+import { PositionRow, VisibleRow } from "@/components/map/panels/styleEditor/sections/LayerSection";
 import { ADJUSTMENTS } from "@/components/map/panels/styleEditor/sections/RasterGeneralSection";
 
 const OPACITY: PartRow = { type: "number", key: "opacity", label: "style_editor.opacity" };
@@ -50,6 +56,8 @@ function NoDataRow() {
   const store = useEditor();
   const map = useEditorMap();
   const { raster } = useStyleData();
+  const info = raster?.info;
+  const waiting = useRasterWaiting();
   const noData = useStyleValue<unknown>("render.no_data");
   const band = useStyleValue<unknown>("render.band");
   const values = isObject(noData) && Array.isArray(noData.values) ? (noData.values as number[]) : [];
@@ -73,7 +81,7 @@ function NoDataRow() {
       }
       const current = (store.get("render.no_data.values") as number[] | undefined) ?? [];
       if (!current.includes(value)) write([...current, value]);
-      setNote(t("style_editor.no_data_picked", { value }));
+      setNote(t("style_editor.no_data_picked", { value, ...PLAIN }));
     });
   };
   const label = t("style_editor.no_data");
@@ -87,7 +95,7 @@ function NoDataRow() {
             <IconButton
               size="small"
               aria-label={t("style_editor.no_data_pick")}
-              disabled={!map}
+              disabled={!map || waiting}
               onClick={pick}>
               <Icon iconName={ICON_NAME.LOCATION_CROSSHAIRS} sx={{ fontSize: 14 }} />
             </IconButton>
@@ -96,7 +104,15 @@ function NoDataRow() {
       }>
       <TextFieldInput
         value={draft}
-        placeholder={t("style_editor.no_data_placeholder")}
+        // What applies while no value is typed: the file's own no-data value, if any.
+        placeholder={
+          !info
+            ? undefined
+            : info.noData !== undefined
+              ? t("style_editor.no_data_from_file", { value: shortNumber(info.noData), ...PLAIN })
+              : t("style_editor.no_data_none")
+        }
+        disabled={waiting}
         clearable={false}
         inputProps={{ "aria-label": label }}
         onChange={(text) => {
@@ -146,9 +162,16 @@ export function RasterLayerSection({ service = false }: { service?: boolean }) {
   const noData = useStyleSelector((doc) =>
     noDataApplies(isObject(doc.render) ? (doc.render as JsonObject) : {}, raster?.info)
   );
-  // Categories keep their cells sharp unless the style says otherwise (spec 9).
-  const fallback = type === "categorical" ? "nearest" : "linear";
-  const current = resampling === "nearest" || resampling === "linear" ? resampling : fallback;
+  // The render's own default: crisp cells for color scales, smooth images and shading (spec 9).
+  const fallback = useStyleSelector((doc) => resamplingOf({ render: doc.render }));
+  // Codes never blend: categories and an image drawn with its file's color table stay crisp whatever is set.
+  const facts = bandFactsOf(raster?.info);
+  const codes = useStyleSelector((doc) => drawsCodes(doc as unknown as JsonObject, facts));
+  const current = codes
+    ? "nearest"
+    : resampling === "nearest" || resampling === "linear"
+      ? resampling
+      : fallback;
   const label = t("style_editor.resampling");
   return (
     <PanelSection title={t("style_editor.section_layer")}>
@@ -161,11 +184,14 @@ export function RasterLayerSection({ service = false }: { service?: boolean }) {
           label: t(`style_editor.resampling_${v}`),
           sub: t(`style_editor.resampling_${v}_sub`),
         }))}
+        disabled={codes}
+        note={codes ? t("style_editor.resampling_codes") : undefined}
         onChange={(v) => store.set("resampling", v === fallback ? undefined : v)}
       />
       {type === "image" && <AdjustmentsRow />}
       {!service && noData && <NoDataRow />}
       <VisibleRow />
+      <PositionRow />
     </PanelSection>
   );
 }

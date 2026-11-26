@@ -73,7 +73,7 @@ By classes splits the values of one field into classes and gives each class its 
 
 <div class="step">
   <div class="step-number">4</div>
-  <div class="content">For colors, choose a <code>Palette</code>; for sizes and widths, a <code>Range</code>. For a number field, a histogram shows the values and the class breaks.</div>
+  <div class="content">For colors, choose a <code>Palette</code>; for sizes and widths, a <code>Range</code>. For a number field, a histogram shows the values and the class breaks; drag a break along it, or click it and use the arrow keys, to move it: the classes become <code>Manual breaks</code> and keep the other breaks. A break stays a step inside the histogram's bars; for a field of whole numbers it moves by whole numbers.</div>
 </div>
 
 <div class="step">
@@ -104,7 +104,7 @@ At the end of the list, <code>Other</code> covers values in no class and <code>N
 
 A value you change in a class row stays when the server computes the classes again. While the classes hold sizes or widths you typed, <code>Range</code> reads <code>Your own values</code>; while they hold colors you picked, <code>Palette</code> reads <code>Your own colors</code>. Picking a range or a palette sets every class from it again.
 
-**Categories you pick yourself.** With the method <code>Categories</code>, click a class's name to open its values: tick the values that belong in this class, search them, or remove the class. <code>Add class</code> starts a new class (<code>Pick values</code>). As soon as you change the classes by hand, <code>Classes</code> says <code>Picked by hand</code>: new data keeps these classes, and values in no class are drawn as <code>Other</code>.
+**Categories you pick yourself.** With the method <code>Categories</code>, click a class's name to open its values: tick the values that belong in this class, search them, or remove the class. <code>Add class</code> starts a new class (<code>Pick values</code>). Drag a class to another's place to move it, or move it one place with Alt and the up or down arrow while one of its controls has the focus (categories only, classes of ranges keep their order): the legend follows the order. As soon as you change the classes by hand, moving one included, <code>Classes</code> says <code>Picked by hand</code>: new data keeps these classes, and values in no class are drawn as <code>Other</code>.
 
 ### Data classification methods {#data-classification-methods}
 
@@ -116,9 +116,10 @@ A value you change in a class row stays when the server computes the classes aga
 | <code>Natural breaks</code> | Breaks where the values jump (Jenks). | Values that form groups. |
 | <code>Standard deviation</code> | Classes around the mean ([Standard Deviation](https://www.plan4better.de/en/glossary/standard-deviation-classification)). | Showing how far features lie from the average; works best with normally distributed data. |
 | <code>Head/tail breaks</code> | For values where a few are very large. | Skewed data where the extremes matter. |
+| <code>Geometric intervals</code> | Classes that grow wider by the same factor. Only for fields whose values all lie above 0; otherwise the method is not available. | Values that grow by orders of magnitude, such as population or prices. |
 | <code>Manual breaks</code> | You type the lower bound of each class. | Thresholds of your own, the same across maps. |
 
-<code>Classes</code> sets how many: from <code>2 classes</code> to <code>12 classes</code> for numbers (5 by default), and <code>All values</code> or the most frequent ones (<code>Top 3</code> to <code>Top 12</code>) for categories.
+<code>Classes</code> sets how many: from <code>2 classes</code> to <code>13 classes</code> for numbers (5 by default), and <code>All values</code> (up to 256) or the most frequent ones (<code>Top 3</code>, <code>Top 5</code>, <code>Top 8</code> or <code>Top 12</code>) for categories. When many features share one value, or a class would stay empty, a method makes fewer classes than asked for; a note in the panel says why and how many it made.
 
 ### Several classifications
 
@@ -140,7 +141,7 @@ A class can get its own fill, outline, icon, label or zoom range with the same c
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Change the rows as usual: the changes apply to this class only. To give a property the value of all features again, choose <code>Reset</code> in its button's menu. A class can switch off a part the layer shows, but a part switched off for the whole layer, for example the fill, stays off in every class: its switch is greyed out with <code>Off for the layer</code>, and the class keeps its settings for when you turn the part on for all features. The layer's row for such a part reads <code>Off for all</code>. For any part but the main one (the fill of polygons, the line of lines, the marker of points), the class editor offers <code>Allow per class</code>: the part stays off for all features, and classes can turn it on.</div>
+  <div class="content">Change the rows as usual: the changes apply to this class only. To give a property the value of all features again, choose <code>Reset</code> in its button's menu. A class can switch off a part the layer shows, but a part switched off for the whole layer, for example the fill, stays off in every class: its switch is greyed out with <code>Off for the layer</code>, and the class keeps its settings for when you turn the part on for all features. While a class is selected, the row of such a part reads <code>Off for all</code>. For any part but the main one (the fill of polygons, the line of lines, the marker of points), the class editor offers <code>Allow per class</code>: the part stays off for all features, and classes can turn it on.</div>
 </div>
 
 <div class="step">
@@ -169,7 +170,7 @@ A class can get its own fill, outline, icon, label or zoom range with the same c
 
 ## Color palettes {#color-palettes}
 
-The palette picker opens from <code>Palette</code> or <code>Colors</code>. It shows GOAT's palettes by kind (<code>All</code>, <code>Sequential</code>, <code>Diverging</code> and <code>Categories</code>), the palettes <code>In use</code> in this style, and your own (<code>Yours</code>). <code>Reverse</code> turns the colors around.
+The palette picker opens from <code>Palette</code> or <code>Colors</code>. It shows GOAT's palettes by kind (<code>All</code>, <code>Sequential</code>, <code>Diverging</code> and <code>Categories</code>), the palettes <code>In use</code> in this style, and your own (<code>Yours</code>). Under <code>All</code>, <code>Science and terrain</code> comes first: the perceptual ramps Viridis, Magma, Cividis, Inferno and Plasma, and ramps for elevation and vegetation (Elevation, Terrain, Hypsometric tints, NDVI), for rasters and number fields alike. For the method <code>Categories</code> the picker lists the <code>Categories</code> palettes first and every other kind after them, so a set of ordered categories, such as travel times, can take a sequential palette. <code>Reverse</code> turns the colors around.
 
 | Kind | Example | Description |
 | :--: | ------- | ----------- |
@@ -177,7 +178,7 @@ The palette picker opens from <code>Palette</code> or <code>Colors</code>. It sh
 | <code>Diverging</code> |   | **For values around a midpoint**, such as positive and negative values. |
 | <code>Categories</code> | <img src={require('/img/map/styling/qualitative_palette.png').default} alt="Palettes for categories"/> | **For distinct categories** without an order or ranking. |
 
-To make your own palette, click <code>Make my own palette</code>. Click a color to change it, drag colors to reorder them, add or remove colors, and click <code>Apply</code>.
+A color by attribute (a continuous ramp) lists the palette's colors at the bottom of its editor as a class list (<code>Color</code> and <code>Value</code>): each row shows a color and the field value where it sits (the color's code while the values are not known yet); click its swatch to change it, point at a row (or reach it with the keyboard) for its plus, which adds a copy of its color after it (up to 12 colors), and its bin, which removes its color (while more than two are left), drag a row to move it (or move it one place with Alt and the up or down arrow while one of its controls has the focus), and <code>Add a color</code> adds one at the end. The first change turns the palette into your own colors (2 to 12; a reversed palette keeps the order it draws in), and picking a palette again replaces them. The same list is under <code>Colors</code> of a heatmap and of H3 hexagons without classes. Classes have no such list: their rows are the colors to edit, and <code>Palette</code> recolors them all.
 
 ## Rules {#rules}
 

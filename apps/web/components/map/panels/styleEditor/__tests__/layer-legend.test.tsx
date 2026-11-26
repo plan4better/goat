@@ -26,7 +26,7 @@ function setup(extra: object = {}, data: Partial<StyleData> = {}) {
     </PopoverProvider>,
     {
       document: {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { fill: { color: "#cccccc" } },
         ...extra,
@@ -143,6 +143,17 @@ describe("legend section", () => {
     expect(store.get("legend")).toBeUndefined();
   });
 
+  it("the legend's contents edited for a legend hidden as `legend: false` keep it hidden", async () => {
+    const { store } = setup({ classify: CLASSIFY, legend: false });
+    await userEvent.click(within(rowOf("style_editor.contents")).getAllByRole("button")[0]);
+    await choose("style_editor.classes_shown", "style_editor.classes_filter", "style_editor.classes_view");
+    expect(store.get("legend")).toEqual({ show: false, classes: "view" });
+    fireEvent.change(screen.getByRole("textbox", { name: "style_editor.caption" }), {
+      target: { value: "Source: census" },
+    });
+    expect(store.get("legend")).toEqual({ show: false, classes: "view", caption: "Source: census" });
+  });
+
   it("one change of Classes shown saves once", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const transport = echoTransport();
@@ -153,7 +164,7 @@ describe("legend section", () => {
       </PopoverProvider>,
       {
         document: {
-          version: 1,
+          version: "1.0.0",
           kind: "vector",
           symbol: { fill: { color: "#cccccc" } },
           classify: CLASSIFY,
@@ -211,7 +222,7 @@ describe("legend section", () => {
       getLayer: () => ({}),
       queryRenderedFeatures: () => [{ properties: { density: 25 } }],
     };
-    const style = { version: 1, kind: "vector", ...doc };
+    const style = { version: "1.0.0", kind: "vector", ...doc };
     const watch = watchViewPresence(map, MAP_SCOPE, () => [{ key: "7", style }], {
       layerIds: () => ["7-fill"],
     });

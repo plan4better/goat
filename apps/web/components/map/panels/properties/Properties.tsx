@@ -1,8 +1,9 @@
 // The layer panel's Metadata tab, laid out as the style panel is: sections with a heading each (the description, the
 // lineage, the details, the fields), the facts as rows of a label and its value, the 12 px gutter. The details open
-// with the dataset's size (its geometry and feature count are in the panel's header); the catalog facts after it are
-// read from the catalog record the layer carries (a promoted catalog layer's own record, a fetched layer's
-// provenance), in the catalog's vocabulary.
+// with where the data comes from (the catalog, a file or a map service added by its address, a WFS copied in, with that
+// address; the dataset detail tells it by the same rule and address row), then the dataset's size (its geometry and
+// feature count are in the panel's header); the catalog facts after it are read from the catalog record the layer
+// carries (a promoted catalog layer's own record, a fetched layer's provenance), in the catalog's vocabulary.
 import { Box, Button, Tooltip, Typography } from "@mui/material";
 import { format, formatDistance } from "date-fns";
 import prettyBytes from "pretty-bytes";
@@ -15,14 +16,15 @@ import { useDateFnsLocale } from "@/i18n/utils";
 
 import { useLayerQueryables } from "@/lib/api/layers";
 import type { FieldType } from "@/lib/style/compile/types";
-import { isCatalogLayer } from "@/lib/utils/catalog-layer";
 import { datasetUpdatedAt } from "@/lib/utils/datasetDates";
+import { hasAddress, layerOrigin, sourceLabel } from "@/lib/utils/layerOrigin";
 import type { ProjectLayer } from "@/lib/validations/project";
 
 import { useCatalogLabels } from "@/hooks/catalog/useCatalogLabels";
 import { fieldsOf } from "@/hooks/style/useStyleData";
 
 import FieldKindIcon, { type FieldIndicatorKind, fieldIndicatorKind } from "@/components/common/FieldKindIcon";
+import LayerAddress from "@/components/common/LayerAddress";
 import MarkdownProse from "@/components/dashboard/common/MarkdownProse";
 import { PanelSection, Row } from "@/components/map/panels/styleEditor/rows";
 
@@ -93,9 +95,12 @@ interface PropertiesPanelProps {
   activeLayer: ProjectLayer;
   /** Lists the dataset's fields. Off on a public map, whose viewers get what the author wrote and no schema. */
   showFields?: boolean;
+  /** The person may edit the dataset, so sees its address whole. Off by default (a shared or a public map): anyone
+   * else sees it without its query string and fragment, where a key or a signature may sit. */
+  canEdit?: boolean;
 }
 
-const PropertiesPanel = ({ activeLayer, showFields = true }: PropertiesPanelProps) => {
+const PropertiesPanel = ({ activeLayer, showFields = true, canEdit = false }: PropertiesPanelProps) => {
   const { t, i18n } = useTranslation("common");
   const dateLocale = useDateFnsLocale();
   const labels = useCatalogLabels();
@@ -103,7 +108,7 @@ const PropertiesPanel = ({ activeLayer, showFields = true }: PropertiesPanelProp
   const description = text(activeLayer.description);
   const lineage = text(record?.["processing:lineage"]);
   const updatedAt = datasetUpdatedAt(activeLayer);
-  const catalog = isCatalogLayer(activeLayer);
+  const origin = layerOrigin(activeLayer);
   // Which layer's fields are all shown: another layer opens with its list short again.
   const [allFieldsOf, setAllFieldsOf] = useState<string>();
 
@@ -158,22 +163,29 @@ const PropertiesPanel = ({ activeLayer, showFields = true }: PropertiesPanelProp
           <Prose>{lineage}</Prose>
         </PanelSection>
       )}
-      {(facts.length > 0 || catalog || updatedAt) && (
+      {(facts.length > 0 || origin || updatedAt) && (
         <PanelSection title={t("details")}>
+          {/* Where the layer came from: the catalog, or the address a file or a map service was added with or a WFS
+            copy was made from. A catalog layer deliberately gets no link to its entry: the mirror is rebuilt wholesale
+            on every sync, so a promoted layer outlives the entry it came from and the link would eventually 404. */}
+          {origin && (
+            <Row label={t("source")}>
+              <Icon iconName={ICON_NAME.GLOBE} sx={{ fontSize: 13, color: "text.secondary" }} />
+              <Value>{sourceLabel(origin, t)}</Value>
+            </Row>
+          )}
+          {hasAddress(origin) && (
+            <Row label={t("address")}>
+              <Value>
+                <LayerAddress origin={origin} canEdit={canEdit} />
+              </Value>
+            </Row>
+          )}
           {facts.map(({ key, label, value }) => (
             <Row key={key} label={label}>
               <Value>{value}</Value>
             </Row>
           ))}
-          {/* Where the layer came from: someone else's dataset. Deliberately not a link to the catalog entry: the
-            mirror is rebuilt wholesale on every sync, so a promoted layer outlives the entry it came from and the
-            link would eventually 404. */}
-          {catalog && (
-            <Row label={t("source")}>
-              <Icon iconName={ICON_NAME.GLOBE} sx={{ fontSize: 13, color: "text.secondary" }} />
-              <Value>{t("catalog")}</Value>
-            </Row>
-          )}
           {updatedAt && (
             <Row label={t("metadata.headings.updated")}>
               {/* The date itself, not "12 days ago": this is provenance, and a relative distance is only easy to read

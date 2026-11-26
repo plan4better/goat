@@ -14,7 +14,8 @@ import { StyleSaver, type StyleTransport } from "@/lib/style/save";
 
 import { EMPTY_DATA, type StyleData, StyleEditorProvider } from "@/components/map/panels/styleEditor/context";
 
-const i18n = i18next.createInstance();
+/** The tests' i18next: every text is its key, unless a test adds a resource to read one rendered. */
+export const i18n = i18next.createInstance();
 void i18n
   .use(initReactI18next)
   .init({ lng: "en", resources: {}, initImmediate: false, react: { useSuspense: false } });
@@ -42,9 +43,11 @@ export function renderPanel(
     transport?: StyleTransport;
     mapZoom?: number;
     map?: unknown;
+    /** The basemap's tone the map draws for. */
+    tone?: "light" | "dark";
   } = {}
 ): RenderResult & { store: EditorStore } {
-  const document = opts.document ?? ({ version: 1, kind: "vector" } as LayerStyle);
+  const document = opts.document ?? ({ version: "1.0.0", kind: "vector" } as LayerStyle);
   const saver = new StyleSaver({ transport: opts.transport ?? echoTransport(), document, revision: 1 });
   const store = new EditorStore({ saver });
   const data: StyleData = { ...EMPTY_DATA, ...opts.data };
@@ -55,7 +58,8 @@ export function renderPanel(
           store={store}
           data={data}
           mapZoom={opts.mapZoom ?? 12}
-          map={(opts.map ?? null) as never}>
+          map={(opts.map ?? null) as never}
+          tone={opts.tone}>
           {ui}
         </StyleEditorProvider>
       </ThemeProvider>

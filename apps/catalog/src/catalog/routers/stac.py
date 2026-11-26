@@ -37,7 +37,7 @@ from goatlib.api import DEFAULT_OPENAPI_URL
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from catalog.auth import optional_auth
+from catalog.auth import optional_auth, require_auth
 from catalog.deps import check_not_modified, get_preview_reader, get_store
 from catalog.errors import ApiError
 from catalog.limits import MAX_LIST_LIMIT, MAX_SEARCH_LIMIT, clamp_limit
@@ -46,6 +46,7 @@ from catalog.routers.params import (
     CollectionSearchQuery,
     ItemsQuery,
     SearchQuery,
+    reader_languages,
     reject_get_encodings,
 )
 from catalog.services import capabilities, stac_build
@@ -63,7 +64,7 @@ from catalog.services.search import (
     get_collection_row,
     resolve_id,
     safe_query,
-    search_collections,
+    search_collections_in_area,
     search_items,
 )
 from catalog.store import CatalogStore
@@ -82,6 +83,16 @@ router = APIRouter(
     prefix="/stac",
     tags=["STAC"],
     dependencies=[Depends(optional_auth), Depends(check_not_modified)],
+)
+
+#: Routes that answer a dataset's own data: for signed-in users (the README's
+#: "Previews of the data"). The sign-in is checked before anything else, the
+#: "your copy is current" answer included. `require_auth` is the same check
+#: geoapi runs (`goatlib.auth`); with `AUTH=False` it lets everyone through.
+data_router = APIRouter(
+    prefix="/stac",
+    tags=["STAC"],
+    dependencies=[Depends(require_auth), Depends(check_not_modified)],
 )
 
 _SCHEMA_JSON = "application/schema+json"
@@ -392,6 +403,15 @@ def stac_collection_queryables(
 # --------------------------------------------------------------------------
 
 
+def _with_reader_languages(params: SearchParams, request: Request) -> SearchParams:
+    """The request's ``Accept-Language`` as ``language_boost`` when none is
+    given (see ``reader_languages``)."""
+    if params.language_boost is not None:
+        return params
+    codes = reader_languages(None, request.headers.get("accept-language", ""))
+    return params.model_copy(update={"language_boost": codes})
+
+
 @router.get(
     "/collections",
     summary="STAC collections (Collection Search)",
@@ -409,8 +429,10 @@ def stac_collections(
     # (`goat:geometryType` is per layer) so a filter naming it is a 400 here,
     # not a silent column reference that drops every mixed-type bundle. The
     # query-param path keeps its member semi-join promotion untouched.
-    params = query.to_search_params(store.collection_registry, limit=limit)
-    rows, matched = search_collections(store, params)
+    params = _with_reader_languages(
+        query.to_search_params(store.collection_registry, limit=limit), request
+    )
+    rows, matched, in_area = search_collections_in_area(store, params)
     ui = _ui_base(request)
     assets = _assets_base(request)
     collections = [
@@ -421,12 +443,15 @@ def stac_collections(
         )
         for row in rows
     ]
-    return {
+    body: dict[str, Any] = {
         "collections": collections,
         "numberMatched": matched,
         "numberReturned": len(collections),
         "links": _page_links(request, limit, offset, matched),
     }
+    if in_area is not None:
+        body["numberInArea"] = in_area
+    return body
 
 
 @router.get(
@@ -536,6 +561,7 @@ def stac_search_get(
         default_filter_lang="cql2-text",
         limit=clamp_limit(query.limit, MAX_SEARCH_LIMIT),
     )
+    params = _with_reader_languages(params, request)
     features, matched = _run_search(
         store, base, params, _ui_base(request), _assets_base(request)
     )
@@ -578,6 +604,7 @@ async def stac_search_post(
         default_filter_lang="cql2-json",
         limit=clamp_limit(body.limit, MAX_SEARCH_LIMIT),
     )
+    params = _with_reader_languages(params, request)
     features, matched = await run_in_threadpool(
         _run_search, store, base, params, _ui_base(request), _assets_base(request)
     )
@@ -782,9 +809,9 @@ def stac_resolve(
     }
 
 
-@router.get(
+@data_router.get(
     "/items/{item_id}/preview",
-    summary="A bounded sample of an item's data (GOAT extension)",
+    summary="A bounded sample of an item's data, for signed-in users (GOAT extension)",
     response_class=GeoJSONResponse,
 )
 def stac_item_preview(
@@ -801,7 +828,8 @@ def stac_item_preview(
     An item with no geometry samples its rows instead, as Features with a
     `null` geometry — the same shape, with nothing to draw on a map.
 
-    Answers 404 where a deployment does not offer previews.
+    Needs a sign-in (401 without a valid token). Answers 404 where a
+    deployment does not offer previews.
     """
     # Everything below is implementation, kept out of the description above --
     # this docstring is the endpoint's public text in `/openapi.json`, and a
@@ -826,7 +854,8 @@ def stac_item_preview(
     return Response(
         content=payload,
         media_type=GeoJSONResponse.media_type,
-        headers={"Cache-Control": f"public, max-age={max_age}"},
+        # Read with a sign-in: the browser may keep it, no shared cache.
+        headers={"Cache-Control": f"private, max-age={max_age}"},
     )
 
 

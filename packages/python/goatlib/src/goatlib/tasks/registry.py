@@ -114,8 +114,11 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         display_name="Catalog GC",
         description=(
             "Delete promoted catalog layers with zero layer_project links "
-            "(their parquet, PMTiles and layer row); a grace period covers "
-            "the promote window and remove-then-readd."
+            "(their parquet, PMTiles and layer row) and catalog bundles no "
+            "project group holds. A layer or bundle that a workflow, a "
+            "published map or a template still names is kept; a grace "
+            "period covers the promote window, remove-then-readd and the "
+            "old version after an update."
         ),
         module_path="goatlib.tasks.catalog_gc",
         params_class_name="CatalogGCParams",
@@ -302,19 +305,5 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         windmill_path="f/goat/tasks/gtfs_typed_storage",
         schedule=None,  # Run manually
         worker_tag="tools",
-    ),
-    TaskDefinition(
-        name="build_pt_network",
-        display_name="Build PT Network",
-        description=(
-            "Build GOAT's default public transport network from its combined "
-            "GTFS feed (timetable, walking access/egress, GTFS tables) and "
-            "publish it as a public_transport base data version."
-        ),
-        module_path="goatlib.tasks.build_pt_network",
-        params_class_name="BuildPtNetworkParams",
-        windmill_path="f/goat/tasks/build_pt_network",
-        schedule=None,  # Run manually, when the feed is regenerated
-        worker_tag="tools",  # The routing extension and the street network
     ),
 )

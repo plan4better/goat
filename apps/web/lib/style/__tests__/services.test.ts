@@ -57,6 +57,28 @@ describe("map services and rasters", () => {
     expect(out.layers[0].paint).toEqual({ "raster-opacity": 0.5, "raster-saturation": -0.6 });
   });
 
+  it("an XYZ layer with subdomains and TMS rows: one address per subdomain, rows counted from the south", () => {
+    const out = compile(example(2118), {
+      type: "service",
+      id: "s9",
+      service: "xyz",
+      tiles: "https://{s}.tiles.example/{z}/{x}/{-y}.png",
+    });
+    expect(out.sources).toEqual({
+      s9: {
+        type: "raster",
+        tiles: [
+          "https://a.tiles.example/{z}/{x}/{y}.png",
+          "https://b.tiles.example/{z}/{x}/{y}.png",
+          "https://c.tiles.example/{z}/{x}/{y}.png",
+        ],
+        scheme: "tms",
+        tileSize: 256,
+      },
+    });
+    expect(maplibreErrors(out.layers, out.sources)).toEqual([]);
+  });
+
   it("darker pictures and settings by zoom", () => {
     const xyz = {
       type: "service" as const,
@@ -65,12 +87,12 @@ describe("map services and rasters", () => {
       tiles: "https://tiles.example/{z}/{x}/{y}.png",
     };
     expect(
-      compile({ version: 1, kind: "raster", brightness: -0.2, render: { type: "image" } }, xyz).layers[0]
-        .paint
+      compile({ version: "1.0.0", kind: "raster", brightness: -0.2, render: { type: "image" } }, xyz)
+        .layers[0].paint
     ).toEqual({ "raster-brightness-max": 0.8 });
     const zoomed = compile(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "raster",
         opacity: {
           zoom: [
@@ -87,18 +109,31 @@ describe("map services and rasters", () => {
     });
   });
 
-  it("a raster file draws from the raster service even before its domain is computed", () => {
-    const out = compile(
-      { version: 1, kind: "raster", render: { type: "continuous", palette: "goat:elevation" } },
-      {
-        type: "raster",
-        id: "s9",
-        tiles: "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp",
-        dem: "https://geo/collections/d/raster/dem/{z}/{x}/{y}.webp",
-      }
-    );
+  it("a raster file draws from its values even before its domain is computed", () => {
+    const style = {
+      version: "1.0.0",
+      kind: "raster",
+      render: { type: "continuous", palette: "goat:elevation" },
+    };
+    const source = {
+      type: "raster" as const,
+      id: "s9",
+      tiles: "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp",
+      coverage: "https://geo/collections/d/coverage/tiles/WebMercatorQuad",
+    };
+    // Until its values are loaded it draws nothing, and nothing is missing.
+    const loading = compile(style, source);
+    expect(loading.unsupported).toEqual([]);
+    expect(loading.layers).toEqual([]);
+    const values = {
+      encoding: { redFactor: 65536, greenFactor: 256, blueFactor: 1, baseShift: 1 },
+      range: [0, 255] as [number, number],
+      integer: true,
+      version: "1-e1",
+    };
+    const out = compile(style, { ...source, values });
     expect(out.unsupported).toEqual([]);
-    expect(out.layers.map((l) => l.id)).toEqual(["9-raster"]);
+    expect(out.layers.map((l) => l.id)).toEqual(["9-relief"]);
   });
 });
 

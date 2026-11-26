@@ -26,7 +26,7 @@ sidebar_position: 3
 
 <div class="step">
   <div class="step-number">4</div>
-  <div class="content">Set the <code>Size</code> and the <code>Color</code> of the text. The three rows under them, <code>Halo</code>, <code>Text style</code> and <code>Position</code>, each sum up their settings; click one to open its settings next to the editor.</div>
+  <div class="content">Set the <code>Size</code> and the <code>Color</code> of the text. A new label starts with <code>Auto</code> for the text and the halo: GOAT picks both from the feature's color for the light or dark basemap, so the text stays readable. The three rows under them, <code>Halo</code>, <code>Text style</code> and <code>Position</code>, each sum up their settings; click one to open its settings next to the editor.</div>
 </div>
 
 The row in the section then shows the field and the size, for example <code>Name · 12 px</code>.
@@ -40,7 +40,7 @@ The row in the section then shows the field and the size, for example <code>Name
 
 <div class="step">
   <div class="step-number">2</div>
-  <div class="content">Type the text under <code>Template</code>. Fields go in braces and are replaced by each feature's value, for example <code>{"{name}"}, {"{population}"} inhabitants</code> or <code>{"{area_km2}"} km²</code>. Click <code>Insert a field</code> to add a field at the end. A line break in the template starts a new line in the label.</div>
+  <div class="content">Type the text under <code>Template</code>. Fields go in braces and are replaced by each feature's value, for example <code>{"{name}"}, {"{population}"} inhabitants</code> or <code>{"{area_km2}"} km²</code>. Click <code>Insert a field</code> to add a field at the end. A line break in the template starts a new line in the label. The template is applied when you leave the box or press <code>Ctrl+Enter</code> (<code>Cmd+Enter</code> on a Mac); a template that cannot be read stays in the box with a note saying why.</div>
 </div>
 
 <div class="step">
@@ -50,7 +50,7 @@ The row in the section then shows the field and the size, for example <code>Name
 
 ## Halo
 
-<code>Halo</code> shows the halo's color and width, for example <code>1.5 px</code>, or <code>None</code>. Click it to set its <code>Color</code> and <code>Width</code>: an outline around the letters that keeps them readable on busy backgrounds.
+<code>Halo</code> shows the halo's color and width, for example <code>1.5 px</code>, or <code>None</code>. Click it to set its <code>Color</code> and <code>Width</code>: an outline around the letters that keeps them readable on busy backgrounds. <code>Auto</code> gives it a color that keeps the text readable.
 
 ## Text style
 
@@ -64,7 +64,7 @@ The row in the section then shows the field and the size, for example <code>Name
 
 ## Numbers
 
-When the text shows a number field, <code>Numbers</code> opens the <code>Number format</code>: <code>Decimals</code>, <code>Thousands</code> (a thousands separator), <code>Abbreviate</code> (12.3k instead of 12,345), <code>Sign</code> (always + or -), <code>Prefix</code> and <code>Suffix</code>, such as € or km². It applies to every number in the label, and <code>As in the dataset</code> keeps the dataset's own format. When a template holds several number fields, each one can get its own format (<code>Numbers in</code> the field).
+When the text shows a number field, <code>Numbers</code> opens the <code>Number format</code>: <code>Decimals</code>, <code>Thousands</code> (a thousands separator), <code>Abbreviate</code> (12.3k instead of 12,345), <code>Sign</code> (always + or -), <code>Percent</code> (a share of 1 as a percent: 0.73 reads 73%), <code>Prefix</code> and <code>Suffix</code>, such as € or km². It applies to every number in the label, and <code>As in the dataset</code> keeps the dataset's own format. When a template holds several number fields, each one can get its own format (<code>Numbers in</code> the field).
 
 ## Position
 
@@ -86,6 +86,6 @@ A label can differ per class, for example a larger size for main roads: give the
 ## Best practices
 
 - Use **smaller fonts for dense layers** to reduce visual clutter.
-- Add **halos with contrasting colors** (light halos on dark maps, dark halos on light maps) to improve text readability.
+- Leave **text and halo at <code>Auto</code>** to keep labels readable on light and dark basemaps; with colors of your own, give the halo a color that **contrasts with the text**.
 - Keep **overlap off for a cleaner map**, and set a priority so the most important labels stay when space is short.
 - Show detailed labels **only from a zoom level on**, and test your labels at different zoom levels.

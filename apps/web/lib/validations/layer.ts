@@ -2,6 +2,7 @@ import { v4 } from "uuid";
 import * as z from "zod";
 
 import { DEFAULT_WKT_EXTENT } from "@/lib/constants";
+import { xyzAddressesValid } from "@/lib/transformers/xyz";
 import { formatNumberTypes } from "@/lib/validations/common";
 import {
   contentMetadataSchema,
@@ -132,6 +133,8 @@ export const attributeFormatConfig = z.object({
   thousands_separator: z.boolean().optional(),
   abbreviate: z.boolean().optional(),
   always_show_sign: z.boolean().optional(),
+  /** The value as a percent of 1 (0.73 reads 73 %). */
+  percent: z.boolean().optional(),
 });
 
 export const attributeSchema = z.object({
@@ -142,6 +145,10 @@ export const attributeSchema = z.object({
   format_config: attributeFormatConfig.optional(),
   prefix: z.string().optional(),
   suffix: z.string().optional(),
+  /** A color shown as a small swatch before the value: a raster cell's color in its default popup. */
+  swatch: z.string().optional(),
+  /** Fields whose values the row shows in one, joined: an image's bands in its default popup. */
+  join: z.array(z.string()).optional(),
 });
 
 // Popup v2 — new customizable popup schema. Lives alongside `interaction`
@@ -361,13 +368,20 @@ export const createLayerFromDatasetSchema = createLayerBaseSchema.extend({
   sheet_name: z.string().optional(),
 });
 
-export const createRasterLayerSchema = createLayerBaseSchema.extend({
-  type: z.literal("raster"),
-  url: z.string().url(),
-  data_type: dataType,
-  extent: z.string().optional(),
-  other_properties: otherPropertiesSchmea,
-});
+export const createRasterLayerSchema = createLayerBaseSchema
+  .extend({
+    type: z.literal("raster"),
+    url: z.string(),
+    data_type: dataType,
+    extent: z.string().optional(),
+    other_properties: otherPropertiesSchmea,
+  })
+  // An XYZ template is checked as each address it stands for: its subdomain list (`{switch:a,b}`) reads as a port.
+  .refine(
+    ({ data_type, url }) =>
+      data_type === "xyz" ? xyzAddressesValid(url) : z.string().url().safeParse(url).success,
+    { message: "Invalid url", path: ["url"] }
+  );
 
 export const layerQueryables = z.object({
   title: z.string(),

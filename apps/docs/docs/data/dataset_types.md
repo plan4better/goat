@@ -64,7 +64,7 @@ Public transport networks power GOAT's [Public Transport](../routing/public_tran
 
 ## XPlan Plans
 
-An **XPlan plan** is a land-use or development plan (Bebauungsplan, Flächennutzungsplan) in **XPlanGML**, the German exchange standard for planning. Upload the plan's `.gml` file: GOAT recognises an XPlan plan by its content, whatever the file is called. A `.gml` that is not XPlan is imported as an ordinary dataset.
+An **XPlan plan** is a land-use or development plan (Bebauungsplan, Flächennutzungsplan) in **XPlanGML**, the German exchange standard for planning. Upload the plan's `.gml` file, or the plan's archive: a ZIP that holds the plan as `xplan.gml`, as planning offices exchange it (XPlanArchiv). GOAT recognises an XPlan plan by its content, whatever the file is called. From an archive only the plan itself is imported, not the documents and scanned plan sheets beside it. A `.gml` that is not XPlan, or a ZIP without an `xplan.gml`, is imported as an ordinary dataset.
 
 The plan becomes one layer for each kind of plan object it contains, named after its XPlan class, for example `BP_BaugebietsTeilFlaeche` for building areas or `BP_BauGrenze` for building limits. GOAT also makes the plan readable:
 
@@ -73,7 +73,7 @@ The plan becomes one layer for each kind of plan object it contains, named after
 - **Every object names its plan.** Fields such as `xpPlanName`, `xpRechtsstand` and `xpAgs` tell which plan an object comes from and what state that plan is in.
 - **The plan looks like a plan.** Building areas are coloured by their type of use and building limits are drawn as dashed blue lines, following the German planning symbols (PlanZV).
 
-GOAT imports a plan as it is and does not check it against the XPlanung rules; use the XLeitstelle's validator for that.
+GOAT reads XPlanGML versions 5.0 to 6.1; a plan of another version is refused with a message naming them. GOAT imports a plan as it is and does not check it against the XPlanung rules; use the XLeitstelle's validator for that.
 
 ## Datasets made of several layers
 
@@ -86,7 +86,7 @@ You will meet the term while working: the upload dialog confirms that a recogniz
 Raster datasets can be uploaded directly as **COG (Cloud Optimized GeoTIFF)** files, or connected from external sources via **WMS** (Web Map Service), **WMTS** (Web Map Tile Service), **XYZ Tiles**, or a direct **COG URL** (.tif/.tiff link). They provide georeferenced map images, such as topographic maps, but on GOAT they’re static, so they don’t support analysis or editing.
 
 :::tip Note
-Raster styling depends on the external service (e.g., GeoServer). You can’t change the color scheme or feature representation in GOAT.
+In the style panel, a raster file is drawn with a color range, as categories, as a hillshade or as the image it stores, with adjustments for brightness, contrast, saturation and hue. A map service (WMS, WMTS or XYZ) sends finished pictures in its own colors, which GOAT adjusts the same way and, where the service offers several styles, switches between them. See [Raster layers and map services](../map/layer_style/style/styling.md#raster-layers-and-map-services).
 :::
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>

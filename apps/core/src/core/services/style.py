@@ -5,6 +5,11 @@ later. A save merges the incoming document onto the stored one (spec 13.1), has 
 checked (processes' `style-check` when the style reads the layer's data, goatlib's
 `validate` otherwise), and stores it with ONE conditional statement: core runs every
 statement on its own, so that statement is what makes a save atomic.
+
+A style document larger than MAX_DOCUMENT_BYTES is refused before anything reads
+it. goatlib's work on a whole document runs in a worker thread, so one large
+style does not hold up the requests of everyone else; the session and every
+statement stay on the event loop.
 """
 
 import json
@@ -20,20 +25,26 @@ from core.services.processes import (
     StyleCheckUnavailable,
     style_check,
 )
+from fastapi import HTTPException
 from goatlib.style.compute import facts_missing, needed_stats, same_ignoring_stamps
+from goatlib.style.configs import map_config_styles, versioned
 from goatlib.style.context import DataContext
 from goatlib.style.data_check import referenced_fields
 from goatlib.style.defaults import default_style
 from goatlib.style.fingerprint import fingerprint, is_stale, layer_fingerprint
 from goatlib.style.ids import assign_ids, existing_ids
-from goatlib.style.issues import Issue
-from goatlib.style.map_rows import MAX_STYLES
+from goatlib.style.issues import Issue, read_issue
+from goatlib.style.map_rows import MAX_DOCUMENT_BYTES, MAX_STYLES, json_bytes
 from goatlib.style.merge import apply, diff, keep_current_where_errors
 from goatlib.style.migrate import context_for, migrate_style
+from goatlib.style.parse import blocking, check_version
+from goatlib.style.pointer import to_pointer
 from goatlib.style.upgrade import upgrade
 from goatlib.style.validate import validate
+from goatlib.style.version import stamp
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 #: Revisions kept per named style, only to merge saves based on an older one (13.1).
 KEPT_REVISIONS = 20
@@ -42,12 +53,20 @@ SAVE_TRIES = 3
 
 
 class StyleSaveError(Exception):
-    """A style operation that stored nothing: `status` and `code` are what the route answers."""
+    """A style operation that stored nothing: `status`, `code` and the `issues` that
+    refused it are what the route answers."""
 
-    def __init__(self, status: int, code: str, message: str = "") -> None:
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        message: str = "",
+        issues: list[Issue] | None = None,
+    ) -> None:
         super().__init__(message or code)
         self.status = status
         self.code = code
+        self.issues = issues or []
 
 
 @dataclass(frozen=True)
@@ -122,8 +141,56 @@ def _check_error(error: StyleCheckUnavailable) -> StyleSaveError:
     return StyleSaveError(503, "check_unavailable", str(error))
 
 
+def check_size(document: Any) -> None:
+    """422 `document_too_large` for a style document above MAX_DOCUMENT_BYTES of
+    compact UTF-8 JSON (spec 10): the first thing every route that takes a
+    document does, so nothing reads or stores a larger one."""
+    if json_bytes(document) > MAX_DOCUMENT_BYTES:
+        raise StyleSaveError(422, "document_too_large")
+
+
+def incoming_document(document: dict[str, Any], ctx: DataContext) -> dict[str, Any]:
+    """A document being written, as goatlib reads it (`upgrade(strict=True)`).
+    One of a GOAT Style version this server does not read (a newer minor or
+    major) is refused whole, before anything is written: 422 `newer_version` (or
+    `unknown_version`) with its issue."""
+    incoming: dict[str, Any] = upgrade(document, ctx, strict=True).document
+    issues = check_version(incoming)
+    if blocking(issues):
+        raise StyleSaveError(422, issues[0].code, issues=issues)
+    return incoming
+
+
 def issues_json(issues: list[Issue]) -> list[dict[str, Any]]:
     return [i.model_dump(mode="json", exclude_none=True) for i in issues]
+
+
+def checked_config_styles(config: Any) -> Any:
+    """A workflow or report layout config as it is stored: every GOAT Style
+    document it holds (an export's `outputStyle`, a layout's
+    `locked_layer_styles`) at the lowest version its keys need. One of a version
+    this server does not read refuses the save as a style save does: 422
+    `newer_version` (or `unknown_version`) with its issue, whose path points at
+    that style's version in the request (`/config/...`)."""
+
+    def one(document: Any, path: list[str]) -> Any:
+        if not versioned(document):
+            return document
+        issues = check_version(document)
+        if blocking(issues):
+            at = to_pointer(["config", *path, "version"])
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": issues[0].code,
+                    "issues": issues_json(
+                        [i.model_copy(update={"path": at}) for i in issues]
+                    ),
+                },
+            )
+        return stamp(document)
+
+    return map_config_styles(config, one)
 
 
 async def read_stored(session: AsyncSession, style_id: UUID) -> StoredStyle:
@@ -173,9 +240,12 @@ async def check_document(
     compute: bool = True,
 ) -> tuple[dict[str, Any], list[Issue]]:
     """A document checked (spec 11) and its computed values filled (spec 12): by
-    processes when the style reads the layer's data, else by goatlib alone.
-    Raises StyleCheckUnavailable when processes cannot answer."""
-    if referenced_fields(document) or needed_stats(document):
+    processes when the style reads the layer's data, else by goatlib alone. A map
+    service has no data there (processes would read it as a raster file), so
+    goatlib checks it alone. Raises StyleCheckUnavailable when processes cannot
+    answer."""
+    ctx = stored.context(document)
+    if not ctx.is_service and await run_in_threadpool(_reads_data, document):
         result = await style_check(
             layer_id=stored.dataset_id,
             document=document,
@@ -185,10 +255,13 @@ async def check_document(
             compute=compute,
             stored=False,
         )
-        return result["document"], [
-            Issue.model_validate(i) for i in result.get("issues", [])
-        ]
-    return document, validate(document, stored.context(document))
+        return result["document"], [read_issue(i) for i in result.get("issues", [])]
+    return document, await run_in_threadpool(validate, document, ctx)
+
+
+def _reads_data(document: dict[str, Any]) -> bool:
+    """Whether checking the document needs the layer's data (processes)."""
+    return bool(referenced_fields(document) or needed_stats(document))
 
 
 async def _base_document(
@@ -208,7 +281,43 @@ async def _base_document(
     ).scalar_one_or_none()
     if document is None:
         raise StyleSaveError(409, "base_too_old")
-    return upgrade(document, stored.context(document)).document
+    return (
+        await run_in_threadpool(upgrade, document, stored.context(document))
+    ).document
+
+
+def _as_read(
+    stored: StoredStyle, check: bool
+) -> tuple[DataContext, dict[str, Any], bool, bool]:
+    """The stored document as a reader gets it, whether it is stale, and whether
+    the read computes it again."""
+    ctx = stored.context(stored.document)
+    document = upgrade(stored.document, ctx).document
+    if ctx.is_service:
+        return ctx, document, False, False
+    stale = is_stale(document, stored.fingerprint)
+    return ctx, document, stale, stale or (check and facts_missing(document))
+
+
+def _recomputed(
+    stored: StoredStyle, document: dict[str, Any]
+) -> tuple[dict[str, Any], bool, bool, bool]:
+    """What processes computed, stamped; whether it is still stale, equal to the
+    stored document, or differs from it only in its stamps."""
+    recomputed = stamp(document)
+    equal = recomputed == stored.document
+    return (
+        recomputed,
+        is_stale(recomputed, stored.fingerprint),
+        equal,
+        not equal and same_ignoring_stamps(recomputed, stored.document),
+    )
+
+
+def _current(stored: StoredStyle) -> tuple[dict[str, Any], bool]:
+    """A stored style as a reader gets it, and whether it is stale."""
+    current = upgrade(stored.document, stored.context(stored.document)).document
+    return current, is_stale(current, stored.fingerprint)
 
 
 async def read_style(
@@ -224,13 +333,19 @@ async def read_style(
     (`damaged` ones included) answered and nothing stored, unless it lacks what
     its data holds beside the classes, which is computed and stored then. When processes cannot
     answer, or could not compute it, the style comes back marked `stale`."""
-    document = upgrade(stored.document, stored.context(stored.document)).document
-    stale = is_stale(document, stored.fingerprint)
     # The panel opening asks processes anyway: a style that does not yet say what
     # its data holds beside the classes (`computed.no_data`, `computed.other`; one
     # from before these were recorded, or converted from the old format) gets that
     # then, and it is stored. Reading a style for a map never computes for it.
-    refresh = stale or (check and facts_missing(document))
+    ctx, document, stale, refresh = await run_in_threadpool(_as_read, stored, check)
+    if ctx.is_service:
+        # Nothing to compute, and processes would read a map service as a raster file.
+        return stored.read(
+            document,
+            await run_in_threadpool(validate, document, ctx, stored=True)
+            if check
+            else None,
+        )
     if not refresh and not check:
         return stored.read(document)
     try:
@@ -245,14 +360,15 @@ async def read_style(
         )
     except StyleCheckUnavailable:
         return stored.read(document, stale=stale)
-    issues = [Issue.model_validate(i) for i in result.get("issues", [])]
+    issues = [read_issue(i) for i in result.get("issues", [])]
     if not refresh:
         return stored.read(document, issues)
-    recomputed = result["document"]
-    still_stale = is_stale(recomputed, stored.fingerprint)
-    if recomputed == stored.document:
+    recomputed, still_stale, equal, stamps_only = await run_in_threadpool(
+        _recomputed, stored, result["document"]
+    )
+    if equal:
         return stored.read(recomputed, issues, stale=still_stale)
-    if same_ignoring_stamps(recomputed, stored.document):
+    if stamps_only:
         # Only the stamps move: the revision stays, so no save in flight is told to merge.
         row = (
             await session.execute(
@@ -284,8 +400,8 @@ async def read_style(
         )
     # Another writer got in first: what it stored is the answer.
     fresh = await read_stored(session, stored.id)
-    current = upgrade(fresh.document, fresh.context(fresh.document)).document
-    return fresh.read(current, stale=is_stale(current, fresh.fingerprint))
+    current, current_stale = await run_in_threadpool(_current, fresh)
+    return fresh.read(current, stale=current_stale)
 
 
 async def write_document(
@@ -345,42 +461,32 @@ async def save_style(
 ) -> StyleRead:
     """Saves a whole document (spec 13.1). A named style merges what the author
     changed since `base_rev` onto the stored document; a dataset default is replaced
-    whole. A changed path with an error keeps the stored value. Raises StyleSaveError:
-    409 `base_too_old`, 503 `check_unavailable`, 503 `save_conflict` after three lost races."""
+    whole. A changed path with an error keeps the stored value; a document of a
+    newer GOAT Style minor or major version is refused whole. The stored document
+    carries the lowest version that covers it (spec 14). Raises StyleSaveError: 422
+    `newer_version` (or `unknown_version`) with its issue, 409 `base_too_old`, 503
+    `check_unavailable`, 503 `save_conflict` after three lost races; 422
+    `document_too_large` before anything else."""
+    check_size(document)
     for _ in range(SAVE_TRIES):
         stored = await read_stored(session, style_id)
-        incoming = upgrade(document, stored.context(document), strict=True).document
-        if stored.named:
-            base = await _base_document(session, stored, base_rev)
-            # goatlib's merge() without dropping the changes: they say which paths
-            # an error may take back.
-            reserved = existing_ids(base) | existing_ids(stored.document)
-            changes = diff(base, assign_ids(incoming, reserved=reserved))
-            candidate, refused = apply(stored.document, changes)
-            changes = [c for c in changes if c not in refused]
-        else:
-            # A dataset default is replaced whole; what differs from the stored
-            # document is what an error may take back, as for a named style.
-            candidate = assign_ids(incoming, reserved=existing_ids(stored.document))
-            changes = diff(stored.document, candidate)
-        candidate = assign_ids(candidate)
-        if same_ignoring_stamps(candidate, stored.document):
+        incoming = await run_in_threadpool(
+            incoming_document, document, stored.context(document)
+        )
+        base = await _base_document(session, stored, base_rev) if stored.named else None
+        candidate, changes, unchanged = await run_in_threadpool(
+            _candidate, stored, base, incoming
+        )
+        if unchanged:
             return stored.read(
-                issues=validate(stored.document, stored.context(stored.document))
+                issues=await run_in_threadpool(
+                    validate, stored.document, stored.context(stored.document)
+                )
             )
         try:
             checked, issues = await check_document(stored, candidate, access_token)
             if changes:
-                current_issues = validate(
-                    stored.document, stored.context(stored.document)
-                )
-                kept = keep_current_where_errors(
-                    stored.document,
-                    checked,
-                    issues,
-                    changes,
-                    current_issues=current_issues,
-                )
+                kept = await run_in_threadpool(_kept, stored, checked, issues, changes)
                 if kept != checked:
                     # The reply still carries the errors that were not saved (13.1).
                     refused_errors = [i for i in issues if i.level == "error"]
@@ -391,9 +497,8 @@ async def save_style(
                     ]
         except StyleCheckUnavailable as error:
             raise _check_error(error) from error
-        if not diff(stored.document, checked) and not is_stale(
-            stored.document, stored.fingerprint
-        ):
+        checked, unchanged = await run_in_threadpool(_to_store, stored, checked)
+        if unchanged:
             # Every change was refused (or checked away): the stored values stay,
             # and so does the revision. A recompute of the same data is not a
             # change either; its last digits can differ from the stored ones.
@@ -410,6 +515,55 @@ async def save_style(
             issues=issues_json(issues),
         )
     raise StyleSaveError(503, "save_conflict")
+
+
+def _candidate(
+    stored: StoredStyle, base: dict[str, Any] | None, incoming: dict[str, Any]
+) -> tuple[dict[str, Any], list[Any], bool]:
+    """Step 1 of a save (spec 13.1): the candidate, the changes an error may take
+    back, and whether the candidate is the stored document but for its stamps.
+    `base` is the base revision's document of a named style, None for a dataset
+    default."""
+    if base is not None:
+        # goatlib's merge() without dropping the changes: they say which paths
+        # an error may take back.
+        reserved = existing_ids(base) | existing_ids(stored.document)
+        changes = diff(base, assign_ids(incoming, reserved=reserved))
+        candidate, refused = apply(stored.document, changes)
+        changes = [c for c in changes if c not in refused]
+    else:
+        # A dataset default is replaced whole; what differs from the stored
+        # document is what an error may take back, as for a named style.
+        candidate = assign_ids(incoming, reserved=existing_ids(stored.document))
+        changes = diff(stored.document, candidate)
+    candidate = assign_ids(candidate)
+    return candidate, changes, same_ignoring_stamps(candidate, stored.document)
+
+
+def _kept(
+    stored: StoredStyle,
+    checked: dict[str, Any],
+    issues: list[Issue],
+    changes: list[Any],
+) -> dict[str, Any]:
+    """The checked candidate with the stored value kept on every changed path
+    that has an error (spec 13.1)."""
+    current_issues = validate(stored.document, stored.context(stored.document))
+    return keep_current_where_errors(
+        stored.document, checked, issues, changes, current_issues=current_issues
+    )
+
+
+def _to_store(
+    stored: StoredStyle, checked: dict[str, Any]
+) -> tuple[dict[str, Any], bool]:
+    """The checked document as it is stored, and whether storing it changes
+    nothing: no value differs and the stored computed values are current."""
+    checked = stamp(checked)
+    unchanged = not diff(stored.document, checked) and not is_stale(
+        stored.document, stored.fingerprint
+    )
+    return checked, unchanged
 
 
 async def read_named(
@@ -487,7 +641,7 @@ async def create_style(
         ).scalar_one_or_none()
         if document is None:
             document = default_style(context, seed=str(layer_id))
-    document = upgrade(document, context).document
+    document = await run_in_threadpool(_stamped, document, context)
     row = (
         await session.execute(
             text(
@@ -528,6 +682,11 @@ async def create_style(
     return StyleRead(
         id=row.id, name=name, position=row.position, revision=1, document=document
     )
+
+
+def _stamped(document: dict[str, Any], ctx: DataContext) -> dict[str, Any]:
+    """A stored document, read and stamped as a new style stores it."""
+    return stamp(upgrade(document, ctx).document)
 
 
 async def update_style(
@@ -617,17 +776,28 @@ async def check_style(
     stored: StoredStyle, document: dict[str, Any] | None, access_token: str
 ) -> tuple[dict[str, Any], list[Issue]]:
     """The save's checks without storing (spec 13.1): the stored
-    document, or the one given, with its issues and computed values."""
-    candidate = stored.document if document is None else document
-    # A given document is checked as it would be written, not brought inside the bounds.
-    upgraded = upgrade(
-        candidate, stored.context(candidate), strict=document is not None
-    )
-    candidate = assign_ids(upgraded.document)
+    document, or the one given, with its issues and computed values; 422
+    `document_too_large` for a given one above the limit, before anything else."""
+    if document is not None:
+        check_size(document)
+    candidate = await run_in_threadpool(_checked_form, stored, document)
     try:
         return await check_document(stored, candidate, access_token)
     except StyleCheckUnavailable as error:
         raise _check_error(error) from error
+
+
+def _checked_form(
+    stored: StoredStyle, document: dict[str, Any] | None
+) -> dict[str, Any]:
+    """The document a check looks at: the stored one, or the one given, read and
+    with ids. A given document is checked as it would be written, not brought
+    inside the bounds."""
+    candidate = stored.document if document is None else document
+    upgraded = upgrade(
+        candidate, stored.context(candidate), strict=document is not None
+    )
+    return assign_ids(upgraded.document)
 
 
 async def read_default(session: AsyncSession, layer_id: UUID) -> StoredStyle:
@@ -647,17 +817,19 @@ async def write_default(
     access_token: str,
 ) -> StyleRead:
     """Replaces the dataset's default style whole (no base revision, no merge).
-    403 `read_only` for a catalog layer: the catalog owns its style."""
+    403 `read_only` for a catalog layer: the catalog owns its style; 422
+    `newer_version` (and 422 `document_too_large`, first of all) before the
+    dataset gets a row."""
+    check_size(document)
     facts = await _layer_facts(session, layer_id)
     if facts.catalog_external_uid is not None:
         raise StyleSaveError(403, "read_only")
+    context = layer_context(facts.layer_type, facts.geometry, facts.data_type)
+    await run_in_threadpool(incoming_document, document, context)
     style_id = await _default_id(session, layer_id)
     if style_id is None:
         # The row starts as goatlib's default, then the save below replaces it.
-        seed = default_style(
-            layer_context(facts.layer_type, facts.geometry, facts.data_type),
-            seed=str(layer_id),
-        )
+        seed = default_style(context, seed=str(layer_id))
         await session.execute(
             text(
                 f"INSERT INTO {settings.SCHEMA}.layer_style (layer_id, name, document, updated_by) "
@@ -750,7 +922,10 @@ async def add_first_styles(session: AsyncSession, link_ids: list[int]) -> None:
     of every named style of another project layer of the same dataset in the
     project (today's "a duplicate matches what the user made"), else a "Default"
     copied from the dataset default. Each gets its revision 1 row; the active style
-    maps across; the new layers are shown. A project layer is claimed first (its
+    maps across; the new layers are shown. A duplicate draws where its original
+    does; a layer from the dataset default whose style draws a color range,
+    categories or a hillshade starts below the basemap's labels, which an opaque one
+    would hide, everything else on top (spec 10). A project layer is claimed first (its
     `active_style_id` set while still empty), so two writers at once give it one
     set of styles."""
     if not link_ids:
@@ -768,7 +943,8 @@ async def add_first_styles(session: AsyncSession, link_ids: list[int]) -> None:
                   )
             ),
             sibling AS (
-                SELECT DISTINCT ON (n.id) n.id AS new_id, o.id AS old_id, o.active_style_id
+                SELECT DISTINCT ON (n.id) n.id AS new_id, o.id AS old_id, o.active_style_id,
+                       o.position AS old_position
                 FROM new n
                 JOIN {schema}.layer_project o
                   ON o.project_id = n.project_id AND o.layer_id = n.layer_id
@@ -780,21 +956,28 @@ async def add_first_styles(session: AsyncSession, link_ids: list[int]) -> None:
             ),
             plan AS MATERIALIZED (
                 SELECT gen_random_uuid() AS id, sb.new_id AS lp, s.name, s.position,
-                       s.document, s.id = sb.active_style_id AS was_active
+                       s.document, s.id = sb.active_style_id AS was_active,
+                       sb.old_position
                 FROM sibling sb JOIN {schema}.layer_style s ON s.layer_project_id = sb.old_id
                 UNION ALL
-                SELECT gen_random_uuid(), n.id, 'Default', 0, d.document, true
+                SELECT gen_random_uuid(), n.id, 'Default', 0, d.document, true, NULL
                 FROM new n JOIN {schema}.layer_style d ON d.layer_id = n.layer_id
                 WHERE NOT EXISTS (SELECT 1 FROM sibling sb WHERE sb.new_id = n.id)
             ),
+            chosen AS (
+                SELECT DISTINCT ON (p.lp) p.lp, p.id, p.document, p.old_position
+                FROM plan p ORDER BY p.lp, p.was_active IS TRUE DESC, p.position
+            ),
             claimed AS (
                 UPDATE {schema}.layer_project lp
-                SET active_style_id = coalesce(
-                        (SELECT p.id FROM plan p WHERE p.lp = lp.id AND p.was_active LIMIT 1),
-                        (SELECT p.id FROM plan p WHERE p.lp = lp.id ORDER BY p.position LIMIT 1)
-                    ),
-                    visible = true
-                WHERE lp.id IN (SELECT lp FROM plan) AND lp.active_style_id IS NULL
+                SET active_style_id = c.id,
+                    visible = true,
+                    position = CASE
+                        WHEN c.old_position IS NOT NULL THEN c.old_position
+                        WHEN c.document->'render'->>'type' IN ('continuous', 'categorical', 'hillshade')
+                        THEN 'below_labels' ELSE lp.position END
+                FROM chosen c
+                WHERE c.lp = lp.id AND lp.active_style_id IS NULL
                 RETURNING lp.id
             ),
             ins AS (

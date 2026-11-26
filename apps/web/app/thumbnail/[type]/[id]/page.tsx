@@ -7,14 +7,20 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Map, MapProvider, type MapRef } from "react-map-gl/maplibre";
 
 import { BUILDINGS_TILES_URL, TERRAIN_TILES_URL } from "@/lib/constants";
-import { BASEMAPS, DEFAULT_BASEMAP, getBasemapUrl } from "@/lib/constants/basemaps";
+import { DEFAULT_BASEMAP, getBasemapUrl } from "@/lib/constants/basemaps";
 import { isImageryBasemap } from "@/lib/scene/auto";
 import { buildingsAnchor } from "@/lib/scene/compile";
 import { extrudes } from "@/lib/style/compile/polygons";
 import type { JsonObject } from "@/lib/style/json";
 import { renderLayersOf } from "@/lib/style/render/viewLayers";
+import { basemapTone } from "@/lib/style/tone";
 import { MAPLIBRE_MAP_OPTIONS } from "@/lib/utils/map/maplibre";
-import { parseThumbnailData, thumbnailLayers, thumbnailView } from "@/lib/utils/map/thumbnail";
+import {
+  parseThumbnailData,
+  thumbnailBasemap,
+  thumbnailLayers,
+  thumbnailView,
+} from "@/lib/utils/map/thumbnail";
 
 import { useScene } from "@/hooks/map/useScene";
 
@@ -72,6 +78,8 @@ export default function ThumbnailPage() {
   const [mounted, setMounted] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [mapLoaded, setMapLoaded] = useState(false);
+  // Whether the renderer still loads a raster layer's values; known after its first draw.
+  const [valuesPending, setValuesPending] = useState(true);
   const mapRef = React.useRef<MapRef>(null);
   const [loadedMap, setLoadedMap] = useState<MaplibreMap | null>(null);
 
@@ -135,10 +143,7 @@ export default function ThumbnailPage() {
       ),
     [thumbnailData, type]
   );
-  const basemap =
-    BASEMAPS.find((b) => b.value === thumbnailData?.basemap) ??
-    BASEMAPS.find((b) => b.value === DEFAULT_BASEMAP) ??
-    BASEMAPS[0];
+  const basemap = thumbnailBasemap(thumbnailData?.basemap);
   const projectExtrudes = useMemo(
     () => viewLayers.some((l) => l.visible && l.style && extrudes(l.style.document as unknown as JsonObject)),
     [viewLayers]
@@ -196,8 +201,10 @@ export default function ThumbnailPage() {
     const isDataLoaded = thumbnailData !== null;
     // A 3D view waits for its scene: captured before terrain and sky are on, the thumbnail would show neither.
     const sceneReady = view.mode === "2d" || appliedScene !== null;
+    // Raster layers that color values draw once their descriptions are loaded (a failed one is not waited for).
+    const valuesReady = layersToRender.length === 0 || !valuesPending;
 
-    if (isDataLoaded && mapLoaded && sceneReady) {
+    if (isDataLoaded && mapLoaded && sceneReady && valuesReady) {
       // Give additional delay for map tiles to fully render
       const timer = setTimeout(() => {
         setIsReady(true);
@@ -206,7 +213,7 @@ export default function ThumbnailPage() {
       }, 1500); // 1.5 second delay to allow map tiles to render
       return () => clearTimeout(timer);
     }
-  }, [thumbnailData, mapLoaded, view.mode, appliedScene]);
+  }, [thumbnailData, mapLoaded, view.mode, appliedScene, layersToRender.length, valuesPending]);
 
   // Show empty placeholder during SSR/initial mount to avoid hydration mismatch
   if (!mounted) {
@@ -260,7 +267,13 @@ export default function ThumbnailPage() {
           interactive={false} // Disable interactivity for thumbnails
         >
           {mapLoaded && layersToRender.length > 0 && (
-            <StyledLayers layers={layersToRender} locale="en" ground={buildingsAnchor(appliedScene)} />
+            <StyledLayers
+              layers={layersToRender}
+              locale="en"
+              tone={basemapTone(basemap)}
+              ground={buildingsAnchor(appliedScene)}
+              onValuesPending={setValuesPending}
+            />
           )}
         </Map>
       </MapProvider>

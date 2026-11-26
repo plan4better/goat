@@ -1,23 +1,32 @@
 "use client";
 
-// General for raster files (prototype 3.1, 3.2; spec 9): how the cells are drawn, which band, and which bands make
-// the picture. Switching to a color range starts from the band's values (the raster service's statistics) or the
-// file's type; a file the service cannot read says so here.
+// General for raster files (prototype 3.1, 3.2; spec 9): how the cells are drawn, which band or band formula (also the
+// one a hillshade shades; `RasterBandRows`), and which bands make the picture. Switching to a color range starts from the band's values (the raster service's statistics) or the
+// file's type, so the choice waits for the file's info; a file the service cannot read says so once, at the top.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { type RasterRenderType, defaultRender, drawAsOptions, equalClasses } from "@/lib/style/editor/raster";
+import { type RasterRenderType, defaultRender, drawAsOptions } from "@/lib/style/editor/raster";
 import { setIn } from "@/lib/style/editor/store";
-import { isObject } from "@/lib/style/json";
-import { seedDomain } from "@/lib/style/raster/metadata";
+import { bandLabel, drawingFacts, imageBands, seedDomain, valueBands } from "@/lib/style/raster/metadata";
+import type { StyleIssue } from "@/lib/style/save";
 
+import { IssueNotice } from "@/components/map/panels/styleEditor/IssueNotice";
 import {
   useEditor,
   useRasterSample,
+  useRasterWaiting,
   useStyleData,
   useStyleValue,
 } from "@/components/map/panels/styleEditor/context";
 import { drawAsIcon } from "@/components/map/panels/styleEditor/drawAsIcons";
+import { RasterBandRows } from "@/components/map/panels/styleEditor/editors/RasterBandRows";
+import {
+  dropOffer,
+  offerMove,
+  placementKey,
+  useLayerMapState,
+} from "@/components/map/panels/styleEditor/mapState";
 import { ChoiceRow, PanelSection } from "@/components/map/panels/styleEditor/rows";
 
 /** The image adjustments (spec 9.1), only for images. */
@@ -32,42 +41,24 @@ export function RasterGeneralSection() {
   const { t } = useTranslation("common");
   const store = useEditor();
   const { raster } = useStyleData();
+  const mapState = useLayerMapState();
   const sample = useRasterSample();
+  const waiting = useRasterWaiting();
   // Each key on its own: `render` also holds the classes, which this section does not show.
   const typeValue = useStyleValue<unknown>("render.type");
-  const bandValue = useStyleValue<unknown>("render.band");
   const bandsValue = useStyleValue<unknown>("render.bands");
   const [custom, setCustom] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const type = (typeof typeValue === "string" ? typeValue : "image") as RasterRenderType;
   const info = raster?.info;
-  const band = typeof bandValue === "number" ? bandValue : 1;
   const options = drawAsOptions(info);
   if (!options.includes(type)) options.push(type);
 
-  /** A range from the band's values, unless the user wrote one meanwhile. */
-  const seedFromData = async (forBand: number, kind: RasterRenderType) => {
-    const found = await sample(forBand);
-    if (!found || !info) return;
-    const now = store.get("render");
-    if (!isObject(now) || now.type !== kind) return;
-    if (kind === "categorical" && !Array.isArray(now.classes)) {
-      store.set("render.classes", defaultRender("categorical", { info, sample: found }).classes);
-    }
-    if (kind === "continuous" || kind === "hillshade") {
-      const domain = seedDomain(found, info);
-      if (!domain) return;
-      store.update((doc) => {
-        let next = setIn(doc, "render.domain", domain);
-        const classify = store.get("render.classify");
-        if (isObject(classify) && Array.isArray(classify.classes))
-          next = setIn(next, "render.classify.classes", equalClasses(domain, classify.classes.length));
-        return next;
-      });
-    }
-  };
-
   const drawAs = async (next: RasterRenderType) => {
+    // The layer and its place as the choice is made: the values of a color range may take a request.
+    const onTop = mapState?.position === "top";
+    const key = mapState ? placementKey(mapState, store) : undefined;
+    // Categories start with the band's codes, in the file's colors where it has a table.
     let start = defaultRender(next, { info });
     if (next === "continuous" && !start.domain) {
       // A color range starts from the band's values: without any, the drawing stays as it is.
@@ -85,37 +76,50 @@ export function RasterGeneralSection() {
       if (next !== "image") for (const key of ADJUSTMENTS) out = setIn(out, key, undefined);
       return out;
     }, "render.type");
-    if (next === "categorical" && !info?.colorTable) void seedFromData(1, next);
+    if (key === undefined) return;
+    // Colors of its own in place of an image, on top of the basemap: they hide its place names, so the Position row
+    // offers the move below them (spec 10). The layer stays where it is.
+    if (type === "image" && next !== "image" && onTop) offerMove(key, store);
+    else if (next === "image") dropOffer(key);
   };
 
   const label = t("style_editor.draw_as");
-  const bandCount = info?.bands ?? 1;
-  const bands = Array.isArray(bandsValue) ? bandsValue : TRUE_COLOR;
+  const failure: StyleIssue | null = raster?.error
+    ? {
+        level: raster.error === "refused" ? "error" : "warning",
+        code: `raster_${raster.error}`,
+        path: "render",
+        message: t(
+          raster.error === "refused" ? "style_editor.raster_refused" : "style_editor.raster_unavailable"
+        ),
+      }
+    : null;
+  // The bands of values: an alpha band (an orthophoto's transparency) is none, though the file counts it.
+  const ownBands = info ? valueBands(info) : [1];
+  const bandCount = ownBands.length;
+  // True color: the bands an image draws without chosen ones (`imageBands`), those its file marks red, green and blue,
+  // else its first three.
+  const drawn = imageBands(undefined, drawingFacts(info));
+  const trueColor = drawn?.length === 3 ? drawn : TRUE_COLOR;
+  const bands = Array.isArray(bandsValue) ? bandsValue : trueColor;
   // Custom stays picked while its bands equal true or false color: the default stays out of the document.
   const combination =
-    custom || !(same(bands, TRUE_COLOR) || same(bands, FALSE_COLOR))
+    custom || !(same(bands, trueColor) || same(bands, FALSE_COLOR))
       ? "custom"
-      : same(bands, TRUE_COLOR)
+      : same(bands, trueColor)
         ? "true"
         : "false";
-  const bandOptions = Array.from({ length: bandCount }, (_, i) => ({
-    value: i + 1,
-    label: t("style_editor.band_n", { n: i + 1 }),
-  }));
+  const bandOptions = ownBands.map((index) => ({ value: index, label: bandLabel(info, index, t) }));
   return (
-    <PanelSection title={t("style_editor.section_general")}>
+    <PanelSection
+      title={t("style_editor.section_general")}
+      scopeNote={failure && <IssueNotice issue={failure} />}>
       <ChoiceRow<RasterRenderType>
         label={label}
         value={type}
-        fixed={options.length === 1}
-        note={
-          note ??
-          (raster?.error === "refused"
-            ? t("style_editor.raster_refused")
-            : raster?.error
-              ? t("style_editor.raster_unavailable")
-              : undefined)
-        }
+        fixed={!waiting && options.length === 1}
+        disabled={waiting}
+        note={note ?? undefined}
         options={options.map((v) => ({
           value: v,
           label: t(`style_editor.raster_type_${v}`),
@@ -124,17 +128,7 @@ export function RasterGeneralSection() {
         }))}
         onChange={(next) => void drawAs(next)}
       />
-      {bandCount > 1 && (type === "continuous" || type === "categorical") && (
-        <ChoiceRow<number>
-          label={t("style_editor.band")}
-          value={band}
-          options={bandOptions}
-          onChange={(next) => {
-            store.set("render.band", next === 1 ? undefined : next);
-            if (type === "continuous") void seedFromData(next, type);
-          }}
-        />
-      )}
+      {type !== "image" && <RasterBandRows type={type} />}
       {type === "image" && bandCount >= 3 && (
         <>
           <ChoiceRow<string>
@@ -172,7 +166,7 @@ export function RasterGeneralSection() {
                 onChange={(next) => {
                   const picked = [...bands] as number[];
                   picked[i] = next;
-                  store.set("render.bands", same(picked, TRUE_COLOR) ? undefined : picked);
+                  store.set("render.bands", same(picked, trueColor) ? undefined : picked);
                 }}
               />
             ))}

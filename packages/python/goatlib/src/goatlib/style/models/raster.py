@@ -18,6 +18,7 @@ from goatlib.style.models.values import (
     ZoomLevel,
     value_type,
 )
+from goatlib.style.version import SpecVersionStr
 
 
 class NoData(StyleModel):
@@ -160,6 +161,8 @@ class RasterLegend(StyleModel):
     unit: str | None = None
     min_label: str | None = None
     max_label: str | None = None
+    #: What the legend shows (spec 7.2): the colors, or the layer's name alone.
+    display: Literal["standard", "name_only"] | None = None
 
 
 LayerOpacityValue = value_type(
@@ -173,7 +176,7 @@ ADJUSTMENTS = ("brightness", "contrast", "saturation", "hue")
 
 
 class RasterStyle(StyleModel):
-    version: Literal[1]
+    version: SpecVersionStr
     kind: Literal["raster"]
     opacity: LayerOpacityValue | None = None
     min_zoom: ZoomLevel | None = None

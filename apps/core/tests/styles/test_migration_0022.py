@@ -7,6 +7,7 @@ world seeded with today's `properties` in every place that holds them.
 
 import copy
 import importlib.util
+import re
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -24,6 +25,7 @@ from core.db.models.template import Template, TemplatePayloadKind
 from core.db.models.workflow import Workflow
 from core.db.session import session_manager
 from core.services.map_document import map_for_project, published_styles_differ
+from sqlalchemy import event as sa_event
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from tests.styles.conftest import StyleWorld
@@ -215,7 +217,7 @@ async def test_every_place_converts(
         "SELECT name, document FROM {S}.layer_style WHERE layer_id = :id",
         id=style_world.layer_id,
     )
-    assert default.name == "Default" and default.document["version"] == 1
+    assert default.name == "Default" and default.document["version"] == "1.0.0"
     assert default.document["classify"][0]["computed"]["data"] == "ducklake:0"
     link = await one(
         db_session,
@@ -252,7 +254,7 @@ async def test_every_place_converts(
     # today's format and is converted when the result is saved (finalize).
     assert workflow.config["nodes"][0]["data"]["outputStyle"] == LINE_V0
     converted = workflow.config["nodes"][1]["data"]["outputStyle"]
-    assert converted["version"] == 1 and "fill" in converted["symbol"]
+    assert converted["version"] == "1.0.0" and "fill" in converted["symbol"]
     layout = await one(
         db_session,
         "SELECT config FROM {S}.report_layout WHERE id = :id",
@@ -261,7 +263,7 @@ async def test_every_place_converts(
     locked = layout.config["elements"][0]["config"]["locked_layer_styles"][
         str(style_world.layer_project_id)
     ]
-    assert locked["version"] == 1 and locked["kind"] == "vector"
+    assert locked["version"] == "1.0.0" and locked["kind"] == "vector"
     template = await one(
         db_session, "SELECT config FROM {S}.template WHERE id = :id", id=ids["template"]
     )
@@ -273,7 +275,7 @@ async def test_every_place_converts(
     )
     assert public.config["map"]["layers"][0]["id"] == style_world.layer_project_id
     [published] = public.config["styles"][str(style_world.layer_project_id)]
-    assert published["document"]["version"] == 1
+    assert published["document"]["version"] == "1.0.0"
 
 
 @pytest.mark.asyncio
@@ -382,6 +384,40 @@ def test_the_revision_follows_0021() -> None:
         "0022_layer_styles_data",
         "0021_layer_styles",
     )
+
+
+@pytest.mark.asyncio
+async def test_upgrade_and_downgrade_leave_the_existing_tables_unaltered(
+    db_session: AsyncSession, style_world: StyleWorld
+) -> None:
+    """0021 makes every change to the existing tables, so this revision only
+    moves rows and takes no table lock that would stop the running release's
+    reads while it converts."""
+    await seed(db_session, style_world)
+    m = load()
+    m.S = S
+    locking: list[str] = []
+
+    def record(conn, cursor, statement, *args) -> None:  # noqa: ANN001
+        if re.match(
+            r"\s*(ALTER|LOCK|CREATE (UNIQUE )?INDEX|DROP INDEX)\b", statement, re.I
+        ):
+            locking.append(statement)
+
+    def step(sync_conn, name: str) -> None:  # noqa: ANN001
+        sa_event.listen(sync_conn, "before_cursor_execute", record)
+        try:
+            with Operations.context(MigrationContext.configure(sync_conn)):
+                getattr(m, name)()
+        finally:
+            sa_event.remove(sync_conn, "before_cursor_execute", record)
+
+    for name in ("upgrade", "downgrade"):
+        async with session_manager.connect() as conn:
+            await conn.run_sync(step, name)
+            await conn.commit()
+    await run("upgrade")
+    assert locking == []
 
 
 @pytest.mark.asyncio

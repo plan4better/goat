@@ -11,8 +11,10 @@ import numpy as np
 import pytest
 
 rasterio = pytest.importorskip("rasterio")
+from rasterio.enums import ColorInterp  # noqa: E402
 from rasterio.shutil import copy as rio_copy  # noqa: E402
 from rasterio.transform import from_bounds  # noqa: E402
+from rasterio.warp import transform_bounds  # noqa: E402
 
 #: A small area near Munich, in degrees.
 BOUNDS = (11.50, 48.10, 11.60, 48.20)
@@ -77,22 +79,32 @@ def _write_cog(
     nodata: float | None = None,
     colormap=None,
     overviews: str = "AUTO",
+    crs: str = "EPSG:4326",
+    alpha: bool = False,
+    colorinterp: list[ColorInterp] | None = None,
 ) -> None:
+    """A COG of `data`; with `alpha`, its last band is the alpha band of an RGB
+    image (an orthophoto's transparency)."""
     tmp = path.with_suffix(".plain.tif")
+    bounds = transform_bounds("EPSG:4326", crs, *BOUNDS)
     profile = {
         "driver": "GTiff",
         "width": data.shape[2],
         "height": data.shape[1],
         "count": data.shape[0],
         "dtype": str(data.dtype),
-        "crs": "EPSG:4326",
-        "transform": from_bounds(*BOUNDS, data.shape[2], data.shape[1]),
+        "crs": crs,
+        "transform": from_bounds(*bounds, data.shape[2], data.shape[1]),
         "nodata": nodata,
     }
+    if alpha:
+        profile.update(photometric="RGB", alpha="YES")
     with rasterio.open(tmp, "w", **profile) as dst:
         dst.write(data)
         if colormap:
             dst.write_colormap(1, colormap)
+        if colorinterp:
+            dst.colorinterp = colorinterp
     rio_copy(
         tmp, path, driver="COG", BLOCKSIZE=256, OVERVIEWS=overviews, COMPRESS="DEFLATE"
     )
@@ -108,6 +120,11 @@ def cog_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _write_cog(root / "elevation.tif", elevation[None], nodata=-9999)
     rgb = np.stack([np.full((SIZE, SIZE), v, "uint8") for v in (200, 100, 50)])
     _write_cog(root / "rgb.tif", rgb)
+    # A photo in the tiles' own CRS, as most aerial images are served.
+    photo = np.random.default_rng(3).integers(0, 256, (3, SIZE, SIZE), dtype="uint8")
+    _write_cog(root / "photo_3857.tif", photo, crs="EPSG:3857")
+    # Heights in metres in UTM, as a terrain model often comes.
+    _write_cog(root / "dem_utm.tif", elevation[None], nodata=-9999, crs="EPSG:32632")
     codes = (1 + (x // (SIZE // 4)) + (y // (SIZE // 2)) * 0).astype("uint8")
     table = {
         1: (255, 0, 0, 255),
@@ -118,6 +135,17 @@ def cog_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _write_cog(root / "landcover.tif", codes[None], nodata=0, colormap=table)
     bands = np.stack([np.full((SIZE, SIZE), v, "uint16") for v in (100, 200, 300, 500)])
     _write_cog(root / "multiband.tif", bands, nodata=0)
+    # An orthophoto with an alpha band: its left quarter transparent.
+    opacity = np.where(x < SIZE // 4, 0, 255)
+    rgba = np.stack([x % 256, y % 256, np.full_like(x, 50), opacity]).astype("uint8")
+    _write_cog(root / "rgba.tif", rgba, alpha=True)
+    # A photo stored blue, green, red, and marked so.
+    bgr = np.stack([np.full((SIZE, SIZE), v, "uint8") for v in (50, 100, 200)])
+    _write_cog(
+        root / "bgr.tif",
+        bgr,
+        colorinterp=[ColorInterp.blue, ColorInterp.green, ColorInterp.red],
+    )
     big = np.full((1, 8192, 8192), 7, "uint8")
     _write_cog(root / "no_overviews.tif", big, overviews="NONE")
     (root / "notatiff.tif").write_text("hello")

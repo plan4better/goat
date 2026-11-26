@@ -20,7 +20,7 @@ const FIELDS = [
 ];
 
 function setup(width: object) {
-  const doc = { version: 1, kind: "vector", symbol: { line: { width } } } as LayerStyle;
+  const doc = { version: "1.0.0", kind: "vector", symbol: { line: { width } } } as LayerStyle;
   const saves: LayerStyle[] = [];
   const resolvers: Array<(r: SaveResult) => void> = [];
   const transport: StyleTransport = {
@@ -79,7 +79,7 @@ describe("attribute editor", () => {
     expect(screen.getByText("style_editor.values_pending")).toBeDefined();
     await act(() =>
       answer({
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { line: { width: { field: "count", range: [1, 8], computed: { domain: [2, 40] } } } },
       } as LayerStyle)
@@ -94,6 +94,8 @@ describe("attribute editor", () => {
     expect(store.get("symbol.line.width.range")).toEqual([5, 8]);
     const from = screen.getByRole("textbox", { name: "style_editor.domain_from" });
     for (const value of ["1", "10", "100"]) fireEvent.change(from, { target: { value } });
+    // The fixed range's boxes take their number when left.
+    fireEvent.blur(from);
     expect(store.get("symbol.line.width.domain")).toEqual([100, 500]);
     act(() => store.undo());
     expect(store.get("symbol.line.width.domain")).toEqual([0, 500]);
@@ -117,9 +119,9 @@ describe("attribute editor", () => {
     const { store } = setup({ field: "traffic", range: [1, 8], computed: { domain: [0, 500] } });
     await userEvent.click(screen.getByRole("checkbox", { name: "style_editor.fixed_range" }));
     expect(store.get("symbol.line.width.domain")).toEqual([0, 500]);
-    fireEvent.change(screen.getByRole("textbox", { name: "style_editor.domain_from" }), {
-      target: { value: "10" },
-    });
+    const from = screen.getByRole("textbox", { name: "style_editor.domain_from" });
+    fireEvent.change(from, { target: { value: "10" } });
+    fireEvent.blur(from);
     expect(store.get("symbol.line.width.domain")).toEqual([10, 500]);
     await userEvent.click(screen.getByRole("checkbox", { name: "style_editor.fixed_range" }));
     expect(store.get("symbol.line.width.domain")).toBeUndefined();
@@ -158,7 +160,7 @@ describe("opening the attribute editor", () => {
       </PopoverProvider>,
       {
         document: {
-          version: 1,
+          version: "1.0.0",
           kind: "vector",
           symbol: { line: { width: { field: "traffic", range: [1, 8] } } },
         } as LayerStyle,
@@ -180,7 +182,7 @@ describe("color by attribute", () => {
       </PopoverProvider>,
       {
         document: {
-          version: 1,
+          version: "1.0.0",
           kind: "vector",
           symbol: { line: { color: { field: "traffic", palette: "goat:green", reverse: true } } },
         } as LayerStyle,
@@ -198,7 +200,7 @@ describe("color by attribute", () => {
       </PopoverProvider>,
       {
         document: {
-          version: 1,
+          version: "1.0.0",
           kind: "vector",
           symbol: { line: { color: { field: "traffic", palette: "goat:green" } } },
         } as LayerStyle,

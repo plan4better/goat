@@ -2,10 +2,14 @@
 
 // A layer's legend (spec 7.2) from its data model (buildLegend): the layer list, the style panel's preview, popups'
 // header icons and print draw it with these components.
-import { Box, Skeleton, type SxProps, type Theme, Typography } from "@mui/material";
-import { Fragment, type ReactNode, useId } from "react";
+import { Box, ButtonBase, Skeleton, type SxProps, type Theme, Typography } from "@mui/material";
+import { Fragment, type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
+
+import { checkered, seeThrough } from "@/lib/style/checker";
+import { isNone, opaque } from "@/lib/style/colors";
 import { DASHES } from "@/lib/style/compile/constants";
 import { defaultResolveIcon } from "@/lib/style/compile/images";
 import { SQUARE_RADIUS } from "@/lib/style/compile/markerImage";
@@ -26,6 +30,8 @@ import {
   valuesText,
 } from "@/lib/style/legend";
 import { MARKER_SHAPES, markerShapeOf } from "@/lib/style/markerShapes";
+
+import { CheckerPattern } from "@/components/map/common/CheckerPattern";
 
 import { rampGradient } from "./rampGradient";
 
@@ -56,7 +62,7 @@ function MarkerIcon({ icon, tint, side }: { icon: string; tint: string; side: nu
         display: "block",
         width: side,
         height: side,
-        backgroundColor: tint,
+        background: checkered(tint),
         maskImage: mask,
         WebkitMaskImage: mask,
         maskSize: "contain",
@@ -138,7 +144,7 @@ function BadgeDot({ badge }: { badge: NonNullable<Swatch["badge"]> }) {
         width: 8,
         height: 8,
         borderRadius: "50%",
-        backgroundColor: badge.color,
+        background: checkered(badge.color),
         border: `1px solid ${badge.ring}`,
       }}
     />
@@ -153,9 +159,16 @@ function MarkerSwatch({ swatch, sized, width, ring, cap, nested }: SwatchProps) 
   const marker = swatch.marker ?? {};
   const icon = typeof marker.icon === "string" ? marker.icon : undefined;
   const hollow = marker.fill === false || ring === true;
+  const checker = useId();
+  // A None fill draws nothing; one that is not opaque lies over the checkerboard.
+  const fillColor = str(marker.color, "#2bb381");
+  const filled = !hollow && !isNone(fillColor);
   // The marker opacity is the fill's: a hollow marker's outline and icon are not faded by it, as on the map.
   const opacity = hollow ? 1 : num(marker.opacity, 1);
   const stroke = swatch.outline && num(swatch.outline.opacity, 1) > 0 ? swatch.outline : undefined;
+  // A None marker with nothing else to draw shows the checkerboard alone, as the panel shows a None color.
+  const alone = !hollow && isNone(fillColor) && !stroke && !icon;
+  const clear = (filled && seeThrough(fillColor)) || alone;
   const strokeWidth = stroke ? (ring ? 2 : Math.min(num(stroke.width, 1), 2)) : 0;
   const shape = markerShapeOf(marker.shape);
   const round = shape === "circle" || shape === "square";
@@ -192,9 +205,15 @@ function MarkerSwatch({ swatch, sized, width, ring, cap, nested }: SwatchProps) 
           height={side}
           viewBox="0 0 24 24"
           style={{ overflow: "visible" }}>
+          {clear && (
+            <defs>
+              <CheckerPattern id={checker} />
+            </defs>
+          )}
+          {clear && <path data-checker-under d={spec.path} fill={`url(#${checker})`} />}
           <path
             d={spec.path}
-            fill={hollow ? "none" : str(marker.color, "#2bb381")}
+            fill={filled ? fillColor : "none"}
             stroke={stroke ? str(stroke.color, "#000000") : undefined}
             strokeWidth={strokeWidth * (24 / side)}
             strokeLinejoin="round"
@@ -223,7 +242,7 @@ function MarkerSwatch({ swatch, sized, width, ring, cap, nested }: SwatchProps) 
           width: side,
           height: side,
           borderRadius: marker.shape === "square" ? side * SQUARE_RADIUS : "50%",
-          backgroundColor: hollow ? "transparent" : str(marker.color, "#2bb381"),
+          background: filled || alone ? checkered(fillColor) : "transparent",
           border: stroke ? `${strokeWidth}px solid ${str(stroke.color, "#000000")}` : undefined,
           display: "flex",
           alignItems: "center",
@@ -253,8 +272,32 @@ function LineSwatch({ swatch, sized, nested }: SwatchProps) {
   // The casing shows on each side of the line, inside the box.
   const around = casing ? Math.min(stroke + 2 * Math.min(num(casing.width, 1), 2), 12) : 0;
   const { width, height } = BOX;
+  const checker = useId();
+  // A color that is not opaque shows the checkerboard where nothing of the layer lies under it; a None line on no casing
+  // shows it alone, as the panel shows a None color.
+  const casingShows = casing !== undefined && !isNone(casing.color);
+  const casingClear = casingShows && seeThrough(casing.color);
+  const lineClear = !casingShows && seeThrough(line.color);
+  const under = (strokeWidth: number) => (
+    <line
+      data-checker-under
+      x1="1"
+      y1={height / 2}
+      x2={width - 1}
+      y2={height / 2}
+      stroke={`url(#${checker})`}
+      strokeWidth={strokeWidth}
+    />
+  );
   return (
     <svg width={width} height={height} aria-hidden={nested ? undefined : "true"} style={{ flex: "none" }}>
+      {(casingClear || lineClear) && (
+        <defs>
+          <CheckerPattern id={checker} />
+        </defs>
+      )}
+      {casingClear && under(around)}
+      {lineClear && under(stroke)}
       {casing && (
         <line
           data-casing
@@ -376,7 +419,16 @@ function AreaSwatch({ swatch, sized, ring, nested }: SwatchProps) {
     typeof fill.pattern === "string" && fill.pattern !== "none" ? (fill.pattern as PatternKind) : null;
   const width = Math.max(0.6, num(fill.pattern_width, 2) / 2);
   const tile = kind ? patternTile(kind, Math.max(3, num(fill.pattern_spacing, 10) / 2), width) : null;
-  const ink = str(fill.pattern_color, str(fill.color, "#2bb381"));
+  // A pattern color that is not set takes the fill's hue, opaque (spec 4.6).
+  const ink = str(fill.pattern_color, opaque(str(fill.color, "#2bb381")));
+  const checker = useId();
+  // A None fill draws nothing (an outline alone); one that is not opaque lies over the checkerboard, and a None fill
+  // with nothing else to draw shows the checkerboard alone, as the panel shows a None color.
+  const fillColor = str(fill.color, "#2bb381");
+  const drawn = swatch.fill !== undefined && !ring && !isNone(fillColor);
+  const outlined = swatch.outline !== undefined && !isNone(swatch.outline.color);
+  const alone = swatch.fill !== undefined && !ring && !drawn && !outlined && !tile;
+  const clear = (drawn && seeThrough(fillColor)) || alone;
   const stroke =
     sized !== undefined
       ? Math.min(Math.max(num(swatch.outline?.width, 1) * sized, 0.5), CAPS.outline)
@@ -391,6 +443,12 @@ function AreaSwatch({ swatch, sized, ring, nested }: SwatchProps) {
       height={BOX.height}
       aria-hidden={nested ? undefined : "true"}
       style={{ flex: "none" }}>
+      {clear && (
+        <defs>
+          <CheckerPattern id={checker} />
+        </defs>
+      )}
+      {clear && <rect data-checker-under {...rect} fill={`url(#${checker})`} />}
       {tile && (
         <defs>
           <pattern id={id} patternUnits="userSpaceOnUse" width={tile.size} height={tile.size}>
@@ -406,7 +464,7 @@ function AreaSwatch({ swatch, sized, ring, nested }: SwatchProps) {
       )}
       <rect
         {...rect}
-        fill={swatch.fill && !ring ? str(fill.color, "#2bb381") : "none"}
+        fill={drawn ? fillColor : "none"}
         fillOpacity={num(fill.opacity, 1)}
         stroke={str(swatch.outline?.color, "none")}
         strokeWidth={edge}
@@ -444,12 +502,32 @@ export function layerSwatchIcon(
   );
 }
 
-/** A popup header's icon: the swatch of the class the clicked feature falls in. */
+/** A raster layer's icon, as the layer list shows it beside its name. */
+export function RasterLayerIcon() {
+  return (
+    <Icon
+      iconName={ICON_NAME.RASTER}
+      fontSize="small"
+      data-testid="raster-layer-icon"
+      sx={{ fontSize: "1rem", color: "action.active" }}
+    />
+  );
+}
+
+/** A popup header's icon: the swatch of the class the clicked feature falls in; a raster layer's, as the layer list
+ * shows it. */
 export function featureSwatchIcon(
-  layer: { style?: { document: unknown } | null; feature_layer_geometry_type?: string | null } | undefined,
+  layer:
+    | {
+        type?: string | null;
+        style?: { document: unknown } | null;
+        feature_layer_geometry_type?: string | null;
+      }
+    | undefined,
   properties: Record<string, unknown> | undefined,
   zoom = 12
 ): ReactNode | undefined {
+  if (layer?.type === "raster") return <RasterLayerIcon />;
   const geometry = layer?.feature_layer_geometry_type?.toLowerCase();
   if (!layer?.style || !geometry || !GEOMETRIES.has(geometry)) return undefined;
   const swatch = classOf(layer.style.document as JsonObject, properties, {
@@ -469,12 +547,19 @@ interface StyleLegendProps {
   hideHeading?: boolean;
   /** The number locale (the map's); the viewer's language without one. */
   locale?: string;
-  /** Typography of the entries and the section headings (print). */
+  /** Typography of the entries, the section headings and the caption (print, the detail maps' legend). */
   itemSx?: SxProps<Theme>;
   headingSx?: SxProps<Theme>;
+  captionSx?: SxProps<Theme>;
   /** Draws an entry's text, keyed `<section>_<entry>` (print's inline edits); a caption by default. */
   renderText?: (key: string, text: string) => ReactNode;
+  /** A block that holds at least `MIN_HIDDEN` entries more than this shows that many and "Show N more" (the layer
+   * list, the layer widget); print lists every entry. */
+  collapseAfter?: number;
 }
+
+/** The fewest entries "Show N more" hides: the link takes a row itself, so one or two more entries show as they are. */
+const MIN_HIDDEN = 3;
 
 export function StyleLegend({
   legend,
@@ -484,9 +569,13 @@ export function StyleLegend({
   locale,
   itemSx,
   headingSx,
+  captionSx,
   renderText,
+  collapseAfter,
 }: StyleLegendProps) {
   const { t, i18n } = useTranslation("common");
+  // The blocks whose every entry shows, by id.
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const words = {
     under: t("style_editor.range_under"),
     to: t("style_editor.range_to"),
@@ -591,14 +680,23 @@ export function StyleLegend({
           ? { mx: 2, my: 2, p: 3, borderRadius: 2, border: 1, borderColor: "divider" }
           : { py: 0.5 }
       }>
+      {/* One line, cut, the full name on hover, as the entries. Print, which passes `renderText`, keeps it wrapping:
+          paper has no hover. */}
       {title && (
-        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+        <Typography
+          variant="body2"
+          noWrap={!renderText}
+          title={renderText ? undefined : title}
+          sx={{ fontWeight: 600 }}>
           {title}
         </Typography>
       )}
       {/* The caption under the layer's name, where the layer list and print place it too. */}
       {legend.caption && (
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+        <Typography
+          variant="caption"
+          color="text.secondary"
+          sx={[{ display: "block" }, ...(Array.isArray(captionSx) ? captionSx : [captionSx])]}>
           {legend.caption}
         </Typography>
       )}
@@ -621,6 +719,14 @@ export function StyleLegend({
               : properties?.length && field
                 ? `${properties.map((key) => t(key)).join(", ")} · ${field}`
                 : field));
+        // How many entries a long list shows, with "Show N more", until it is opened; undefined where it shows all.
+        const limit =
+          section.kind === "entries" &&
+          collapseAfter !== undefined &&
+          !expanded.has(section.id) &&
+          section.entries.length >= collapseAfter + MIN_HIDDEN
+            ? collapseAfter
+            : undefined;
         return (
           <Box key={section.id} sx={{ pt: 0.5 }}>
             {heading && (
@@ -629,7 +735,7 @@ export function StyleLegend({
               </Typography>
             )}
             {section.kind === "entries" &&
-              section.entries.map((entry) => (
+              (limit !== undefined ? section.entries.slice(0, limit) : section.entries).map((entry) => (
                 <Box key={entry.id} sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                   {section.bars && entry.height !== undefined ? (
                     <HeightBar
@@ -648,6 +754,15 @@ export function StyleLegend({
                   {text(`${section.id}_${entry.id}`, entryText(section, entry), true)}
                 </Box>
               ))}
+            {section.kind === "entries" && limit !== undefined && (
+              <ButtonBase
+                onClick={() => setExpanded((now) => new Set(now).add(section.id))}
+                sx={{ borderRadius: 0.5, "&:hover": { textDecoration: "underline" } }}>
+                <Typography variant="caption" color="primary" sx={itemSx}>
+                  {t("show_more_count", { count: section.entries.length - limit })}
+                </Typography>
+              </ButtonBase>
+            )}
             {section.kind === "entries" && !!section.pending && (
               // Its classes are still being counted: placeholder rows, so the legend never lists every class first.
               <Box data-legend-pending aria-busy="true">
@@ -667,11 +782,14 @@ export function StyleLegend({
                   sx={{
                     height: 10,
                     borderRadius: 0.5,
-                    background: rampGradient(section),
+                    background: checkered(rampGradient(section)),
                     opacity: section.opacity ?? 1,
                   }}
                 />
-                <Box sx={{ display: "flex", justifyContent: "space-between" }}>
+                {/* A gap, so the end labels never run together ("0255") however narrow the box. */}
+                <Box
+                  data-legend-ramp-labels
+                  sx={{ display: "flex", justifyContent: "space-between", gap: 1 }}>
                   {[0, 1].map((end) => (
                     <Fragment key={end}>
                       {end === 1 && section.middle !== undefined && (

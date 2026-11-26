@@ -132,7 +132,7 @@
          "$ref": "#/$defs/ByAttributeColor"
         },
         {
-         "$ref": "#/$defs/RawField"
+         "$ref": "#/$defs/RawColorField"
         }
        ]
       },
@@ -640,17 +640,17 @@
       {
        "oneOf": [
         {
-         "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+         "pattern": "^(#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|auto)$",
          "type": "string"
         },
         {
-         "$ref": "#/$defs/ZoomColor"
+         "$ref": "#/$defs/ZoomCasingColor"
         },
         {
          "$ref": "#/$defs/ByAttributeColor"
         },
         {
-         "$ref": "#/$defs/RawField"
+         "$ref": "#/$defs/RawColorField"
         }
        ]
       },
@@ -1184,6 +1184,7 @@
       "natural_breaks",
       "std_dev",
       "heads_and_tails",
+      "geometric_interval",
       "manual"
      ],
      "title": "Method",
@@ -1192,7 +1193,7 @@
     "count": {
      "anyOf": [
       {
-       "maximum": 100,
+       "maximum": 256,
        "minimum": 1,
        "type": "integer"
       },
@@ -1773,6 +1774,7 @@
       "natural_breaks",
       "std_dev",
       "heads_and_tails",
+      "geometric_interval",
       "manual"
      ],
      "title": "Method",
@@ -1781,7 +1783,7 @@
     "count": {
      "anyOf": [
       {
-       "maximum": 100,
+       "maximum": 256,
        "minimum": 1,
        "type": "integer"
       },
@@ -2481,7 +2483,7 @@
          "$ref": "#/$defs/ByAttributeColor"
         },
         {
-         "$ref": "#/$defs/RawField"
+         "$ref": "#/$defs/RawColorField"
         }
        ]
       },
@@ -2563,7 +2565,7 @@
          "$ref": "#/$defs/ByAttributeColor"
         },
         {
-         "$ref": "#/$defs/RawField"
+         "$ref": "#/$defs/RawColorField"
         }
        ]
       },
@@ -2852,11 +2854,12 @@
   },
   "H3Outline": {
    "additionalProperties": false,
+   "description": "The cell borders of flat hexagons, drawn while this is present (also\nempty: white, 1 px); absent, no borders are drawn.",
    "properties": {
     "color": {
      "anyOf": [
       {
-       "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+       "pattern": "^(#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|auto)$",
        "type": "string"
       },
       {
@@ -3059,17 +3062,17 @@
       {
        "oneOf": [
         {
-         "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+         "pattern": "^(#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|auto)$",
          "type": "string"
         },
         {
-         "$ref": "#/$defs/ZoomColor"
+         "$ref": "#/$defs/ZoomAutoColor"
         },
         {
          "$ref": "#/$defs/ByAttributeColor"
         },
         {
-         "$ref": "#/$defs/RawField"
+         "$ref": "#/$defs/RawColorField"
         }
        ]
       },
@@ -3855,17 +3858,17 @@
       {
        "oneOf": [
         {
-         "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+         "pattern": "^(#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|auto)$",
          "type": "string"
         },
         {
-         "$ref": "#/$defs/ZoomColor"
+         "$ref": "#/$defs/ZoomAutoColor"
         },
         {
          "$ref": "#/$defs/ByAttributeColor"
         },
         {
-         "$ref": "#/$defs/RawField"
+         "$ref": "#/$defs/RawColorField"
         }
        ]
       },
@@ -4264,6 +4267,22 @@
      ],
      "default": null,
      "title": "Classes"
+    },
+    "display": {
+     "anyOf": [
+      {
+       "enum": [
+        "standard",
+        "name_only"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Display"
     }
    },
    "title": "Legend",
@@ -4345,7 +4364,7 @@
          "$ref": "#/$defs/ByAttributeColor"
         },
         {
-         "$ref": "#/$defs/RawField"
+         "$ref": "#/$defs/RawColorField"
         }
        ]
       },
@@ -4587,9 +4606,9 @@
    "additionalProperties": false,
    "properties": {
     "version": {
-     "const": 1,
+     "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
      "title": "Version",
-     "type": "integer"
+     "type": "string"
     },
     "basemap": {
      "anyOf": [
@@ -4913,7 +4932,7 @@
          "$ref": "#/$defs/ByAttributeColor"
         },
         {
-         "$ref": "#/$defs/RawField"
+         "$ref": "#/$defs/RawColorField"
         }
        ]
       },
@@ -5014,17 +5033,17 @@
       {
        "oneOf": [
         {
-         "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+         "pattern": "^(#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|auto)$",
          "type": "string"
         },
         {
-         "$ref": "#/$defs/ZoomColor"
+         "$ref": "#/$defs/ZoomAutoColor"
         },
         {
          "$ref": "#/$defs/ByAttributeColor"
         },
         {
-         "$ref": "#/$defs/RawField"
+         "$ref": "#/$defs/RawColorField"
         }
        ]
       },
@@ -5227,6 +5246,11 @@
      "title": "Always Show Sign",
      "type": "boolean"
     },
+    "percent": {
+     "default": false,
+     "title": "Percent",
+     "type": "boolean"
+    },
     "prefix": {
      "anyOf": [
       {
@@ -5330,7 +5354,7 @@
       {
        "oneOf": [
         {
-         "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|^fill$",
+         "pattern": "^(#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|fill|auto)$",
          "type": "string"
         },
         {
@@ -5340,7 +5364,7 @@
          "$ref": "#/$defs/ByAttributeColor"
         },
         {
-         "$ref": "#/$defs/RawField"
+         "$ref": "#/$defs/RawColorField"
         }
        ]
       },
@@ -5762,6 +5786,22 @@
      ],
      "default": null,
      "title": "Max Label"
+    },
+    "display": {
+     "anyOf": [
+      {
+       "enum": [
+        "standard",
+        "name_only"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Display"
     }
    },
    "title": "RasterLegend",
@@ -5769,7 +5809,7 @@
   },
   "RasterPopup": {
    "additionalProperties": false,
-   "description": "A raster's popup: the cell values from the raster service, or a map service's feature info.",
+   "description": "A raster's popup (the specification's section 9.7): a vector popup over the\ncell's fields `value`, `class` and `band_<n>`, or a map service's feature info.\nIt has no feature to highlight.",
    "properties": {
     "enabled": {
      "anyOf": [
@@ -5788,7 +5828,8 @@
       {
        "enum": [
         "click",
-        "hover"
+        "hover",
+        "click_and_hover"
        ],
        "type": "string"
       },
@@ -5798,6 +5839,150 @@
      ],
      "default": null,
      "title": "Trigger"
+    },
+    "mode": {
+     "anyOf": [
+      {
+       "enum": [
+        "simple",
+        "html"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Mode"
+    },
+    "blocks": {
+     "anyOf": [
+      {
+       "items": {
+        "oneOf": [
+         {
+          "$ref": "#/$defs/FieldListBlock"
+         },
+         {
+          "$ref": "#/$defs/TextBlock"
+         },
+         {
+          "$ref": "#/$defs/ImageBlock"
+         },
+         {
+          "$ref": "#/$defs/ButtonBlock"
+         },
+         {
+          "$ref": "#/$defs/BadgeBlock"
+         },
+         {
+          "$ref": "#/$defs/DividerBlock"
+         }
+        ]
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Blocks"
+    },
+    "html": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Html"
+    },
+    "layout": {
+     "anyOf": [
+      {
+       "enum": [
+        "popup",
+        "pinned",
+        "modal",
+        "left_sidebar",
+        "right_sidebar"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Layout"
+    },
+    "anchor": {
+     "anyOf": [
+      {
+       "enum": [
+        "top_left",
+        "top_right",
+        "bottom_left",
+        "bottom_right"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Anchor"
+    },
+    "width": {
+     "anyOf": [
+      {
+       "maximum": 4000,
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Width"
+    },
+    "max_height": {
+     "anyOf": [
+      {
+       "maximum": 4000,
+       "minimum": 1,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Max Height"
+    },
+    "header": {
+     "anyOf": [
+      {
+       "enum": [
+        "standard",
+        "compact",
+        "none"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Header"
     },
     "bands": {
      "anyOf": [
@@ -5823,9 +6008,9 @@
    "additionalProperties": false,
    "properties": {
     "version": {
-     "const": 1,
+     "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
      "title": "Version",
-     "type": "integer"
+     "type": "string"
     },
     "kind": {
      "const": "raster",
@@ -6027,6 +6212,26 @@
     "kind"
    ],
    "title": "RasterStyle",
+   "type": "object"
+  },
+  "RawColorField": {
+   "additionalProperties": false,
+   "description": "Hex colors read from a text field as they are. `no_data` is not drawn; it takes\nany value but the derived words `\"auto\"` and `\"fill\"`.",
+   "properties": {
+    "field": {
+     "minLength": 1,
+     "title": "Field",
+     "type": "string"
+    },
+    "no_data": {
+     "default": null,
+     "title": "No Data"
+    }
+   },
+   "required": [
+    "field"
+   ],
+   "title": "RawColorField",
    "type": "object"
   },
   "RawField": {
@@ -6988,9 +7193,9 @@
    "additionalProperties": false,
    "properties": {
     "version": {
-     "const": 1,
+     "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
      "title": "Version",
-     "type": "integer"
+     "type": "string"
     },
     "kind": {
      "const": "vector",
@@ -7343,6 +7548,118 @@
    "title": "View",
    "type": "object"
   },
+  "ZoomAutoColor": {
+   "additionalProperties": false,
+   "properties": {
+    "zoom": {
+     "items": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "maximum": 24,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "oneOf": [
+         {
+          "pattern": "^(#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|auto)$",
+          "type": "string"
+         },
+         {
+          "$ref": "#/$defs/ByAttributeColor"
+         },
+         {
+          "$ref": "#/$defs/RawColorField"
+         }
+        ]
+       }
+      ],
+      "type": "array"
+     },
+     "title": "Zoom",
+     "type": "array"
+    },
+    "interpolate": {
+     "default": "linear",
+     "enum": [
+      "linear",
+      "exponential",
+      "step"
+     ],
+     "title": "Interpolate",
+     "type": "string"
+    },
+    "base": {
+     "default": 1.6,
+     "exclusiveMinimum": 0,
+     "title": "Base",
+     "type": "number"
+    }
+   },
+   "required": [
+    "zoom"
+   ],
+   "title": "ZoomAutoColor",
+   "type": "object"
+  },
+  "ZoomCasingColor": {
+   "additionalProperties": false,
+   "properties": {
+    "zoom": {
+     "items": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "maximum": 24,
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "oneOf": [
+         {
+          "pattern": "^(#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|auto)$",
+          "type": "string"
+         },
+         {
+          "$ref": "#/$defs/ByAttributeColor"
+         },
+         {
+          "$ref": "#/$defs/RawColorField"
+         }
+        ]
+       }
+      ],
+      "type": "array"
+     },
+     "title": "Zoom",
+     "type": "array"
+    },
+    "interpolate": {
+     "default": "linear",
+     "enum": [
+      "linear",
+      "exponential",
+      "step"
+     ],
+     "title": "Interpolate",
+     "type": "string"
+    },
+    "base": {
+     "default": 1.6,
+     "exclusiveMinimum": 0,
+     "title": "Base",
+     "type": "number"
+    }
+   },
+   "required": [
+    "zoom"
+   ],
+   "title": "ZoomCasingColor",
+   "type": "object"
+  },
   "ZoomColor": {
    "additionalProperties": false,
    "properties": {
@@ -7366,7 +7683,7 @@
           "$ref": "#/$defs/ByAttributeColor"
          },
          {
-          "$ref": "#/$defs/RawField"
+          "$ref": "#/$defs/RawColorField"
          }
         ]
        }
@@ -8054,14 +8371,14 @@
        {
         "oneOf": [
          {
-          "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|^fill$",
+          "pattern": "^(#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})|fill|auto)$",
           "type": "string"
          },
          {
           "$ref": "#/$defs/ByAttributeColor"
          },
          {
-          "$ref": "#/$defs/RawField"
+          "$ref": "#/$defs/RawColorField"
          }
         ]
        }
@@ -8942,10 +9259,16 @@
       "colorbrewer:YlGnBu",
       "colorbrewer:YlOrBr",
       "colorbrewer:YlOrRd",
+      "d3:cividis",
+      "d3:inferno",
       "d3:magma",
+      "d3:plasma",
       "d3:viridis",
       "goat:elevation",
       "goat:green",
+      "goat:hypsometric",
+      "goat:ndvi",
+      "goat:terrain",
       "uber:global_warming",
       "uber:global_warming_3",
       "uber:global_warming_4",
@@ -12814,6 +13137,7 @@
   "format.thousands_separator": true,
   "format.abbreviate": false,
   "format.always_show_sign": false,
+  "format.percent": false,
   "zoom.interpolate": "linear",
   "zoom.base": 1.6,
   "heatmap.radius": 26,
@@ -12863,7 +13187,8 @@
   "popup.anchor": "top_right",
   "popup.header": "standard",
   "popup.highlight_active_feature": true,
-  "legend.classes": "filter"
+  "legend.classes": "filter",
+  "legend.display": "standard"
  },
  "x-per-layer": [
   "arrows.direction",
@@ -13254,5 +13579,10 @@
   "terrain.exaggeration": 1,
   "buildings.opacity": 0.6,
   "storey_height": 3
- }
+ },
+ "x-raster-popup-on": [
+  "continuous",
+  "categorical",
+  "hillshade"
+ ]
 }

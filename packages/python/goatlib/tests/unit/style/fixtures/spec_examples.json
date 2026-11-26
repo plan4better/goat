@@ -4,7 +4,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -23,7 +23,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -43,7 +43,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -64,7 +64,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": false,
@@ -105,11 +105,37 @@
   }
  },
  {
+  "line": 232,
+  "target": "districts",
+  "expect": [],
+  "doc": {
+   "version": "1.0.0",
+   "kind": "vector",
+   "symbol": {
+    "fill": {
+     "color": "#cccccc",
+     "opacity": 0.8
+    },
+    "outline": {
+     "color": "auto",
+     "width": 1
+    }
+   },
+   "classify": [
+    {
+     "field": "land_use",
+     "method": "categories",
+     "palette": "carto:Bold"
+    }
+   ]
+  }
+ },
+ {
   "line": 246,
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -163,7 +189,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -192,7 +218,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -213,7 +239,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -237,7 +263,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -259,7 +285,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -279,7 +305,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -298,7 +324,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -319,7 +345,7 @@
   "target": "facilities",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -341,7 +367,7 @@
   "target": "counters",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -363,7 +389,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -384,7 +410,7 @@
   "target": "facilities",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -407,7 +433,7 @@
    "dash_on_point_outline"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -428,7 +454,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -460,7 +486,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -503,7 +529,7 @@
   "target": "counters",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -537,7 +563,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -560,7 +586,7 @@
    "template_syntax"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -577,7 +603,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "geometry": "point",
    "symbol": {
@@ -606,7 +632,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -627,7 +653,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -651,7 +677,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -684,7 +710,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "min_zoom": 8,
    "symbol": {
@@ -711,7 +737,7 @@
    "zoom_not_whole"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -740,7 +766,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -791,7 +817,7 @@
    "extrude_drops_pattern"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -810,7 +836,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -858,7 +884,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -892,7 +918,7 @@
   "target": "facilities",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -935,7 +961,7 @@
    "zoom_needs_step"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -962,7 +988,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -991,7 +1017,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -1024,7 +1050,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -1046,7 +1072,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -1088,7 +1114,7 @@
   "target": "facilities",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -1175,7 +1201,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -1209,7 +1235,7 @@
    "category_duplicate"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -1250,7 +1276,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -1278,7 +1304,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -1362,7 +1388,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -1401,7 +1427,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -1428,7 +1454,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -1493,7 +1519,7 @@
    "classes_invalid"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -1534,7 +1560,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -1639,7 +1665,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -1685,7 +1711,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -1769,7 +1795,7 @@
    "classify_target_conflict"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -1832,7 +1858,7 @@
    "classify_partial_overlap"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -1881,7 +1907,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -1946,7 +1972,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -2008,7 +2034,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -2044,7 +2070,7 @@
    "like_pattern_unsupported"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -2076,7 +2102,7 @@
    "operator_type_mismatch"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -2108,7 +2134,7 @@
    "override_not_per_feature"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -2144,7 +2170,7 @@
   "target": "counters",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "opacity": 0.9,
    "symbol": {
@@ -2211,7 +2237,7 @@
   "target": "facilities",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -2229,7 +2255,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -2281,7 +2307,7 @@
   "target": "facilities",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -2367,7 +2393,7 @@
   "target": "facilities",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -2389,7 +2415,7 @@
   "target": "facilities",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -2419,7 +2445,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -2458,7 +2484,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -2515,7 +2541,7 @@
    "unknown_field"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -2541,7 +2567,7 @@
   "target": "facilities",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "render": {
     "type": "heatmap",
@@ -2583,7 +2609,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "render": {
     "type": "cluster",
@@ -2628,7 +2654,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "render": {
     "type": "h3",
@@ -2663,7 +2689,7 @@
   "target": "facilities",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "render": {
     "type": "h3",
@@ -2688,7 +2714,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "render": {
     "type": "h3",
@@ -2717,7 +2743,7 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "opacity": 0.8,
    "resampling": "linear",
@@ -2740,7 +2766,7 @@
   "target": "satellite",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "image",
@@ -2761,7 +2787,7 @@
   "target": "satellite",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "image",
@@ -2778,7 +2804,7 @@
   "target": "landcover",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "resampling": "nearest",
    "render": {
@@ -2791,7 +2817,7 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "opacity": 0.7,
    "render": {
@@ -2814,7 +2840,7 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "continuous",
@@ -2846,7 +2872,7 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "continuous",
@@ -2865,7 +2891,7 @@
   "target": "satellite",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "continuous",
@@ -2883,7 +2909,7 @@
   "target": "satellite",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "continuous",
@@ -2911,15 +2937,11 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "continuous",
     "palette": "goat:elevation",
-    "domain": [
-     181,
-     440
-    ],
     "classify": {
      "method": "quantile",
      "count": 5,
@@ -2941,11 +2963,46 @@
   }
  },
  {
+  "line": 2403,
+  "target": "elevation",
+  "expect": [],
+  "doc": {
+   "version": "1.0.0",
+   "kind": "raster",
+   "render": {
+    "type": "continuous",
+    "palette": "goat:elevation",
+    "outside": "hide",
+    "classify": {
+     "method": "manual",
+     "classes": [
+      {
+       "from": 250,
+       "to": 275
+      },
+      {
+       "from": 275,
+       "to": 300
+      },
+      {
+       "from": 300,
+       "to": 340
+      },
+      {
+       "from": 340,
+       "to": 400
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
   "line": 1961,
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "continuous",
@@ -2985,7 +3042,7 @@
   "target": "landcover",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "opacity": 0.75,
    "resampling": "nearest",
@@ -3037,7 +3094,7 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "opacity": 0.6,
    "render": {
@@ -3056,7 +3113,7 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "hillshade",
@@ -3082,7 +3139,7 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "hillshade",
@@ -3096,7 +3153,7 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "hillshade",
@@ -3110,7 +3167,7 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "hillshade",
@@ -3124,7 +3181,7 @@
   "target": "satellite",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "min_zoom": 10,
    "render": {
@@ -3146,7 +3203,7 @@
   "target": "elevation",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "continuous",
@@ -3166,11 +3223,47 @@
   }
  },
  {
+  "line": 2520,
+  "target": "elevation",
+  "expect": [],
+  "doc": {
+   "version": "1.0.0",
+   "kind": "raster",
+   "render": {
+    "type": "continuous",
+    "palette": "goat:elevation",
+    "domain": [
+     181,
+     440
+    ]
+   },
+   "popup": {
+    "trigger": "click_and_hover",
+    "header": "compact",
+    "blocks": [
+     {
+      "type": "field_list",
+      "attributes": [
+       {
+        "field": "value",
+        "label": "Elevation",
+        "format": {
+         "decimals": 1,
+         "suffix": " m"
+        }
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ {
   "line": 2102,
   "target": "wms",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "opacity": 0.9,
    "min_zoom": 12,
@@ -3190,7 +3283,7 @@
   "target": "tiles",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "opacity": 0.5,
    "saturation": -0.6,
@@ -3207,7 +3300,7 @@
    "render_not_for_source"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "continuous",
@@ -3220,7 +3313,7 @@
   "target": "map",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "basemap": {
     "id": "light"
    },
@@ -3285,7 +3378,7 @@
   "target": "map",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "basemap": {
     "id": "light"
    },
@@ -3336,7 +3429,7 @@
    "fog_without_terrain"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "basemap": {
     "id": "light"
    },
@@ -3358,7 +3451,7 @@
    "zoom_stops"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -3395,7 +3488,7 @@
    "operator_type_mismatch"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -3430,11 +3523,10 @@
   "line": 2310,
   "target": "satellite",
   "expect": [
-   "unknown_band",
-   "render_type_mismatch"
+   "unknown_band"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "raster",
    "render": {
     "type": "hillshade",
@@ -3449,7 +3541,7 @@
    "dash_on_point_outline"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -3472,7 +3564,7 @@
    "template_syntax"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -3489,7 +3581,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -3728,7 +3820,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -3820,8 +3912,12 @@
      "fill-color": [
       "case",
       [
-       "has",
-       "density"
+       "!=",
+       [
+        "get",
+        "density"
+       ],
+       null
       ],
       [
        "step",
@@ -3878,8 +3974,12 @@
       [
        "case",
        [
-        "has",
-        "area_km2"
+        "!=",
+        [
+         "get",
+         "area_km2"
+        ],
+        null
        ],
        [
         "number-format",
@@ -3922,7 +4022,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "render": {
     "type": "cluster",
@@ -3980,7 +4080,7 @@
   "target": "schools",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "render": {
     "type": "cluster",
@@ -4027,7 +4127,7 @@
    "position_on_point_outline"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "marker": {
@@ -4050,7 +4150,7 @@
    "placement_not_for_geometry"
   ],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {
@@ -4068,7 +4168,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -4110,7 +4210,7 @@
   "target": "districts",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "fill": {
@@ -4149,7 +4249,7 @@
   "target": "routes",
   "expect": [],
   "doc": {
-   "version": 1,
+   "version": "1.0.0",
    "kind": "vector",
    "symbol": {
     "line": {

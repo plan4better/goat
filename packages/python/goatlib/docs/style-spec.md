@@ -31,7 +31,7 @@ The sample datasets:
 
 - **Two documents**: the **layer style** (how one layer looks; stored as the dataset's default and per project layer,
   as named styles) and the **map document** (basemap, view, the layer tree, per-layer map state).
-- **JSON** with `snake_case` keys and `"version": 1`. Unknown keys are an error on write and ignored on read
+- **JSON** with `snake_case` keys and `"version": "1.0.0"`. Unknown keys are an error on write and ignored on read
   (section 14).
 - **Colors** are hex: `#rrggbb` or `#rrggbbaa`. **Sizes, widths and offsets** are screen pixels. **Opacity** is 0 to 1.
 - **Zoom** levels are 0 to 24. `min_zoom` is inclusive, `max_zoom` exclusive. Zooms on classes and rules are whole
@@ -67,9 +67,12 @@ The sample datasets:
 - **Palettes** are a catalogue id or an inline list of 2 to 12 colors:
   - catalogue ids are always namespaced: `d3:viridis`, `d3:magma`, `colorbrewer:OrRd`, `colorbrewer:YlGnBu`,
     `colorbrewer:Purples`, `colorbrewer:RdBu`, `colorbrewer:Set2`, `carto:Bold`, `goat:green`, `goat:elevation`,
-    and `uber:<name>` for the palettes GOAT offers today;
-  - the catalogue (id, name, kind, number of steps, color-blind safe) is published as data;
-  - an inline list looks like `["#fef0d9", "#fc8d59", "#b30000"]`.
+    `d3:cividis`, `d3:inferno`, `d3:plasma`, `goat:terrain`, `goat:hypsometric`, `goat:ndvi` and `uber:<name>`, as
+    examples of the palettes GOAT offers today;
+  - the catalogue (id, name, kind, number of steps, color-blind safe, and the `group` the palette picker shows it in:
+    `science` for the perceptual, elevation and vegetation ramps) is published as data;
+  - an inline list looks like `["#fef0d9", "#fc8d59", "#b30000"]`; the panel's list of a continuous palette's colors writes one
+    on its first edit, in the order the colors draw (`reverse` folded in).
 - **Numbers** in labels, legends and popups use one `format` object (section 18) and the viewer's locale. A map
   document may fix the locale for public maps and print.
 - **Conditions** are CQL2-JSON. Rules compile to MapLibre and accept a subset (section 6); the map document's
@@ -82,7 +85,7 @@ The sample datasets:
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#c7e9b4", "opacity": 0.72 },
@@ -93,7 +96,7 @@ The sample datasets:
 
 | Key | What it holds |
 |---|---|
-| `version` | always 1 |
+| `version` | the version of this specification the document needs, `"1.0.0"` (section 14) |
 | `kind` | `vector` or `raster` |
 | `geometry` | optional: `point`, `line` or `polygon`, checked against the dataset (`geometry_mismatch`) |
 | `opacity` | opacity of the whole layer |
@@ -115,9 +118,9 @@ A geometry has a fixed set of parts. Each part has its own keys.
 | Part | Geometry | Keys |
 |---|---|---|
 | `fill` | polygon | `color`, `opacity`, `pattern`, `pattern_color`, `pattern_spacing`, `pattern_width` |
-| `outline` | polygon, point | `color` (or `"fill"`: the fill color on polygons, the marker color on points), `width`, `opacity`; `dash` and `position` on polygons only |
+| `outline` | polygon, point | `color` (or `"fill"`: the fill color on polygons, the marker color on points; or `"auto"`: a darker shade of it), `width`, `opacity`; `dash` and `position` on polygons only |
 | `line` | line | `color`, `width`, `opacity`, `dash`, `cap`, `join`, `offset`, `blur` |
-| `casing` | line | `color`, `width` (extra on each side), `opacity` |
+| `casing` | line | `color` (or `"auto"`: a darker shade of the line color), `width` (extra on each side), `opacity` |
 | `arrows` | line | `placement`, `direction`, `spacing`, `size`, `color`, `icon`, `turn_with_line` |
 | `marker` | point; polygon and line, off by default (3.3) | `shape`, `color`, `fill`, `size`, `opacity`, `icon`, `icon_color`, `rotation`, `anchor`, `offset`, `allow_overlap` |
 | `label` | all | `text`, `format`, `formats`, `size`, `color`, `halo`, `font`, `transform`, `letter_spacing`, `line_height`, `placement`, `offset`, `max_width`, `spacing`, `padding`, `lines`, `priority`, `allow_overlap` |
@@ -147,7 +150,7 @@ Every part also takes `min_zoom` and `max_zoom`.
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#a1d99b", "opacity": 0.7 },
@@ -164,7 +167,7 @@ line has longer dashes than a dashed 1 px line.
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#deebf7", "opacity": 0.6 },
@@ -183,7 +186,7 @@ them. Polygons only: a point outline with a `position` is `position_on_point_out
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": false,
@@ -206,12 +209,38 @@ them. Polygons only: a point outline with a `position` is `position_on_point_out
 `outline.color: "fill"` takes the fill color each feature would have (from the base, its class and the rules), even
 when the fill itself is switched off.
 
+> "Each district with a thin border in a darker shade of its own color."
+
+<!-- check: districts -->
+```json
+{
+  "version": "1.0.0",
+  "kind": "vector",
+  "symbol": {
+    "fill": { "color": "#cccccc", "opacity": 0.8 },
+    "outline": { "color": "auto", "width": 1 }
+  },
+  "classify": [
+    { "field": "land_use", "method": "categories", "palette": "carto:Bold" }
+  ]
+}
+```
+
+`outline.color: "auto"` is a darker shade of the color `"fill"` would give, feature by feature: its red, green and blue
+values each times 0.7, rounded to the nearest whole number (halves up), opaque, so it keeps the hue (`#7f3c8d` and
+`#7f3c8dcc` give `#592a63`). goatlib's `shade` (`style/colors.py`) and the web client compute it the same way.
+On points it is a darker shade of the marker color. A fill color by classes, zoom stops or a palette ramp is darkened
+class by class and stop by stop when the style is compiled. A color read from a field as it is (`{ "field": ... }`
+without a palette) cannot be darkened then, so the outline takes the data's color itself; where the data holds no
+valid color, the outline is the shade of the fallback, as for any fixed color. New polygon layers get `"auto"`
+(section 18).
+
 > "Planned areas hatched in red on a light red tint, protected areas cross-hatched in green."
 
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#deebf7", "opacity": 0.6 }, "outline": { "color": "#636363", "width": 1 } },
   "classify": [
@@ -230,7 +259,7 @@ when the fill itself is switched off.
 
 - `pattern`: `none` (no pattern; a class uses it to switch off the base's pattern), `hatch_45` (diagonal lines),
   `hatch_135` (the other diagonal), `vertical`, `horizontal` (lines), `cross` (cross hatch), `grid`, `dots`. The
-  pattern is drawn on top of the fill, in `pattern_color` (default: the fill color), at full opacity. For a hatch
+  pattern is drawn on top of the fill, in `pattern_color` (default: the fill's hue), at full opacity. For a hatch
   without a tint, set the fill `opacity` to 0.
 - `pattern_spacing`: the distance between lines (or dots) in px, default 10; `pattern_width`: a line's width (or a
   dot's diameter) in px, default 2. Each look is an image of its own, so both switch at zoom stops and per class, but
@@ -244,7 +273,7 @@ when the fill itself is switched off.
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#2166ac", "width": 3, "opacity": 1, "cap": "round", "join": "round", "offset": 2 },
@@ -257,12 +286,14 @@ when the fill itself is switched off.
 - `cap`: `butt`, `round`, `square`. `join`: `miter`, `round`, `bevel`. `offset` shifts the line sideways (positive is
   right of the drawing direction, negative left).
 - `casing.width` is the extra width on each side; the casing is drawn under the line and shifted with it.
+- `casing.color: "auto"` is a darker shade of the color each feature's line has (from the base, its class and the
+  rules), worked out as the outline's `"auto"` (3.1).
 - `arrows.placement`:
   - `repeat` places arrows along the line every `spacing` px (at least 1);
   - `center`, `start`, `end` and `both_ends` place one arrow per feature, at points the tile service computes from
     the whole line (section 16), not per tile piece.
 
-  `direction`: `forward`, `backward`, `both`. Without `color` the arrows take the line color.
+  `direction`: `forward`, `backward`, `both`. Without `color` the arrows take the line's hue.
 - `arrows.icon` is the icon drawn as the arrow: GOAT's arrow (`goat:arrow`) by default, or any icon a marker takes
   (a library icon, an emoji or an upload, section 1). It is one icon for the whole layer. Its top points the way the
   arrow points, along the line in its drawing direction (`forward`), against it (`backward`) or both ways, so an icon
@@ -279,7 +310,7 @@ when the fill itself is switched off.
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#4d4d4d", "width": 2 },
@@ -293,7 +324,7 @@ when the fill itself is switched off.
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#2166ac", "width": 4, "cap": "square", "join": "miter", "blur": 1.5 },
@@ -307,7 +338,7 @@ when the fill itself is switched off.
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#2166ac", "width": 4, "cap": "butt", "join": "bevel" },
@@ -321,7 +352,7 @@ when the fill itself is switched off.
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#2166ac", "width": 3 },
@@ -333,7 +364,7 @@ when the fill itself is switched off.
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#2166ac", "width": 3 },
@@ -349,7 +380,7 @@ when the fill itself is switched off.
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "marker": { "shape": "circle", "color": "#1a6b4d", "size": 8, "opacity": 0.9 },
@@ -363,7 +394,7 @@ when the fill itself is switched off.
 <!-- check: facilities -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "marker": { "shape": "circle", "color": "#f28e2b", "size": 18, "icon": "goat:star-solid", "icon_color": "#ffffff" },
@@ -377,7 +408,7 @@ when the fill itself is switched off.
 <!-- check: counters -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "marker": {
@@ -398,7 +429,7 @@ when the fill itself is switched off.
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "marker": { "shape": "circle", "color": "#1a6b4d", "size": 10, "fill": false },
@@ -412,7 +443,7 @@ when the fill itself is switched off.
 <!-- check: facilities -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "icon", "icon": "asset:7f3a91c2", "size": 24, "anchor": "bottom", "offset": [0, -2] } }
 }
@@ -431,7 +462,7 @@ when the fill itself is switched off.
   The outlines live in the web client (`lib/style/markerShapes.ts`), each in a 24 by 24 box the marker's size fills.
 - `fill: false` draws the marker hollow: a circle, shape or pin draws its outline only, and its icon if it has one.
   The outline is what shows, so a hollow marker usually has one, often in the marker color (`"color": "fill"`);
-  without an outline only the icon and the label show. The icon on a hollow marker takes the marker color unless
+  without an outline only the icon and the label show. The icon on a hollow marker takes the marker's hue unless
   `icon_color` is set. `fill` is a switch, not a value by zoom or attribute; classes and rules may set it, and the icon
   alone ignores it. Default `true`.
 - `size` is the circle diameter or the icon height in px.
@@ -448,7 +479,7 @@ when the fill itself is switched off.
 <!-- expect: dash_on_point_outline -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#1a6b4d", "size": 8 }, "outline": { "color": "#ffffff", "width": 1, "dash": "dashed" } }
 }
@@ -461,7 +492,7 @@ when the fill itself is switched off.
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#deebf7", "opacity": 0.6 }, "outline": { "color": "#ffffff", "width": 1 } },
   "classify": [
@@ -486,7 +517,7 @@ when the fill itself is switched off.
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#f0f0f0" },
@@ -506,7 +537,7 @@ when the fill itself is switched off.
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#2166ac", "width": 3 },
@@ -544,7 +575,7 @@ when the fill itself is switched off.
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#deebf7" },
@@ -567,7 +598,7 @@ when the fill itself is switched off.
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#deebf7" },
@@ -591,7 +622,7 @@ when the fill itself is switched off.
 <!-- check: counters -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "marker": { "shape": "circle", "color": "#283593", "size": 8 },
@@ -614,11 +645,11 @@ when the fill itself is switched off.
 - `format` applies to every number field in the template; `formats` overrides it per field. Text fields are never
   formatted. When neither is set, the field's own number format from the dataset applies.
 - `placement` depends on the geometry:
-  - points: `auto` (MapLibre tries positions around the marker and takes one that is free), `center` (on the
-    point), or a fixed side of the marker, named by where the label sits: `above`, `below`, `left`, `right`,
-    `above_left`, `above_right`, `below_left`, `below_right`. A label at a fixed side keeps clear of the marker as
-    `auto` does (half the marker size plus 2 px); it is never moved to another side, and on a collision it is
-    dropped unless `allow_overlap` is on;
+  - points: `auto` (MapLibre tries positions around the marker and takes one that is free), `center` (on the point),
+    or a fixed side of the marker, named by where the label sits: `above`, `below`, `left`, `right`, `above_left`,
+    `above_right`, `below_left`, `below_right`. A label at a fixed side keeps clear of the marker as `auto` does
+    (half the marker size plus 2 px, and the collision paddings beside a marker that collides; see section 16); it
+    is never moved to another side, and on a collision it is dropped unless `allow_overlap` is on;
   - lines: `line` (along the line, repeated), or one label per line at its middle, a point from the tile service,
     placed there as a point's label: `auto`, `center` (on the middle) or a fixed side;
   - polygons: one label per polygon at a point inside it from the tile service, placed there as a point's label:
@@ -626,14 +657,14 @@ when the fill itself is switched off.
 
   The middle of an area is `inside`, of a point or a line `center`: each geometry has one word for it, and the other
   is `placement_not_for_geometry`, as is any placement of another geometry (`line` on points or polygons, `inside`
-  on points or lines). The panel shows both as In the middle.
+  on points or lines). The panel shows both as In the middle. `center` on a marker that collides hides the marker.
 
-  Around the marker of an area or a line's middle (3.3) the positions work as on points: a fixed side keeps half
-  the marker size plus 2 px from the point, the middle puts the label on the marker. Without a marker a fixed side
-  keeps 2 px from the point, as on a point without a marker, while `auto` puts the label on the point, as `inside`
-  and `center` do: with nothing to clear, an area's or a line's label names the feature from its middle. On a
-  GeoJSON source a line has no center point: MapLibre puts the label at the middle of the line itself, where a fixed
-  side moves it (upright, as the marker there) but `auto` cannot, so `auto` stays on the line's middle.
+  Around the marker of an area or a line's middle (3.3) the positions work as on points: a fixed side keeps half the
+  marker size plus 2 px from the point, and the collision paddings beside a marker that collides; the middle puts the
+  label on the marker. Without a marker a fixed side keeps 2 px from the point, as on a point, while `auto` puts the
+  label on the point, as `inside` and `center` do: with nothing to clear, an area's or a line's label names the
+  feature from its middle. On a GeoJSON source a line has no center point: MapLibre puts the label at the middle of
+  the line, where a fixed side moves it (upright, as the marker there) but `auto` cannot, so `auto` stays there.
 - `offset` is `[x, y]` in px. `max_width` wraps lines longer than this many px.
 - `lines` styles the lines of the template in order: `size`, `color`, `font`. Lines without an entry keep the label's
   style. A line's `font` replaces the label's font for that line (a key it leaves out takes its default). The panel
@@ -664,7 +695,7 @@ when the fill itself is switched off.
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#deebf7" },
@@ -683,7 +714,7 @@ when the fill itself is switched off.
 <!-- expect: template_syntax -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#deebf7" }, "label": { "text": "{{ name }}" } }
 }
@@ -694,7 +725,7 @@ when the fill itself is switched off.
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "geometry": "point",
   "symbol": {
@@ -710,7 +741,7 @@ when the fill itself is switched off.
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "marker": { "shape": "circle", "color": "#1a6b4d", "size": 8 },
@@ -724,7 +755,7 @@ when the fill itself is switched off.
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#2166ac", "width": 2 },
@@ -744,7 +775,7 @@ when the fill itself is switched off.
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#2166ac" },
@@ -766,7 +797,7 @@ when the fill itself is switched off.
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "min_zoom": 8,
   "symbol": {
@@ -797,7 +828,7 @@ its features from zoom 8.
 <!-- expect: zoom_not_whole -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "line": { "color": "#2166ac", "width": 3 } },
   "classify": [{ "field": "status", "method": "categories", "classes": [{ "values": ["planned"], "min_zoom": 12.5 }] }]
@@ -814,7 +845,7 @@ it "Height". Like every part it is off while absent and `false` switches it off.
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#d9d9d9", "opacity": 0.9 },
@@ -860,7 +891,7 @@ it "Height". Like every part it is off while absent and `false` switches it off.
 <!-- expect: base_above_height, extrude_drops_pattern -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#fdb462", "pattern": "hatch_45" },
@@ -885,7 +916,7 @@ property (section 5). Which forms a property allows comes from MapLibre (4.5); o
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": {
@@ -911,7 +942,7 @@ property (section 5). Which forms a property allows comes from MapLibre (4.5); o
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#deebf7" },
@@ -931,7 +962,7 @@ Choices (dash, line ends, corners, font, anchor, pattern) and icons only switch 
 <!-- check: facilities -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "marker": {
@@ -949,7 +980,7 @@ Choices (dash, line ends, corners, font, anchor, pattern) and icons only switch 
 <!-- expect: zoom_needs_step -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "icon", "color": "#f28e2b", "icon": { "zoom": [[11, "goat:circle-solid"], [15, "goat:star-solid"]] } } }
 }
@@ -962,7 +993,7 @@ Choices (dash, line ends, corners, font, anchor, pattern) and icons only switch 
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": { "field": "density", "palette": "colorbrewer:YlGnBu" }, "opacity": 0.8 },
@@ -977,7 +1008,7 @@ Choices (dash, line ends, corners, font, anchor, pattern) and icons only switch 
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "marker": {
@@ -994,7 +1025,7 @@ Choices (dash, line ends, corners, font, anchor, pattern) and icons only switch 
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "line": { "color": "#2166ac", "width": { "field": "traffic", "range": [1, 8], "scale": "log" } } }
 }
@@ -1008,7 +1039,7 @@ Choices (dash, line ends, corners, font, anchor, pattern) and icons only switch 
   - when it is absent, the server computes it from the data (`computed.domain`, section 12) and keeps it current;
   - values outside the domain take the end values.
 - **`sqrt`** makes areas proportional only when the domain and the range both start at 0, as in the schools example.
-- **`no_data`** is the value for features where the field is missing or not a number (default: the property's base
+- **`no_data`** is the value for features where the field is missing (left out or null) or not a number (default: the property's base
   value, that is its default from the reference).
 - **`title`** names the legend section (default: the field's display name).
 - **Field values used as they are:** without `palette` or `range` the field's value is used directly: degrees for
@@ -1021,7 +1052,7 @@ Choices (dash, line ends, corners, font, anchor, pattern) and icons only switch 
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "marker": {
@@ -1072,17 +1103,17 @@ and may be set in one place only (6.1).
 
 ### 4.6 Opacity
 
-The opacity a viewer sees is layer `opacity` x part `opacity` x the alpha of the color. A class or rule `opacity`
-replaces the part's opacity (it does not multiply). In MapLibre:
+The opacity a viewer sees is layer `opacity` x part `opacity` x the color's own alpha, honored everywhere; a class or
+rule `opacity` replaces the part's. A color at alpha 0 is "None": it draws nothing and keeps its hue (`#cc615c00`). A
+color that is not set and follows another (a pattern, arrows, a hollow marker's icon) and an `"auto"` edge (3.1) take
+that hue opaque; `"fill"` copies the alpha. One fixed None color gives its part no MapLibre layer and no clicks (16); a
+class, rule or zoom stop at None keeps its features on the layer (clicks, highlight). In MapLibre:
 
-- For fills and lines the layer opacity becomes `fill-layer-opacity` and `line-layer-opacity` (MapLibre 6), so
-  overlapping lines of one layer do not get darker. These composite one MapLibre layer: a polygon's fill and outline
-  still blend with each other.
-- Circles, icons and labels have no layer opacity: the layer opacity is multiplied into each part, so overlaps get
-  darker and an icon on a circle fades twice.
-- An icon's outline is MapLibre's icon halo, which has no opacity: an outline that is off (opacity 0) draws no halo,
-  any other opacity draws it fully.
-- Hillshade has no opacity: the layer opacity goes into the alpha of the shadow, highlight and accent colors.
+- Fills and lines take the layer opacity as `fill-layer-opacity` and `line-layer-opacity` (MapLibre 6): overlaps of one
+  layer do not darken, a polygon's fill and outline still blend; circles, icons and labels multiply it in.
+- An icon's outline is MapLibre's icon halo, without opacity: an outline at opacity 0 draws no halo, any other fully.
+- Hillshade: the layer opacity multiplies its colors' alpha. Extrusion: MapLibre drops the color's alpha: a fixed fill's
+  goes into the volumes' opacity, a varying one is lost; a None class or rule is not drawn and takes no clicks.
 
 ## 5. Classifications
 
@@ -1102,7 +1133,7 @@ classification is one legend section.
 <!-- check: facilities -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#9aa3ad", "size": 16, "icon_color": "#ffffff" } },
   "classify": [
@@ -1133,7 +1164,9 @@ classification is one legend section.
   - `count` is only used when the server generates the classes: the panel or the AI writes `count` and no `classes`,
     and the server writes the `count` most frequent values as classes.
 - **Comparison:** values compare as text when the field is not a text or whole-number field (booleans, decimals):
-  `["true"]`, `["2.5"]`.
+  `["true"]`, `["2.5"]`. A class value that writes a number in another spelling than the one the map reads (`"3.0"`,
+  `"0.50"`, `"1e-05"`) also matches the number's own spelling (`to-string`: JavaScript's text of the number), unless
+  a class of the classification lists that spelling itself; a text field holding `"3.0"` still matches `"3.0"`.
 - **Names:** `name` is the legend text. The default is the values joined with ", ".
 
 > "One-way routes darker."
@@ -1141,7 +1174,7 @@ classification is one legend section.
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "line": { "color": "#6baed6", "width": 3 } },
   "classify": [
@@ -1154,7 +1187,7 @@ classification is one legend section.
 <!-- expect: category_duplicate -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#9aa3ad", "size": 12 } },
   "classify": [
@@ -1179,7 +1212,7 @@ What the panel or the AI writes (the intent):
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#cccccc", "opacity": 0.8 }, "outline": { "color": "#ffffff", "width": 1 } },
   "classify": [
@@ -1193,7 +1226,7 @@ What the server stores after computing the classes:
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#cccccc", "opacity": 0.8 }, "outline": { "color": "#ffffff", "width": 1 } },
   "classify": [
@@ -1225,10 +1258,11 @@ What the server stores after computing the classes:
 }
 ```
 
-- **Methods:** `quantile`, `equal_interval`, `natural_breaks`, `std_dev`, `heads_and_tails`, `manual`, `categories`
-  (formulas in 5.8).
-- **Classes:** a class covers `from` (inclusive) to `to` (exclusive); the first has no `from`, the last no `to`. Classes
-  are sorted, without gaps or overlaps (`classes_invalid`).
+- **Methods:** `quantile`, `equal_interval`, `natural_breaks`, `std_dev`, `heads_and_tails`, `geometric_interval`,
+  `manual`, `categories` (formulas in 5.8).
+- **Classes:** a class covers `from` (inclusive) to `to` (exclusive); the first has no `from`, the last no `to` (on a
+  raster with `outside: "hide"` they may have them: where the drawing stops, 9.4). Classes are sorted, without gaps or
+  overlaps (`classes_invalid`).
 - **What the server writes for computed methods:** `classes` with `from` and `to`, plus `computed`:
   - `at`: when;
   - `data`: the data fingerprint;
@@ -1244,7 +1278,7 @@ What the server stores after computing the classes:
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#cccccc" }, "outline": { "color": "#636363", "width": 1 } },
   "classify": [
@@ -1259,7 +1293,7 @@ What the server stores after computing the classes:
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#cccccc" } },
   "classify": [
@@ -1273,7 +1307,7 @@ What the server stores after computing the classes:
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#cccccc", "opacity": 0.85 }, "outline": { "color": "fill", "width": 1 } },
   "classify": [
@@ -1300,7 +1334,7 @@ What the server stores after computing the classes:
 <!-- expect: classes_invalid -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#cccccc" } },
   "classify": [
@@ -1324,7 +1358,7 @@ What the server stores after computing the classes:
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#deebf7" }, "outline": { "color": "#3182bd", "width": 1 } },
   "classify": [
@@ -1368,7 +1402,7 @@ What the server stores after computing the classes:
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#2166ac", "width": 3 },
@@ -1399,7 +1433,7 @@ What the server stores after computing the classes:
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "marker": { "shape": "circle", "color": "#999999", "size": { "field": "pupils", "range": [4, 18], "scale": "sqrt" } },
@@ -1444,7 +1478,7 @@ A later classification wins for the features it covers. The validator compares t
 <!-- expect: classify_target_conflict -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#cccccc" } },
   "classify": [
@@ -1461,7 +1495,7 @@ A later classification wins for the features it covers. The validator compares t
 <!-- expect: classify_partial_overlap -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#cccccc" } },
   "classify": [
@@ -1490,7 +1524,7 @@ formula of their own.
 | `sqrt` | (sqrt(v) - sqrt(d0)) / (sqrt(d1) - sqrt(d0)), clamped; v < 0 is no data | same |
 | `log` | (ln v - ln d0) / (ln d1 - ln d0), clamped; v <= 0 is no data; d0 must be > 0 (`domain_invalid`) | same |
 
-- A palette spreads its colors evenly over t = 0 to 1 and blends in Lab between them.
+- A palette spreads its colors evenly over t = 0 to 1 and blends in Lab between them, their alphas linearly.
 - A domain with d0 = d1 gives every feature the start value. A reversed domain (d0 > d1) is the same scale the other
   way round. A `sqrt` domain starting below 0 starts at 0; a `log` domain that does not start above 0 draws the start
   value until it is fixed.
@@ -1499,11 +1533,12 @@ formula of their own.
 
 | Method | Breaks |
 |---|---|
-| `quantile` | the k/count quantiles, k = 1 to count - 1 (linear interpolation, as numpy's default); equal breaks merge, so fewer classes can result (info `classes_merged`) |
+| `quantile` | the k/count quantiles, k = 1 to count - 1 (linear interpolation, as numpy's default); where many values are the same, breaks fall together or onto the minimum or maximum and merge, so fewer classes can result (info `classes_merged`) |
 | `equal_interval` | min + k x (max - min) / count, over the data's min and max (not the domain) |
 | `natural_breaks` | Jenks (Fisher's exact optimization) on at most 10,000 values, sampled by feature id when there are more |
 | `std_dev` | classes one standard deviation wide around the mean; an even count puts a break at the mean, an odd count centers the middle class on it (mean +- 0.5 sd); the outer classes are open |
 | `heads_and_tails` | split at the mean, then repeat on the part above the mean while it holds under 40% of the values, up to count classes |
+| `geometric_interval` | min x (max / min)^(k / count), k = 1 to count - 1 (computed in log space): each class is wider than the one before by the same factor; needs every value above 0, so with a value at or below 0 there are no breaks and one class (info `classes_merged` says why; the editors of a field and of a raster band do not offer the method there, the H3 editor offers it always) |
 | `manual` | as written |
 
 **Ranges over classes** (`range` with numeric classes): class i of n gets r0 + i x (r1 - r0) / (n - 1). Values are
@@ -1519,7 +1554,7 @@ thresholds next to categories, empty values).
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "line": { "color": "#2166ac", "width": 3 } },
   "rules": [
@@ -1551,7 +1586,7 @@ thresholds next to categories, empty values).
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#1a6b4d", "size": 8 } },
   "rules": [
@@ -1576,7 +1611,7 @@ thresholds next to categories, empty values).
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#1a6b4d", "size": 8 } },
   "rules": [
@@ -1589,7 +1624,7 @@ thresholds next to categories, empty values).
   compile to MapLibre filters and expressions.
 - **Missing values:** an order comparison (`<`, `>`, `<=`, `>=`) is false for a feature without the value (or with a
   value of another type); `=` and `<>` compare as MapLibre does, so a missing value is unequal to everything. `not`
-  negates the result: `not (traffic < 1500)` holds for routes without `traffic`. `isNull` tests for a missing value.
+  negates the result: `not (traffic < 1500)` holds for routes without `traffic`. `isNull` tests for a missing value: a property left out or holding null (0, an empty text and false are values).
 - **`like`** takes only contains (`%x%`), starts with (`x%`) and ends with (`%x`); other patterns and `_` are
   `like_pattern_unsupported`. Comparisons are case-sensitive.
 - **Type checks:** a comparison must fit the field type: `operator_type_mismatch` for `<` or `>` on a text field, and
@@ -1602,7 +1637,7 @@ thresholds next to categories, empty values).
 <!-- expect: like_pattern_unsupported -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#1a6b4d", "size": 8 } },
   "rules": [{ "when": { "op": "like", "args": [{ "property": "name" }, "Primary%school%"] }, "visible": false }]
@@ -1613,7 +1648,7 @@ thresholds next to categories, empty values).
 <!-- expect: operator_type_mismatch -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#1a6b4d", "size": 8 } },
   "rules": [{ "when": { "op": "=", "args": [{ "property": "pupils" }, "300"] }, "visible": false }]
@@ -1646,7 +1681,7 @@ For every feature and every part key, the value comes from, in order (the last o
 <!-- expect: override_not_per_feature -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "line": { "color": "#2166ac", "width": 3 }, "arrows": { "placement": "center", "size": 12 } },
   "rules": [{ "when": { "op": "=", "args": [{ "property": "oneway" }, true] }, "arrows": { "placement": "repeat", "spacing": 120 } }]
@@ -1661,7 +1696,7 @@ For every feature and every part key, the value comes from, in order (the last o
 <!-- check: counters -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "opacity": 0.9,
   "symbol": {
@@ -1702,8 +1737,11 @@ For labels, label `priority` decides placement and order together.
 
 ### 7.2 Legend
 
-`legend` takes `show` (default true), `title` (default: the layer name), `caption`, for vector layers `classes`,
-and for rasters `unit`, `min_label`, `max_label`. `"legend": false` is short for `{ "show": false }`.
+`legend` takes `show` (default true), `title` (default: the layer name), `caption`, `display`, for vector layers
+`classes`, and for rasters `unit`, `min_label`, `max_label`. `"legend": false` is short for `{ "show": false }`.
+`display` is `standard` (default: the entries below) or `name_only`: the layer shows in the legend with its name (and
+the swatch of its look where the layer list has one) and no entries, for a hillshade, an aerial photo or a long
+category list. A `title` set with `name_only` shows under the layer's name as the legend's heading.
 Classifications, classes and rules take `legend: false` to leave themselves out.
 
 `classes` says which classes of the classifications the legend lists, wherever it shows (the layer list, the style
@@ -1734,15 +1772,16 @@ rasters and map services do not change.
 | marker on polygons and lines (3.3) | the swatch draws the area or the line with the marker in its middle; size samples and classes that set the marker's size draw the markers alone, as for points |
 | heatmap | a ramp "Low" to "High"; nothing of the points (classes, rules) while they are not drawn, and only the points from `points_from_zoom` on |
 | cluster | "Clusters" with a sample while the map clusters (below `cluster_until_zoom`): the cluster symbol, or the points' base marker for `look: points`, with a badge for `count: badge`; with a `value` from a field, the entry names it ("Clusters · Sum of pupils") and a size or color by it shows its samples or ramp, in the cluster symbol's other values; then the base and classes for single points, a base swatch on its own as "Single points" |
-| H3 | the cell value (`count`, or the field with `sum` or `mean`) as classes or a ramp; one hexagon swatch while the values are not computed; the points as for a heatmap |
+| H3 | the cell value (`count`, or the field with `sum` or `mean`) as classes or a ramp; one hexagon swatch while the values are not computed; an outline on the swatches only where `outline` is present with `color` `"auto"`, in the shade of each (flat hexagons only); the points as for a heatmap |
 | `extrude` (3.6, 8.3) | one line after the color entries: "Height" with the fixed height, the top of a by-zoom height, the field (with its range, or "levels x 3 m" for storeys), the number of classes, or for H3 the cell value |
 | raster `image` | none, or the file's color table |
-| raster `continuous` | a ramp or classes with the domain and `unit`; `min_label` and `max_label` replace the end values |
-| raster `categorical` | one entry per class, then Other in `other_color` where one is set (the legend cannot know whether any cell has another value) |
+| raster `continuous` | a ramp with the domain and `unit`, or classes with the `unit`, an open first or last class closed by the band's minimum and maximum (with `outside: "hide"`, by where the drawing stops: the class's own `from` or `to`, else the domain, 9.4); `min_label` and `max_label` replace the end values |
+| raster `categorical` | one entry per class (its value with the `unit`, or its `name`), then Other in `other_color` where one is set (the legend cannot know whether any cell has another value) |
 | raster `hillshade` | none, or the ramp when it has a palette |
 | map service | the service's legend image for the chosen `service_style`, when it has one |
 
-- **Range text** uses the classification's `format` and `unit`: "under 2,800", "2,800 to 3,600", "6,300 and more".
+- **Range text** uses the classification's `format` and `unit`: "under 2,800", "2,800 to 3,600", "6,300 and more";
+  the unit goes with the last number: "under 49.4 m", "49.4 to 101.6 m", "101.6 m and more".
 - **Only what a swatch draws:** a classification shows in the legend when it sets what a swatch draws: the color,
   size, opacity, width, dash, shape, icon, icon color, hollow fill or pattern of a part, the arrows' color or the
   height. One that sets only a label's text, color or font, a marker's rotation, offset or anchor, a line's offset,
@@ -1755,7 +1794,7 @@ rasters and map services do not change.
 
 <!-- check: facilities -->
 ```json
-{ "version": 1, "kind": "vector", "symbol": { "marker": { "shape": "circle", "color": "#f28e2b", "size": 8 } }, "legend": false, "popup": false }
+{ "version": "1.0.0", "kind": "vector", "symbol": { "marker": { "shape": "circle", "color": "#f28e2b", "size": 8 } }, "legend": false, "popup": false }
 ```
 
 `"popup": false` is short for `{ "enabled": false }`.
@@ -1765,7 +1804,7 @@ rasters and map services do not change.
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#9aa3ad", "size": 8 } },
   "classify": [
@@ -1844,7 +1883,7 @@ the dataset's field settings.
 <!-- check: facilities -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#f28e2b", "size": 18, "icon": "goat:marker", "icon_color": "#ffffff" } },
   "popup": {
@@ -1876,7 +1915,7 @@ the dataset's field settings.
 <!-- check: facilities -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#f28e2b", "size": 10 } },
   "popup": {
@@ -1902,7 +1941,7 @@ In `html` mode:
 <!-- check: facilities -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#f28e2b", "size": 10 } },
   "popup": { "trigger": "hover", "blocks": [{ "type": "field_list", "attributes": [{ "field": "name" }] }], "header": "none" }
@@ -1914,7 +1953,7 @@ In `html` mode:
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#deebf7" }, "outline": { "color": "#3182bd", "width": 1 } },
   "popup": {
@@ -1931,7 +1970,7 @@ In `html` mode:
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#deebf7" }, "outline": { "color": "#3182bd", "width": 1 } },
   "popup": {
@@ -1954,12 +1993,16 @@ The validator checks every field a popup names against the dataset: attributes, 
 <!-- expect: unknown_field -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#f28e2b", "size": 10 } },
   "popup": { "blocks": [{ "type": "button", "label": "Website", "url_template": "{{ website }}", "style": "link" }] }
 }
 ```
+
+A raster file's popup takes the same keys but `highlight_active_feature`, plus `bands`, and the same blocks over the
+fields of the cell under the pointer: `value` (the band or formula the style colors), `class` (its class or category)
+and `band_1` to `band_<n>` (every band); section 9.7.
 
 ## 8. How points are drawn: `render`
 
@@ -1973,7 +2016,7 @@ The validator checks every field a popup names against the dataset: attributes, 
 <!-- check: facilities -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "render": {
     "type": "heatmap",
@@ -2011,7 +2054,7 @@ cannot be clustered without cutting clusters at tile borders, so the browser loa
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "render": {
     "type": "cluster",
@@ -2037,7 +2080,7 @@ cannot be clustered without cutting clusters at tile borders, so the browser loa
   `format`.
 - `value` (default `{ "op": "count" }`): what `value` is, the number of points or the `sum`, `mean`, `min` or `max` of
   a number field (`field`) over a cluster's points, computed in the browser with the clusters (the mean is the sum over
-  the points with a value). Clusters without a point with a value show no number and take a size or color's no-data
+  the points with a value; a point whose field is left out or null has none). Clusters without a point with a value show no number and take a size or color's no-data
   value. A size or color by a value from a field needs a `domain`: nothing computes the range of values the browser
   makes (`missing_required` otherwise). The panel starts it at the field's range, for a sum up to ten times its highest
   value. The field must exist and be a number field (`unknown_field`, `field_type_mismatch`).
@@ -2060,7 +2103,7 @@ cannot be clustered without cutting clusters at tile borders, so the browser loa
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "render": {
     "type": "cluster",
@@ -2088,7 +2131,7 @@ cannot be clustered without cutting clusters at tile borders, so the browser loa
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "render": {
     "type": "cluster",
@@ -2114,7 +2157,7 @@ and there is no feature limit.
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "render": {
     "type": "h3",
@@ -2135,7 +2178,7 @@ and there is no feature limit.
 <!-- check: facilities -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "render": { "type": "h3", "resolution": 8, "value": { "op": "mean", "field": "visitors" }, "palette": "d3:viridis" },
   "symbol": { "marker": { "shape": "circle", "color": "#f28e2b", "size": 8 } }
@@ -2147,7 +2190,8 @@ and there is no feature limit.
 - `classify`: the classification shape of 5.2 without `field` (the cell value is the input). Without it the colors are
   continuous over the value's domain.
 - Computed values differ per resolution: the server stores them in `computed` keyed by resolution (section 12).
-- `opacity` is the hexagons' part opacity; `outline` draws the cell borders.
+- `opacity` is the hexagons' part opacity. `outline` draws the cell borders while present (`{}`: white, 1 px), with
+  `color` `"auto"` in a darker shade of each hexagon's color (3.1, 18.10); absent, no borders are drawn.
 
 **Columns.** `extrude` raises each hexagon into a column as tall as its value.
 
@@ -2156,7 +2200,7 @@ and there is no feature limit.
 <!-- check: schools -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "render": {
     "type": "h3",
@@ -2185,7 +2229,7 @@ and there is no feature limit.
 <!-- check: elevation -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "opacity": 0.8,
   "resampling": "linear",
@@ -2196,8 +2240,10 @@ and there is no feature limit.
 
 **Top-level keys:**
 
-- `version`, `kind: "raster"`, `opacity`, `min_zoom`, `max_zoom`, `resampling` (`linear` or `nearest`; default `linear`,
-  `nearest` for categorical rasters), `render`, `legend`, `popup`;
+- `version`, `kind: "raster"`, `opacity`, `min_zoom`, `max_zoom`, `resampling` (`linear` or `nearest`; default `nearest`
+  for continuous, categorical and hillshade colors, `linear` for images and shading; codes never blend, so
+  `categorical` and an image drawn with its file's color table draw `nearest` whatever it says), `render`, `legend`,
+  `popup`;
 - for `image` also the adjustments `brightness`, `contrast`, `saturation` (-1 to 1, default 0) and `hue` (degrees).
 
 **Render types:** `image`, `continuous`, `categorical`, `hillshade`. Every type takes:
@@ -2206,10 +2252,11 @@ and there is no feature limit.
   value from the raster metadata, so most styles leave it out.
 - `band`, except `image`.
 
-The raster tile service (geoapi) colors the cells for every render type, band formulas included, and serves colored
-tiles, so screen and print look the same; coloring in the browser (MapLibre `color-relief`) is a later optimization.
-The style does not depend on where the cells are colored. Map services (9.8) are drawn as the service sends them; their
-adjustments are MapLibre paint properties, applied in the browser on screen and in print.
+The raster service (geoapi) reads the cells and MapLibre colors them: `continuous`, `categorical` with classes and
+`hillshade` draw value tiles, so a color edit loads no tiles and a new band, formula or `resampling` does; so does an
+image drawn with its file's color table (9.1). The service colors other images, colors over float cells of an unknown
+range, and colorings past 4096 stops whose token fits in a URL (else not supported). Screen and print look the same.
+Map services (9.8) draw as sent, adjustments as MapLibre paint.
 
 ### 9.1 Image
 
@@ -2218,7 +2265,7 @@ adjustments are MapLibre paint properties, applied in the browser on screen and 
 <!-- check: satellite -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "render": { "type": "image", "bands": [1, 2, 3] },
   "brightness": 0.1,
@@ -2232,18 +2279,27 @@ adjustments are MapLibre paint properties, applied in the browser on screen and 
 
 <!-- check: satellite -->
 ```json
-{ "version": 1, "kind": "raster", "render": { "type": "image", "bands": [4, 1, 2] } }
+{ "version": "1.0.0", "kind": "raster", "render": { "type": "image", "bands": [4, 1, 2] } }
 ```
 
 > "Land cover in the file's own colors."
 
 <!-- check: landcover -->
 ```json
-{ "version": 1, "kind": "raster", "resampling": "nearest", "render": { "type": "image" } }
+{ "version": "1.0.0", "kind": "raster", "resampling": "nearest", "render": { "type": "image" } }
 ```
 
-- `bands` maps three bands to red, green and blue (rasters with three or more bands). A single-band raster without a
-  color table is drawn in grey from its lowest to its highest value.
+- `bands` maps three bands to red, green and blue (rasters with three or more bands). Without `bands` an image draws
+  the file's color table; else the bands the file marks red, green and blue (its color interpretation), in that order,
+  where it marks all three; else its first three bands of values (an alpha band holds none). A single-band raster
+  without a color table is drawn in grey from its lowest to its highest value.
+- **An image drawn with its file's color table** (no `bands`, values not scaled, a table of at most 256 entries) is
+  drawn from the value tiles of the band the table colors, read `nearest`: each entry's code in its color (an entry
+  drawn partly transparent with its alpha), codes without an entry, entries drawn fully transparent, the file's and
+  the style's no data transparent. It draws the picture the service would, and the map holds every cell's code (9.7),
+  also where entries share a color. The adjustments go onto the table's colors with the formulas of MapLibre's raster
+  layer (hue, saturation, contrast, brightness), so it looks as the image would; adjustments that vary by zoom cannot
+  be colors of codes, so such a style draws the service's colored tiles, as other images do.
 - `brightness` b compiles to MapLibre as `raster-brightness-min = max(0, b)` and `raster-brightness-max = min(1, 1 + b)`;
   `contrast`, `saturation` and `hue` map one to one to `raster-contrast`, `raster-saturation`, `raster-hue-rotate`.
 
@@ -2254,7 +2310,7 @@ adjustments are MapLibre paint properties, applied in the browser on screen and 
 <!-- check: elevation -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "opacity": 0.7,
   "render": { "type": "continuous", "band": 1, "palette": "goat:elevation", "domain": [200, 450], "outside": "hide" },
@@ -2267,7 +2323,7 @@ adjustments are MapLibre paint properties, applied in the browser on screen and 
 <!-- check: elevation -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "render": {
     "type": "continuous",
@@ -2285,7 +2341,7 @@ adjustments are MapLibre paint properties, applied in the browser on screen and 
 
 - Either `palette` (+ `reverse`) over `domain: [from, to]` (default: the band's minimum and maximum), or `stops`
   (value and color, ascending).
-- `outside`: `clamp` (values beyond take the end colors, default) or `hide`.
+- `outside`: `clamp` (values beyond take the end colors, default) or `hide`. It applies to classes too (9.4).
 - `interpolate` (stops only): `linear`, or `nearest` (each cell takes the color of the closest stop, today's
   `interpolate: false`).
 
@@ -2294,7 +2350,7 @@ adjustments are MapLibre paint properties, applied in the browser on screen and 
 <!-- check: elevation -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "render": { "type": "continuous", "palette": "goat:elevation" },
   "legend": { "title": "Elevation", "unit": "m", "min_label": "Low", "max_label": "High" }
@@ -2307,7 +2363,7 @@ adjustments are MapLibre paint properties, applied in the browser on screen and 
 
 <!-- check: satellite -->
 ```json
-{ "version": 1, "kind": "raster", "render": { "type": "continuous", "band": 4, "palette": "d3:viridis", "domain": [10, 230] } }
+{ "version": "1.0.0", "kind": "raster", "render": { "type": "continuous", "band": 4, "palette": "d3:viridis", "domain": [10, 230] } }
 ```
 
 > "Vegetation index (NDVI) in five equal classes."
@@ -2315,7 +2371,7 @@ adjustments are MapLibre paint properties, applied in the browser on screen and 
 <!-- check: satellite -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "render": {
     "type": "continuous",
@@ -2328,8 +2384,11 @@ adjustments are MapLibre paint properties, applied in the browser on screen and 
 }
 ```
 
-`band` is a band number (from 1) or a formula: `b1` to `b8`, numbers, `+ - * /` and brackets. The dataset can name
-common formulas (NDVI) so the panel offers them.
+`band` is a band number (from 1) or a formula: its `name` (the popup's label for the value) and its `expression` of
+`b1`, `b2`, ... (bands of values of the file), numbers, `+ - * /`, unary minus and brackets, at most 500 characters
+long. The panel offers NDVI, NDMI and NDWI:
+a normalized difference `(a - b) / (a + b)` of two bands under that name, which the panel shows with its bands; the
+name tells the three apart, as their expressions share one shape.
 
 ### 9.4 Classes on a raster
 
@@ -2343,12 +2402,11 @@ sets on a class by position survives a recompute (section 12).
 <!-- check: elevation -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "render": {
     "type": "continuous",
     "palette": "goat:elevation",
-    "domain": [181, 440],
     "classify": {
       "method": "quantile",
       "count": 5,
@@ -2363,7 +2421,7 @@ sets on a class by position survives a recompute (section 12).
 <!-- check: elevation -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "render": {
     "type": "continuous",
@@ -2377,17 +2435,57 @@ sets on a class by position survives a recompute (section 12).
 }
 ```
 
-Quantiles and natural breaks come from a sample of the band's values (its overviews), computed with the same class
-break statistics as a vector field's when the style is checked (section 12).
+Quantiles, natural breaks, standard deviation, geometric intervals and heads and tails classes come from a sample of
+the whole band's values (its overviews), computed with the same class break statistics as a vector field's when the
+style is checked (section 12). `domain` does not narrow them: they classify every value of the band, so the breaks an
+editor offers for a method and count are the classes the style keeps. Equal intervals split `domain` when it is set,
+else the band's range. Geometric intervals need every value of the band above 0.
+
+**Whole numbers.** On a band that holds whole numbers as it is read (an integer data type, neither scaled nor offset;
+not a formula, though a formula of one band alone, `b2`, is that band), every computed method's breaks are whole
+numbers, equal intervals included: each break is rounded half up (from its twelve significant digits), and breaks that
+round together, or onto the band's minimum or maximum, are kept once, so fewer classes result (info `classes_merged`).
+Class names and the legend then read "28 to 84". Manual breaks stay as written.
+
+**Values outside the classes** follow `outside` (9.2). With `clamp` (default) the first and last class are open: the
+cells below and above take their colors, whatever `from` or `to` they carry. With `hide` the first class starts at its
+own `from`, else at the start of `domain` (else of the computed one, else of the band's range), and the last class ends
+at its own `to`, else at the end of that range, that end included; the cells beyond are transparent, and the class
+names and the legend read those ends. An editor lets the author type the two outer ends while `hide` is set: for a
+computed method a typed end makes the classes `manual`, the inner breaks stay; equal intervals split the typed range
+again, as it is their `domain`.
+
+> "Elevation in my own classes from 250 to 400 m, the cells below and above not drawn."
+
+<!-- check: elevation -->
+```json
+{
+  "version": "1.0.0",
+  "kind": "raster",
+  "render": {
+    "type": "continuous",
+    "palette": "goat:elevation",
+    "outside": "hide",
+    "classify": {
+      "method": "manual",
+      "classes": [{ "from": 250, "to": 275 }, { "from": 275, "to": 300 }, { "from": 300, "to": 340 }, { "from": 340, "to": 400 }]
+    }
+  }
+}
+```
 
 ### 9.5 Categories
+
+Categories never blend codes: they draw `nearest` whatever `resampling` says, from value tiles read `nearest` and from
+the service's colored tiles, whose cells it always reads nearest. Categories without classes draw the file as stored:
+with a color table, as an image drawn with it (9.1), without the adjustments.
 
 > "Land cover classes with my names and colors, wetland hidden, values without a class in grey."
 
 <!-- check: landcover -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "opacity": 0.75,
   "resampling": "nearest",
@@ -2415,7 +2513,7 @@ break statistics as a vector field's when the style is checked (section 12).
 <!-- check: elevation -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "opacity": 0.6,
   "render": { "type": "hillshade", "method": "multidirectional", "direction": 315, "altitude": 45, "exaggeration": 0.6, "shadow_color": "#2d3a4a", "highlight_color": "#ffffff" }
@@ -2427,7 +2525,7 @@ break statistics as a vector field's when the style is checked (section 12).
 <!-- check: elevation -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "render": {
     "type": "hillshade",
@@ -2443,27 +2541,29 @@ break statistics as a vector field's when the style is checked (section 12).
 }
 ```
 
+- `band` (default 1): any band of values, so a file holding a surface and a terrain model shades either; codes with a
+  color table are no elevation (`render_type_mismatch`).
 - `method`: `standard` (one light, `accent_color` for steep slopes), `multidirectional`, `combined`, `igor`, `basic`.
 - `direction` (degrees the light comes from, 0 to 359), `altitude` (degrees above the horizon), `exaggeration` (0 to 1).
 - With `palette` the shading lies over a color range (`domain`, `classify`, `outside` as in 9.2 and 9.4).
-- The layer `opacity` goes into the alpha of the shadow, highlight and accent colors (MapLibre's hillshade has no
-  opacity).
+- The layer `opacity` is multiplied into the alpha of the shadow, highlight and accent colors (MapLibre's has none).
+- A low relief is raised before it is shaded (16, raster row), at any `exaggeration`, which acts on top of it.
 
 The other methods:
 
 <!-- check: elevation -->
 ```json
-{ "version": 1, "kind": "raster", "render": { "type": "hillshade", "method": "combined", "exaggeration": 0.5 } }
+{ "version": "1.0.0", "kind": "raster", "render": { "type": "hillshade", "method": "combined", "exaggeration": 0.5 } }
 ```
 
 <!-- check: elevation -->
 ```json
-{ "version": 1, "kind": "raster", "render": { "type": "hillshade", "method": "igor", "exaggeration": 0.7 } }
+{ "version": "1.0.0", "kind": "raster", "render": { "type": "hillshade", "method": "igor", "exaggeration": 0.7 } }
 ```
 
 <!-- check: elevation -->
 ```json
-{ "version": 1, "kind": "raster", "render": { "type": "hillshade", "method": "basic", "shadow_color": "#000000" } }
+{ "version": "1.0.0", "kind": "raster", "render": { "type": "hillshade", "method": "basic", "shadow_color": "#000000" } }
 ```
 
 ### 9.7 Popup and zooms on rasters
@@ -2473,7 +2573,7 @@ The other methods:
 <!-- check: satellite -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "min_zoom": 10,
   "render": { "type": "image", "bands": [1, 2, 3] },
@@ -2486,7 +2586,7 @@ The other methods:
 <!-- check: elevation -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "render": { "type": "continuous", "palette": "goat:elevation", "domain": [181, 440] },
   "popup": { "trigger": "hover", "bands": "styled" },
@@ -2494,8 +2594,64 @@ The other methods:
 }
 ```
 
-A raster popup takes `enabled`, `trigger` (`click` or `hover`) and `bands`: `styled` (the band or formula the style
-uses) or `all`. The values come from the raster service's point query.
+A raster popup is the popup of 7.4 over the cell under the pointer, with every key but `highlight_active_feature`
+(`unknown_key`: there is no feature to mark), and `bands`:
+
+- **Fields:** `value`, the band or band formula the style colors; `class`, the name of its class (9.4) or category
+  (9.5), "Other" for a value in no category when `other_color` is set, left out otherwise and for a ramp without
+  classes; `band_1` to `band_<n>`, every band of values of the file (an alpha band, the image's transparency, has no
+  field). Blocks and templates name them as fields (7.4), and the validator checks them against the file (`band_9` on
+  a 3-band file is `unknown_field`).
+- **Without `blocks` or `html`** the popup shows `value` with the legend's `unit`, the cell's color as the map draws
+  it beside the value, and `class` as a row labelled "Class" ("Category" for categories) only where the class has a
+  name of its own (written in the style), not its range or its code, which the value says; an image draws bands, not
+  one value, so its `class` is empty, and so is its `value` but for an image drawn with its color table, whose `value`
+  is the code of the band the table colors. An image shows the bands it draws, with the pixel's color where its pixels
+  are its values: three bands in one row, named by the bands' names where the file names them all, else "Red, Green,
+  Blue" where the file marks them so, else "Color". `bands: "all"` adds every band's value; `styled`, the default,
+  does not.
+- **Without a `popup` key** a color scale (`continuous`, `categorical`, `hillshade`) opens a popup on click and an
+  image none; map services have none (9.8). goatlib's list (`RASTER_POPUP_ON_BY_DEFAULT`) is published in the JSON
+  Schema as `x-raster-popup-on`, which the web reads.
+- **Where the values come from:** hover reads `value` from the value tiles the map has loaded (9), so it sends no
+  request and shows what the map draws. A click shows that value at once, then the exact value and every band from
+  the raster service's point query; `band_<n>` is known on click only. An image whose pixels are its values hovers
+  the same way, reading the bands it draws from the pixels of the colored tiles the map has loaded: unsigned 8 bit
+  bands without a scale or offset, drawn as they are (the three it draws by default without a color table, 9.1, or
+  three chosen in `bands`). An image drawn with its file's color table is drawn from value tiles (9.1), so it hovers
+  each cell's code, as `value` and `band_<n>`, on every color, also where entries of the table share one; the default
+  content shows the code with its entry's color. A code the table has no entry for draws nothing and opens no popup.
+  Other images, and a color scale the raster service colors (9), have no values on the map: they never open on hover,
+  and a click shows the exact values from the point query only.
+- **Pointer:** while the popup is on, whatever opens it, the pointer shows over what it shows: a cell with a value, or a
+  pixel the map paints of an image. A hover popup hides while the map moves and reads afresh on the next pointer
+  move.
+- **Only over drawn cells:** a cell the map does not draw opens no popup and shows no pointer, on hover and on click,
+  as a feature its style hides: the style's no data, a value in a hidden class or category, a value in no category
+  without `other_color`, and a value beyond the `domain`, the stops or the classes of a color range with
+  `outside: "hide"` (9.4). A hillshade draws its shading under any color, so its cells always count.
+- **Class names:** a class without a `name` is named by its range as the legend writes it (7.2); an open first or last
+  class is closed by the band's minimum and maximum, as classes draw the cells below and above the color range in
+  those classes, or with `outside: "hide"` by where the drawing stops (9.4). The band's minimum and maximum come from
+  an overview, so a few cells lie beyond them: the popup names such a cell's open class from the cell's own value
+  ("-41 to 49.4 m" for a cell of -41 m), while the legend and the panel keep the band's ends. Without a known minimum
+  or maximum the open end reads by its bound alone ("under 49.4 m").
+
+> "Elevation on click and while hovering: the height with one decimal and its unit, in a compact popup."
+
+<!-- check: elevation -->
+```json
+{
+  "version": "1.0.0",
+  "kind": "raster",
+  "render": { "type": "continuous", "palette": "goat:elevation", "domain": [181, 440] },
+  "popup": {
+    "trigger": "click_and_hover",
+    "header": "compact",
+    "blocks": [{ "type": "field_list", "attributes": [{ "field": "value", "label": "Elevation", "format": { "decimals": 1, "suffix": " m" } }] }]
+  }
+}
+```
 
 ### 9.8 Map services (WMS, WMTS, XYZ)
 
@@ -2504,7 +2660,7 @@ uses) or `all`. The values come from the raster service's point query.
 <!-- check: wms -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "raster",
   "opacity": 0.9,
   "min_zoom": 12,
@@ -2519,7 +2675,7 @@ uses) or `all`. The values come from the raster service's point query.
 
 <!-- check: tiles -->
 ```json
-{ "version": 1, "kind": "raster", "opacity": 0.5, "saturation": -0.6, "render": { "type": "image" }, "legend": false }
+{ "version": "1.0.0", "kind": "raster", "opacity": 0.5, "saturation": -0.6, "render": { "type": "image" }, "legend": false }
 ```
 
 > "Color the WMS layer by elevation." A service sends finished pictures, so there is no band to color.
@@ -2527,7 +2683,7 @@ uses) or `all`. The values come from the raster service's point query.
 <!-- check: wms -->
 <!-- expect: render_not_for_source -->
 ```json
-{ "version": 1, "kind": "raster", "render": { "type": "continuous", "palette": "goat:elevation" } }
+{ "version": "1.0.0", "kind": "raster", "render": { "type": "continuous", "palette": "goat:elevation" } }
 ```
 
 - **A map service layer** has a raster style with `render.type: "image"`. `opacity`, the zooms, `resampling` and the
@@ -2539,7 +2695,8 @@ uses) or `all`. The values come from the raster service's point query.
 - **Not for services** (`render_not_for_source`): `bands`, `no_data`, and the `continuous`, `categorical` and
   `hillshade` renders.
 - **Popup:** the service's feature info (WMS `GetFeatureInfo`) for layers the service marks as queryable, with
-  `enabled` and `trigger`. Later (`not_supported_yet`, section 19); the default is no popup.
+  `enabled` and `trigger` only (other popup keys are `render_not_for_source`). Later (`not_supported_yet`, section
+  19); the default is no popup.
 - **Where the pictures come from is not style:** `url`, `layers`, `srs`, `dpi`, `tile_size`, the service version and
   the legend URLs read from the capabilities stay in the layer's service configuration.
 
@@ -2553,10 +2710,15 @@ The **map document** holds map state only: the basemap, the view, the layer tree
 active, its visibility, filter, time position and legend state. "Set as the dataset's default" and the catalog never
 carry a project's map state.
 
+**Sizes.** A style document is at most 1 MB (1,000,000 bytes) as compact UTF-8 JSON; a project layer's time position
+and a project's scene are at most 64,000 bytes each. core refuses a larger one before anything reads it, stores
+nothing and answers 422 with the code `document_too_large` (on a style save, a dataset default write and a check),
+`time_value_too_large` or `scene_too_large`. The limit bounds every list of the document as well.
+
 <!-- check: map -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "basemap": { "id": "light" },
   "view": { "center": [11.57, 48.14], "zoom": 12, "pitch": 0, "bearing": 0 },
   "locale": "de-DE",
@@ -2590,7 +2752,12 @@ carry a project's map state.
 - **Order** is the list order, top first; groups nest. A layer is visible when it and all its groups are visible.
 - **`position`** places the layer relative to the basemap: `top` (default), `below_labels` or `below_roads`. Every
   basemap names which of its layers start those groups, so switching the basemap keeps the placement. It compiles to
-  MapLibre's `beforeId`.
+  MapLibre's `beforeId`. A raster layer added to a project through core (the panel, the API) whose dataset default
+  draws a color range, categories or a hillshade (`continuous`, `categorical`, `hillshade`) starts at `below_labels`,
+  so its colors do not hide the place names; images stay on top, and a duplicate of a layer draws where the original
+  does. The style panel never moves a layer: when the user switches Draw as from an image to one of these while the
+  layer is at `top`, its Position row says that the colors hide the place names and offers the move to
+  `below_labels`, until the layer is placed, is no longer at `top` or draws an image again.
 - **`locale`** (optional) fixes the number and date locale for public maps, dashboards and print; otherwise the
   viewer's language is used.
 - **`view`**: `center`, `zoom`, `pitch`, `bearing`, optional `bounds` (the area the map may not leave), and the 3D
@@ -2621,7 +2788,7 @@ carry a project's map state.
 <!-- check: map -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "basemap": { "id": "light" },
   "view": { "center": [11.09, 47.49], "zoom": 13, "pitch": 60, "bearing": 30, "mode": "3d", "projection": "globe" },
   "layers": [],
@@ -2699,7 +2866,7 @@ whole map.
 <!-- expect: fog_without_terrain -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "basemap": { "id": "light" },
   "layers": [],
   "scene": {
@@ -2716,7 +2883,7 @@ Every write is checked: structure first, then against the data. Each issue has:
 - `level`: `error` (blocks the write), `warning`, `info`, or `damaged` (a stored style that a later data change broke);
 - `code`;
 - `path`: a JSON pointer, which may use ids (`/classify/density/classes/2`);
-- `message`;
+- `message` (English) and, for an editor that words the issue in its own language, `params`: the facts it names;
 - where possible a `fix` and `allowed` (the valid choices, at most 20).
 
 ```json
@@ -2754,7 +2921,7 @@ Every write is checked: structure first, then against the data. Each issue has:
 | `unknown_key` | error | a key the reference does not have |
 | `missing_required` | error | a required key is missing |
 | `invalid_value` | error | wrong type, value not allowed, or out of range |
-| `unknown_version`, `newer_version` | error | `version` is not an integer this server knows, or newer |
+| `unknown_version`, `newer_version`, `newer_patch` | error, `newer_patch` warning | `version` is not three numbers, needs a newer major or minor, or only a newer patch, which is read (14) |
 | `geometry_mismatch` | error | `geometry` differs from the dataset |
 | `part_not_for_geometry` | error | a part the geometry does not have (`line` on polygons) |
 | `value_form_not_allowed` | error | a value form the property does not allow (4.5): by attribute on `dash`, an icon following a number field |
@@ -2779,13 +2946,13 @@ Every write is checked: structure first, then against the data. Each issue has:
 | `range_invalid`, `domain_invalid`, `stops_order` | error | a range or domain from high to low, stops not ascending |
 | `render_not_for_geometry` | error | `heatmap`, `cluster` or `h3` on lines or polygons |
 | `render_type_mismatch` | error | a raster render type that does not fit the raster (hillshade on land cover codes) |
-| `render_not_for_source` | error | what the layer's source cannot do: a render other than `image`, `bands` or `no_data` on a map service; `service_style` on a layer that is not one |
+| `render_not_for_source` | error | what the layer's source cannot do: a render other than `image`, `bands`, `no_data` or a popup key other than `enabled` and `trigger` on a map service; `service_style` on a layer that is not one |
 | `unknown_band`, `invalid_band_expression` | error | a band the raster does not have, a formula with other symbols |
 | `too_many_features_for_render` | error | `cluster` on a layer above the feature limit (8.2) |
 | `not_supported_yet` | error | a construct this deployment cannot render yet (section 19) |
 | `classify_target_conflict` | warning | a later classification covers every feature and sets the same keys (5.7) |
 | `classify_partial_overlap` | info | a later classification sets the same keys for some features |
-| `classes_merged` | info | equal breaks merged, so a classification has fewer classes than its count |
+| `classes_merged` | info | a classification has fewer classes than its count, with why: geometric intervals over values at or below 0 (`case` `not_above_zero`), every value the same (`one_value`), a quantile over repeated values (`repeated_values`), or a class that would be empty or hold one value joined to the next (`joined`); `params` `asked` and `made` |
 | `no_values` | info | a computed classification or value form whose field has no values (an empty dataset, or every value empty) |
 | `classes_stale` | warning | stored classes from an older data fingerprint that could not be recomputed |
 | `too_many_classes`, `too_many_categories` | warning | more than 7 numeric classes or 12 categories |
@@ -2806,7 +2973,7 @@ Examples that fail:
 <!-- expect: unknown_field, part_not_for_geometry, zoom_stops -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": { "field": "inhabitants", "palette": "d3:viridis" } },
@@ -2820,7 +2987,7 @@ Examples that fail:
 <!-- expect: field_type_mismatch, operator_type_mismatch -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "line": { "color": "#2166ac" } },
   "classify": [{ "field": "status", "method": "quantile", "count": 5, "palette": "d3:viridis" }],
@@ -2829,16 +2996,16 @@ Examples that fail:
 ```
 
 <!-- check: satellite -->
-<!-- expect: unknown_band, render_type_mismatch -->
+<!-- expect: unknown_band -->
 ```json
-{ "version": 1, "kind": "raster", "render": { "type": "hillshade", "band": 7 } }
+{ "version": "1.0.0", "kind": "raster", "render": { "type": "hillshade", "band": 7 } }
 ```
 
 <!-- check: schools -->
 <!-- expect: dash_on_point_outline -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#1a6b4d", "size": 8 }, "outline": { "color": "#ffffff", "width": 1, "dash": "dashed" } }
 }
@@ -2848,7 +3015,7 @@ Examples that fail:
 <!-- expect: position_on_point_outline -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "marker": { "shape": "circle", "color": "#1a6b4d", "size": 8 }, "outline": { "color": "#ffffff", "width": 2, "position": "outside" } }
 }
@@ -2858,7 +3025,7 @@ Examples that fail:
 <!-- expect: placement_not_for_geometry -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "line": { "color": "#2166ac" }, "label": { "text": "{name}", "placement": "inside" } }
 }
@@ -2868,7 +3035,7 @@ Examples that fail:
 <!-- expect: template_syntax -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": { "fill": { "color": "#deebf7" }, "label": { "text": "{{ name }}" } }
 }
@@ -2881,7 +3048,7 @@ to the intent, with the data it came from.
 
 | Intent | Computed | Stored in |
 |---|---|---|
-| numeric classification with a method (`quantile`, `equal_interval`, `natural_breaks`, `std_dev`, `heads_and_tails`) and `count` | class `from` and `to`, colors from the palette, sizes from the range | the classification's `classes` + `computed` |
+| numeric classification with a method (`quantile`, `equal_interval`, `natural_breaks`, `std_dev`, `heads_and_tails`, `geometric_interval`) and `count` | class `from` and `to`, colors from the palette, sizes from the range | the classification's `classes` + `computed` |
 | categories with `count` (top N) | the N most frequent values as classes, the rest in `other` | `classes` + `computed` |
 | value form without `domain` | the field's minimum and maximum (over the values a `sqrt` scale can map, from 0, or a `log` scale, above 0) | `computed.domain` on the value form |
 | H3 `classify` or continuous H3 colors | breaks or domain per resolution | `render.computed`, keyed by resolution |
@@ -2957,8 +3124,8 @@ panel until it is.
 `{ "base_rev": 41, "document": { ... } }`.
 
 - One save is in flight at a time; changes made meanwhile go into the next one.
-- A save is a whole document (a few KB), so sending it again is harmless: a document equal to the stored one is not
-  written again, and the reply carries the current revision. No request ids are needed.
+- A save is a whole document (a few KB, at most 1 MB: section 10), so sending it again is harmless: a document equal
+  to the stored one is not written again, and the reply carries the current revision. No request ids are needed.
 
 **The server** (core):
 
@@ -3016,9 +3183,9 @@ changes to the current style or discard them. Version history, when it comes, re
   closed tab loses what was not saved: about one second of edits, or everything since going offline.
 - Other people see a stored change when their map loads the style again.
 
-**The AI** writes a whole document, or operations from section 11's list that core applies to the current document.
-Both go through steps 2 to 4. A check without storing (`dry_run: true`) returns the same issues, so the AI can fix its
-document before writing it.
+**The AI** applies edit operations (section 20) with goatlib to the stored document and saves the whole result,
+which goes through steps 1 to 4 like any save. A check without storing is the check route (`POST .../style/{id}/check`),
+which returns the issues of the document it is given, so the AI can correct its edits before saving them.
 
 **Not used:** CRDTs (the server could not refuse an invalid edit, and the stored style would stop being plain JSON) and
 WebSockets (live multiplayer can come later without changing the document or these rules).
@@ -3048,18 +3215,28 @@ included. Viewers load it with one request, and it never computes.
 
 ## 14. Versions
 
-- `version` is an integer and changes only for a breaking change. Adding an optional key keeps the version.
-- **On write:** unknown keys are an error (`unknown_key`), a newer version is refused (`newer_version`).
-- **On read:** older versions are upgraded by goatlib (one function per step, `1 -> 2`, `2 -> 3`). A client that meets
+- `version` is three numbers, `"1.0.0"`, one version for layer styles and the map document (the integer `1` of earlier
+  documents is 1.0.0). A major breaks documents and comes with an upgrade step, a minor adds optional keys or values,
+  a patch corrects how something is drawn without new keys.
+- **On write:** goatlib writes the lowest version the document needs, the highest version that added a key it uses
+  (section 21), so a document that uses nothing newer stays readable by older servers. Unknown keys are an error
+  (`unknown_key`). A newer major or minor is refused on write and on project import (`newer_version`: it names the
+  version needed and the newest this server reads, so GOAT needs an update); a newer patch only warns (`newer_patch`).
+- **On read:** older majors are upgraded by goatlib (one function per step, `1 -> 2`, `2 -> 3`). A client that meets
   unknown keys draws what it knows and does not write the document back without the server.
 - **Values outside the bounds:** a stored document may hold a value outside the bounds goatlib takes from MapLibre
   (written before goatlib took them). The upgrade brings it inside and notes it: a `direction` goes round the circle
   (360 is 0), any other value takes the nearest bound (arrows `spacing` 0 is 1, `exaggeration` 1.5 is 1).
 - **Version 0** is today's GOAT style (the documents without `version`). The converter of section 17 is the upgrade
   step `0 -> 1`, so anything that still arrives in the old shape is read like any older version: catalog style assets
-  until the harvester writes version 1, and project exports made before the release.
+  until the harvester writes GOAT Style, and project exports made before the release.
 - **`ext`:** a reserved object for namespaced keys (`"ext": { "goat:experiment": { ... } }`). It passes through
   unchanged and is never interpreted by the compiler unless a later version adopts the key.
+- **Renames:** a minor adds the new key and still reads the old one, which is deprecated from then on; the next major
+  removes the old key with an upgrade step, and the GOAT release that brings a major migrates stored documents at once.
+- **What needs a minor:** a new key, choice value, catalogue palette or library icon (each counts as a key), or a
+  wider value form or bound of an existing key; each gets its version in goatlib's `SINCE` (section 21). goatlib's
+  `used_keys` reports keys and values but not value forms or bounds yet: it learns them with the first widened one.
 
 ## 15. What the style needs from the servers
 
@@ -3072,7 +3249,7 @@ included. Viewers load it with one request, and it never computes.
 | the layer's points (id, coordinates, the fields the style uses) | features API (exists as GeoJSON) | `render: cluster` in the browser |
 | classification and domain computation | goatlib (natural breaks and head/tail breaks are new) | section 12 |
 | counts of a classification's values under a filter: unique values, a histogram over the class bounds, features without a value | processes (exist) | `legend.classes: filter` (7.2) |
-| colored raster tiles, band formulas, band statistics, point values | geoapi's raster tile service | section 9 |
+| raster value tiles and their description, colored tiles for images, band formulas, band statistics, point values | geoapi's raster service | section 9 |
 | map service pictures, service styles, legend images | the service itself; the web reads its capabilities when the layer is added (exists) | 9.8 |
 | sprites: library icons as SDF, uploads as bitmaps | web, from GOAT's icon library | markers, arrows |
 | pattern tiles, drawn on demand from the image's name | web, `lib/style/render/patternImages.ts` | fill patterns |
@@ -3092,10 +3269,10 @@ are part of the format: an output that breaks one of them draws something else t
 
 | Construct | MapLibre output |
 |---|---|
-| polygon `fill` | `fill` layer; with `pattern`, a second `fill` layer with `fill-pattern` above the color fill: one image per look, named `goat-pattern:<kind>|<spacing>|<width>|<color>` per feature, at each zoom stop and at each whole zoom between two stops of its color (4.2), and drawn when the map first needs it |
-| polygon `outline` | `line` layer (`fill-outline-color` is always 1 px); `position` `inside` is `line-offset` of half the width, `outside` of minus half the width, at every zoom stop and per class: MapLibre insets a polygon's rings by a positive offset, as vector tiles wind outer rings clockwise and holes counterclockwise in tile coordinates and MapLibre's GeoJSON tiler rewinds rings that way |
+| polygon `fill` | `fill` layer; with `pattern`, a second `fill` layer with `fill-pattern` above the color fill: one image per look, named `goat-pattern:<kind>|<spacing>|<width>|<color>` per feature, at each zoom stop and at each whole zoom between two stops of its color (4.2), and drawn when the map first needs it. A part whose color is one fixed color at alpha 0 (4.6) gets no layer, here and for every part below: without a fill layer the active feature shows on the outline, or on GOAT's highlight edge, as with the fill off, and the pattern still draws (a pattern color that is not set is the fill's hue, opaque; only a pattern color of its own at alpha 0 drops it); a marker whose color is None loses its layer, and its highlight ring, only where nothing else of it shows: no outline, and no icon or a library icon whose color is None (a marker hollow by `fill: false` keeps its layer). A class, rule or zoom stop at alpha 0 draws nothing through the alpha and keeps its features on the layer, so they still take clicks and the highlight |
+| polygon `outline` | `line` layer (`fill-outline-color` is always 1 px); `color` `"fill"` is the fill's `fill-color` expression, `"auto"` the same expression with each color in it darkened (3.1), so no color arithmetic runs in MapLibre (a color read from a field stays as it is, its fallback darkened, 18.10); `position` `inside` is `line-offset` of half the width, `outside` of minus half the width, at every zoom stop and per class: MapLibre insets a polygon's rings by a positive offset, as vector tiles wind outer rings clockwise and holes counterclockwise in tile coordinates and MapLibre's GeoJSON tiler rewinds rings that way |
 | `line` | `line` layer; dashes as `line-dasharray` in line widths: `solid` [1, 0], `dashed` [2, 2], `dotted` [0.5, 2], `dash_dot` [3, 2, 0.5, 2] |
-| `casing` | `line` layer below the line, with the **same filter, zoom range and layout**, so MapLibre tessellates the geometry once. Width = line width + 2 x casing width at every zoom stop. A class with `casing: false` gets casing opacity 0 instead of a different filter |
+| `casing` | `line` layer below the line, with the **same filter, zoom range and layout**, so MapLibre tessellates the geometry once. Width = line width + 2 x casing width at every zoom stop. `color` `"auto"` is the line's `line-color` expression with each color in it darkened (a color read from a field stays as it is, its fallback darkened, 18.10). A class with `casing: false` gets casing opacity 0 instead of a different filter |
 | `arrows: repeat` | `symbol` layer on the line source, `symbol-placement: line`, `symbol-spacing`; the `icon` (GOAT's arrow `goat:arrow` by default, pointing north), `icon-rotate: 90` to follow the line; `icon-rotation-alignment: map`; `backward` adds 180; `both` adds a second layer; no `icon-keep-upright`, which would turn arrows on lines drawn westward round |
 | `arrows`: `center`, `start`, `end`, `both_ends` | `symbol` layer on geoapi's decoration points (`default_decoration`), `icon-rotate` from `bearing` (+180 for `backward`), `icon-rotation-alignment: map` |
 | `arrows.turn_with_line: false` | `icon-rotation-alignment: viewport`, `icon-rotate: 0`, one layer whatever the `direction` |
@@ -3106,16 +3283,16 @@ are part of the format: an output that breaks one of them draws something else t
 | icon on a circle | `circle` layer + `symbol` layer above; the icon size follows the circle size expression |
 | `marker` on polygons and lines | the marker image `symbol` layer (a plain circle too, or the icon alone) on geoapi's label anchors (`default_anchor`, the tiles asked with `label=true`) or the lines' center decoration points (`default_decoration`); on a GeoJSON source on the polygon itself (MapLibre places one symbol inside it) or on the line with `symbol-placement: line-center`; no stroke and no highlight ring (the polygon or the line highlights); on raised polygons `symbol-height-offset` = the height |
 | decoration points of several kinds | the tile URL asks for every kind the layers use (`decoration=start,end,center`); a layer drawn on some of them filters on `_decoration` |
-| `label` on points | `symbol` layer; `auto` = `text-variable-anchor-offset` with `text-justify: auto`; a fixed side = `text-anchor` on the opposite side (`above` = `bottom`, `below` = `top`, `left` = `right`, `right` = `left`, `above_left` = `bottom-right`, `above_right` = `bottom-left`, `below_left` = `top-right`, `below_right` = `top-left`) with `text-offset` half the marker size plus 2 px toward that side (on both axes at a corner), and `text-justify: auto` at a side with a left or right; `offset` px / size = `text-offset` in ems, added to the clearance, per zoom stop when the size varies |
+| `label` on points | `symbol` layer; `auto` = `text-variable-anchor-offset` with `text-justify: auto`; a fixed side = `text-anchor` on the opposite side (`above` = `bottom`, `below` = `top`, `left` = `right`, `right` = `left`, `above_left` = `bottom-right`, `above_right` = `bottom-left`, `below_left` = `top-right`, `below_right` = `top-left`) with `text-offset` half the marker size plus 2 px toward that side (on both axes at a corner; beside a marker that collides, an icon alone without `allow_overlap: true` or a marker image with `allow_overlap: false`, the clearance also covers the icon's padding, 2 px, and `label.padding`, as MapLibre places the label first and drops the marker where their boxes meet; the same for `auto`), and `text-justify: auto` at a side with a left or right; `offset` px / size = `text-offset` in ems, added to the clearance, per zoom stop when the size varies. Beside a marker that collides, a marker size that changes by zoom is taken one zoom up, as MapLibre lays out the icon's collision box there |
 | `label` on polygons | `symbol` layer on geoapi's label anchors (`default_anchor`), placed as on points: `auto` with a marker `text-variable-anchor-offset` around it, without one on the anchor; a side `text-anchor` and `text-offset`; `inside` on the anchor |
 | `label` on lines | `line`: `symbol-placement: line`, `spacing` = `symbol-spacing`; `auto`, `center` and the sides: the decoration center points, placed as on points (`text-variable-anchor-offset` for `auto` with a marker, `text-anchor` and `text-offset` for a side); on a GeoJSON source `symbol-placement: line-center`, a side with `text-rotation-alignment: viewport` |
 | label text | `concat` of literal text and one formatted value per placeholder; `lines` become `format` sections; `max_width` px / size = `text-max-width` in ems; `transform` = `text-transform`, `letter_spacing` = `text-letter-spacing`, `line_height` = `text-line-height` (both in ems already), `padding` = `text-padding` |
-| numbers | `number-format` with `locale` from `["global-state", "locale"]`; `decimals: 0` rounds first (MapLibre ignores a 0); `thousands_separator: false` uses `to-string` of the rounded value; `abbreviate` and `always_show_sign` are `case` expressions. The map compiles without field types, so there a placeholder is formatted as a number when its value is one (`["typeof", ["get", f]]`) and as text otherwise; with field types (the style panel), by the field's type |
+| numbers | `number-format` with `locale` from `["global-state", "locale"]`; `decimals: 0` rounds first (MapLibre ignores a 0); `thousands_separator: false` uses `to-string` of the rounded value; `abbreviate` and `always_show_sign` are `case` expressions; `percent` formats the value times 100, with no decimals when `decimals` is `auto`, and adds a plain percent sign (with a number of decimals and `thousands_separator: false`, the whole part is written with `to-string` and the decimals with `number-format`). The map compiles without field types, so there a placeholder is formatted as a number when its value is one (`["typeof", ["get", f]]`) and as text otherwise; with field types (the style panel), by the field's type |
 | `font.weight`, `font.style` | `text-font`, one Noto Sans stack per weight and style (fonts: section 15): `Noto Sans Light`, `Regular`, `Medium`, `Bold`, and `Noto Sans Light Italic`, `Italic`, `Medium Italic`, `Bold Italic`; a single font each, as a static glyph host serves no combined stack; both by zoom, per class and per line (a line's `font` as a `format` section's `text-font`) |
 | value by zoom | `interpolate` or `step` on `["zoom"]` at the top level; derived values (casing width, opacity products) are computed at every stop of the union of stop zooms |
-| value by attribute | `interpolate` over `["to-number", ["get", f]]` inside `case` with `has`, falling back to `no_data`; `sqrt` and `log` scales transform the input and the domain |
-| categories | `match`; labels in the field's type for strings and integers, otherwise on `["to-string", ["get", f]]`; `other` is the fallback, `no_data` a `case` with `has` |
-| numeric classes | `step` over the guarded value; `no_data` a `case` with `has` |
+| value by attribute | `interpolate` over `["to-number", ["get", f]]` inside `case` on `["!=", ["get", f], null]` (a property left out and one holding null are both no value), falling back to `no_data`; `sqrt` and `log` scales transform the input and the domain |
+| categories | `match`; labels in the field's type for strings and integers, otherwise on `["to-string", ["get", f]]`, a label that writes a number also in its `to-string` spelling when no class lists it (no label twice); `other` is the fallback, `no_data` a `case` on the same value test |
+| numeric classes | `step` over the guarded value; `no_data` a `case` on the same value test |
 | rules | `case` branches, later rules first; `visible: false` goes into the filter |
 | class and rule zooms | the filter, `["zoom"]` compared with whole numbers |
 | layer and part zooms | the layer's `minzoom` and `maxzoom` |
@@ -3125,10 +3302,10 @@ are part of the format: an output that breaks one of them draws something else t
 | highlight | each part's paint reads `["feature-state", "active"]` (and `"hover"`): color, width, halo, opacity; sizes of icons and labels cannot change |
 | heatmap | `heatmap` layer; `heatmap-color` over `heatmap-density`, transparent at 0; `points_from_zoom` = the heatmap's `maxzoom` and the point layers' `minzoom` |
 | cluster | GeoJSON source with `cluster`, `clusterRadius`, `clusterMinPoints`, `clusterMaxZoom` = `cluster_until_zoom` - 1 (MapLibre's is inclusive); cluster layers filter on `["has", "point_count"]`; `count` = `point_count`; `look: points` compiles the base marker for the clusters, with `clusterProperties` counting the points of each category and a `let`/`max`/`case` choosing the icon and color; `count: badge` is one symbol layer: a circle marker image per number of digits and the count, moved to the marker box's upper right corner by `icon-offset` (px) and `text-offset` (ems of its fixed size), per feature and zoom; a `value` from a field adds `clusterProperties` accumulating the field (`+` for the sum and the mean, a `min` or `max` reduce over `accumulated`) and counting the points with a value, the mean dividing the two |
-| H3 | vector source of geoapi's H3 tiles; `fill` + `line` layers over the cell value; with `extrude`, one `fill-extrusion` layer instead (no outline), height `base` + scaled value x `tallest`, one expression per computed resolution chosen with `match` on the tile's resolution |
-| polygon `extrude` | the fill becomes one `fill-extrusion` layer with the fill layer's id: color from the fill cascade, `fill-extrusion-height` from the `extrude.height` cascade (raw storeys x 3, `false` and missing values 0), `fill-extrusion-base` = `["min", base, height]`, `fill-extrusion-opacity` = fill opacity x layer opacity; no pattern layer, no sort key; point-placed labels get `symbol-height-offset` = the height |
+| H3 | vector source of geoapi's H3 tiles; a `fill` layer over the cell value, and a `line` layer while `outline` is present (an `outline.color` of `"auto"` is the `fill-color` expression with each color in it darkened, 18.10); with `extrude`, one `fill-extrusion` layer instead (no outline), height `base` + scaled value x `tallest`, one expression per computed resolution chosen with `match` on the tile's resolution |
+| polygon `extrude` | the fill becomes one `fill-extrusion` layer with the fill layer's id: color from the fill cascade, `fill-extrusion-height` from the `extrude.height` cascade (raw storeys x 3, `false` and missing values 0), `fill-extrusion-base` = `["min", base, height]`, `fill-extrusion-opacity` = fill opacity x layer opacity x the alpha of a fixed fill color (MapLibre ignores `fill-extrusion-color`'s alpha, so a fill color that varies draws its volumes without it, and a class or rule whose fill is a fixed None leaves the layer through its filter, 4.6); no pattern layer, no sort key; point-placed labels get `symbol-height-offset` = the height |
 | map document `scene` and `view` | not layers: root `projection` (`globe` as a zoom expression from `vertical-perspective` at 8 to `mercator` at 9), `terrain` (a `raster-dem` source of the deployment's Terrarium tiles), `sky` and `light` (a set light's position from `global-state`; a missing one is a `viewport` light), a terrain hillshade layer and the building layer `goat-buildings` (`buildings.opacity` is its `fill-extrusion-opacity` and that of the basemap's own 3D building layers); every hillshade's illumination reads the light from `global-state`. `maxPitch` 85 in 3D, 0 in 2D |
-| raster | `raster` source of the raster service's colored tiles and a `raster` layer (adjustments as in 9.1); hillshade: a `hillshade` layer on a terrarium DEM source, the layer opacity in the alpha of its colors |
+| raster | `continuous`, `categorical` with classes and `hillshade`: a `raster-dem` source of the raster service's value tiles, `encoding: "custom"` with the factors of their description; the colors a `color-relief` layer (`color-relief-color` is an `interpolate` over `["elevation"]` with the coloring's stops, transparent at no data; `color-relief-opacity`; `resampling`); a hillshade a `hillshade` layer on the same source, above the colors, the layer opacity multiplied into the alpha of its colors. A hillshade's source raises a low relief: its four factors times k, the largest power of two that keeps the band's range (the description's `range`, its minimum to maximum) within 1000, at most 16, and 1 for an unknown range; the colors' stop values on that source times k too. MapLibre keeps the slopes in 8 bits before `hillshade-exaggeration` acts, so without it the slopes of flat terrain are lost; a power of two keeps every decoded value exact, the tile addresses and the values read for popups keep the file's encoding. An image drawn with its file's color table (9.1): the value tiles of the table's band read `nearest` under a `color-relief` layer whose stops are the table's colors with the adjustments applied, `resampling: nearest`, the layer opacity as `color-relief-opacity`; it waits for the colored tiles' description, whose band facts give the table, then for the values'. Other images, colors over float cells of an unknown range (the codes cannot place them), and colors needing more than 4096 stops whose token fits in a URL (longer ones are reported as not supported): a `raster` source of the service's colored tiles with the coloring as a token in the URL, and a `raster` layer (adjustments as in 9.1) |
 | map service | `raster` source with the service's tile URL (WMS `GetMap` with `{bbox-epsg-3857}` and `STYLES` = `service_style`; WMTS with `Style`; XYZ as given) and a `raster` layer with `raster-opacity`, the adjustments as in 9.1 and `raster-resampling` |
 
 > "Cycle routes with a white edge, width by zoom, shifted 2 px, an arrow in the middle; planned routes dashed, faded,
@@ -3137,7 +3314,7 @@ are part of the format: an output that breaks one of them draws something else t
 <!-- check: routes -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "line": { "color": "#2166ac", "width": { "zoom": [[10, 2], [16, 6]] }, "cap": "round", "join": "round", "offset": 2 },
@@ -3215,7 +3392,7 @@ compiles to:
 <!-- check: districts -->
 ```json
 {
-  "version": 1,
+  "version": "1.0.0",
   "kind": "vector",
   "symbol": {
     "fill": { "color": "#cccccc", "opacity": 0.8 },
@@ -3260,7 +3437,7 @@ compiles to:
     "source": "s414",
     "source-layer": "default",
     "paint": {
-      "fill-color": ["case", ["has", "density"], ["step", ["to-number", ["get", "density"], 0], "#fef0d9", 2800, "#fdcc8a", 3600, "#fc8d59", 4300, "#e34a33", 6300, "#b30000"], "#cccccc"],
+      "fill-color": ["case", ["!=", ["get", "density"], null], ["step", ["to-number", ["get", "density"], 0], "#fef0d9", 2800, "#fdcc8a", 3600, "#fc8d59", 4300, "#e34a33", 6300, "#b30000"], "#cccccc"],
       "fill-opacity": 0.8
     }
   },
@@ -3282,7 +3459,7 @@ compiles to:
         "concat",
         ["to-string", ["get", "name"]],
         "\n",
-        ["case", ["has", "area_km2"], ["number-format", ["to-number", ["get", "area_km2"], 0], { "locale": ["global-state", "locale"], "min-fraction-digits": 1, "max-fraction-digits": 1 }], ""],
+        ["case", ["!=", ["get", "area_km2"], null], ["number-format", ["to-number", ["get", "area_km2"], 0], { "locale": ["global-state", "locale"], "min-fraction-digits": 1, "max-fraction-digits": 1 }], ""],
         " km²"
       ],
       "text-size": 12,
@@ -3301,16 +3478,16 @@ validator and rendered once.
 Every stored style (project layers, dataset defaults, published maps, workflow `outputStyle`, locked print
 styles) is converted once by a goatlib converter, the upgrade step from version 0 (section 14), and goatlib's style
 generators (`goatlib/tools/style.py`) write the new format. Catalog style assets are upgraded when read (section 14)
-until the harvester writes version 1. The converter runs as a dry
+until the harvester writes GOAT Style. The converter runs as a dry
 run on a copy of the database first; every style that does not validate is reported, not silently simplified. The old shape is
 not kept.
 
 | Today | GOAT Style | Conversion | Lossy |
 |---|---|---|---|
-| points: `color`, `opacity`, `filled: false` | `marker.color`, `marker.opacity`, `marker.fill: false` (outline kept) | RGB array to hex | no |
-| polygons: `color`, `opacity`, `filled`, `stroked` | `fill.color`, `fill.opacity`, `fill: false`, `outline: false` | RGB to hex | no |
-| lines: `stroke_color`, `opacity` | `line.color`, `line.opacity` | RGB to hex | no |
-| `stroke_color`, `stroke_width` on points and polygons | `outline.color`, `outline.width` | RGB to hex | no |
+| points: `color`, `opacity`, `filled: false` | `marker.color`, `marker.opacity`, `marker.fill: false` (outline kept) | RGB array to hex; an absent `color` is `#aaaaaa`, the grey today's renderer draws (also on a filled custom marker) | no |
+| polygons: `color`, `opacity`, `filled`, `stroked` | `fill.color`, `fill.opacity`, `fill: false`, `outline: false` | RGB to hex; an absent `color` is `#aaaaaa` | no |
+| lines: `stroke_color`, `opacity` | `line.color`, `line.opacity` | RGB to hex; an absent `stroke_color` is `#aaaaaa` | no |
+| `stroke_color`, `stroke_width` on points and polygons | `outline.color`, `outline.width` | RGB to hex; an absent `stroke_color` is `#aaaaaa` | no |
 | `X_field` + `X_scale: ordinal` + `X_range.color_map` | `classify` with `method: categories`, one class per entry, `target` = X | values lists kept | no |
 | `X_scale`: `quantile`, `equal_interval`, `standard_deviation`, `heads_and_tails` + `X_scale_breaks` | `classify` with the method (`std_dev` for `standard_deviation`), `count`, `palette`, classes from the stored breaks, `computed` with an unknown fingerprint (recomputed on first read) | | no |
 | `X_scale: custom_breaks` | `classify` with `method: manual` | | no |
@@ -3321,7 +3498,7 @@ not kept.
 | `radius`, `radius_field`, `radius_range`, `radius_scale` | `marker.size` (fixed, or classes over the stored breaks) | **size = 2 x radius** (diameter) | no; a size by field without breaks drew one size and stays one size, reported |
 | `marker_size` (custom marker) | `marker.size` | **size = marker_size x 200 / 200 image px**, checked in the dry run | no |
 | `X_ordinal_map` (size by category) | classification with `target` = the size key | | no |
-| `marker`, `marker_field`, `marker_mapping` | `marker.icon`, classes with `marker.icon` | URLs to `goat:` or `asset:` | no |
+| `marker`, `marker_field`, `marker_mapping` | `marker.icon`, classes with `marker.icon` | URLs to `goat:` or `asset:`; a library icon is `goat:<name>` whether or not its stored marker has `source`, and takes the marker color like every library icon | no, with one exception: today's renderer tints only library icons stored with `source: library` and draws one stored without `source` in the icon's own black, so such an icon changes from black to the marker color, not reported per style |
 | `marker_anchor` (9 anchors) | `marker.anchor` (the same nine, `top-left` written `top_left`) | | no |
 | `marker_offset` | `marker.offset` | **px = offset x marker_size / 200** (MapLibre scales icon offsets by the icon size) | no |
 | `marker_allow_overlap` | `marker.allow_overlap` | | no |
@@ -3329,20 +3506,20 @@ not kept.
 | `stroke_cap`, `stroke_join`, `stroke_offset` | `line.cap`, `line.join`, `line.offset` | | no |
 | `decoration_*` (arrows): placement `start_and_end` | `arrows.placement: both_ends` | | no |
 | `decoration_allow_overlap` | dropped: arrows always overlap | | **yes** |
-| `text_label`: `field`, `size`, `color`, `outline_color`, `outline_width` | `label.text: "{field}"`, `size`, `color`, `halo` | RGB to hex | no |
+| `text_label`: `field`, `size`, `color`, `outline_color`, `outline_width` | `label.text: "{field}"`, `size`, `color`, `halo`; on points and polygons also `label.max_width` | RGB to hex; **max_width = 10 x size px** (today's renderer sets no wrap width, so MapLibre's 10 em applies; labels along a line never wrap and get none) | no |
 | `text_label.offset` (ems) | `label.offset` (px) | **px = ems x size** | no |
 | `text_label.anchor` on points (9 anchors) | `label.placement`, by the side the label sits on: `top` to `below`, `bottom` to `above`, `left` to `right`, `right` to `left`, `top-left` to `below_right`, `top-right` to `below_left`, `bottom-left` to `above_right`, `bottom-right` to `above_left`, `center` to `center`; an absent anchor is `top` (`below`) | today's renderer puts the anchor on the point itself; GOAT Style keeps the label clear of the marker, so a converted label sits half the marker size plus 2 px further out, and an offset that cleared the marker by hand adds to that | no |
 | `text_label.anchor` on lines | `label.placement: line` with the side kept in `label.offset`: `bottom` (text above the line) moves it up, `top` (below the line, also an absent anchor) moves it down, `center` keeps it on the line | **offset y = 0.6 x size px** (half of MapLibre's default line height, 1.2 em, which today's renderer keeps), added to the converted `text_label.offset` | **yes** only for the left or right part of an anchor (a shift along the line) |
 | `text_label.anchor` on polygons | `label.placement: inside`, centered on the tile service's point inside the polygon | the anchor is dropped: a label that sat above or below that point moves by half a line at most | **yes**, not reported per style |
 | `text_label.font_family` | `label.font.weight: bold` when the first font is a Bold one (Open Sans Bold), else nothing (regular) | today's renderer never drew the choice, so these labels turn bold for the first time | no |
 | `text_label.alignment`, `background`, `background_color` | dropped (alignment and backgrounds later) | | **yes** |
-| `min_zoom`, `max_zoom` | top-level `min_zoom`, `max_zoom` | | no |
+| `min_zoom`, `max_zoom` | top-level `min_zoom`, `max_zoom` | a `max_zoom` of 0 is no upper limit (today's renderer reads it as 24) and is left out | no |
 | `visibility` | map document layer entry `visible` | | no |
 | `legend.show`, `legend.caption` | `legend.show`, `legend.caption` | | no |
 | `legend.collapsed` | map document `legend.expanded` | inverted | no |
-| `cluster` (`radius`, `min_points`, `max_zoom`, `color`, `text_color`) | `render: { "type": "cluster" }` with `cluster_until_zoom` = `max_zoom` + 1 (today's value is inclusive), cluster `symbol` colors; on a layer with a custom marker also `look: points` and `count: badge` (the marker with the count on a badge in the cluster colors, as today) | | no |
-| `popup` | `popup`: `fieldList` to `field_list`, attribute `name` to `field`, `format_config` to `format`, the legacy `format` preset to the matching `format`, `position` and `show_layer_header` to `layout` and `header`, block ids kept | | no |
-| `interaction` (legacy popup) | the popup GOAT seeds from it today | | no |
+| `cluster` (`radius`, `min_points`, `max_zoom`, `color`, `text_color`) | `render: { "type": "cluster" }` with `cluster_until_zoom` = `max_zoom` + 1 (today's value is inclusive), `min_points` (3 when absent, as today), cluster `symbol` colors; on a layer with a custom marker also `look: points` and `count: badge` (the marker with the count on a badge in the cluster colors, as today) | | no |
+| `popup` | `popup`: `fieldList` to `field_list`, attribute `name` to `field`, `format_config` to `format`, the legacy `format` preset to the matching `format` (below), `position` and `show_layer_header` to `layout` and `header`, block ids kept | a `format_config` with any key wins over the preset, as today; a stored `position` or `show_layer_header` wins over `layout` or `header` (today's renderer reads the older keys first): `position: fixed` is `pinned`, any other `position` is `popup`, `show_layer_header` true is `standard`, false is `none` | **yes**, reported, for the presets marked below |
+| `interaction` (legacy popup) | the popup GOAT seeds from it today: field lists (presets as for `popup`) and images, with a field list of all fields first when the content has none | | **yes**, reported, for the presets marked below |
 | raster `opacity`, `style.opacity` | top-level `opacity` (the product) | | no |
 | raster `resampling` | `resampling` | | no |
 | raster `style_type: image`, `brightness_min`, `brightness_max`, `contrast`, `saturation`, `hue` | `render.type: image` and adjustments | **brightness = brightness_min if > 0, else brightness_max - 1** | **yes** when both are set |
@@ -3353,23 +3530,48 @@ not kept.
 
 Where a key is absent, the converter writes what today's renderer draws, not the web form's defaults: the
 renderer reads the stored properties as they are. So an absent `filled` or `stroked` is off, an absent `opacity` is 1,
-an absent `stroke_width` is 1, an absent `marker_size` is 100, an absent label size is 14, and an absent resampling
-is `nearest`. An empty zoom range (minimum not below maximum) drew nothing: it becomes `visible: false` in the map
+an absent `stroke_width` is 1, an absent `marker_size` is 100, an absent label size is 14, an absent `color` or
+`stroke_color` is `#aaaaaa` (also when it is unreadable, reported, and when a classification is left out), a label
+wraps at 10 x its size, an absent cluster `min_points` is 3, a `max_zoom` of 0 is no upper limit, and an absent
+resampling is `nearest`. An empty zoom range (minimum not below maximum) drew nothing: it becomes `visible: false` in the map
 document. A `transparent` no-data color becomes `#00000000` on the classified key only.
+
+The legacy popup `format` presets (today's `Intl.NumberFormat` options, in the reader's language) become these
+formats; each writes `thousands_separator`, and `decimals` where the preset fixes them (left out otherwise, so whole
+numbers keep none). An unknown preset is left out, reported. The attribute's own `prefix` goes before a currency
+sign, as today.
+
+| Preset | `format` | Lossy |
+|---|---|---|
+| `integer` | `decimals: 0`, `thousands_separator: false` | no |
+| `grouping` | `decimals: 0`, `thousands_separator: true` | no |
+| `grouping_2d`, `decimal_2` | `decimals: 2`, `thousands_separator: true` | no |
+| `decimal_3` | `decimals: 3`, `thousands_separator: true` | no |
+| `compact_1d` | `abbreviate: true`, `decimals: 1`, `thousands_separator: true` | no |
+| `percent`, `percent_1d`, `percent_2d` | `percent: true`, `decimals` 0, 1 or 2, `thousands_separator: true` | no |
+| `none`, `decimal_max` | `thousands_separator: true` | **yes**: today's showed up to three decimals |
+| `signed_2d` | `decimals: 2`, `thousands_separator: true`, `always_show_sign: true` | **yes**: today's showed a plus sign on zero |
+| `compact` | `abbreviate: true`, `thousands_separator: true` | **yes**: today's rounded short numbers to two digits (12K), `abbreviate` keeps one decimal |
+| `currency_usd`, `currency_eur` | `decimals: 2`, `thousands_separator: true`, `prefix: "$"` or `"€"` | **yes**: today's placed the sign by the reader's language (after the number in German) |
 
 ## 18. Reference
 
 The tables below are the contract. The goatlib Pydantic models (`style/models/`) are its source of truth: the JSON
 Schema and the web's types and defaults are generated from them, and these tables follow them. The defaults are published in the JSON Schema as `x-defaults` (goatlib
-`style/defaults.py`), except those that depend on the document: the pattern color is the fill color, arrows take the
-line color, the marker icon is `goat:marker` when the shape is `icon`, the icon color is the marker color on a hollow marker (`fill: false`), the label placement follows the geometry. "Forms" lists the value forms allowed (F fixed,
+`style/defaults.py`), except those that depend on the document: the pattern color is the fill's hue, arrows take the
+line's hue (both opaque, 4.6), the marker icon is `goat:marker` when the shape is `icon`, the icon color is the marker's hue on a hollow marker (`fill: false`), the label placement follows the geometry. "Forms" lists the value forms allowed (F fixed,
 Z by zoom, A by attribute, C by classes; section 4.5).
+
+These defaults say what an absent key means. A new layer without a style of its own starts from a document instead
+(goatlib's `default_style`): one color of the palette `carto:Bold`, picked by the layer id, so the same layer always
+gets the same color; a point as a circle marker of size 10, a line 2 px wide, a polygon as a fill at opacity 0.8 with
+`"outline": { "color": "auto", "width": 1 }` (3.1); a raster as an image.
 
 ### 18.1 Layer style
 
 | Key | Type | Required | Default |
 |---|---|---|---|
-| `version` | integer | yes | |
+| `version` | three numbers, `"1.0.0"` | yes | |
 | `kind` | `vector`, `raster` | yes | |
 | `geometry` | `point`, `line`, `polygon` | no | the dataset's |
 | `opacity` | number 0 to 1 (F, Z) | no | 1 |
@@ -3391,10 +3593,10 @@ Z by zoom, A by attribute, C by classes; section 4.5).
 | `fill.color` | color | F Z A C | `#2bb381` |
 | `fill.opacity` | 0 to 1 | F Z A C | 1 |
 | `fill.pattern` | `none`, `hatch_45`, `hatch_135`, `vertical`, `horizontal`, `cross`, `grid`, `dots` | F Z(step) C | `none` |
-| `fill.pattern_color` | color | F Z A C | the fill color |
+| `fill.pattern_color` | color | F Z A C | the fill's hue |
 | `fill.pattern_spacing` | px | F Z(step) C | 10 |
 | `fill.pattern_width` | px | F Z(step) C | 2 |
-| `outline.color` | color or `"fill"` | F Z A C | `#ffffff` |
+| `outline.color` | color, `"fill"` or `"auto"` (3.1) | F Z A C | `#ffffff` |
 | `outline.width` | px | F Z A C | 1 |
 | `outline.opacity` | 0 to 1 | F Z A C | 1 |
 | `outline.dash` | `solid`, `dashed`, `dotted`, `dash_dot` (polygons) | F Z(step) C | `solid` |
@@ -3407,14 +3609,14 @@ Z by zoom, A by attribute, C by classes; section 4.5).
 | `line.join` | `miter`, `round`, `bevel` | F Z(step) C | `round` |
 | `line.offset` | px | F Z A C | 0 |
 | `line.blur` | px | F Z A C | 0 |
-| `casing.color` | color | F Z A C | `#ffffff` |
+| `casing.color` | color or `"auto"` (3.2) | F Z A C | `#ffffff` |
 | `casing.width` | px on each side | F Z A C | 1 |
 | `casing.opacity` | 0 to 1 | F Z A C | 1 |
 | `arrows.placement` | `repeat`, `center`, `start`, `end`, `both_ends` | F (per layer) | `repeat` |
 | `arrows.direction` | `forward`, `backward`, `both` | F (per layer) | `forward` |
 | `arrows.spacing` | px | F Z (per layer) | 100 |
 | `arrows.size` | px | F Z A C | 10 |
-| `arrows.color` | color | F Z A C | the line color |
+| `arrows.color` | color | F Z A C | the line's hue |
 | `arrows.icon` | icon reference, or `goat:arrow` | F (per layer) | `goat:arrow` |
 | `arrows.turn_with_line` | boolean | F (per layer) | `true` |
 | `marker.shape` | `circle`, `square`, `diamond`, `hexagon`, `shield`, `pin`, `round_pin`, `needle`, `square_pin`, `tag_pin`, `flag`, `icon` | F C (`icon` per layer) | `circle` |
@@ -3423,7 +3625,7 @@ Z by zoom, A by attribute, C by classes; section 4.5).
 | `marker.size` | px (circle diameter or icon height) | F Z A C | 8 |
 | `marker.opacity` | 0 to 1 | F Z A C | 1 |
 | `marker.icon` | icon reference | F Z(step) C | none (`goat:marker` with `shape: icon`) |
-| `marker.icon_color` | color | F Z A C | `#ffffff` (the marker color with `fill: false`) |
+| `marker.icon_color` | color or `"auto"` (on-color, 18.10) | F Z A C | `#ffffff` (the marker's hue with `fill: false`) |
 | `marker.rotation` | degrees clockwise from north | F Z A C | 0 |
 | `marker.anchor` | `center`, `top`, `bottom`, `left`, `right`, `top_left`, `top_right`, `bottom_left`, `bottom_right` | F Z(step) C | `center` |
 | `marker.offset` | `[x, y]` px | F Z C | `[0, 0]` |
@@ -3432,8 +3634,8 @@ Z by zoom, A by attribute, C by classes; section 4.5).
 | `label.format` | format object (18.3) | F (per layer) | the field settings |
 | `label.formats` | `{ field: format }` | F (per layer) | none |
 | `label.size` | px | F Z A C | 12 |
-| `label.color` | color | F Z A C | `#3a3541` |
-| `label.halo.color`, `label.halo.width` | color, px | F Z A C | `#ffffff`, 1.5 |
+| `label.color` | color or `"auto"` (label text, 18.10) | F Z A C | `#3a3541` |
+| `label.halo.color`, `label.halo.width` | color or `"auto"` (label halo, 18.10), px | F Z A C | `#ffffff`, 1.5 |
 | `label.font.weight` | `light`, `regular`, `medium`, `bold` | F Z(step) C | `regular` |
 | `label.font.style` | `normal`, `italic` | F Z(step) C | `normal` |
 | `label.placement` | points `auto`, `center`, `above`, `below`, `left`, `right`, `above_left`, `above_right`, `below_left`, `below_right`; lines `line`, `auto`, `center` and the eight sides; polygons `auto`, `inside` and the eight sides | F (per layer) | points `auto`, lines `line`, polygons `auto` |
@@ -3460,7 +3662,7 @@ Z by zoom, A by attribute, C by classes; section 4.5).
 | by attribute, colors | `field`, `palette` (catalogue id or inline list), `reverse`, `domain`, `no_data`, `title` |
 | by attribute, numbers | `field`, `range: [min, max]`, `scale` (`linear` default, `sqrt`, `log`), `domain`, `no_data`, `title` |
 | raw field value | `{ "field" }` alone: the value as it is (degrees, hex colors) |
-| format | `decimals` (`auto` default, or 0 to 10), `thousands_separator` (default true), `abbreviate` (default false), `always_show_sign` (default false), `prefix`, `suffix` |
+| format | `decimals` (`auto` default, or 0 to 10), `thousands_separator` (default true), `abbreviate` (default false), `always_show_sign` (default false), `percent` (default false: the value as a percent of 1, 0.73 reads 73 % with the reader's language's percent sign in the popup, the legend and the panel, while a map label appends a plain "%" (section 16); `decimals` count after the percent, `auto` meaning none, `abbreviate` does not apply), `prefix`, `suffix` |
 
 ### 18.4 Classification
 
@@ -3469,8 +3671,8 @@ Z by zoom, A by attribute, C by classes; section 4.5).
 | `id` | string | no | assigned |
 | `title` | string | no | the field's display name |
 | `field` | field name | yes (vectors) | |
-| `method` | `categories`, `quantile`, `equal_interval`, `natural_breaks`, `std_dev`, `heads_and_tails`, `manual` | yes | |
-| `count` | integer 1 to 100 (top N for categories, classes otherwise) | no | categories: the classes as written; 5 |
+| `method` | `categories`, `quantile`, `equal_interval`, `natural_breaks`, `std_dev`, `heads_and_tails`, `geometric_interval`, `manual` | yes | |
+| `count` | integer 1 to 256 (top N for categories, classes otherwise) | no | categories: the classes as written; 5 |
 | `target` | property path, for example `outline.width` | no | the main color |
 | `palette`, `reverse` | palette, boolean | no | `goat:green` for numeric, `colorbrewer:Set2` for categories |
 | `range` | `[min, max]` for number targets | no | the target's default range |
@@ -3498,13 +3700,13 @@ part overrides.
 | `features` | none |
 | `heatmap` | `radius` (F Z, 26), `intensity` (F Z, 1), `opacity` (F Z, 1), `weight` (F A, 1), `palette` (`d3:magma`), `reverse`, `points_from_zoom` (none) |
 | `cluster` | `look` (`circle`, `points`; `circle`), `count` (`center`, `badge`; `center`), `value` (`{ "op": "count" }`; `sum`, `mean`, `min`, `max` with `field`), `radius` (50), `cluster_until_zoom` (14), `min_points` (2), `symbol` (parts over `count`) |
-| `h3` | `resolution` (`auto`), `value` (`{ "op": "count" }`), `palette` (`colorbrewer:OrRd`), `reverse`, `classify` (shape of 18.4 without `field`), `opacity` (0.85), `outline`, `points_from_zoom` (none), `extrude` (`tallest` F Z 1000, `base` F Z 0, `scale` `sqrt`; absent: flat), `computed` (server, per resolution) |
+| `h3` | `resolution` (`auto`), `value` (`{ "op": "count" }`), `palette` (`colorbrewer:OrRd`), `reverse`, `classify` (shape of 18.4 without `field`), `opacity` (0.85), `outline` (absent: none; present: `color` `#ffffff` or `"auto"`, `width` 1), `points_from_zoom` (none), `extrude` (`tallest` F Z 1000, `base` F Z 0, `scale` `sqrt`; absent: flat), `computed` (server, per resolution) |
 
 ### 18.8 Raster
 
 | Key | Values and defaults |
 |---|---|
-| top level | `opacity` (1), `min_zoom`, `max_zoom`, `resampling` (`linear`), `brightness`, `contrast`, `saturation` (0), `hue` (0), `legend`, `popup` |
+| top level | `opacity` (1), `min_zoom`, `max_zoom`, `resampling` (`nearest` for continuous, categorical and hillshade colors, `linear` for images and hillshade alone; categorical and an image drawn with its file's color table always `nearest`), `brightness`, `contrast`, `saturation` (0), `hue` (0), `legend`, `popup` (on click for `continuous`, `categorical` and `hillshade`, none for `image`) |
 | `image` | `bands` (`[1, 2, 3]` for 3+ bands), `no_data`; on a map service only `service_style` (the service's first style) |
 | `continuous` | `band` (1), `palette` (`goat:elevation`) + `reverse` + `domain` (band min and max), or `stops`; `interpolate` (`linear`, `nearest`); `outside` (`clamp`); `classify`; `no_data` |
 | `categorical` | `band` (1), `classes` (`value`, `name`, `color`, `visible`), `other_color` (transparent), `no_data` |
@@ -3547,6 +3749,123 @@ The table's fog values are where a set fog starts: a missing `fog` draws none. `
 give way to the basemap's ground colour where the map knows it (10.2), and a missing light's direction and height
 stand with the camera.
 
+### 18.10 Color keys
+
+Every key that holds a color, a list of colors or a palette, and what the value `"auto"` means on it. The table is
+goatlib's `style/data/color_keys.json`: a test walks the JSON Schema and fails for a color key it does not name, and
+the web compiler's derived colors are tested against it. Names:
+
+- part keys (`fill.color`) hold in the symbol, class records, `other`, `no_data` and rules alike;
+- `cluster.symbol.*` are the cluster symbol's (8.2); `heatmap.*` and `h3.*` the render's (8.1, 8.3);
+- `continuous.*`, `categorical.*` and `hillshade.*` are the raster render's (9); `popup.*` the popup blocks' (7.4);
+- `by_attribute.palette` and `by_attribute.no_data` belong to any color by attribute (4.3); `scene.*` to the map
+  document (10.2); lists drop their brackets (`label.lines.color` is the color of each of `label.lines`).
+
+The rules:
+
+- **shade**: a darker shade of the color it follows, feature by feature (3.1). Where that color is read from a field
+  as it is (`{ "field": ... }` without a palette), the compiler cannot darken the data's color, so it draws that color
+  itself; where the data holds no valid color, it draws the shade of the read's fallback, as for any fixed color.
+- **label text** and **label halo**: the label's two colors chosen together for the basemap's tone, from the color of
+  the feature the label belongs to (the polygon's fill, the line's color, the marker's color, without its alpha, class
+  by class, rule by rule, zoom stop by zoom stop and palette stop by palette stop). On a light basemap the text is the
+  feature's color darkened as the shade darkens it until it contrasts with white by at least 4.5 to 1 (WCAG), in a
+  `#ffffff` halo; on a dark basemap the text is `#ffffff` in a halo of that darkened color. A text Auto beside a halo
+  the map draws (a color the style sets, or the default `#ffffff` where the key is absent), read without the halo's
+  alpha, is the table's text where it contrasts with that halo by at least 4.5 to 1; else the feature's color darkened
+  as the shade darkens it until it contrasts with the halo by at least 4.5 to 1, where that is reached; else the one
+  of `#ffffff` and `#3a3541` with the higher contrast against the halo, `#000000` where neither reaches 4.5 to 1.
+  Where a record's halo has width 0 (by zoom: where its width stays 0 up to the next stop), or its color is at alpha 0
+  (None) or read from a field as it is, the text there follows the table. A halo Auto beside a set or absent text is
+  the one of `#ffffff` and `#3a3541` with the higher contrast against it, `#000000` where neither reaches 4.5 to 1, so
+  the floor holds for every text. A set color is never changed. The built-in dark and satellite basemaps are dark, a
+  solid or custom vector basemap by its background color (dark below a relative luminance of 0.35), every other
+  basemap is light (a custom image too). Where the feature's color is read from a field as it is, every feature of
+  that read gets `#3a3541` text in a `#ffffff` halo on a light basemap and `#ffffff` text in a `#3a3541` halo on a
+  dark one; beside a halo the map draws, that text stands where it reaches 4.5 to 1 against the halo, else the last
+  step above applies. Lines of a label (`label.lines`) without their own color take the text's.
+- **on-color**: `#ffffff` where the relative luminance of the color underneath is below 0.5, else GOAT's dark text
+  color `#3a3541`: an icon on its marker (on a hollow marker the icon takes the marker's hue, as when `icon_color` is
+  absent) and a cluster's number on the cluster's marker; `#ffffff` for every feature where that color is read from a
+  field as it is. On a cluster, the halo contrasts with the number as it is drawn, and a number Auto beside a halo the
+  cluster draws is read on it as a label's text is, with the on-color in place of the table's text (a cluster label
+  without a halo of its own and a badge draw none).
+- A color chosen among a few (on-color, a halo against its text) switches where its answer flips as the color it looks
+  at blends over a palette or over the zoom, never blending through grey; a marker image looks at the marker's color
+  of its whole zoom, a badge at the color of its zoom stop.
+- A text read on a halo follows the colors it is chosen from as they blend, within these limits:
+  - Where the feature's color blends over a palette or over the zoom beside one halo color, the text blends from one
+    stop's text to the next where both are lighter than the halo or both darker, and steps where they lie on either
+    side of it, so it never blends through the halo's own color. Between stops the blend is not checked: its contrast
+    with the halo can come out slightly below 4.5 to 1. Feature colors that change by zoom per class, rule or palette
+    step at five points of each stretch instead (as below), so beside one halo color the floor holds there and only
+    the tint lags.
+  - Where the feature's color is one color and the halo changes by zoom or over a field, or both change by zoom alone,
+    the text is worked out for every zoom or value and switches exactly where it changes.
+  - Where the halo changes by zoom or over a field and the feature's colors vary by class, rule or palette, the text
+    is worked out at five points of each stretch between two of the halo's stops (its two ends and three between)
+    and each answer is held from halfway to the point before until halfway to the next. It steps there and never
+    blends to the halo's own color, but between those points the halo moves on while the text stays: its contrast
+    with the halo can fall well below the floor, most where the halo turns from light to dark (or back) within the
+    stretch.
+
+`"auto"` on a key whose rule is "not offered" is `invalid_value` (a palette named `"auto"` is `unknown_palette`).
+`"fill"` stays a word of `outline.color` alone (3.1).
+
+| Key | `"auto"` | Accepted | Follows |
+|---|---|---|---|
+| `fill.color` | not offered | | |
+| `fill.pattern_color` | not offered | | |
+| `outline.color` | shade | yes | the fill on polygons, the marker on points |
+| `line.color` | not offered | | |
+| `casing.color` | shade | yes | the line |
+| `arrows.color` | not offered | | |
+| `marker.color` | not offered | | |
+| `marker.icon_color` | on-color | yes | the marker |
+| `label.color` | label text | yes | the main part and the basemap |
+| `label.halo.color` | label halo | yes | the main part and the basemap |
+| `label.lines.color` | not offered | | |
+| `cluster.symbol.marker.color` | not offered | | |
+| `cluster.symbol.marker.icon_color` | on-color | yes | the cluster marker |
+| `cluster.symbol.outline.color` | shade | yes | the cluster marker |
+| `cluster.symbol.label.color` | on-color | yes | the cluster marker |
+| `cluster.symbol.label.halo.color` | label halo | yes | the cluster's number |
+| `cluster.symbol.label.lines.color` | not offered | | |
+| `by_attribute.palette` | not offered | | |
+| `by_attribute.no_data` | not offered | | |
+| `classify.palette` | not offered | | |
+| `heatmap.palette` | not offered | | |
+| `h3.palette` | not offered | | |
+| `h3.classify.palette` | not offered | | |
+| `h3.classify.classes.color` | not offered | | |
+| `h3.outline.color` | shade | yes | each hexagon |
+| `continuous.palette` | not offered | | |
+| `continuous.stops.color` | not offered | | |
+| `continuous.classify.palette` | not offered | | |
+| `continuous.classify.classes.color` | not offered | | |
+| `categorical.classes.color` | not offered | | |
+| `categorical.other_color` | not offered | | |
+| `hillshade.palette` | not offered | | |
+| `hillshade.classify.palette` | not offered | | |
+| `hillshade.classify.classes.color` | not offered | | |
+| `hillshade.shadow_color` | not offered | | |
+| `hillshade.highlight_color` | not offered | | |
+| `hillshade.accent_color` | not offered | | |
+| `popup.button.color` | not offered | | |
+| `popup.badge.color` | not offered | | |
+| `popup.badge.palette` | not offered | | |
+| `popup.divider.color` | not offered | | |
+| `scene.sky.color` | not offered | | |
+| `scene.sky.horizon_color` | not offered | | |
+| `scene.fog.color` | not offered | | |
+| `scene.glow.color` | not offered | | |
+| `scene.light.color` | not offered | | |
+
+A layer's own colors (fill, line, marker) have no Auto; the scene's colors are automatic when absent (18.9). One
+place of the schema holds colors without being a color key: `computed.generated.values`, the values the server wrote
+into a classification's classes (12). The `no_data` of a color read from a field (`{ "field": ... }`) is not drawn
+and takes any value except the words `"auto"` and `"fill"`.
+
 ## 19. Scope
 
 The format includes everything in this document. A deployment answers `not_supported_yet` for
@@ -3555,8 +3874,8 @@ what it cannot render yet, so the AI and the panel never offer it:
 | First release | Later (in the format, `not_supported_yet` until built) |
 |---|---|
 | vector parts, value forms, classifications, rules, order, legend, time, popup, named styles, map document | H3 (geoapi H3 tiles) |
-| heatmap, clusters, map services (9.8) | raster band formulas, ranges and class breaks computed from a band's values, colored tiles and point values (raster service) |
-| raster `image`, `continuous`, `categorical`, `hillshade` (9) | map service popups (`GetFeatureInfo`) |
+| heatmap, clusters, map services (9.8) | raster band formulas, ranges and class breaks computed from a band's values, value tiles, colored tiles for images and point values (raster service) |
+| raster `image`, `continuous`, `categorical`, `hillshade` (9) | map service popups (WMS `GetFeatureInfo`, ArcGIS identify, OGC API Features through the connections gateway) |
 | 3D: polygon `extrude` (3.6), H3 columns (8.3), `view.mode` and `view.projection` (10.1), `scene` (10.2) | |
 
 GOAT's services draw H3 and the raster service's constructs; map service popups answer `not_supported_yet`.
@@ -3602,3 +3921,39 @@ Common mistakes the validator answers with a fix:
 - writing `classes` with invented breaks for a computed method (the server replaces them; write the method and
   `count` only);
 - a fractional class zoom (`zoom_not_whole`, fix `round`).
+
+**Edit operations.** The AI changes a stored style with a list of operations, which goatlib applies in order, all or
+none, before the whole result is saved (13.1). A path is a JSON pointer in which a list item with an id is named by
+its id (`/classify/density/palette`).
+
+| `op` | Arguments | Does |
+|---|---|---|
+| `set` | `path`, `value` | sets a value, creating missing objects on the way; a key set under a part that is `false` switches the part on as an object holding that key (its other keys take their defaults); a list item must exist (`add` adds one) |
+| `remove` | `path` | removes a key or list item |
+| `add` | `path`, `item`, `after` | adds an item to an id list (`classify`, a classification's `classes`, `rules`, `popup.blocks`, `render.classify.classes`), after the item `after` names, or last |
+| `move` | `path`, `after` | moves an item of an id list after the item `after` names, or first |
+| `retarget` | `path`, `target` | points a classification at another property, as the fix does (section 11) |
+| `use_field` | `path`, `field` | replaces a field reference, as the fix does |
+| `round` | `path` | rounds a class or rule zoom to a whole number, as the fix does |
+
+An added item without an id gets the one the server would give it: a classification its field name when that is free,
+otherwise `k1`, `k2`; classes `c1`, rules `r1`, blocks `b1`. An id the item brings is kept when it is free and is a
+lowercase letter followed by up to 31 lowercase letters, digits or `_`. A later operation of the same call can name the
+new item by its id. `version` and `kind` are not edited. Computed values are never written: an operation on a path under
+`computed`, with a value that contains `computed`, or whose path ends on a class bound or value the server computes
+(5.2) is refused. Bounds written inside a whole class or class list of such a classification are replaced by the server.
+`use_field` replaces a field reference that is there; a key that is not there is refused.
+
+## 21. Changelog
+
+The version of this specification is not tied to GOAT releases. A GOAT release reads every version up to the one it
+ships; the table tells people which release first reads each version. A server that refuses a newer document cannot
+know that release: its message names the two versions and says that GOAT needs an update (14).
+
+| Spec version | GOAT release | Added |
+|---|---|---|
+| 1.0.0 | the first release with GOAT Style | everything in this document |
+
+Minor and patch versions start after the first release; until then every key belongs to 1.0.0. goatlib keeps the keys
+of 1.0.0, catalogue palettes and library icons included, in `style/data/keys-1.0.0.json` and the version of each later
+key in `SINCE` (`style/version.py`), and a test fails for a key of the schema in neither.

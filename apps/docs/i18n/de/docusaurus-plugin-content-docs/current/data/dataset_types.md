@@ -64,7 +64,7 @@ GOAT verbindet Haltestellen mit Straßen, um den Weg zur und von der Haltestelle
 
 ## XPlan-Pläne
 
-Ein **XPlan-Plan** ist ein Bauleitplan (Bebauungsplan, Flächennutzungsplan) im Format **XPlanGML**, dem deutschen Austauschstandard für die Planung. Laden Sie die `.gml`-Datei des Plans hoch: GOAT erkennt einen XPlan-Plan an seinem Inhalt, unabhängig vom Dateinamen. Eine `.gml`-Datei, die kein XPlan ist, wird als gewöhnlicher Datensatz importiert.
+Ein **XPlan-Plan** ist ein Bauleitplan (Bebauungsplan, Flächennutzungsplan) im Format **XPlanGML**, dem deutschen Austauschstandard für die Planung. Laden Sie die `.gml`-Datei des Plans hoch oder das Archiv des Plans: eine ZIP-Datei, die den Plan als `xplan.gml` enthält, wie ihn Planungsbüros austauschen (XPlanArchiv). GOAT erkennt einen XPlan-Plan an seinem Inhalt, unabhängig vom Namen der Datei. Aus einem Archiv wird nur der Plan selbst importiert, nicht die beiliegenden Dokumente und gescannten Planblätter. Eine `.gml`-Datei, die kein XPlan ist, oder eine ZIP-Datei ohne `xplan.gml` wird als gewöhnlicher Datensatz importiert.
 
 Der Plan wird zu einem Layer je Art von Planobjekt, die er enthält, benannt nach seiner XPlan-Klasse, zum Beispiel `BP_BaugebietsTeilFlaeche` für Baugebiete oder `BP_BauGrenze` für Baugrenzen. Außerdem macht GOAT den Plan lesbar:
 
@@ -73,7 +73,7 @@ Der Plan wird zu einem Layer je Art von Planobjekt, die er enthält, benannt nac
 - **Jedes Objekt nennt seinen Plan.** Felder wie `xpPlanName`, `xpRechtsstand` und `xpAgs` zeigen, aus welchem Plan ein Objekt stammt und in welchem Stand dieser Plan ist.
 - **Der Plan sieht aus wie ein Plan.** Baugebiete sind nach Art der Nutzung eingefärbt und Baugrenzen als blau gestrichelte Linien gezeichnet, nach den Planzeichen der PlanZV.
 
-GOAT importiert einen Plan so, wie er ist, und prüft ihn nicht gegen die XPlanung-Regeln; dafür gibt es den Validator der XLeitstelle.
+GOAT liest XPlanGML in den Versionen 5.0 bis 6.1; ein Plan einer anderen Version wird mit einer Meldung abgelehnt, die diese Versionen nennt. GOAT importiert einen Plan so, wie er ist, und prüft ihn nicht gegen die XPlanung-Regeln; dafür gibt es den Validator der XLeitstelle.
 
 ## Datensätze aus mehreren Layern
 
@@ -86,7 +86,7 @@ Der Begriff begegnet Ihnen bei der Arbeit: Der Upload-Dialog bestätigt, dass ei
 Raster-Datensätze können direkt als **COG (Cloud Optimized GeoTIFF)**-Dateien hochgeladen oder aus externen Quellen über **WMS** (Web Map Service), **WMTS** (Web Map Tile Service), **XYZ-Kacheln** oder eine direkte **COG-URL** (.tif/.tiff-Link) verbunden werden. Sie bieten georeferenzierte Kartenbilder, wie topografische Karten, aber auf GOAT sind sie statisch, daher unterstützen sie keine Analyse oder Bearbeitung.
 
 :::tip Hinweis
-Raster-Styling hängt vom externen Service ab (z.B. GeoServer). Sie können das Farbschema oder die Feature-Darstellung in GOAT nicht ändern.
+Im Stil-Panel stellen Sie eine Rasterdatei mit einer Farbskala, als Kategorien, als Schummerung oder als gespeichertes Bild dar, mit Anpassungen für Helligkeit, Kontrast, Sättigung und Farbton. Ein Kartendienst (WMS, WMTS oder XYZ) liefert fertige Bilder in seinen eigenen Farben, die GOAT ebenso anpasst und, wo der Dienst mehrere Stile anbietet, zwischen ihnen wechselt. Siehe [Raster-Layer und Kartendienste](../map/layer_style/style/styling.md#raster-layer-und-kartendienste).
 :::
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>

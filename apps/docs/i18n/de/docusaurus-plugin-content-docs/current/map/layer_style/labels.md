@@ -26,7 +26,7 @@ sidebar_position: 3
 
 <div class="step">
   <div class="step-number">4</div>
-  <div class="content">Legen Sie <code>Größe</code> und <code>Farbe</code> des Textes fest. Die drei Zeilen darunter, <code>Halo</code>, <code>Textstil</code> und <code>Platzierung</code>, fassen jeweils ihre Einstellungen zusammen; ein Klick öffnet die Einstellungen neben dem Editor.</div>
+  <div class="content">Legen Sie <code>Größe</code> und <code>Farbe</code> des Textes fest. Eine neue Beschriftung beginnt bei Text und Halo mit <code>Auto</code>: GOAT wählt beide aus der Farbe des Objekts passend zur hellen oder dunklen Grundkarte, sodass der Text lesbar bleibt. Die drei Zeilen darunter, <code>Halo</code>, <code>Textstil</code> und <code>Platzierung</code>, fassen jeweils ihre Einstellungen zusammen; ein Klick öffnet die Einstellungen neben dem Editor.</div>
 </div>
 
 Die Zeile im Abschnitt zeigt dann das Feld und die Größe, zum Beispiel <code>Name · 12 px</code>.
@@ -40,7 +40,7 @@ Die Zeile im Abschnitt zeigt dann das Feld und die Größe, zum Beispiel <code>N
 
 <div class="step">
   <div class="step-number">2</div>
-  <div class="content">Geben Sie den Text unter <code>Vorlage</code> ein. Felder stehen in geschweiften Klammern und werden durch den Wert jedes Objekts ersetzt, zum Beispiel <code>{"{name}"}, {"{population}"} Einwohner</code> oder <code>{"{area_km2}"} km²</code>. Mit <code>Feld einfügen</code> hängen Sie ein Feld an. Ein Zeilenumbruch in der Vorlage beginnt eine neue Zeile in der Beschriftung.</div>
+  <div class="content">Geben Sie den Text unter <code>Vorlage</code> ein. Felder stehen in geschweiften Klammern und werden durch den Wert jedes Objekts ersetzt, zum Beispiel <code>{"{name}"}, {"{population}"} Einwohner</code> oder <code>{"{area_km2}"} km²</code>. Mit <code>Feld einfügen</code> hängen Sie ein Feld an. Ein Zeilenumbruch in der Vorlage beginnt eine neue Zeile in der Beschriftung. Die Vorlage wird übernommen, wenn Sie das Feld verlassen oder <code>Strg+Enter</code> (<code>Cmd+Enter</code> auf dem Mac) drücken; eine Vorlage, die nicht gelesen werden kann, bleibt im Feld, mit einem Hinweis auf den Grund.</div>
 </div>
 
 <div class="step">
@@ -50,7 +50,7 @@ Die Zeile im Abschnitt zeigt dann das Feld und die Größe, zum Beispiel <code>N
 
 ## Halo
 
-<code>Halo</code> zeigt Farbe und Breite des Halos, zum Beispiel <code>1,5 px</code>, oder <code>Keiner</code>. Ein Klick darauf legt seine <code>Farbe</code> und <code>Breite</code> fest: einen Rand um die Buchstaben, der sie auf unruhigem Hintergrund lesbar hält.
+<code>Halo</code> zeigt Farbe und Breite des Halos, zum Beispiel <code>1,5 px</code>, oder <code>Keiner</code>. Ein Klick darauf legt seine <code>Farbe</code> und <code>Breite</code> fest: einen Rand um die Buchstaben, der sie auf unruhigem Hintergrund lesbar hält. <code>Auto</code> gibt ihm eine Farbe, die den Text lesbar hält.
 
 ## Textstil
 
@@ -64,7 +64,7 @@ Die Zeile im Abschnitt zeigt dann das Feld und die Größe, zum Beispiel <code>N
 
 ## Zahlen
 
-Zeigt der Text ein Zahlenfeld, öffnet <code>Zahlen</code> das <code>Zahlenformat</code>: <code>Dezimalstellen</code>, <code>Tausender</code> (ein Tausendertrennzeichen), <code>Abkürzen</code> (12,3k statt 12.345), <code>Vorzeichen</code> (immer + oder -), <code>Präfix</code> und <code>Suffix</code>, etwa € oder km². Es gilt für jede Zahl in der Beschriftung; <code>Wie im Datensatz</code> behält das Format des Datensatzes. Enthält eine Vorlage mehrere Zahlenfelder, kann jedes ein eigenes Format erhalten (<code>Zahlen in</code> dem Feld).
+Zeigt der Text ein Zahlenfeld, öffnet <code>Zahlen</code> das <code>Zahlenformat</code>: <code>Dezimalstellen</code>, <code>Tausender</code> (ein Tausendertrennzeichen), <code>Abkürzen</code> (12,3k statt 12.345), <code>Vorzeichen</code> (immer + oder -), <code>Prozent</code> (ein Anteil von 1 als Prozent: 0,73 wird zu 73 %), <code>Präfix</code> und <code>Suffix</code>, etwa € oder km². Es gilt für jede Zahl in der Beschriftung; <code>Wie im Datensatz</code> behält das Format des Datensatzes. Enthält eine Vorlage mehrere Zahlenfelder, kann jedes ein eigenes Format erhalten (<code>Zahlen in</code> dem Feld).
 
 ## Platzierung {#position}
 
@@ -86,6 +86,6 @@ Eine Beschriftung kann je Klasse verschieden sein, etwa größer für Hauptstra�
 ## Bewährte Praktiken
 
 - Verwenden Sie **kleinere Schriften für dichte Layer**, um visuelle Unordnung zu reduzieren.
-- Fügen Sie **Halos mit kontrastierenden Farben** hinzu (helle Halos auf dunklen Karten, dunkle Halos auf hellen Karten), um die Lesbarkeit zu verbessern.
+- Lassen Sie **Text und Halo auf <code>Auto</code>**, damit Beschriftungen auf hellen und dunklen Grundkarten lesbar bleiben; bei eigenen Farben geben Sie dem Halo eine Farbe, die **mit dem Text kontrastiert**.
 - Lassen Sie **Überlappen für eine übersichtlichere Karte aus** und legen Sie eine Priorität fest, damit die wichtigsten Beschriftungen bleiben, wenn der Platz knapp ist.
 - Zeigen Sie ausführliche Beschriftungen **erst ab einer Zoomstufe** und testen Sie Ihre Beschriftungen bei verschiedenen Zoomstufen.

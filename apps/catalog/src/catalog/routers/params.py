@@ -201,6 +201,28 @@ DatetimeDescription = "RFC 3339 instant or interval"
 FilterLang = Literal["cql2-text", "cql2-json"]
 
 
+def reader_languages(given: Any, accept_language: str) -> list[str] | None:
+    """``language_boost`` in any encoding a :data:`CsvList` takes, else the
+    request's ``Accept-Language``, highest weight first, so any client ranks by
+    its reader's language. The ranking and the ETag both resolve it here."""
+    codes = _parse_csv(given)
+    if codes is not None:
+        return codes
+    weighted = []
+    for position, part in enumerate(accept_language.split(",")):
+        tag, _, rest = part.partition(";")
+        code = tag.strip().lower().split("-")[0]
+        if not code or code == "*":
+            continue
+        try:
+            weight = float(rest.strip().removeprefix("q=")) if rest.strip() else 1.0
+        except ValueError:
+            weight = 0.0
+        if weight > 0:
+            weighted.append((-weight, position, code))
+    return list(dict.fromkeys(code for _, _, code in sorted(weighted))) or None
+
+
 # --------------------------------------------------------------------------
 # Scalar facet filters
 # --------------------------------------------------------------------------
@@ -217,29 +239,31 @@ class FacetFilters(BaseModel):
     stay in step, so a new seeded facet fails the suite instead of silently
     lacking a query parameter.
 
-    Values are comma-separated (``?license=CC-BY-4.0,ODbL-1.0`` means either).
+    Values are comma-separated (``?license=CC-BY-4.0,ODbL-1.0`` means either),
+    or repeated (``?license=CC-BY-4.0&license=ODbL-1.0``), which is how the web
+    sends the values ticked in one facet.
     """
 
     model_config = ConfigDict(populate_by_name=True)
 
-    themes: str | None = Field(
+    themes: CsvList = Field(
         default=None,
         # `data_category` is what the collections endpoint has always called
         # this; accepted everywhere now rather than on that one endpoint.
         validation_alias=AliasChoices("themes", "data_category"),
         description="Thematic categories, comma-separated",
     )
-    language: str | None = Field(default=None, description="Metadata language")
+    language: CsvList = Field(default=None, description="Metadata language")
     year: int | None = Field(default=None, description="Calendar year of the data")
-    license: str | None = Field(default=None, description="SPDX license identifiers")
-    publisher: str | None = Field(default=None, description="Publishing organisations")
-    type: str | None = Field(default=None, description="feature | table | raster")
-    geometry_type: str | None = Field(
+    license: CsvList = Field(default=None, description="SPDX license identifiers")
+    publisher: CsvList = Field(default=None, description="Publishing organisations")
+    type: CsvList = Field(default=None, description="feature | table | raster")
+    geometry_type: CsvList = Field(
         default=None,
         validation_alias=AliasChoices("geometry_type", "geom_type"),
         description="Geometry type of the layer",
     )
-    geographical_code: str | None = Field(
+    geographical_code: CsvList = Field(
         default=None, description="Country or region codes"
     )
 
@@ -251,7 +275,7 @@ class FacetFilters(BaseModel):
         caller never reaches the query builder.
         """
         return {
-            name: str(value)
+            name: ",".join(map(str, value)) if isinstance(value, list) else str(value)
             for name, value in self.__dict__.items()
             if name in FacetFilters.model_fields and value is not None
         }
@@ -362,10 +386,12 @@ class SearchQuery(_FilterMixin):
     )
     sortby: SortBy = Field(default=None, description="e.g. -properties.updated")
     bbox_boost: BboxCsv = Field(default=None, description=BboxBoostDescription)
-    language_boost: str | None = Field(
+    language_boost: CsvList = Field(
         default=None,
-        description="Rank rows whose metadata language is this code first, "
-        "without excluding the rest (e.g. `de`); off under an explicit sortby",
+        description="Rank rows in these metadata languages first among equally "
+        "relevant ones, in this order, without excluding the rest (e.g. `fr,en`); "
+        "defaults to the request's Accept-Language; off under an explicit "
+        "sortby and under q",
     )
     limit: int = Field(default=DEFAULT_LIMIT, description=LIMIT_DESCRIPTION)
     offset: int = Field(default=0, ge=0)
@@ -416,10 +442,12 @@ class CollectionSearchQuery(_FilterMixin):
     )
     sortby: SortBy = Field(default=None, description="e.g. -properties.updated")
     bbox_boost: BboxCsv = Field(default=None, description=BboxBoostDescription)
-    language_boost: str | None = Field(
+    language_boost: CsvList = Field(
         default=None,
-        description="Rank rows whose metadata language is this code first, "
-        "without excluding the rest (e.g. `de`); off under an explicit sortby",
+        description="Rank rows in these metadata languages first among equally "
+        "relevant ones, in this order, without excluding the rest (e.g. `fr,en`); "
+        "defaults to the request's Accept-Language; off under an explicit "
+        "sortby and under q",
     )
     limit: int = Field(default=DEFAULT_LIMIT, description=LIMIT_DESCRIPTION)
     offset: int = Field(default=0, ge=0)

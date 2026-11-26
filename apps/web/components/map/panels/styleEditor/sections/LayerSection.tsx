@@ -3,24 +3,34 @@
 // Layer (prototype 2.7): opacity, the zooms the layer shows at, which features draw on top, the position among the
 // basemap's layers (map state, where there is a map document) and a time field. The filter and the time slider's value
 // belong to the map document.
+import { Link, Typography } from "@mui/material";
 import type { TFunction } from "i18next";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { classifyCount } from "@/lib/style/editor/classify";
 import { symbolShown } from "@/lib/style/editor/parts";
+import { recordPaths } from "@/lib/style/editor/sources";
 import { isObject } from "@/lib/style/json";
 
 import {
   useEditor,
-  useMapZoom,
+  useScope,
   useStyleData,
   useStyleSelector,
   useStyleValue,
 } from "@/components/map/panels/styleEditor/context";
 import { PropertyRow } from "@/components/map/panels/styleEditor/editors/PropertyRow";
 import { VisibleEditor } from "@/components/map/panels/styleEditor/editors/VisibleEditor";
-import type { PartRow } from "@/components/map/panels/styleEditor/editors/partRows";
-import { type Position, useLayerMapState } from "@/components/map/panels/styleEditor/mapState";
+import { type PartRow, partLabelKey } from "@/components/map/panels/styleEditor/editors/partRows";
+import {
+  type Position,
+  dropOffer,
+  placementKey,
+  useLayerMapState,
+  useMoveOffered,
+} from "@/components/map/panels/styleEditor/mapState";
+import { PLAIN } from "@/components/map/panels/styleEditor/plainText";
 import {
   anchorTopOf,
   useNextLevel,
@@ -45,33 +55,43 @@ export function VisibleRow() {
   const { t } = useTranslation("common");
   const popover = usePopover();
   const next = useNextLevel();
-  const mapZoom = useMapZoom();
   const from = useStyleValue<unknown>("min_zoom");
   const until = useStyleValue<unknown>("max_zoom");
   const symbol = useStyleValue<unknown>("symbol");
-  // Parts that show at fewer zooms than the layer: "Fill: From zoom 12".
+  const { geometry } = useStyleData();
+  // Parts that show at fewer zooms than the layer, named as the symbol section names them: "Marker: From zoom 12".
   const parts = isObject(symbol)
     ? Object.entries(symbol).flatMap(([part, value]) =>
         isObject(value) && (value.min_zoom !== undefined || value.max_zoom !== undefined)
           ? [
               t("style_editor.part_zooms", {
-                part: t(`style_editor.part_${part === "marker" ? "fill" : part}`),
+                part: t(partLabelKey(part, geometry, value)),
                 zooms: zoomText(t, value.min_zoom, value.max_zoom),
+                ...PLAIN,
               }),
             ]
           : []
       )
     : [];
+  // Classes and rules that show their features, or a part of them, at other zooms (spec 3.5).
+  const varies = useStyleSelector((doc) =>
+    recordPaths(doc).some(({ record }) =>
+      [record, ...Object.values(record).filter(isObject)].some(
+        (node) => node.min_zoom !== undefined || node.max_zoom !== undefined
+      )
+    )
+  );
   const label = t("style_editor.visible");
   return (
     <NavRow
       label={label}
-      value={[zoomText(t, from, until), ...parts].join(" · ")}
+      value={[zoomText(t, from, until), ...parts, ...(varies ? [t("style_editor.zooms_vary")] : [])].join(
+        " · "
+      )}
       onOpen={(anchor) =>
         popover.open(next, {
           key: "layer:visible",
           title: label,
-          subtitle: t("style_editor.map_at_zoom", { zoom: Math.round(mapZoom * 10) / 10 }),
           anchorTop: anchorTopOf(anchor),
           render: () => <VisibleEditor />,
         })
@@ -104,8 +124,14 @@ function DrawOrderRow() {
         ...fields
           .filter((f) => f.type === "number" || f.type === "integer")
           .flatMap((f) => [
-            { value: `smallest:${f.name}`, label: t("style_editor.order_smallest", { field: f.label }) },
-            { value: `largest:${f.name}`, label: t("style_editor.order_largest", { field: f.label }) },
+            {
+              value: `smallest:${f.name}`,
+              label: t("style_editor.order_smallest", { field: f.label, ...PLAIN }),
+            },
+            {
+              value: `largest:${f.name}`,
+              label: t("style_editor.order_largest", { field: f.label, ...PLAIN }),
+            },
           ]),
       ]}
       onChange={(value) => {
@@ -133,13 +159,14 @@ function TimeRow() {
     { value: "", label: t("style_editor.time_off") },
     ...fields.flatMap((f) =>
       f.type === "integer"
-        ? [{ value: `${f.name}\u00001`, label: t("style_editor.time_one", { field: f.label }) }]
+        ? [{ value: `${f.name}\u00001`, label: t("style_editor.time_one", { field: f.label, ...PLAIN }) }]
         : f.type === "date" || f.type === "datetime"
           ? DATE_STEPS.map((step) => ({
               value: `${f.name}\u0000${step}`,
               label: t("style_editor.time_date", {
                 field: f.label,
                 step: t(`style_editor.time_step_${step}`),
+                ...PLAIN,
               }),
             }))
           : []
@@ -162,10 +189,40 @@ function TimeRow() {
 
 const POSITIONS: Position[] = ["top", "below_labels", "below_roads"];
 
-/** Where the layer draws among the basemap's layers (map state, not style). */
-function PositionRow() {
+/** "The colors hide the basemap's place names. Move below labels", the Position row's note after Draw as turned an
+ * image on top into colors of its own: the move as a text link. */
+function MoveBelowLabels({ onMove }: { onMove: () => void }) {
   const { t } = useTranslation("common");
+  return (
+    <>
+      {t("style_editor.position_hides_labels")}{" "}
+      <Link
+        component="button"
+        type="button"
+        variant="caption"
+        underline="hover"
+        onClick={onMove}
+        sx={{ verticalAlign: "baseline", textAlign: "left" }}>
+        {t("style_editor.position_move_below_labels")}
+      </Link>
+    </>
+  );
+}
+
+/** Where the layer draws among the basemap's layers (map state, not style); vector and raster layers alike. */
+export function PositionRow() {
+  const { t } = useTranslation("common");
+  const store = useEditor();
   const mapState = useLayerMapState();
+  const type = useStyleValue<unknown>("render.type");
+  const key = mapState ? placementKey(mapState, store) : undefined;
+  const offered = useMoveOffered(key, store);
+  // The offer shows in the named style it was made in, while the layer is on top and draws colors of its own there:
+  // an image again (an undo) or another place ends it, so neither a redo nor a way back on top brings the note back.
+  const stands = mapState?.position === "top" && typeof type === "string" && type !== "image";
+  useEffect(() => {
+    if (offered && !stands) dropOffer(key);
+  }, [offered, stands, key]);
   if (!mapState) return null;
   const label = t("position");
   return (
@@ -173,7 +230,20 @@ function PositionRow() {
       label={label}
       value={mapState.position}
       options={POSITIONS.map((value) => ({ value, label: t(`style_editor.position_${value}`) }))}
-      onChange={mapState.onPosition}
+      note={
+        offered && stands ? (
+          <MoveBelowLabels
+            onMove={() => {
+              dropOffer(key);
+              mapState.onPosition("below_labels");
+            }}
+          />
+        ) : undefined
+      }
+      onChange={(next) => {
+        dropOffer(key);
+        mapState.onPosition(next);
+      }}
     />
   );
 }
@@ -181,9 +251,19 @@ function PositionRow() {
 export function LayerSection() {
   const { t } = useTranslation("common");
   const store = useEditor();
+  const scope = useScope();
   useStyleValue("render");
   return (
-    <PanelSection title={t("style_editor.section_layer")}>
+    <PanelSection
+      title={t("style_editor.section_layer")}
+      // While a class or a rule is scoped the symbol's rows edit it alone; these stay the layer's.
+      scopeNote={
+        scope ? (
+          <Typography variant="caption" color="text.secondary">
+            {t("style_editor.section_layer_scope_note")}
+          </Typography>
+        ) : undefined
+      }>
       <PropertyRow row={OPACITY} base="" />
       <VisibleRow />
       {symbolShown(store.document) && <DrawOrderRow />}

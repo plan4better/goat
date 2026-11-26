@@ -16,7 +16,7 @@ from goatlib.style.context import DataContext
 from goatlib.style.validate import validate
 
 QUANTILE = {
-    "version": 1,
+    "version": "1.0.0",
     "kind": "vector",
     "symbol": {"fill": {"color": "#cccccc"}},
     "classify": [
@@ -156,6 +156,12 @@ def test_merged_breaks_rebuild_and_say_so() -> None:
     assert [k["fill"]["color"] for k in classes] == sample_colors("colorbrewer:OrRd", 3)
     assert [n.code for n in notes] == ["classes_merged"]
     assert notes[0].level == "info" and notes[0].path == "/classify/density"
+    # A quantile merges only where values repeat: the note says so, and what helps.
+    assert notes[0].message == (
+        "Many values are the same, so some class limits fell on the same value: "
+        "3 classes instead of 5. Choose fewer classes or another method."
+    )
+    assert notes[0].params == {"case": "repeated_values", "asked": 5, "made": 3}
 
 
 def test_one_value_everywhere_gives_one_class() -> None:
@@ -163,7 +169,38 @@ def test_one_value_everywhere_gives_one_class() -> None:
     classes = doc["classify"][0]["classes"]
     assert len(classes) == 1 and "from" not in classes[0] and "to" not in classes[0]
     assert classes[0]["fill"]["color"] == sample_colors("colorbrewer:OrRd", 1)[0]
-    assert [n.code for n in notes] == ["classes_merged"]
+    assert [(n.code, n.message, n.params) for n in notes] == [
+        (
+            "classes_merged",
+            "All values are the same: 1 class instead of 5.",
+            {"case": "one_value", "asked": 5, "made": 1},
+        )
+    ]
+
+
+@pytest.mark.parametrize("method", ["equal_interval", "natural_breaks"])
+def test_other_methods_say_classes_were_joined_not_that_values_repeat(
+    method: str,
+) -> None:
+    """Equal intervals and natural breaks merge where a class would be empty or
+    hold one value (a break on the data's highest value), whether or not values
+    repeat."""
+    doc = copy.deepcopy(QUANTILE)
+    doc["classify"][0]["method"] = method
+    key = ("breaks", "density", method, "5")
+    _, notes = compute(doc, {key: Breaks((3000, 5000, 7000), 1000, 9000, True)})
+    assert [(n.message, n.params) for n in notes] == [
+        (
+            "Some classes would be empty or hold a single value, so they were "
+            "joined: 4 classes instead of 5. Choose fewer classes or another method.",
+            {"case": "joined", "asked": 5, "made": 4},
+        )
+    ]
+
+
+def test_all_classes_made_have_no_note() -> None:
+    _, notes = compute(QUANTILE, STATS)
+    assert notes == []
 
 
 def test_number_targets_take_the_range() -> None:
@@ -266,7 +303,7 @@ def test_choice_targets_and_no_geometry_get_bounds_only() -> None:
 
 def test_top_categories_domains_and_manual() -> None:
     cats = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "classify": [{"id": "t", "field": "type", "method": "categories", "count": 2}],
     }
@@ -280,7 +317,7 @@ def test_top_categories_domains_and_manual() -> None:
     )
     assert "other" not in out["classify"][0]
     marker = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "symbol": {
             "marker": {
@@ -333,7 +370,7 @@ def test_top_categories_domains_and_manual() -> None:
 
 def test_categories_recompute_keeps_classes_by_value() -> None:
     cats = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "symbol": {"marker": {"color": "#999999"}},
         "classify": [
@@ -377,7 +414,7 @@ def test_categories_recompute_keeps_classes_by_value() -> None:
 
 def test_value_forms_in_zoom_stops_and_scales() -> None:
     doc = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "symbol": {
             "marker": {
@@ -403,7 +440,7 @@ def test_value_forms_in_zoom_stops_and_scales() -> None:
 
 def test_a_color_on_a_log_scale_reads_its_range_above_zero() -> None:
     doc = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "symbol": {
             "marker": {
@@ -448,7 +485,7 @@ def test_numeric_classes_keep_the_data_minimum_and_maximum() -> None:
     assert [("from" in k, "to" in k) for k in c["classes"]] == [(False, False)]
     assert c["computed"]["domain"] == [4.5, 4.5]
     cats = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "classify": [{"id": "t", "field": "type", "method": "categories", "count": 2}],
     }
@@ -485,7 +522,7 @@ def test_a_stamped_copy_keeps_the_data_ends() -> None:
 
 def test_categories_with_classes_but_no_count_are_the_authors() -> None:
     cats = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "classify": [
             {
@@ -516,7 +553,7 @@ MALFORMED = [
     {"classes": [{"fill": "x"} for _ in range(5)]},
     {"classes": [{"label": "x"} for _ in range(5)]},
     {"classes": [{"label": {"halo": "x"}} for _ in range(5)]},
-    {"count": 101},
+    {"count": 257},
 ]
 
 
@@ -530,7 +567,7 @@ def test_malformed_classifications_are_left_to_the_checks(change: dict) -> None:
 
 def test_malformed_value_forms_are_left_to_the_checks() -> None:
     doc = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "symbol": {"marker": {"size": {"field": "pupils", "range": ["a", "b"]}}},
     }
@@ -545,19 +582,23 @@ def test_malformed_value_forms_are_left_to_the_checks() -> None:
     assert out == doc
 
 
-def test_count_above_a_hundred_is_invalid() -> None:
-    doc = {**QUANTILE, "classify": [{**QUANTILE["classify"][0], "count": 101}]}
+def test_count_above_256_is_invalid() -> None:
+    """As many categories as an 8-bit band can hold codes, for vectors and rasters alike."""
+    doc = {**QUANTILE, "classify": [{**QUANTILE["classify"][0], "count": 257}]}
     issues = validate(doc, DataContext(kind="vector", geometry="polygon"))
     assert any(
         i.code == "invalid_value" and i.path == "/classify/density/count"
         for i in issues
     )
+    top = {**QUANTILE, "classify": [{**QUANTILE["classify"][0], "count": 256}]}
+    issues = validate(top, DataContext(kind="vector", geometry="polygon"))
+    assert not any(i.path == "/classify/density/count" for i in issues)
 
 
 def test_parts_no_longer_computed_lose_their_stamp() -> None:
     stale = {"at": "t0", "data": "f0", "scope": "dataset"}
     doc = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "symbol": {
             "fill": {
@@ -647,7 +688,7 @@ def test_a_new_target_drops_what_was_generated_for_the_old_one() -> None:
 
 def test_generated_category_colors_stay_with_their_values() -> None:
     cats = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "classify": [{"id": "t", "field": "type", "method": "categories", "count": 3}],
     }
@@ -669,7 +710,7 @@ def test_generated_category_colors_stay_with_their_values() -> None:
 
 def test_fields_without_values_say_so() -> None:
     cats = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "classify": [{"id": "t", "field": "type", "method": "categories", "count": 3}],
         "symbol": {"marker": {"size": {"field": "pupils", "range": [2, 12]}}},
@@ -720,3 +761,78 @@ def test_a_field_the_data_no_longer_has_is_stamped_so_the_style_is_not_stale() -
     }
     assert notes == []
     assert not is_stale(out, "ducklake:2")
+
+
+def test_computed_classes_take_the_first_free_ids_of_the_document() -> None:
+    doc = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {"marker": {"color": "#999999"}},
+        "classify": [
+            {"id": "d", "field": "density", "method": "quantile", "count": 5},
+            {
+                "id": "t",
+                "field": "type",
+                "method": "categories",
+                "count": 3,
+                "classes": [{"id": "c2", "values": ["school"]}],
+            },
+        ],
+        "rules": [{"id": "c4", "filter": ["==", ["get", "type"], "park"]}],
+    }
+    out, _ = apply_computed(
+        doc,
+        {
+            ("breaks", "density", "quantile", "5"): STATS[KEY],
+            ("top", "type", "3"): [("school", 9), ("park", 5), ("pool", 2)],
+        },
+        geometry="point",
+        fingerprint="f",
+        at="t",
+    )
+    numeric, categories = out["classify"]
+    assert [k["id"] for k in numeric["classes"]] == ["c1", "c3", "c5", "c6", "c7"]
+    assert [(k["id"], k["values"]) for k in categories["classes"]] == [
+        ("c2", ["school"]),
+        ("c8", ["park"]),
+        ("c9", ["pool"]),
+    ]
+
+
+class _CountingSet(set):
+    """A set that counts its membership checks."""
+
+    checks = 0
+
+    def __contains__(self, item: object) -> bool:
+        type(self).checks += 1
+        return super().__contains__(item)
+
+
+def test_ids_for_thousands_of_computed_classes_check_each_number_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from goatlib.style import compute as compute_module
+
+    real = compute_module.existing_ids
+    monkeypatch.setattr(
+        compute_module, "existing_ids", lambda node: _CountingSet(real(node))
+    )
+    fields, n = 20, 200
+    breaks = Breaks(tuple(range(1, n)), 0, n, False)
+    doc = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {"fill": {"color": "#cccccc"}},
+        "classify": [
+            {"id": f"k{i}", "field": f"f{i}", "method": "quantile", "count": n}
+            for i in range(fields)
+        ],
+    }
+    stats = {("breaks", f"f{i}", "quantile", str(n)): breaks for i in range(fields)}
+    _CountingSet.checks = 0
+    out, _ = apply_computed(doc, stats, geometry="polygon", fingerprint="f", at="t")
+    ids = [k["id"] for c in out["classify"] for k in c["classes"]]
+    assert ids == [f"c{i}" for i in range(1, fields * n + 1)]
+    # One check per id given out, not one per id below it in the document.
+    assert _CountingSet.checks < 2 * fields * n

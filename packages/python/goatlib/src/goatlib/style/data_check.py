@@ -15,6 +15,7 @@ from goatlib.style.context import DataContext, FieldInfo
 from goatlib.style.defaults import REFERENCE_DEFAULTS
 from goatlib.style.issues import Issue, make_issue
 from goatlib.style.models.classify import NUMERIC_METHODS
+from goatlib.style.models.popup import RasterPopup
 from goatlib.style.pointer import item_key, to_pointer
 from goatlib.style.template import placeholders, problems
 
@@ -23,6 +24,10 @@ NUMERIC = ("number", "integer")
 CLUSTER_FIELDS = ("count", "value")
 #: The cluster values computed from a number field.
 CLUSTER_AGGREGATES = ("sum", "mean", "min", "max")
+#: What a map service's popup takes (spec 9.8): its feature info has no blocks or bands.
+SERVICE_POPUP_KEYS = ("enabled", "trigger")
+#: The keys a raster file's popup takes (`RasterPopup`), without the one it refuses.
+RASTER_POPUP_KEYS = frozenset(RasterPopup.model_fields) - {"highlight_active_feature"}
 #: GOAT's arrow (spec 3.2): the arrows' default icon.
 ARROW = REFERENCE_DEFAULTS["arrows.icon"]
 _LIQUID_OUT = re.compile(r"\{\{-?\s*([^\W\d][\w-]*)")
@@ -58,7 +63,12 @@ class _Checker:
             return None
         info = fields.get(name)
         if info is None:
-            self.add("unknown_field", path, f'The dataset has no field "{name}".')
+            self.add(
+                "unknown_field",
+                path,
+                f'The dataset has no field "{name}".',
+                params={"field": name},
+            )
             return None
         if numeric and info.type not in NUMERIC:
             self.add(
@@ -148,6 +158,7 @@ class _Checker:
                     "domain_outside_data",
                     path,
                     f"The data runs from {info.min} to {info.max}; this domain misses it.",
+                    params={"min": info.min, "max": info.max},
                 )
 
     def parts(
@@ -237,6 +248,7 @@ class _Checker:
                 "palette_too_short",
                 path + ["palette"],
                 f"{needed} classes need {needed} colors; the palette has {len(colors)}.",
+                params={"classes": needed, "colors": len(colors)},
             )
         if method == "categories" and info is not None and info.values is not None:
             known = {cql.as_text(v) for v in info.values}
@@ -249,6 +261,10 @@ class _Checker:
                         "unknown_category",
                         path + ["classes", item_key(k, ki), "values"],
                         f"No feature has {', '.join(repr(str(v)) for v in missing)}.",
+                        params={
+                            "values": [str(v) for v in missing],
+                            "count": len(missing),
+                        },
                     )
 
     def rule(self, when: Any, path: list[str]) -> None:
@@ -355,6 +371,10 @@ class _Checker:
                     ["render", "type"],
                     f"Clusters are computed in the browser for up to {self.ctx.cluster_feature_limit:,} features; "
                     f"this layer has {count:,}. Use H3 hexagons instead.",
+                    params={
+                        "limit": self.ctx.cluster_feature_limit,
+                        "features": count,
+                    },
                 )
             value = render.get("value")
             if isinstance(value, dict) and value.get("op") in CLUSTER_AGGREGATES:
@@ -395,6 +415,7 @@ class _Checker:
         render = doc.get("render") if isinstance(doc.get("render"), dict) else {}
         rtype = render.get("type", "image")
         if ctx.is_service:
+            self.service_popup(doc.get("popup"))
             if rtype != "image":
                 self.add(
                     "render_not_for_source",
@@ -423,9 +444,6 @@ class _Checker:
                     "The service does not offer this style.",
                     allowed=allowed or None,
                 )
-            popup = doc.get("popup")
-            if isinstance(popup, dict) and popup.get("enabled", True):
-                self.capability("service_popups", ["popup"], "Map service popups")
             return
         if "service_style" in render:
             self.add(
@@ -433,6 +451,7 @@ class _Checker:
                 ["render", "service_style"],
                 "Only map services offer service styles.",
             )
+        self.popup(doc.get("popup"))
         # Values computed from the band's values need the raster service (spec 19).
         classify = render.get("classify")
         if isinstance(classify, dict) and classify.get("method", "manual") != "manual":
@@ -475,11 +494,13 @@ class _Checker:
         integer = (ctx.data_type or "").startswith(
             ("int", "uint")
         ) or ctx.data_type == "integer"
-        if rtype == "hillshade" and (len(ctx.bands) > 1 or ctx.color_table):
+        # Any band of values can be shaded (`render.band`, a surface or a terrain
+        # model of one file); codes drawn with a color table are no elevation.
+        if rtype == "hillshade" and ctx.color_table:
             self.add(
                 "render_type_mismatch",
                 ["render", "type"],
-                "Hillshade needs a single-band elevation raster.",
+                "Hillshade needs elevation values, not codes with a color table.",
             )
         elif rtype == "continuous" and ctx.color_table and integer:
             self.add(
@@ -496,32 +517,47 @@ class _Checker:
         if rtype == "categorical" and ctx.bands:
             self.raster_classes(render)
 
+    def service_popup(self, popup: Any) -> None:
+        if not isinstance(popup, dict):
+            return
+        for key, value in popup.items():
+            # Keys a raster popup does not have are parsing's to refuse; a null is unset.
+            if (
+                key in RASTER_POPUP_KEYS
+                and key not in SERVICE_POPUP_KEYS
+                and value is not None
+            ):
+                self.add(
+                    "render_not_for_source",
+                    ["popup", str(key)],
+                    "A map service's popup shows its feature info; it takes enabled and trigger only.",
+                )
+        if popup.get("enabled", True):
+            self.capability("service_popups", ["popup"], "Map service popups")
+
     def bands(self, render: dict[str, Any], rtype: str) -> None:
-        count = len(self.ctx.bands)
+        # The file's bands that hold values, by index: an alpha band (an
+        # orthophoto's transparency) is none, wherever it is, as the raster
+        # service's tiles take them (`goatlib.raster.source.check_bands`).
+        held = {b.index for b in self.ctx.bands}
+        count = len(held)
+        said = f"The raster has {count} band{'s' if count != 1 else ''}."
         band = render.get("band")
         if isinstance(band, int) and not isinstance(band, bool):
-            if count and band > count:
-                self.add(
-                    "unknown_band",
-                    ["render", "band"],
-                    f"The raster has {count} band{'s' if count != 1 else ''}.",
-                )
+            if held and band not in held:
+                self.add("unknown_band", ["render", "band"], said)
         elif isinstance(band, dict):
             self.capability("band_formulas", ["render", "band"], "Band formulas")
             expression = band.get("expression")
-            if isinstance(expression, str) and not _valid_formula(expression, count):
+            if isinstance(expression, str) and not _valid_formula(expression, held):
                 self.add(
                     "invalid_band_expression",
                     ["render", "band", "expression"],
                     f"A band formula uses b1 to b{count or 'N'}, numbers and + - * / ( ).",
                 )
         for i, b in enumerate(as_list(render.get("bands"))):
-            if isinstance(b, int) and count and b > count:
-                self.add(
-                    "unknown_band",
-                    ["render", "bands", str(i)],
-                    f"The raster has {count} bands.",
-                )
+            if isinstance(b, int) and held and b not in held:
+                self.add("unknown_band", ["render", "bands", str(i)], said)
 
     def raster_classes(self, render: dict[str, Any]) -> None:
         band = self.ctx.bands[0]
@@ -536,6 +572,7 @@ class _Checker:
                     "unknown_category",
                     ["render", "classes", str(i), "value"],
                     f"No cell has the value {v}.",
+                    params={"case": "cell", "values": [v], "count": 1},
                 )
         if band.max - band.min <= 256 and not render.get("other_color"):
             missing = [
@@ -548,15 +585,18 @@ class _Checker:
                     "unclassified_values",
                     ["render", "classes"],
                     f"Values without a class: {missing[:10]}.",
+                    params={"values": missing[:10]},
                 )
 
 
-def _valid_formula(expression: str, bands: int) -> bool:
+def _valid_formula(expression: str, bands: set[int]) -> bool:
+    """Whether `expression` parses and names only the bands `bands` (any band
+    while the file's are unknown)."""
     try:
-        parse_formula(expression, bands or None)
+        formula = parse_formula(expression)
     except FormulaError:
         return False
-    return True
+    return not bands or set(formula.bands) <= bands
 
 
 def _time_field(info: FieldInfo) -> bool:
@@ -586,8 +626,10 @@ def check_against_data(
 
 
 def referenced_fields(doc: dict[str, Any]) -> set[str]:
-    """Every field a vector style reads, as the checks above find them:
-    classifications, value forms, rules, labels, order, time, popup, render."""
+    """Every field a style reads, as the checks above find them: a vector style's
+    classifications, value forms, rules, labels, order, time, popup and render; a
+    raster style's popup fields (`value`, `class`, `band_<n>`), which only a check
+    that reads the file can know."""
     checker = _Checker(doc, DataContext(kind="vector"))
     checker.vector()
     return checker.seen

@@ -2,6 +2,8 @@
 
 import subprocess
 import sys
+import tempfile
+import zipfile
 from pathlib import Path
 
 import duckdb
@@ -344,6 +346,193 @@ def test_upload_saved_under_another_name(tmp_path: Path):
     assert "BP_BaugebietsTeilFlaeche" in roles
 
 
+def _archive(path: Path, members: dict, *, stored: bool = False) -> Path:
+    method = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
+    with zipfile.ZipFile(path, "w", method) as archive:
+        for name, content in members.items():
+            archive.writestr(name, content)
+    return path
+
+
+@pytest.fixture
+def unpacked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The directory archives are unpacked into, and GML files linked into:
+    whatever a test leaves there, an import leaves on a worker."""
+    directory = tmp_path / "unpacked"
+    directory.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(directory))
+    return directory
+
+
+@pytest.mark.parametrize("stored", [False, True])
+def test_a_zipped_plan_is_the_plan(tmp_path: Path, unpacked: Path, layers, stored):
+    """A plan's archive holds the plan as `xplan.gml`, with its documents
+    beside it. Compressed or not: the start of an archive that only stores
+    its members reads like the plan itself."""
+    source = _archive(
+        tmp_path / "upload.zip",
+        {"xplan.gml": XPLAN_51, "BPlan.pdf": b"%PDF-1.7", "BPlan.png": b"png"},
+        stored=stored,
+    )
+    importer = XPlanImporter()
+    assert importer.matches_source(str(source))
+    assert infer_bundle_type("BPlan004_5-1.zip", str(source)) == BundleTypeName.xplan
+
+    validation = importer.validate(str(source))
+    assert validation.valid, validation.errors
+    assert "BP_BaugebietsTeilFlaeche" in validation.detected_roles
+
+    workdir = tmp_path / "zipped"
+    workdir.mkdir()
+    zipped = {
+        layer.role: layer
+        for layer in importer.extract_layers(str(source), str(workdir))
+    }
+    assert set(zipped) == set(layers)
+    area = "BP_BaugebietsTeilFlaeche"
+    assert _by_id(zipped[area]) == _by_id(layers[area])
+    assert list(unpacked.iterdir()) == []
+
+
+def test_an_archive_without_a_plan_is_no_plan(tmp_path: Path, unpacked: Path):
+    """Any other archive stays what it was: a dataset upload, or another
+    bundle type's."""
+    source = _archive(
+        tmp_path / "upload.zip", {"parcels.gml": XPLAN_51, "readme.txt": "notes"}
+    )
+    importer = XPlanImporter()
+    assert not importer.matches_source(str(source))
+    assert infer_bundle_type("parcels.zip", str(source)) is None
+    validation = importer.validate(str(source))
+    assert not validation.valid
+    assert "no xplan.gml" in validation.errors[0]
+    assert list(unpacked.iterdir()) == []
+
+
+def test_an_archive_with_two_plans_is_refused(tmp_path: Path, unpacked: Path):
+    source = _archive(
+        tmp_path / "upload.zip", {"a/xplan.gml": XPLAN_51, "b/xplan.gml": XPLAN_51}
+    )
+    validation = XPlanImporter().validate(str(source))
+    assert not validation.valid
+    assert "more than one" in validation.errors[0]
+    assert list(unpacked.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "members",
+    [
+        {"xplan.gml": XPLAN_51, "../x.gml": XPLAN_51},
+        {"../xplan.gml": XPLAN_51},
+        {"xplan.gml": XPLAN_51, "docs/../../x.gml": XPLAN_51},
+    ],
+)
+def test_an_archive_member_outside_the_archive_is_refused(
+    tmp_path: Path, unpacked: Path, members: dict
+):
+    """An archive is unpacked by the dataset upload's own handling, which
+    refuses a member whose path leaves the archive; so is the plan in it."""
+    source = _archive(tmp_path / "upload.zip", members)
+    importer = XPlanImporter()
+
+    validation = importer.validate(str(source))
+    assert not validation.valid
+    assert "escapes the archive" in validation.errors[0]
+
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    with pytest.raises(ValueError, match="escapes the archive"):
+        importer.extract_layers(str(source), str(workdir))
+    assert list(workdir.iterdir()) == []
+    # Nothing was written beside the directory it was unpacked into either.
+    assert list(unpacked.iterdir()) == []
+    assert not list(tmp_path.glob("x.gml")) and not list(tmp_path.glob("xplan.gml"))
+
+
+def test_an_archive_larger_than_the_upload_limit_is_refused(
+    tmp_path: Path, unpacked: Path
+):
+    """The same limit on an archive's unpacked size as for a dataset upload,
+    checked before anything is unpacked."""
+    from goatlib.io.discover import ZIP_MAX_UNPACKED_BYTES
+
+    source = tmp_path / "upload.zip"
+    megabyte = bytes(1024 * 1024)
+    with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("xplan.gml", XPLAN_51)
+        with archive.open("BPlan.tif", "w", force_zip64=True) as raster:
+            for _ in range(ZIP_MAX_UNPACKED_BYTES // len(megabyte) + 1):
+                raster.write(megabyte)
+    assert source.stat().st_size < 2 * 1024 * 1024
+    importer = XPlanImporter()
+
+    validation = importer.validate(str(source))
+    assert not validation.valid
+    assert "too large" in validation.errors[0]
+
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    with pytest.raises(ValueError, match="too large"):
+        importer.extract_layers(str(source), str(workdir))
+    assert list(unpacked.iterdir()) == []
+
+
+#: A published plan, unchanged (source and licence: tests/data/xplan/README.md).
+REAL_PLAN = (
+    Path(__file__).parents[2] / "data" / "xplan" / "bplan_39_6_aenderung_5-3.gml"
+)
+
+
+def test_a_published_plan_imports(tmp_path: Path):
+    """A development plan as a state's plan server hands it out (XPlanGML 5.3
+    in a WFS collection): every object of the file arrives, with what the
+    file states about it in words."""
+    text = REAL_PLAN.read_text(encoding="utf-8")
+    importer = XPlanImporter()
+    assert infer_bundle_type(REAL_PLAN.name, str(REAL_PLAN)) == BundleTypeName.xplan
+    validation = importer.validate(str(REAL_PLAN))
+    assert validation.valid, validation.errors
+
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    layers = {
+        layer.role: layer
+        for layer in importer.extract_layers(str(REAL_PLAN), str(workdir))
+    }
+    classes = (
+        "BP_Plan",
+        "BP_Bereich",
+        "BP_BaugebietsTeilFlaeche",
+        "BP_BauGrenze",
+        "BP_UeberbaubareGrundstuecksFlaeche",
+    )
+    # The label placements (XP_PPO) are not plan data; the clauses are one table.
+    assert set(layers) == {*classes, "text"}
+    for cls in classes:
+        assert len(_rows(layers[cls])) == text.count(f"<xplan:{cls} "), cls
+    assert len(_rows(layers["text"])) == text.count("<xplan:BP_TextAbschnitt ") == 7
+
+    (area,) = _rows(layers["BP_BaugebietsTeilFlaeche"])
+    # The file states 1500, 2000, 0.6 and 2.
+    assert area["besondereArtDerBaulNutzungWert"] == "Mischgebiet"
+    # Names are the code lists' own, which the standard spells without umlauts.
+    assert area["allgArtDerBaulNutzungWert"] == "Gemischte Bauflaeche"
+    assert area["xpPlanName"] == "Bebauungsplan Nr. 39, 6. Änderung"
+    # A municipality key is a code: its leading zero stays, and the blank the
+    # file has after it does not (a key is compared and joined on).
+    assert area["xpAgs"] == "01062061"
+    (buildable,) = _rows(layers["BP_UeberbaubareGrundstuecksFlaeche"])
+    assert buildable["GRZ"] == pytest.approx(0.6)
+    assert buildable["Z"] == 2
+    assert buildable["bauweiseWert"] == "Offene Bauweise"
+    assert layers["BP_BauGrenze"].geometry_type == "line"
+    # Nothing is written beside the plan.
+    assert sorted(p.name for p in REAL_PLAN.parent.iterdir()) == [
+        "README.md",
+        REAL_PLAN.name,
+    ]
+
+
 def test_root_xlink_in_single_quotes(tmp_path: Path):
     source = _write(
         tmp_path,
@@ -393,6 +582,254 @@ def test_nothing_readable_fails(tmp_path: Path):
     workdir.mkdir()
     with pytest.raises(ValueError, match="no plan objects"):
         XPlanImporter().extract_layers(str(source), str(workdir))
+
+
+def test_content_of_another_format_is_not_read(tmp_path: Path):
+    """A plan is read by the GML driver alone. A file of another format that
+    declares the XPlan namespace is sniffed as a plan, and then refused: it is
+    not read through that other format's driver."""
+    other = tmp_path / "other.csv"
+    other.write_text("a\n1\n")
+    source = tmp_path / "plan.gml"
+    source.write_text(
+        '<OGRVRTDataSource xmlns:xplan="http://www.xplanung.de/xplangml/5/1" '
+        'xmlns:gml="http://www.opengis.net/gml/3.2">'
+        f'<OGRVRTLayer name="BP_Plan"><SrcDataSource>{other}</SrcDataSource>'
+        "</OGRVRTLayer></OGRVRTDataSource>"
+    )
+    importer = XPlanImporter()
+
+    assert importer.matches_source(str(source))
+    assert importer.validate(str(source)).valid is False
+    work = tmp_path / "work"
+    work.mkdir()
+    with pytest.raises(ValueError):
+        importer.extract_layers(str(source), str(work))
+    assert not list(work.glob("*.parquet")) and not list(work.glob("*.gpkg"))
+
+
+def test_a_plan_is_read_without_a_second_gdal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The plan is read by the GDAL in DuckDB's spatial extension."""
+    monkeypatch.setitem(sys.modules, "pyogrio", None)
+    source = tmp_path / "plan.gml"
+    source.write_text(XPLAN_51)
+    work = tmp_path / "work"
+    work.mkdir()
+
+    layers = XPlanImporter().extract_layers(str(source), str(work))
+
+    assert {layer.role for layer in layers} >= {"BP_Plan", "BP_BaugebietsTeilFlaeche"}
+
+
+def _extract(tmp_path: Path, content: str) -> dict:
+    source = _write(tmp_path, "plan.gml", content)
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    return {
+        layer.role: layer
+        for layer in XPlanImporter().extract_layers(str(source), str(workdir))
+    }
+
+
+def test_a_plan_of_several_municipalities_lists_their_keys(tmp_path: Path):
+    """A plan may lie in several municipalities: every object names all of
+    their keys, as the other fields with several values do."""
+    second = (
+        "<xplan:gemeinde><xplan:XP_Gemeinde><xplan:ags>05315000</xplan:ags>"
+        "</xplan:XP_Gemeinde></xplan:gemeinde><xplan:planArt>"
+    )
+    layers = _extract(tmp_path, XPLAN_51.replace("<xplan:planArt>", second, 1))
+
+    for role in ("BP_Plan", "BP_BaugebietsTeilFlaeche", "text"):
+        assert {row["xpAgs"] for row in _rows(layers[role])} == {"05314000; 05315000"}
+
+
+def test_a_key_is_written_without_the_blanks_around_it(tmp_path: Path):
+    """Plans from practice state a key with a blank after it; the objects
+    carry the key itself, which is what it is compared and joined on."""
+    spaced = XPLAN_51.replace(
+        "<xplan:ags>05314000</xplan:ags>", "<xplan:ags>05314000 </xplan:ags>", 1
+    )
+    assert spaced != XPLAN_51
+    layers = _extract(tmp_path, spaced)
+
+    for role in ("BP_Plan", "BP_BaugebietsTeilFlaeche"):
+        assert {row["xpAgs"] for row in _rows(layers[role])} == {"05314000"}
+
+
+@pytest.mark.parametrize("version", ["4/1", "6/2", "7/0"])
+def test_a_version_without_code_lists_is_refused(tmp_path: Path, version: str):
+    """GOAT decodes a plan with the code lists of its version. A version it
+    has none for would import with every code left a number and a style
+    reading fields the layers do not have, so it is refused, naming the
+    versions that are read."""
+    source = _write(
+        tmp_path, "plan.gml", XPLAN_51.replace("xplangml/5/1", f"xplangml/{version}")
+    )
+    importer = XPlanImporter()
+
+    result = importer.validate(str(source))
+
+    assert result.valid is False
+    assert version.replace("/", ".") in result.errors[0]
+    assert "5.0" in result.errors[0] and "6.1" in result.errors[0]
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    with pytest.raises(ValueError):
+        importer.extract_layers(str(source), str(workdir))
+
+
+def test_every_version_has_a_look_for_roads_water_and_building_areas():
+    """XPlanGML 6 moved roads and water from the plan kinds' own classes to
+    shared ones: whichever class a version uses for them has the look."""
+    from goatlib.bundles.importers.xplan.schema import SUPPORTED_VERSIONS
+    from goatlib.bundles.importers.xplan.schema import classes as version_classes
+    from goatlib.bundles.importers.xplan.styles import XPLAN_CLASS_STYLES
+
+    kinds = {
+        "roads": ("BP_StrassenVerkehrsFlaeche", "SO_Strassenverkehr"),
+        "water": ("BP_GewaesserFlaeche", "SO_Gewaesser"),
+        "water management": ("BP_WasserwirtschaftsFlaeche", "SO_Wasserwirtschaft"),
+        "building areas": ("BP_BaugebietsTeilFlaeche",),
+    }
+    for version in SUPPORTED_VERSIONS:
+        defined = version_classes(version)
+        for kind, candidates in kinds.items():
+            used = [c for c in candidates if c in defined]
+            assert used, (version, kind)
+            assert all(c in XPLAN_CLASS_STYLES for c in used), (version, kind, used)
+    road = XPLAN_CLASS_STYLES["BP_StrassenVerkehrsFlaeche"]
+    assert XPLAN_CLASS_STYLES["SO_Strassenverkehr"] == road
+
+
+def test_an_area_without_a_known_use_is_not_drawn_as_mixed_use():
+    """An area whose code its version's list does not hold (a municipality's
+    own code) has no kind of use: it gets the grey of an unstyled class, not
+    the colour of one of the kinds."""
+    from goatlib.bundles.importers.xplan.styles import LAND_USE_COLORS, UNSTYLED_GREY
+    from goatlib.tools.style import bundle_role_style
+
+    area = bundle_role_style("xplan", "BP_BaugebietsTeilFlaeche", "polygon")
+
+    assert area["symbol"]["fill"]["color"] == UNSTYLED_GREY
+    assert UNSTYLED_GREY not in LAND_USE_COLORS.values()
+
+
+_SCHEMA = """<schema xmlns="http://www.w3.org/2001/XMLSchema"
+  xmlns:xplan="http://www.xplanung.de/xplangml/6/0" xmlns:gml="http://www.opengis.net/gml/3.2">
+  <element name="XP_Objekt" type="xplan:XP_ObjektType" abstract="true"
+    substitutionGroup="gml:AbstractFeature"/>
+  <complexType name="XP_ObjektType"><complexContent><extension base="gml:AbstractFeatureType">
+    <sequence><element name="rechtscharakter" type="xplan:XP_Rechtscharakter"/></sequence>
+  </extension></complexContent></complexType>
+  <element name="BP_GruenFlaeche" type="xplan:BP_GruenFlaecheType"
+    substitutionGroup="xplan:XP_Objekt"/>
+  <complexType name="BP_GruenFlaecheType"><complexContent>
+    <extension base="xplan:XP_ObjektType"><sequence>
+      <element name="zweckbestimmung" type="xplan:BP_KomplexeZweckbestGruenPropertyType"/>
+      <element name="nutzungsform" type="xplan:XP_Nutzungsform"/>
+      <element name="hoehe" type="xplan:XP_HoehenangabePropertyType"/>
+      <element name="eigentuemer" type="xplan:XP_AkteurPropertyType"/>
+      <element name="nachbar" type="xplan:XP_AnliegerPropertyType"/>
+    </sequence></extension></complexContent></complexType>
+  <element name="BP_KomplexeZweckbestGruen" type="xplan:BP_KomplexeZweckbestGruenType"/>
+  <complexType name="BP_KomplexeZweckbestGruenType"><sequence>
+    <element name="allgemein" type="xplan:XP_ZweckbestimmungGruen"/>
+    <element name="status" type="xplan:XP_Rolle"/>
+    <element name="quelle" type="xplan:XP_QuellePropertyType"/>
+  </sequence></complexType>
+  <element name="XP_Quelle" type="xplan:XP_QuelleType"/>
+  <complexType name="XP_QuelleType"><sequence>
+    <element name="herkunft" type="xplan:XP_Rolle"/></sequence></complexType>
+  <complexType name="XP_QuellePropertyType"><sequence>
+    <element ref="xplan:XP_Quelle"/></sequence></complexType>
+  <complexType name="BP_KomplexeZweckbestGruenPropertyType"><sequence>
+    <element ref="xplan:BP_KomplexeZweckbestGruen"/></sequence></complexType>
+  <element name="XP_Hoehenangabe" type="xplan:XP_HoehenangabeType"/>
+  <complexType name="XP_HoehenangabeType"><sequence>
+    <element name="nutzungsform" type="xplan:XP_ArtHoehenbezug"/>
+  </sequence></complexType>
+  <complexType name="XP_HoehenangabePropertyType"><sequence>
+    <element ref="xplan:XP_Hoehenangabe"/></sequence></complexType>
+  <element name="XP_Akteur" type="xplan:XP_AkteurType"/>
+  <complexType name="XP_AkteurType"><sequence>
+    <element name="rolle" type="xplan:XP_Rolle"/>
+    <element name="status" type="string"/></sequence></complexType>
+  <complexType name="XP_AkteurPropertyType"><sequence>
+    <element ref="xplan:XP_Akteur"/></sequence></complexType>
+  <element name="XP_Anlieger" type="xplan:XP_AnliegerType"/>
+  <complexType name="XP_AnliegerType"><sequence>
+    <element name="rolle" type="xplan:XP_Nutzungsform"/></sequence></complexType>
+  <complexType name="XP_AnliegerPropertyType"><sequence>
+    <element ref="xplan:XP_Anlieger"/></sequence></complexType>
+</schema>
+"""
+
+
+def test_the_schema_holds_the_code_fields_of_a_class_data_types(tmp_path: Path):
+    """From XPlanGML 6 a green area states its purpose inside a data type
+    (`zweckbestimmung/BP_KomplexeZweckbestGruen/allgemein`). GDAL reads such a
+    field under its innermost name, so the class's code fields list it under
+    that name, also for a data type inside a data type. A name that is not
+    one field's alone is left out (the class itself has a field of that name,
+    or another of its data types has one, a code or not): a column of that
+    name may be either, and decoding never guesses."""
+    import zipfile
+
+    from goatlib.bundles.importers.xplan.generate_schema import classes
+
+    archive = tmp_path / "schema.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("XPlanGML.xsd", _SCHEMA)
+    lists = {
+        "XP_Rechtscharakter",
+        "XP_ZweckbestimmungGruen",
+        "XP_Nutzungsform",
+        "XP_ArtHoehenbezug",
+        "XP_Rolle",
+    }
+
+    with zipfile.ZipFile(archive) as z:
+        found = classes(z, lists)
+
+    # Only the feature class: the data types are no classes of a file.
+    assert set(found) == {"BP_GruenFlaeche"}
+    assert found["BP_GruenFlaeche"] == {
+        "rechtscharakter": "XP_Rechtscharakter",
+        "nutzungsform": "XP_Nutzungsform",
+        "allgemein": "XP_ZweckbestimmungGruen",
+        "herkunft": "XP_Rolle",
+    }
+
+
+def test_a_version_6_plan_decodes_the_codes_inside_data_types(tmp_path: Path):
+    plan = XPLAN_51.replace("xplangml/5/1", "xplangml/6/0").replace(
+        "<xplan:zweckbestimmung>1000</xplan:zweckbestimmung>"
+        "<xplan:zweckbestimmung>1200</xplan:zweckbestimmung>",
+        "<xplan:zweckbestimmung><xplan:BP_KomplexeZweckbestGruen>"
+        "<xplan:allgemein>1000</xplan:allgemein>"
+        "</xplan:BP_KomplexeZweckbestGruen></xplan:zweckbestimmung>",
+    )
+    assert "BP_KomplexeZweckbestGruen" in plan
+
+    green = _by_id(_extract(tmp_path, plan)["BP_GruenFlaeche"])["G1"]
+
+    assert green["allgemein"] == 1000
+    assert green["allgemeinWert"] == "Parkanlage"
+
+
+def test_a_plan_without_a_coordinate_system_is_refused(tmp_path: Path):
+    """Geometry that states no `srsName` anywhere cannot be placed on a map:
+    the import says so, and writes no layer with raw geometry bytes."""
+    import re
+
+    plan = re.sub(r' srsName="[^"]*"', "", XPLAN_51)
+    assert "srsName" not in plan
+
+    with pytest.raises(ValueError, match="coordinate system"):
+        _extract(tmp_path, plan)
 
 
 def test_xplan_role_styles():

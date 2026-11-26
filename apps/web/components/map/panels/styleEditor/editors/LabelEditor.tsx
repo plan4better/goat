@@ -5,7 +5,7 @@
 // up their popovers: Halo (color and width), Text style (font, case, spacing, line height, wrap width) and Position
 // (placement, offset, repeat distance, priority, overlap, space around).
 import { Button, Typography } from "@mui/material";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ICON_NAME } from "@p4b/ui/components/Icon";
@@ -14,7 +14,8 @@ import type { NumberFormatSpec } from "@/lib/style/compile/labels";
 import { extrudes } from "@/lib/style/compile/polygons";
 import type { Geometry } from "@/lib/style/compile/types";
 import { recordPathOf, scopedView } from "@/lib/style/editor/classify";
-import { LABEL_FONT_CHOICE } from "@/lib/style/editor/forms";
+import { LABEL_FONT_CHOICE, classificationFor } from "@/lib/style/editor/forms";
+import { issueText } from "@/lib/style/editor/issues";
 import {
   type LabelSummaryContext,
   fieldToken,
@@ -27,11 +28,13 @@ import {
   templateField,
   templateFields,
 } from "@/lib/style/editor/labels";
-import type { Path } from "@/lib/style/editor/store";
+import { perLayerPath } from "@/lib/style/editor/sources";
+import { type Path, getIn } from "@/lib/style/editor/store";
 import { type JsonObject, isObject } from "@/lib/style/json";
 
 import { IssueNotice, useIssueAt } from "@/components/map/panels/styleEditor/IssueNotice";
 import {
+  useBasemapTone,
   useEditor,
   useMapZoom,
   useScope,
@@ -47,9 +50,11 @@ import {
 } from "@/components/map/panels/styleEditor/editors/NumberFormatEditor";
 import { OffsetRows } from "@/components/map/panels/styleEditor/editors/OffsetRows";
 import { PropertyRow } from "@/components/map/panels/styleEditor/editors/PropertyRow";
+import { SetByRow } from "@/components/map/panels/styleEditor/editors/SetByRow";
 import { choiceGlyph } from "@/components/map/panels/styleEditor/editors/choiceGlyph";
 import { LETTER_CASES, type PartRow } from "@/components/map/panels/styleEditor/editors/partRows";
 import { FieldPicker, FieldPickerButton } from "@/components/map/panels/styleEditor/pickers/FieldPicker";
+import { PLAIN } from "@/components/map/panels/styleEditor/plainText";
 import {
   anchorTopOf,
   useIsOpen,
@@ -151,8 +156,11 @@ function TextRows({ base }: { base: Path }) {
   const textPath = scopedText.writePath;
   const text = scopedText.value;
   const issues = useIssueAt(textPath);
-  const format = useStyleValue<NumberFormatSpec | undefined>(`${base}.format`);
-  const formats = useStyleValue<Record<string, NumberFormatSpec> | undefined>(`${base}.formats`);
+  // Number formats are one for the layer, wherever they are set (spec 6.1).
+  const formatPath = useStyleSelector((doc) => perLayerPath(doc, `${base}.format`));
+  const formatsPath = useStyleSelector((doc) => perLayerPath(doc, `${base}.formats`));
+  const format = useStyleValue<NumberFormatSpec | undefined>(formatPath);
+  const formats = useStyleValue<Record<string, NumberFormatSpec> | undefined>(formatsPath);
   const template = typeof text === "string" ? text : "";
   const field = templateField(template);
   // "Custom text" is a panel choice: a template of one field still shows as a template once picked.
@@ -167,9 +175,35 @@ function TextRows({ base }: { base: Path }) {
 
   const [insertAnchor, setInsertAnchor] = useState<HTMLElement | null>(null);
 
-  // The preview in the case the map draws (the class's own in class scope).
+  // The template box writes a text as a whole (the server takes back a template it cannot read). A text it wrote that
+  // came back refused (an error at its path, the text as it was before) stays in the box to be corrected; any other
+  // change of the text drops it.
+  const [written, setWritten] = useState<{ text: string; over: string } | null>(null);
+  const [typing, setTyping] = useState<string | null>(null);
+  const refused =
+    written !== null &&
+    written.text !== template &&
+    written.over === template &&
+    issues.some((issue) => issue.level === "error");
+  const boxText = refused ? written.text : template;
+  useEffect(() => {
+    if (written && template !== written.text && template !== written.over) setWritten(null);
+  }, [template, written]);
+  const writeTemplate = (value: string) => {
+    setWritten({ text: value, over: template });
+    store.set(textPath, value || undefined);
+  };
+
+  // The preview in the case the map draws (the class's own in class scope), of the text in the box.
   const transform = useScoped(`${base}.transform`).value;
-  const filled = fillTemplate(template, data.sample, data.fieldTypes, format ?? {}, i18n.language, formats);
+  const filled = fillTemplate(
+    typing ?? boxText,
+    data.sample,
+    data.fieldTypes,
+    format ?? {},
+    i18n.language,
+    formats
+  );
   const preview =
     transform === "uppercase"
       ? filled.toLocaleUpperCase(i18n.language)
@@ -211,10 +245,12 @@ function TextRows({ base }: { base: Path }) {
           <TextRow
             label={t("style_editor.template")}
             multiline
-            value={template}
+            value={boxText}
             placeholder={t("style_editor.template_placeholder")}
             note={t("style_editor.template_note")}
-            onChange={(value) => store.set(textPath, value || undefined)}
+            commitOnLeave
+            onDraft={setTyping}
+            onChange={writeTemplate}
           />
           <Row>
             <Button
@@ -232,9 +268,7 @@ function TextRows({ base }: { base: Path }) {
               title={t("style_editor.insert_field")}
               placement="bottom-start"
               fields={data.fields}
-              onChange={(name) =>
-                store.set(textPath, `${(store.get(textPath) as string | undefined) ?? ""}${fieldToken(name)}`)
-              }
+              onChange={(name) => writeTemplate(`${boxText}${fieldToken(name)}`)}
             />
           </Row>
         </>
@@ -242,6 +276,10 @@ function TextRows({ base }: { base: Path }) {
       {issues.map((issue, i) => (
         <IssueNotice key={`${issue.code}-${i}`} issue={issue} />
       ))}
+      {/* Texts classes set: the classification that sets them, which the Label row names. */}
+      {!scopedText.scoped && (
+        <SetByRow setterOf={(doc) => classificationFor(doc, "label.text", data.geometry)} />
+      )}
       <Row label={t("style_editor.preview")}>
         <Typography variant="body2" sx={{ whiteSpace: "pre-line", minWidth: 0 }}>
           {preview || t("style_editor.no_text")}
@@ -252,7 +290,7 @@ function TextRows({ base }: { base: Path }) {
         numberFields.map((name) => (
           <NavRow
             key={name}
-            label={t("style_editor.numbers_in", { field: fieldLabel(name) })}
+            label={t("style_editor.numbers_in", { field: fieldLabel(name), ...PLAIN })}
             value={
               formats?.[name]
                 ? t("style_editor.example", {
@@ -261,15 +299,16 @@ function TextRows({ base }: { base: Path }) {
                       { ...(format ?? {}), ...formats[name] },
                       i18n.language
                     ),
+                    ...PLAIN,
                   })
                 : t("style_editor.as_all_numbers")
             }
             onOpen={(anchor) =>
               popover.open(next, {
                 key: `label:format:${name}`,
-                title: t("style_editor.numbers_in", { field: fieldLabel(name) }),
+                title: t("style_editor.numbers_in", { field: fieldLabel(name), ...PLAIN }),
                 anchorTop: anchorTopOf(anchor),
-                render: () => <NumberFormatEditor path={`${base}.formats.${name}`} />,
+                render: () => <NumberFormatEditor path={`${formatsPath}.${name}`} />,
               })
             }
           />
@@ -293,7 +332,10 @@ function TextRows({ base }: { base: Path }) {
           label={t("style_editor.numbers")}
           value={
             format
-              ? t("style_editor.example", { value: formatNumberText(PREVIEW_NUMBER, format, i18n.language) })
+              ? t("style_editor.example", {
+                  value: formatNumberText(PREVIEW_NUMBER, format, i18n.language),
+                  ...PLAIN,
+                })
               : t("style_editor.as_in_dataset")
           }
           onOpen={(anchor) =>
@@ -301,7 +343,7 @@ function TextRows({ base }: { base: Path }) {
               key: "label:format",
               title: t("style_editor.number_format"),
               anchorTop: anchorTopOf(anchor),
-              render: () => <NumberFormatEditor path={`${base}.format`} />,
+              render: () => <NumberFormatEditor path={formatPath} />,
             })
           }
         />
@@ -314,7 +356,8 @@ function PriorityRow({ base }: { base: Path }) {
   const { t } = useTranslation("common");
   const store = useEditor();
   const { fields } = useStyleData();
-  const path = `${base}.priority`;
+  // One for the layer, wherever it is set (spec 6.1).
+  const path = useStyleSelector((doc) => perLayerPath(doc, `${base}.priority`));
   const priority = useStyleValue<unknown>(path);
   const current = isObject(priority) ? `${String(priority.top)}:${String(priority.field)}` : "";
   const label = t("style_editor.priority");
@@ -327,8 +370,14 @@ function PriorityRow({ base }: { base: Path }) {
         ...fields
           .filter((f) => isNumberType(f.type))
           .flatMap((f) => [
-            { value: `largest:${f.name}`, label: t("style_editor.priority_largest", { field: f.label }) },
-            { value: `smallest:${f.name}`, label: t("style_editor.priority_smallest", { field: f.label }) },
+            {
+              value: `largest:${f.name}`,
+              label: t("style_editor.priority_largest", { field: f.label, ...PLAIN }),
+            },
+            {
+              value: `smallest:${f.name}`,
+              label: t("style_editor.priority_smallest", { field: f.label, ...PLAIN }),
+            },
           ]),
       ]}
       onChange={(value) => {
@@ -362,8 +411,12 @@ function TextStyleRows({ base }: { base: Path }) {
 
 function PositionRows({ base }: { base: Path }) {
   const { geometry } = useStyleData();
-  const overlap = useStyleValue<unknown>(`${base}.allow_overlap`);
-  const placed = useStyleValue<unknown>(`${base}.placement`);
+  const overlap = useStyleSelector((doc) => getIn(doc, perLayerPath(doc, `${base}.allow_overlap`)) === true);
+  // One placement for the layer, wherever it is set (spec 6.1).
+  const placed = useStyleSelector((doc) => {
+    const value = getIn(doc, perLayerPath(doc, `${base}.placement`));
+    return typeof value === "string" ? value : undefined;
+  });
   const scoped = useScope() !== null;
   // Polygon labels of a layer with a height sit on the roofs (3D spec 7.5): said under the placement.
   const extruded = useStyleSelector((doc) => extrudes(doc as unknown as JsonObject));
@@ -379,7 +432,7 @@ function PositionRows({ base }: { base: Path }) {
       {placement && <PropertyRow row={placement} base={base} />}
       <OffsetRows base={base} rangeKey="label.offset" />
       {repeats && <PropertyRow row={SPACING} base={base} />}
-      {overlap !== true && !scoped && <PriorityRow base={base} />}
+      {!overlap && !scoped && <PriorityRow base={base} />}
       <PropertyRow row={OVERLAP} base={base} />
       <PropertyRow row={PADDING} base={base} />
     </>
@@ -416,6 +469,7 @@ function SummaryRow({
   tooltip?: boolean;
   render: () => ReactNode;
 }) {
+  const { t } = useTranslation("common");
   const popover = usePopover();
   const next = useNextLevel();
   const scope = useScope();
@@ -434,19 +488,20 @@ function SummaryRow({
       glyph={glyph}
       tooltip={tooltip ? value : undefined}
       overrideDot={own}
-      warn={issues[0]?.message}
+      warn={issues[0] && issueText(t, issues[0])}
       active={open}
       onOpen={(anchor) => popover.open(next, { key, title: label, anchorTop: anchorTopOf(anchor), render })}
     />
   );
 }
 
-/** What the summaries read: the fields, the map zoom, the geometry and the panel's language. */
+/** What the summaries read: the fields, the map zoom, the geometry, the panel's language and the basemap's tone. */
 function useSummaryContext(): LabelSummaryContext {
   const { i18n } = useTranslation("common");
   const { fields, geometry } = useStyleData();
   const mapZoom = useMapZoom();
-  return { fields, mapZoom, geometry, language: i18n.language };
+  const tone = useBasemapTone();
+  return { fields, mapZoom, geometry, language: i18n.language, tone };
 }
 
 function HaloRow({ base }: { base: Path }) {

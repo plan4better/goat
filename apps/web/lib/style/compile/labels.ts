@@ -4,7 +4,16 @@ import type { LayerSpecification } from "maplibre-gl";
 
 import { cascade, isSet, partUsed, perLayer } from "@/lib/style/compile/cascade";
 import { fontStack } from "@/lib/style/compile/constants";
-import { type PartContext, makeLayer, onDecorations, put, withLayerOpacity } from "@/lib/style/compile/parts";
+import { derivedValue } from "@/lib/style/compile/derived";
+import {
+  type PartContext,
+  makeLayer,
+  onDecorations,
+  put,
+  ruleInputs,
+  withLayerOpacity,
+} from "@/lib/style/compile/parts";
+import { markersAsImages } from "@/lib/style/compile/points";
 import { extrudes, heightValue } from "@/lib/style/compile/polygons";
 import type { FieldType } from "@/lib/style/compile/types";
 import {
@@ -13,6 +22,7 @@ import {
   combine,
   fold,
   fromForm,
+  hasValue,
   isZoomed,
   toProperty,
 } from "@/lib/style/compile/values";
@@ -24,6 +34,8 @@ export interface NumberFormatSpec {
   thousands_separator?: boolean;
   abbreviate?: boolean;
   always_show_sign?: boolean;
+  /** The value as a percent of 1: 0.73 reads 73 %. */
+  percent?: boolean;
   prefix?: string;
   suffix?: string;
 }
@@ -39,20 +51,47 @@ function formatted(x: Expr, decimals: number | "auto"): Expr {
   return ["number-format", x, { locale: LOCALE, ...digits(decimals) }];
 }
 
+/** `x` with exactly `decimals` decimals (1 or more) and no thousands separator, which number-format always writes:
+ * the sign, the whole part as it is, and the decimals from number-format, so the decimal mark is the locale's. */
+function ungrouped(x: Expr, decimals: number): Expr {
+  const scale = 10 ** decimals;
+  const scaled: Expr = ["round", ["*", x, scale]];
+  const part: Expr = [
+    "number-format",
+    ["/", ["%", ["abs", scaled], scale], scale],
+    { locale: LOCALE, ...digits(decimals) },
+  ];
+  return [
+    "concat",
+    ["case", ["<", scaled, 0], "-", ""],
+    ["to-string", ["floor", ["/", ["abs", scaled], scale]]],
+    // Less the 0 before the decimal mark.
+    ["slice", part, 1],
+  ];
+}
+
 /** A number as a label shows it (spec 16 "numbers", 18.3). */
 export function formatNumber(x: Expr, format: NumberFormatSpec = {}): Expr {
+  // A percent: the value times 100 with the percent sign after it (MapLibre's number-format has no percent style), never
+  // abbreviated; the sign still reads the value. Automatic decimals show none, as a percent reads everywhere else, and
+  // a number of decimals shows in full.
   const decimals = format.decimals ?? "auto";
+  const places = format.percent && decimals === "auto" ? 0 : decimals;
+  const value: Expr = format.percent ? ["*", x, 100] : x;
   let text: Expr;
-  if (format.thousands_separator === false) {
-    const scale = typeof decimals === "number" ? 10 ** decimals : null;
+  if (format.percent && format.thousands_separator === false && typeof places === "number" && places > 0) {
+    text = ungrouped(value, places);
+  } else if (format.thousands_separator === false) {
+    const scale = typeof places === "number" ? 10 ** places : null;
     text = [
       "to-string",
-      scale === null ? x : scale === 1 ? ["round", x] : ["/", ["round", ["*", x, scale]], scale],
+      scale === null ? value : scale === 1 ? ["round", value] : ["/", ["round", ["*", value, scale]], scale],
     ];
   } else {
-    text = formatted(x, decimals);
+    text = formatted(value, places);
   }
-  if (format.abbreviate) {
+  if (format.percent) text = ["concat", text, "%"];
+  else if (format.abbreviate) {
     const short = (n: number) => ["number-format", ["/", x, n], { locale: LOCALE, ...digits(1) }];
     text = [
       "case",
@@ -134,7 +173,7 @@ function partExprs(parts: TemplatePart[], ctx: TextContext): Expr[] {
     const number = formatNumber(["to-number", ["get", part.field], 0], ctx.formatFor?.(part.field));
     // Without field types (the map compiles without them) each value is told apart while drawing.
     if (!known) return ["case", ["==", ["typeof", ["get", part.field]], "number"], number, text];
-    return ["case", ["has", part.field], number, ""];
+    return ["case", hasValue(part.field), number, ""];
   });
 }
 
@@ -235,6 +274,20 @@ const baseMarkerSize = (style: JsonObject): unknown => {
   return isObject(symbol.marker) ? symbol.marker.size : undefined;
 };
 
+/** MapLibre's icon padding, which the compiler leaves at its default (px). */
+const ICON_PADDING = 2;
+
+/** Whether the layer's marker takes part in MapLibre's collisions, so that its own label could hide it: an icon alone
+ * unless overlap is turned on, a marker image when overlap is turned off (a circle layer never collides). */
+function markerCollides(style: JsonObject, geometry: PartContext["geometry"]): boolean {
+  const symbol = isObject(style.symbol) ? style.symbol : {};
+  const shape = (isObject(symbol.marker) ? symbol.marker.shape : undefined) ?? DEFAULTS["marker.shape"];
+  const overlap = perLayer(style, "marker.allow_overlap");
+  if (shape === "icon") return overlap !== true;
+  // Marker images draw overlapping unless the style turns overlap off (points.ts, `markerImageLayers`).
+  return isSet(style, "marker.allow_overlap") && overlap === false && markersAsImages(style, geometry);
+}
+
 const baseNumber = (style: JsonObject, part: string, key: string): number => {
   const symbol = isObject(style.symbol) ? style.symbol : {};
   const node = isObject(symbol[part]) ? symbol[part] : {};
@@ -326,16 +379,31 @@ export function labelLayers(ctx: PartContext): LayerSpecification[] {
   const around =
     side !== undefined || (placement === "auto" && (geometry === "point" || (withMarker && !lineMiddle)));
   if (around) {
-    // Around the marker: half its size plus 2 px, per zoom stop when the base size varies by zoom (spec 16).
-    const marker = withMarker
+    // Around the marker: half its size plus 2 px, per zoom stop when the base size varies by zoom (spec 16). Beside a
+    // marker that collides, also the icon's and the label's collision padding: MapLibre places the label first and
+    // would drop the marker where the two boxes meet.
+    const collides = withMarker && markerCollides(style, geometry);
+    const drawn = withMarker
       ? fromForm(baseMarkerSize(style), "number", DEFAULTS["marker.size"])
       : { expr: 0 };
+    // MapLibre lays out an icon's collision box at the size it has one zoom above the tile's, the label's offset at
+    // the tile's zoom: beside a marker that collides and grows with the zoom, each zoom's clearance takes the size of
+    // the next.
+    const marker =
+      collides && isZoomed(drawn)
+        ? { ...drawn, stops: drawn.stops.map(([z, e]): [number, Expr] => [z - 1, e]) }
+        : drawn;
     const fallbackSize = withMarker ? baseNumber(style, "marker", "size") : 0;
+    const labelPadding = DEFAULTS["label.padding"] as number;
+    const padding = collides
+      ? fromForm(perLayer(style, "label.padding"), "number", labelPadding)
+      : { expr: null };
     const offsets = combine(
-      [marker, offset],
-      ([size, o]) =>
+      [marker, offset, padding],
+      ([size, o, pad]) =>
         eachOffset(o, ([x, y]) => {
-          const d = em((typeof size === "number" ? size : fallbackSize) / 2 + 2);
+          const clear = pad === null ? 0 : ICON_PADDING + (typeof pad === "number" ? pad : labelPadding);
+          const d = em((typeof size === "number" ? size : fallbackSize) / 2 + 2 + clear);
           const shift = (ax: number, ay: number) => [fold(["+", ax, em(x)]), fold(["+", ay, em(y)])];
           return [
             "literal",
@@ -391,8 +459,29 @@ export function labelLayers(ctx: PartContext): LayerSpecification[] {
   if (perLayer(style, "label.allow_overlap") === true) layout["text-allow-overlap"] = true;
 
   const paint: Record<string, unknown> = {};
-  put(paint, "text-color", cascade(style, "label.color", c), ctx, "label.color");
-  put(paint, "text-halo-color", cascade(style, "label.halo.color", c), ctx, "label.halo.color");
+  // The text and halo colors, "auto" chosen from the feature's color (spec 18.10); a cluster's number and its halo
+  // from the cluster's marker.
+  const derive = {
+    geometry,
+    fields: ctx.fields,
+    inputs: ruleInputs(ctx),
+    ...(ctx.color !== undefined
+      ? {
+          follow: (map?: (color: unknown) => Expr) => ({
+            expr: ctx.color!(map ?? ((color) => color as Expr)),
+          }),
+        }
+      : {}),
+  };
+  const keys = ctx.cluster ? "cluster.symbol." : "";
+  put(paint, "text-color", derivedValue(style, `${keys}label.color`, derive), ctx, "label.color");
+  put(
+    paint,
+    "text-halo-color",
+    derivedValue(style, `${keys}label.halo.color`, derive),
+    ctx,
+    "label.halo.color"
+  );
   put(paint, "text-halo-width", cascade(style, "label.halo.width", c), ctx, "label.halo.width");
   put(
     paint,

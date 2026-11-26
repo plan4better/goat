@@ -14,7 +14,7 @@ import type { MapLayer } from "@/hooks/map/useMapLayers";
 import { NamedStyles } from "@/components/map/panels/styleEditor/NamedStyles";
 import { PopoverProvider } from "@/components/map/panels/styleEditor/popovers/PopoverStack";
 
-import { echoTransport, renderPanel } from "./renderPanel";
+import { echoTransport, i18n, renderPanel } from "./renderPanel";
 
 const api = vi.hoisted(() => ({
   createNamedStyle: vi.fn(async () => ({ id: "n1" })),
@@ -35,8 +35,8 @@ vi.mock("@/lib/api/map", async (importOriginal) => ({
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("react-toastify", () => ({ toast }));
 
-const POLYGON = { version: 1, kind: "vector", symbol: { fill: { color: "#cccccc" } } } as LayerStyle;
-const POINT = { version: 1, kind: "vector", symbol: { marker: { color: "#ff0000" } } } as LayerStyle;
+const POLYGON = { version: "1.0.0", kind: "vector", symbol: { fill: { color: "#cccccc" } } } as LayerStyle;
+const POINT = { version: "1.0.0", kind: "vector", symbol: { marker: { color: "#ff0000" } } } as LayerStyle;
 
 const layerWith = (others: string[], position = 0) =>
   ({
@@ -252,6 +252,17 @@ describe("named styles", () => {
     expect(button(/^Default/).textContent).not.toContain("style_editor.dataset_default");
   });
 
+  // A reference read before the server stamped "1.0.0" (a cached answer or an older tab during a rollout) still
+  // holds the integer 1; core reads stored documents as 1.0.0.
+  it("a dataset style still read with the integer version 1 is the default of the same style at 1.0.0", async () => {
+    ds.dataset = { ...POLYGON, version: 1 } as unknown as LayerStyle;
+    ds.others = { o0: POLYGON };
+    setup(layerWith(["Copy"]));
+    await openStyles();
+    expect(button(/^Default/).textContent).toContain("style_editor.dataset_default");
+    expect(button(/^Copy/).textContent).toContain("style_editor.dataset_default");
+  });
+
   it("the active style's menu puts the whole style back as the dataset's, as one undo step", async () => {
     const dataset = {
       ...POLYGON,
@@ -290,5 +301,25 @@ describe("named styles", () => {
     await openStyles();
     for (const name of ["style_editor.copy_style", "style_editor.paste_style"])
       expect(button(name).classList.contains("MuiButton-text")).toBe(true);
+  });
+
+  it("Duplicate names the copy with the style's name as it is, and the menu button says it", async () => {
+    const name = `Pop/km² & <"density">'s`;
+    i18n.addResource("en", "common", "style_editor.copy_of", "{{name}} copy");
+    i18n.addResource("en", "common", "style_editor.style_more", "More for {{name}}");
+    try {
+      const layer = layerWith(["Other"]) as unknown as { style: { name: string } };
+      layer.style.name = name;
+      setup(layer as unknown as MapLayer);
+      await userEvent.click(button(`style_editor.styles: ${name}`));
+      await userEvent.click(screen.getAllByRole("button", { name: `More for ${name}` })[0]);
+      await userEvent.click(item("duplicate"));
+      expect(api.createNamedStyle).toHaveBeenLastCalledWith("p1", 5, {
+        name: `${name} copy`,
+        copy_from: "a",
+      });
+    } finally {
+      i18n.removeResourceBundle("en", "common");
+    }
   });
 });

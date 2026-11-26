@@ -22,7 +22,7 @@ function setup(form: object, key = "line.width", choices?: string[], map?: unkno
       <ZoomEditor path={`symbol.${key}`} choices={choices} />
     </PopoverProvider>,
     {
-      document: { version: 1, kind: "vector", symbol: { [part]: { [prop]: form } } } as LayerStyle,
+      document: { version: "1.0.0", kind: "vector", symbol: { [part]: { [prop]: form } } } as LayerStyle,
       data: { geometry: "line", fields: FIELDS },
       mapZoom: 12,
       map,
@@ -105,6 +105,107 @@ describe("zoom editor", () => {
     await userEvent.click(screen.getByRole("button", { name: "style_editor.remove_stop_aria" }));
     expect(store.get("symbol.line.width.zoom")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "style_editor.remove_stop_aria" })).toBeNull();
+  });
+
+  it("a casing color stop in auto reads Auto, and its picker offers Auto", async () => {
+    const { store } = setup(
+      {
+        zoom: [
+          [12, "auto"],
+          [16, "#ffffff"],
+        ],
+      },
+      "casing.color"
+    );
+    const field = screen.getByRole("button", { name: "style_editor.pick_color" });
+    expect(field.textContent).toBe("style_editor.auto");
+    await userEvent.click(field);
+    const auto = screen.getByRole("button", { name: "style_editor.auto" });
+    expect(auto.getAttribute("aria-pressed")).toBe("true");
+    act(() => store.set("symbol.casing.color.zoom.0.1", "#000000"));
+    expect(auto.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(auto);
+    expect(store.get("symbol.casing.color.zoom")).toEqual([
+      [12, "auto"],
+      [16, "#ffffff"],
+    ]);
+  });
+
+  it("the stop's open color picker closes when the stops change around it: it never writes to another stop", async () => {
+    const { store } = setup(
+      {
+        zoom: [
+          [4, "#111111"],
+          [8, "#222222"],
+          [12, "#333333"],
+          [16, "#444444"],
+          [20, "#555555"],
+        ],
+      },
+      "line.color"
+    );
+    const picker = () => screen.queryByRole("textbox", { name: "color_value" });
+    const open = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "style_editor.pick_color" }));
+      expect(picker()).not.toBeNull();
+    };
+    const zooms = () => (store.get("symbol.line.color.zoom") as Stops).map(([z]) => z);
+    // The stop at z12 is selected (the map's zoom); a removal selects the stop before it.
+    await open();
+    await userEvent.click(screen.getByRole("button", { name: "style_editor.remove_stop_aria" }));
+    expect(zooms()).toEqual([4, 8, 16, 20]);
+    expect(picker()).toBeNull();
+    // The stop at z8 moved past z16 by its zoom box.
+    await open();
+    fireEvent.change(screen.getByRole("textbox", { name: "style_editor.stop_zoom" }), {
+      target: { value: "18" },
+    });
+    expect(zooms()).toEqual([4, 16, 18, 20]);
+    expect(picker()).toBeNull();
+    // A stop added on the chart.
+    await open();
+    const svg = chart();
+    fireEvent.pointerDown(svg, { clientX: at([], 10), clientY: 70, pointerId: 1 });
+    fireEvent.pointerUp(svg, { pointerId: 1 });
+    expect(zooms()).toEqual([4, 10, 16, 18, 20]);
+    expect(picker()).toBeNull();
+    // Another stop selected on the chart.
+    await open();
+    fireEvent.pointerDown(svg, { clientX: at([], 20), clientY: 30, pointerId: 1 });
+    fireEvent.pointerUp(svg, { pointerId: 1 });
+    fireEvent.pointerOut(svg, { relatedTarget: document.body });
+    expect(picker()).toBeNull();
+    // Opened again, the picker writes the selected stop's color.
+    await open();
+    const box = screen.getAllByRole("textbox", { name: "color_value" }).at(-1) as HTMLElement;
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "#abcdef" } });
+    expect(store.get("symbol.line.color.zoom")).toEqual([
+      [4, "#111111"],
+      [10, expect.any(String)],
+      [16, "#444444"],
+      [18, "#222222"],
+      [20, "#abcdef"],
+    ]);
+  });
+
+  it("the stop's open attribute editor closes when a stop is added before it", async () => {
+    const { store } = setup({
+      zoom: [
+        [4, 1],
+        [12, { field: "traffic", range: [1, 4] }],
+        [16, 6],
+      ],
+    });
+    const title = () => screen.queryByText("style_editor.by_attribute_title");
+    await userEvent.click(screen.getByRole("button", { name: "style_editor.by_field" }));
+    expect(title()).not.toBeNull();
+    // A stop at z8 takes the attribute form's place in the list.
+    const svg = chart();
+    fireEvent.pointerDown(svg, { clientX: at([], 8), clientY: 70, pointerId: 1 });
+    fireEvent.pointerUp(svg, { pointerId: 1 });
+    expect((store.get("symbol.line.width.zoom") as Stops).map(([z]) => z)).toEqual([4, 8, 12, 16]);
+    expect(title()).toBeNull();
   });
 
   it("step-only keys have no transition", () => {
@@ -268,7 +369,7 @@ describe("stop labels and hidden zooms", () => {
       </PopoverProvider>,
       {
         document: {
-          version: 1,
+          version: "1.0.0",
           kind: "vector",
           min_zoom: 1,
           max_zoom: 22,
@@ -347,7 +448,7 @@ describe("opening the zoom editor", () => {
       </PopoverProvider>,
       {
         document: {
-          version: 1,
+          version: "1.0.0",
           kind: "vector",
           symbol: {
             line: {
@@ -381,7 +482,7 @@ describe("values by attribute that grow with the zoom (spec 4.4)", () => {
         <SymbolSection />
       </PopoverProvider>,
       {
-        document: { version: 1, kind: "vector", symbol: { marker: { size } } } as LayerStyle,
+        document: { version: "1.0.0", kind: "vector", symbol: { marker: { size } } } as LayerStyle,
         data: { geometry: "point", fields: [{ name: "pupils", type: "number", label: "pupils" }] },
         mapZoom: 12,
       }

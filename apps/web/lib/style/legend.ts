@@ -1,6 +1,8 @@
 // Legend data of a layer style (spec 7.2): sections of entries with swatches, ramps for palettes by attribute,
 // size samples for ranges. Swatches hold fixed values at a zoom; the legend components draw them.
-import { perLayer } from "@/lib/style/compile/cascade";
+import { classTexts } from "@/lib/style/categoryTexts";
+import { cascade, perLayer } from "@/lib/style/compile/cascade";
+import { derivedColor, followedKey, isDerivedWord, ruleOf } from "@/lib/style/compile/derived";
 import { markersAsImages } from "@/lib/style/compile/points";
 import { extrudes } from "@/lib/style/compile/polygons";
 import { DEFAULT_CLUSTER_SYMBOL, h3Resolution, h3Scale, pointsSymbol } from "@/lib/style/compile/render";
@@ -12,7 +14,7 @@ import { DEFAULTS } from "@/lib/style/generated/defaults";
 import { PROPERTY_KINDS } from "@/lib/style/generated/properties";
 import { type JsonObject, isObject } from "@/lib/style/json";
 import { paletteSteps } from "@/lib/style/palettes";
-import { rasterColorSpec } from "@/lib/style/raster/color";
+import { classEnds, classReach, rasterColorSpec } from "@/lib/style/raster/color";
 
 type Part = Record<string, unknown>;
 
@@ -282,6 +284,14 @@ function fieldStops(form: unknown): Array<[number, unknown]> | null {
 /** Whether a value follows a field, at every zoom (spec 4.3) or in its zoom stops (spec 4.4): no one value to show. */
 const followsField = (form: unknown): boolean => byField(form) || fieldStops(form) !== null;
 
+/** A field's value used as it is (spec 4.3: no palette, no range). */
+const asRead = (value: unknown): boolean => byField(value) && !("palette" in value) && !("range" in value);
+
+/** Whether a value uses a field's value as it is, at every zoom or in a zoom stop: a color known only when drawn,
+ * which a rule cannot turn (spec 4.5). */
+const readsField = (form: unknown): boolean =>
+  asRead(form) || (fieldStops(form)?.some(([, value]) => asRead(value)) ?? false);
+
 /** The stops a value by zoom reads at `zoom`, as the compiler's `valueAt` reads them: the first or the last beyond
  * them, the one the zoom is on or a step holds, else the two around the zoom. */
 function stopsAround<T>(stops: Array<[number, T]>, zoom: number, step: boolean): Array<[number, T]> {
@@ -370,13 +380,38 @@ function arrowsSwatch(
   const merged: JsonObject = { ...(isObject(base) ? base : {}), ...(isObject(over) ? over : {}) };
   return {
     icon,
-    color:
-      (merged.color !== undefined ? resolve(merged.color, "arrows.color", zoom) : undefined) ?? lineColor,
+    color: derivedColor(
+      "arrows.color",
+      merged.color !== undefined ? resolve(merged.color, "arrows.color", zoom) : undefined,
+      lineColor
+    ),
     direction: perLayer(style, "arrows.direction"),
     placement: perLayer(style, "arrows.placement"),
     turn_with_line: perLayer(style, "arrows.turn_with_line"),
   };
 }
+
+const volumeAlpha = new WeakMap<JsonObject, boolean>();
+
+/** Whether a raised layer's volumes draw their fill colors without their transparency: MapLibre drops an extrusion
+ * color's alpha, so where the fill color varies (by class, rule, field or zoom) it is lost (spec 4.6). */
+function dropsVolumeAlpha(style: JsonObject): boolean {
+  if (!volumeAlpha.has(style)) {
+    const color = extrudes(style) ? cascade(style, "fill.color", {}) : undefined;
+    volumeAlpha.set(style, color !== undefined && (isZoomed(color) || typeof color.expr !== "string"));
+  }
+  return volumeAlpha.get(style)!;
+}
+
+/** A fill color as a raised layer's volumes draw it: without a transparency where the layer drops it; a None color
+ * stays None, its record leaves the volumes. */
+const volumeColor = (style: JsonObject, color: unknown): unknown =>
+  typeof color === "string" &&
+  /^#[0-9a-f]{8}$/i.test(color) &&
+  !color.endsWith("00") &&
+  dropsVolumeAlpha(style)
+    ? color.slice(0, 7)
+    : color;
 
 /** The base merged with a record's overrides (spec 6.1): `false` switches a part off, an object switches on a part the
  * base leaves out; a part the base switches off stays off. An outline in the fill color takes the color the main part
@@ -394,47 +429,78 @@ function swatch(
   const out: Swatch = { geometry };
   const at = (path: string) => (images.has(path) ? Math.floor(zoom) : zoom);
   let mainColor: unknown;
+  let mainRead = false;
   for (const part of PARTS[geometry]) {
     const base = symbol[part];
     const over = override?.[part];
     const used = part === MAIN[geometry] || isObject(base) || isObject(over);
     const merged: JsonObject = { ...(isObject(base) ? base : {}), ...(isObject(over) ? over : {}) };
-    if (part === MAIN[geometry]) mainColor = resolve(merged.color, `${part}.color`, at(`${part}.color`));
+    if (part === MAIN[geometry]) {
+      mainColor = resolve(merged.color, `${part}.color`, at(`${part}.color`));
+      mainRead = readsField(merged.color);
+    }
     if (!used || over === false || base === false) continue;
+    // Whether the part's own color is read from a field as it is (an Auto icon follows the marker's).
+    const ownRead = readsField(merged.color);
     // A main color by attribute has no one color to show (its ramp stands beside the entries): neutral grey.
     if (part === MAIN[geometry] && followsField(merged.color)) merged.color = LEGEND_NEUTRAL;
     if (neutral && part === MAIN[geometry]) {
       const own = isObject(over) ? over : {};
       if (own.color === undefined) merged.color = LEGEND_NEUTRAL;
-      if (part === "marker" && own.icon_color === undefined && merged.icon_color !== undefined)
+      // An icon color derived from the marker's (Auto) follows the neutral marker instead.
+      if (
+        part === "marker" &&
+        own.icon_color === undefined &&
+        merged.icon_color !== undefined &&
+        !isDerivedWord("marker.icon_color", merged.icon_color)
+      )
         merged.icon_color = LEGEND_NEUTRAL;
     }
     const resolved: Part = {};
     for (const key of KEYS[part])
       resolved[key] = resolve(merged[key], `${part}.${key}`, at(`${part}.${key}`));
+    if (part === "fill") resolved.color = volumeColor(style, resolved.color);
     if (part === "marker" && merged.icon !== undefined)
       resolved.icon = resolve(merged.icon, "marker.icon", zoom);
-    // A hollow marker (spec 3.3): its outline and icon only, the icon in the marker color unless it has its own.
-    if (part === "marker" && merged.fill === false && resolved.shape !== "icon") {
-      resolved.fill = false;
-      if (merged.icon_color === undefined) resolved.icon_color = resolved.color;
-    }
+    // A hollow marker (spec 3.3): its outline and icon only, the icon in the marker color unless it has its own; an
+    // Auto icon white or dark on the marker color, in the marker's hue on a hollow one.
+    const hollow = part === "marker" && merged.fill === false && resolved.shape !== "icon";
+    if (hollow) resolved.fill = false;
+    if (
+      part === "marker" &&
+      (isDerivedWord("marker.icon_color", resolved.icon_color) || (hollow && merged.icon_color === undefined))
+    )
+      resolved.icon_color = derivedColor(
+        "marker.icon_color",
+        merged.icon_color === undefined ? undefined : resolved.icon_color,
+        resolved.color,
+        { hollow, raw: ownRead }
+      );
     if (part === "fill" && resolved.pattern !== "none") {
       // In the fill color unless it has its own, drawn in an image.
       resolved.pattern_color = followsField(merged.pattern_color)
         ? merged.pattern_color
-        : merged.pattern_color !== undefined
-          ? resolve(merged.pattern_color, "fill.pattern_color", at("fill.pattern_color"))
-          : resolve(merged.color, "fill.color", at("fill.pattern_color"));
+        : derivedColor(
+            "fill.pattern_color",
+            merged.pattern_color !== undefined
+              ? resolve(merged.pattern_color, "fill.pattern_color", at("fill.pattern_color"))
+              : undefined,
+            resolve(merged.color, "fill.color", at("fill.pattern_color"))
+          );
       for (const key of ["pattern_spacing", "pattern_width"])
         resolved[key] = resolve(merged[key], `fill.${key}`, zoom);
     }
-    if (part === "outline" && resolved.color === "fill")
-      resolved.color =
-        (geometry === "point" ? out.marker?.color : out.fill?.color) ??
-        mainColor ??
-        DEFAULTS[geometry === "point" ? "marker.color" : "fill.color"];
     out[part] = resolved;
+  }
+  // An outline's or a casing's word ("fill", "auto"): from the color the main part shows, drawn or not (the casing
+  // comes before the line); a main color read from a field stands as it is.
+  for (const part of ["outline", "casing"] as const) {
+    const own = out[part];
+    const key = `${part}.color`;
+    const follows = followedKey(key, geometry);
+    if (!own || !follows || !isDerivedWord(key, own.color)) continue;
+    const main = out[follows.split(".")[0] as "fill" | "line" | "marker"]?.color ?? mainColor;
+    own.color = derivedColor(key, own.color, main ?? DEFAULTS[follows], { raw: mainRead });
   }
   if (geometry === "line") {
     const arrows = arrowsSwatch(style, symbol.arrows, override?.arrows, out.line?.color, zoom);
@@ -531,7 +597,8 @@ function valueFormSections(
           id,
           title,
           field: form.field as string,
-          colors: colorsOf(form),
+          colors:
+            id === "fill.color" ? colorsOf(form).map((c) => volumeColor(style, c) as string) : colorsOf(form),
           domain,
           // Three significant digits: a guide to where the middle sits, not a value to read exactly.
           ...(curved ? { middle: Number(scaleValue(form, domain, 0.5).toPrecision(3)) } : {}),
@@ -553,7 +620,11 @@ function valueFormSections(
 
 /** The legend of a raster file or map service (spec 9.2 to 9.5, 9.8): a ramp, the visible classes, or the service's
  * legend image; an image and shading without colors have none. */
-function rasterSections(style: JsonObject, serviceLegendUrl?: string): LegendSection[] {
+function rasterSections(
+  style: JsonObject,
+  serviceLegendUrl?: string,
+  valueRange?: [number, number] | null
+): LegendSection[] {
   if (serviceLegendUrl) return [{ kind: "image", id: "service", url: serviceLegendUrl }];
   const render: JsonObject = isObject(style.render) ? style.render : { type: "image" };
   const spec = rasterColorSpec(render);
@@ -561,13 +632,15 @@ function rasterSections(style: JsonObject, serviceLegendUrl?: string): LegendSec
   const legend = isObject(style.legend) ? style.legend : {};
   const text = (v: unknown) => (typeof v === "string" && v ? v : undefined);
   const ends: [string | undefined, string | undefined] = [text(legend.min_label), text(legend.max_label)];
+  // The unit follows the ramp's end values and the numbers of classes and categories, as a classification's does.
+  const unit = text(legend.unit);
   const ramp = (colors: string[], domain: [number, number], positions?: number[]): LegendSection => ({
     kind: "ramp",
     id: "raster",
     colors,
     ...(positions ? { positions } : {}),
     domain,
-    ...(text(legend.unit) ? { unit: text(legend.unit) } : {}),
+    ...(unit ? { unit } : {}),
     ...(ends.some(Boolean) ? { labels: ends } : {}),
   });
   const fill = (color: string): Swatch => ({ geometry: "polygon", fill: { color } });
@@ -598,6 +671,9 @@ function rasterSections(style: JsonObject, serviceLegendUrl?: string): LegendSec
   }
   if (spec.kind === "classes") {
     const written = list(isObject(render.classify) ? render.classify.classes : undefined);
+    // Each class's values as the map draws them: with values outside left out, the first and last end where the
+    // drawing stops (`classReach`).
+    const reach = classReach(spec, valueRange);
     const entries = spec.classes.flatMap((c, i): LegendEntry[] =>
       c.color === null || written[i]?.legend === false
         ? []
@@ -606,17 +682,25 @@ function rasterSections(style: JsonObject, serviceLegendUrl?: string): LegendSec
               id: typeof written[i]?.id === "string" ? (written[i].id as string) : String(i),
               ...(typeof written[i]?.name === "string" ? { name: written[i].name as string } : {}),
               range: {
-                ...(c.from !== undefined ? { from: c.from } : {}),
-                ...(c.to !== undefined ? { to: c.to } : {}),
+                ...(reach[i].from !== undefined ? { from: reach[i].from } : {}),
+                ...(reach[i].to !== undefined ? { to: reach[i].to } : {}),
               },
               swatch: fill(c.color),
             },
           ]
     );
-    return entries.length ? [{ kind: "entries", id: "raster", entries }] : [];
+    // The band's minimum and maximum close an open first or last class, as the data's do a classification's; with
+    // values outside left out, where the drawing stops (`classEnds`).
+    const domain = classEnds(render, { range: valueRange });
+    return entries.length
+      ? [{ kind: "entries", id: "raster", entries, ...(domain ? { domain } : {}), ...(unit ? { unit } : {}) }]
+      : [];
   }
   if (spec.kind === "categories") {
-    const written = list(render.classes);
+    // The coloring's categories are the entries with a value: their names after the same filter.
+    const written = list(render.classes).filter(
+      (c) => typeof c.value === "number" && Number.isFinite(c.value)
+    );
     const entries = spec.classes.flatMap((c, i): LegendEntry[] =>
       c.color === null || written[i]?.legend === false
         ? []
@@ -631,7 +715,7 @@ function rasterSections(style: JsonObject, serviceLegendUrl?: string): LegendSec
     );
     // Values no class names take the other color, as the vector legend's Other entry shows them.
     if (spec.other !== null) entries.push({ id: "other", extra: "other", swatch: fill(spec.other) });
-    return entries.length ? [{ kind: "entries", id: "raster", entries }] : [];
+    return entries.length ? [{ kind: "entries", id: "raster", entries, ...(unit ? { unit } : {}) }] : [];
   }
   return [];
 }
@@ -659,8 +743,8 @@ const classValues = (c: JsonObject) => JSON.stringify(list(c.classes).map((k) =>
 function legendClassifications(
   style: JsonObject,
   geometry: Geometry
-): Array<{ c: JsonObject; targets: string[]; key: string }> {
-  const out: Array<{ c: JsonObject; targets: string[]; key: string }> = [];
+): Array<{ c: JsonObject; targets: string[]; key: string; indices: number[] }> {
+  const out: Array<{ c: JsonObject; targets: string[]; key: string; indices: number[] }> = [];
   for (const [index, c] of list(style.classify).entries()) {
     if (c.legend === false || !legendDraws(c)) continue;
     const same = out.find(
@@ -670,9 +754,10 @@ function legendClassifications(
         classValues(o) === classValues(c)
     );
     if (!same) {
-      out.push({ c, targets: [targetOf(c, geometry)], key: itemKey(c, index) });
+      out.push({ c, targets: [targetOf(c, geometry)], key: itemKey(c, index), indices: [index] });
       continue;
     }
+    same.indices.push(index);
     same.c = {
       ...same.c,
       classes: list(same.c.classes).map((k, i) => mergeRecords(k, list(c.classes)[i]) ?? k),
@@ -695,6 +780,11 @@ export function legendBlocks(
     targets,
   }));
 }
+
+/** The classifications (by index in `classify`) each block of the legend shows, in legend order: one of a field merges
+ * the later classifications of that field with the same classes (`legendClassifications`). */
+export const legendGroups = (style: JsonObject, geometry: Geometry): number[][] =>
+  legendClassifications(style, geometry).map(({ indices }) => indices);
 
 /** The rules the legend lists (spec 7.2): those with a name, not left out; a rule that hides its features draws
  * nothing, so it has no entry either. An entry's id is its rule's `itemKey` among these. */
@@ -758,6 +848,11 @@ function heightSection(style: JsonObject, geometry: Geometry): LegendSection | n
 export const informative = (legend: Legend | null | undefined): boolean =>
   !!legend?.sections.some((section) => section.kind !== "entries" || section.id !== "base");
 
+/** Whether a legend of the layer's name only (spec 7.2 `display`) has a title of its own: where a row shows the layer's
+ * name (the layer list, the layer widget, print), that title stands under it as the legend's heading, without entries. */
+export const titleOnly = (legend: Legend | null | undefined): boolean =>
+  !!legend?.title && legend.sections.length === 0;
+
 /** Whether a class is listed (spec 7.2), whatever a count finds: not when it draws nothing on the map. */
 export function classListed(style: JsonObject, c: JsonObject, k: JsonObject): boolean {
   // A class hidden with the eye draws nothing on the map, so the legend leaves it out too.
@@ -805,6 +900,9 @@ export function buildLegend(
     geometry?: Geometry;
     zoom: number;
     serviceLegendUrl?: string;
+    /** A raster file's minimum and maximum of what it colors (its value tiles' description): the open first and last
+     * class read them (`classEnds`). */
+    valueRange?: [number, number] | null;
     /** The classes that have features (spec 7.2 `legend.classes`); without it, or with `all`, every class; while
      * they are counted, placeholder rows. */
     present?: Presence | typeof PRESENCE_PENDING;
@@ -812,8 +910,15 @@ export function buildLegend(
 ): Legend | null {
   const legend = style.legend;
   if (legend === false || (isObject(legend) && legend.show === false)) return null;
+  // The layer's name alone (spec 7.2 `display`): its title and caption, no entries.
+  if (isObject(legend) && legend.display === "name_only")
+    return {
+      ...(typeof legend.title === "string" ? { title: legend.title } : {}),
+      ...(typeof legend.caption === "string" ? { caption: legend.caption } : {}),
+      sections: [],
+    };
   if (style.kind === "raster") {
-    const sections = rasterSections(style, ctx.serviceLegendUrl);
+    const sections = rasterSections(style, ctx.serviceLegendUrl, ctx.valueRange);
     if (!sections.length) return null;
     return {
       ...(isObject(legend) && typeof legend.title === "string" ? { title: legend.title } : {}),
@@ -1041,13 +1146,22 @@ function clusterSections(style: JsonObject, render: JsonObject, zoom: number): L
   const sample = points ? swatch({ symbol: pointsSymbol(style) }, "point", zoom) : own;
   if ((render.count ?? DEFAULTS["cluster.count"]) === "badge") {
     const label = isObject(symbol.label) ? symbol.label : {};
-    const outline = isObject(symbol.outline) ? symbol.outline : null;
     sample.badge = {
       color: typeof own.marker?.color === "string" ? own.marker.color : (DEFAULTS["marker.color"] as string),
-      text: typeof label.color === "string" ? label.color : DEFAULT_CLUSTER_SYMBOL.label.color,
-      ring: outline
-        ? typeof outline.color === "string"
-          ? outline.color
+      // An Auto number white or dark on the badge's color, as on the map.
+      text: String(
+        derivedColor(
+          "cluster.symbol.label.color",
+          typeof label.color === "string" ? label.color : DEFAULT_CLUSTER_SYMBOL.label.color,
+          typeof own.marker?.color === "string" ? own.marker.color : DEFAULTS["marker.color"],
+          // The badge draws its number without a halo.
+          { against: null }
+        )
+      ),
+      // The cluster symbol's outline as its swatch draws it, "Same as fill" and "auto" resolved.
+      ring: isObject(symbol.outline)
+        ? typeof own.outline?.color === "string"
+          ? own.outline.color
           : (DEFAULTS["outline.color"] as string)
         : "#ffffff",
     };
@@ -1089,6 +1203,16 @@ function h3Sections(render: JsonObject, zoom: number): LegendSection[] {
   const value = isObject(render.value) ? render.value : {};
   const field = value.op !== "count" && typeof value.field === "string" ? { field: value.field } : {};
   const opacity = renderOpacity(render.opacity, DEFAULTS["h3.opacity"] as number, zoom);
+  // An Auto outline carries each class's shade, so the swatches draw it; flat hexagons only, and not at width 0.
+  const outline = isObject(render.outline) ? render.outline : {};
+  const width = typeof outline.width === "number" ? outline.width : (DEFAULTS["h3.outline.width"] as number);
+  const shaded =
+    !isObject(render.extrude) && width > 0 && ruleOf("h3.outline.color", outline.color) !== undefined;
+  const cell = (color: string): Swatch => ({
+    geometry: "polygon",
+    fill: { color, opacity },
+    ...(shaded ? { outline: { color: derivedColor("h3.outline.color", outline.color, color), width } } : {}),
+  });
   if (scale.kind === "ramp")
     return [
       {
@@ -1112,7 +1236,7 @@ function h3Sections(render: JsonObject, zoom: number): LegendSection[] {
           {
             id: "0",
             extra: "h3",
-            swatch: { geometry: "polygon" as const, fill: { color: scale.color, opacity } },
+            swatch: cell(scale.color),
           },
         ],
       },
@@ -1130,7 +1254,7 @@ function h3Sections(render: JsonObject, zoom: number): LegendSection[] {
           ...(i > 0 ? { from: scale.breaks[i - 1] } : {}),
           ...(i < n - 1 ? { to: scale.breaks[i] } : {}),
         },
-        swatch: { geometry: "polygon" as const, fill: { color, opacity } },
+        swatch: cell(color),
       })),
       ...(scale.domain ? { domain: scale.domain } : {}),
     },
@@ -1160,20 +1284,18 @@ export function baseSwatch(style: JsonObject, ctx: { geometry: Geometry; zoom: n
 export type ClassIndex = number | "other" | "no_data";
 
 /**
- * Which class a value is in, as the map draws it: categories compare values as text (the first class that lists it),
- * a numeric class holds its `from` and the values below its `to` (a value at the last class's `to` keeps the base
- * look on the map, so it is in no class). Built once per classification: categories look the value up in a table of
- * their values, so reading many features costs one lookup each. The popup header and the legend's counts (spec 7.2
- * `legend.classes`) read classes with it.
+ * Which class a value is in, as the map draws it: categories compare values as text with the texts each class matches
+ * on the map (`classTexts`: a class value that writes a number also in the number's own spelling), a numeric class
+ * holds its `from` and the values below its `to` (a value at the last class's `to` keeps the base look on the map, so
+ * it is in no class). Built once per classification: categories look the value up in a table of their texts, so
+ * reading many features costs one lookup each. The popup header and the legend's counts (spec 7.2 `legend.classes`)
+ * read classes with it.
  */
 export function classifier(c: JsonObject): (value: unknown) => ClassIndex {
   const classes = list(c.classes);
   if (c.method === "categories") {
     const byText = new Map<string, number>();
-    classes.forEach((k, i) => {
-      for (const v of Array.isArray(k.values) ? k.values : [])
-        if (!byText.has(String(v))) byText.set(String(v), i);
-    });
+    classTexts(classes).forEach((texts, i) => texts.forEach((text) => byText.set(text, i)));
     return (value) =>
       value === null || value === undefined ? "no_data" : (byText.get(String(value)) ?? "other");
   }
@@ -1280,21 +1402,17 @@ export function labelRange(
 
 /** A class's range as legend text (spec 7.2): "2,800 to 3,600"; an open first or last class "800 to 2,800" and
  * "6,300 to 9,000" with the data's minimum and maximum (`labelRange`), else "under 2,800" and "6,300 and more"; a
- * single class the data's range, or its one value. */
+ * single class the data's range, or its one value. The unit goes with the last number: "under 49.4 m",
+ * "101.6 m and more". */
 export function rangeText(range: { from?: number; to?: number }, opts: RangeOptions): string {
   const n = rangeNumber(opts);
   const { from, to } = labelRange(range, opts);
-  const text =
-    from !== undefined && to !== undefined
-      ? from === to
-        ? n(from)
-        : `${n(from)} ${opts.words.to} ${n(to)}`
-      : to !== undefined
-        ? `${opts.words.under} ${n(to)}`
-        : from !== undefined
-          ? `${n(from)} ${opts.words.andMore}`
-          : "";
-  return opts.unit ? `${text} ${opts.unit}` : text;
+  const unit = opts.unit ? ` ${opts.unit}` : "";
+  if (from !== undefined && to !== undefined)
+    return from === to ? `${n(from)}${unit}` : `${n(from)} ${opts.words.to} ${n(to)}${unit}`;
+  if (to !== undefined) return `${opts.words.under} ${n(to)}${unit}`;
+  if (from !== undefined) return `${n(from)}${unit} ${opts.words.andMore}`;
+  return "";
 }
 
 /** A category's values as legend text: "100, 50 pixels", numbers with the classification's unit after them as

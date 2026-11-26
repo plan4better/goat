@@ -39,11 +39,20 @@ from goatlib.style.fingerprint import (
     layer_fingerprint,
 )
 from goatlib.style.issues import Issue
-from goatlib.style.map_rows import GroupRow, LayerRow, build_map_document, map_view
+from goatlib.style.map_rows import (
+    MAX_MAP_VALUE_BYTES,
+    GroupRow,
+    LayerRow,
+    build_map_document,
+    json_bytes,
+    map_view,
+)
 from goatlib.style.merge import diff
+from goatlib.style.parse import as_read
 from goatlib.style.scene import extrudes
 from goatlib.style.upgrade import upgrade
 from goatlib.style.validate import validate_map
+from goatlib.style.version import SPEC_VERSION
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -108,7 +117,8 @@ async def map_for_project(
         )
     ).all()
     # The active style, else the first by position (spec 10). A link the caller has
-    # no access to of his own (LOCKED, D7) gets no style: there is nothing to draw.
+    # no access to of his own (LOCKED, D7) gets no style, filter or time value: its
+    # entry keeps its place in the tree and its map state, nothing of its content.
     layers = (
         await session.execute(
             text(
@@ -183,8 +193,8 @@ async def map_for_project(
                 order=row.order,
                 visible=row.visible,
                 position=row.position,
-                query=row.query,
-                time_value=row.time_value,
+                query=None if row.locked else row.query,
+                time_value=None if row.locked else row.time_value,
                 legend_expanded=row.legend_expanded,
                 style_id=style_id,
             )
@@ -278,9 +288,12 @@ async def checked_scene(
     """The scene a project update stores (3D spec 6): null or `{}` is NULL
     (automatic); otherwise goatlib checks the whole scene against the project's
     extruded layers and the deployment's sources, and an error answers 422
-    `invalid_scene` with the issues. Warnings are not returned."""
+    `invalid_scene` with the issues. Warnings are not returned. A scene above
+    MAX_MAP_VALUE_BYTES answers 422 `scene_too_large` before anything reads it."""
     if not scene:
         return None
+    if json_bytes(scene) > MAX_MAP_VALUE_BYTES:
+        raise HTTPException(status_code=422, detail={"code": "scene_too_large"})
     context = MapContext(
         layers={},
         extruded=await extruded_layers(session, project_id),
@@ -289,7 +302,9 @@ async def checked_scene(
         # which ones do is the web's basemap registry, so: unknown.
         buildings_source=True if settings.BUILDINGS_TILES_URL else None,
     )
-    issues: list[Issue] = validate_map({"version": 1, "scene": scene}, context)
+    issues: list[Issue] = validate_map(
+        {"version": SPEC_VERSION, "scene": scene}, context
+    )
     if any(i.level == "error" for i in issues):
         raise HTTPException(
             status_code=422,
@@ -420,8 +435,9 @@ async def published_styles_differ(
     for key, snapshot in published.items():
         if int(key) not in current:
             continue
-        then = {s["id"]: s["document"] for s in snapshot}
-        now = current[int(key)]
+        # A style stored with the integer 1 is the "1.0.0" publishing wrote.
+        then = {s["id"]: as_read(s["document"]) for s in snapshot}
+        now = {k: as_read(d) for k, d in current[int(key)].items()}
         if set(then) != set(now):
             reason: str | None = "edited"
         else:

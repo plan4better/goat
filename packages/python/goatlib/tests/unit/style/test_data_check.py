@@ -4,7 +4,7 @@ from dataclasses import replace
 from goatlib.style.context import MapContext
 from goatlib.style.validate import validate, validate_map
 
-V = {"version": 1, "kind": "vector"}
+V = {"version": "1.0.0", "kind": "vector"}
 
 
 def codes(doc: dict, ctx: object) -> set[str]:
@@ -102,7 +102,7 @@ def test_catalogues(contexts: dict) -> None:
 def test_services(contexts: dict) -> None:
     assert "render_not_for_source" in codes(
         {
-            "version": 1,
+            "version": "1.0.0",
             "kind": "raster",
             "render": {"type": "image", "bands": [1, 2, 3]},
         },
@@ -110,7 +110,7 @@ def test_services(contexts: dict) -> None:
     )
     assert "render_not_for_source" in codes(
         {
-            "version": 1,
+            "version": "1.0.0",
             "kind": "raster",
             "render": {"type": "image", "service_style": "grey"},
         },
@@ -118,7 +118,7 @@ def test_services(contexts: dict) -> None:
     )
     assert "invalid_value" in codes(
         {
-            "version": 1,
+            "version": "1.0.0",
             "kind": "raster",
             "render": {"type": "image", "service_style": "sepia"},
         },
@@ -143,7 +143,7 @@ def test_huge_documents_finish_quickly(contexts: dict) -> None:
 def test_map_document_codes() -> None:
     ctx = MapContext(layers={1: frozenset({"s1"}), 2: frozenset({"s1"})})
     doc = {
-        "version": 1,
+        "version": "1.0.0",
         "layers": [
             {"type": "layer", "id": 1, "style": "s9"},
             {
@@ -189,7 +189,7 @@ def test_boolean_categories_compare_as_text(contexts: dict) -> None:
 def test_a_band_formula_domain_is_not_compared_with_band_1(contexts: dict) -> None:
     band = {"name": "NDVI", "expression": "(b4 - b1) / (b4 + b1)"}
     doc = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "raster",
         "render": {
             "type": "continuous",
@@ -199,6 +199,20 @@ def test_a_band_formula_domain_is_not_compared_with_band_1(contexts: dict) -> No
         },
     }
     assert codes(doc, contexts["satellite"]) == set()
+
+
+def test_hillshade_shades_any_band_of_values_not_a_color_table(contexts: dict) -> None:
+    # A file of several bands (a surface and a terrain model) shades the band it names.
+    for band in (1, 2):
+        doc = {
+            "version": "1.0.0",
+            "kind": "raster",
+            "render": {"type": "hillshade", "band": band},
+        }
+        assert codes(doc, contexts["satellite"]) == set()
+    # Codes with a color table are no elevation.
+    doc = {"version": "1.0.0", "kind": "raster", "render": {"type": "hillshade"}}
+    assert "render_type_mismatch" in codes(doc, contexts["landcover"])
 
 
 def test_liquid_reads_unicode_and_hyphenated_field_names() -> None:
@@ -212,7 +226,7 @@ def test_liquid_reads_unicode_and_hyphenated_field_names() -> None:
 
 def test_rasters_get_document_checks(contexts: dict) -> None:
     doc = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "raster",
         "min_zoom": 10,
         "max_zoom": 5,
@@ -234,7 +248,11 @@ WRONG_CONTAINERS = [
     },
     {**V, "classify": [{"field": "land_use", "method": "categories", "classes": 3}]},
     {**V, "symbol": {"label": {"text": 5, "priority": 3}}},
-    {"version": 1, "kind": "raster", "render": {"type": "categorical", "classes": 4}},
+    {
+        "version": "1.0.0",
+        "kind": "raster",
+        "render": {"type": "categorical", "classes": 4},
+    },
 ]
 
 
@@ -346,7 +364,7 @@ def test_referenced_fields_are_the_fields_the_checks_read() -> None:
     from goatlib.style.data_check import referenced_fields
 
     doc = {
-        "version": 1,
+        "version": "1.0.0",
         "kind": "vector",
         "symbol": {
             "marker": {
@@ -381,7 +399,7 @@ def test_referenced_fields_are_the_fields_the_checks_read() -> None:
     }
 
 
-R = {"version": 1, "kind": "raster"}
+R = {"version": "1.0.0", "kind": "raster"}
 NONE: frozenset[str] = frozenset()
 
 
@@ -519,3 +537,97 @@ def test_a_cluster_value_field_is_a_field_the_style_reads() -> None:
 
     doc = _cluster({"op": "mean", "field": "pupils"}, {"label": {"text": "{value}"}})
     assert referenced_fields(doc) == {"pupils"}
+
+
+def _three_bands() -> object:
+    from goatlib.style.context import BandInfo, DataContext, raster_fields
+
+    bands = tuple(BandInfo(i, 0, 255) for i in (1, 2, 3))
+    return DataContext(
+        kind="raster", bands=bands, data_type="uint8", fields=raster_fields((1, 2, 3))
+    )
+
+
+def test_raster_popup_takes_blocks() -> None:
+    popup = {
+        "trigger": "click_and_hover",
+        "blocks": [{"type": "field_list", "attributes": [{"field": "value"}]}],
+    }
+    doc = {**R, "render": {"type": "continuous", "domain": [0, 255]}, "popup": popup}
+    assert codes(doc, _three_bands()) == set()
+
+
+def test_raster_popup_fields_are_checked() -> None:
+    def popup_issues(popup: dict) -> list[tuple[str, str]]:
+        doc = {**R, "render": {"type": "image"}, "popup": popup}
+        return [(i.code, i.path) for i in validate(doc, _three_bands())]
+
+    blocks = [
+        {"type": "field_list", "attributes": [{"field": "band_3"}, {"field": "band_9"}]}
+    ]
+    assert popup_issues({"blocks": blocks}) == [
+        ("unknown_field", "/popup/blocks/0/attributes/1/field")
+    ]
+    html = "{{ value }} {{ class }} {{ band_4 }}"
+    assert popup_issues({"mode": "html", "html": html}) == [
+        ("unknown_field", "/popup/html")
+    ]
+
+
+def test_raster_popup_refuses_highlight_active_feature() -> None:
+    for value in (True, False, None):
+        popup = {"trigger": "click", "highlight_active_feature": value}
+        doc = {**R, "render": {"type": "image"}, "popup": popup}
+        issues = validate(doc, _three_bands())
+        assert ("unknown_key", "/popup/highlight_active_feature") in [
+            (i.code, i.path) for i in issues
+        ], value
+
+
+def test_a_map_service_popup_takes_enabled_and_trigger_only(contexts: dict) -> None:
+    def popup_issues(popup: dict) -> list[tuple[str, str]]:
+        doc = {**R, "render": {"type": "image"}, "popup": popup}
+        return [(i.code, i.path) for i in validate(doc, contexts["wms"])]
+
+    assert popup_issues({"enabled": True, "trigger": "click"}) == []
+    blocks = [{"type": "field_list", "attributes": [{"field": "value"}]}]
+    assert popup_issues(
+        {"trigger": "click", "blocks": blocks, "mode": "html", "html": "{{ x }}"}
+    ) == [
+        ("render_not_for_source", "/popup/blocks"),
+        ("render_not_for_source", "/popup/html"),
+        ("render_not_for_source", "/popup/mode"),
+    ]
+    assert popup_issues({"enabled": False, "bands": "all"}) == [
+        ("render_not_for_source", "/popup/bands")
+    ]
+
+
+def test_a_map_service_popup_names_each_wrong_key_once(contexts: dict) -> None:
+    def popup_issues(popup: dict) -> list[tuple[str, str]]:
+        doc = {**R, "render": {"type": "image"}, "popup": popup}
+        return [(i.code, i.path) for i in validate(doc, contexts["wms"])]
+
+    # Keys parsing refuses already are refused as on a raster file, not a second time.
+    assert popup_issues({"foo": 1}) == [("unknown_key", "/popup/foo")]
+    assert popup_issues({"highlight_active_feature": True}) == [
+        ("unknown_key", "/popup/highlight_active_feature")
+    ]
+    # A null reads as unset.
+    assert popup_issues({"trigger": "click", "blocks": None}) == []
+
+
+def test_a_map_service_with_a_popup_keeps_its_render_checks(contexts: dict) -> None:
+    popup = {"blocks": [{"type": "field_list", "attributes": [{"field": "value"}]}]}
+    ramp = {"type": "continuous", "palette": "goat:elevation"}
+    issues = {
+        (i.code, i.path)
+        for i in validate({**R, "render": ramp, "popup": popup}, contexts["wms"])
+    }
+    assert ("render_not_for_source", "/render/type") in issues
+    grey = {"type": "image", "service_style": "grey"}
+    issues = {
+        (i.code, i.path)
+        for i in validate({**R, "render": grey, "popup": popup}, contexts["wms"])
+    }
+    assert ("render_not_for_source", "/render/service_style") not in issues

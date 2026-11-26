@@ -15,7 +15,8 @@ import { ClassificationEditor } from "@/components/map/panels/styleEditor/editor
 import { PopoverProvider } from "@/components/map/panels/styleEditor/popovers/PopoverStack";
 import { SymbolSection } from "@/components/map/panels/styleEditor/sections/SymbolSection";
 
-import { choose, openGroup, renderPanel, renderWithProviders } from "./renderPanel";
+import { dragRow } from "./dragRows";
+import { choose, i18n, openGroup, renderPanel, renderWithProviders } from "./renderPanel";
 
 type Unique = { value: string; count: number };
 /** What the unique values process answers: the most frequent values, and the matches of a search. */
@@ -48,7 +49,7 @@ const DATA: Partial<StyleData> = {
 };
 
 const doc = (classify: object[], symbol: object = { fill: { color: "#cccccc" } }) =>
-  ({ version: 1, kind: "vector", symbol, classify }) as unknown as LayerStyle;
+  ({ version: "1.0.0", kind: "vector", symbol, classify }) as unknown as LayerStyle;
 
 const QUANTILE = {
   id: "population",
@@ -120,7 +121,7 @@ describe("adding a classification", () => {
       <PopoverProvider>
         <SymbolSection />
       </PopoverProvider>,
-      { document: { version: 1, kind: "vector", symbol } as LayerStyle, data: DATA }
+      { document: { version: "1.0.0", kind: "vector", symbol } as LayerStyle, data: DATA }
     );
 
   async function byClasses(part: string, row: string, field: string) {
@@ -176,7 +177,8 @@ describe("classification editor", () => {
     const categories = { id: "land_use", field: "land_use", method: "categories", count: 8 };
     const { store, saves } = shell(doc([categories]));
     await choose("style_editor.classes", "style_editor.count_top", "style_editor.count_all");
-    expect(store.get("classify.0.count")).toBe(100);
+    // As many as an 8-bit raster band holds codes: one limit for vectors and rasters.
+    expect(store.get("classify.0.count")).toBe(256);
     expect(saves).toHaveLength(1);
     expect(within(rowOf("style_editor.classes")).getByRole("combobox").textContent).toBe(
       "style_editor.count_all"
@@ -190,12 +192,12 @@ describe("classification editor", () => {
     return { options, selected: options.findIndex((o) => o.getAttribute("aria-selected") === "true") };
   }
 
-  it("numeric classes offer 2 to 12; a stored count outside them shows and stays", async () => {
+  it("numeric classes offer 2 to 13; a stored count outside them shows and stays", async () => {
     const { store } = shell(doc([{ ...QUANTILE, count: 15 }]));
     const { options, selected } = await countMenu();
-    // 2 to 12, then the stored 15.
-    expect(options).toHaveLength(12);
-    expect(selected).toBe(11);
+    // 2 to 13, then the stored 15.
+    expect(options).toHaveLength(13);
+    expect(selected).toBe(12);
     expect(store.get("classify.0.count")).toBe(15);
     await userEvent.click(options[0]);
     expect(store.get("classify.0.count")).toBe(2);
@@ -204,20 +206,20 @@ describe("classification editor", () => {
   it("numeric classes show a stored 10 as picked", async () => {
     shell(doc([{ ...QUANTILE, count: 10 }]));
     const { options, selected } = await countMenu();
-    expect(options).toHaveLength(11);
+    expect(options).toHaveLength(12);
     expect(selected).toBe(8);
   });
 
-  it("numeric classes show a stored 100 as picked, not as All values", async () => {
-    const { store } = shell(doc([{ ...QUANTILE, count: 100 }]));
+  it("numeric classes show a stored 256 as picked, not as All values", async () => {
+    const { store } = shell(doc([{ ...QUANTILE, count: 256 }]));
     expect(within(rowOf("style_editor.classes")).getByRole("combobox").textContent).toBe(
       "style_editor.count_classes"
     );
     const { options, selected } = await countMenu();
-    // 2 to 12, then the stored 100.
-    expect(options).toHaveLength(12);
-    expect(selected).toBe(11);
-    expect(store.get("classify.0.count")).toBe(100);
+    // 2 to 13, then the stored 256.
+    expect(options).toHaveLength(13);
+    expect(selected).toBe(12);
+    expect(store.get("classify.0.count")).toBe(256);
   });
 
   it("categories show a stored top count the menu lacks as picked", async () => {
@@ -246,10 +248,99 @@ describe("classification editor", () => {
     ).toBeDefined();
   });
 
+  /** The field's profile: its minimum (and a maximum). */
+  const profiled = (min: number): Partial<StyleData> => {
+    const profile = { min, max: 9000 };
+    return { profiles: { get: () => profile, load: () => {}, subscribe: () => () => {} } };
+  };
+  const geometricOption = async () => {
+    await userEvent.click(within(rowOf("style_editor.method")).getByRole("combobox"));
+    return within(screen.getByRole("listbox"))
+      .getByText("style_editor.method_geometric_interval")
+      .closest("li") as HTMLElement;
+  };
+
+  it("Geometric intervals are offered for a field whose values lie above 0", async () => {
+    const { store } = shell(doc([QUANTILE]), { ci: 0 }, profiled(12));
+    const option = await geometricOption();
+    expect(option.getAttribute("aria-disabled")).toBeNull();
+    await userEvent.click(option);
+    expect(store.get("classify.0.method")).toBe("geometric_interval");
+  });
+
+  it("Geometric intervals are disabled with a note for a field reaching 0 or below", async () => {
+    shell(doc([QUANTILE]), { ci: 0 }, profiled(0));
+    const option = await geometricOption();
+    expect(option.getAttribute("aria-disabled")).toBe("true");
+    expect(within(option).getByText("style_editor.geometric_field_below")).toBeDefined();
+  });
+
+  it("the note names the field's lowest value", async () => {
+    i18n.addResource("en", "common", "style_editor.geometric_field_below", "down to {{min}}");
+    try {
+      shell(doc([QUANTILE]), { ci: 0 }, profiled(-12.5));
+      expect(within(await geometricOption()).getByText("down to -12.5")).toBeDefined();
+    } finally {
+      i18n.removeResourceBundle("en", "common");
+    }
+  });
+
+  it("a class color with its own transparency lies over the swatch checkerboard; an opaque one draws none", () => {
+    const classes = QUANTILE.classes.map((c, i) => (i === 0 ? { ...c, fill: { color: "#fef0d980" } } : c));
+    shell(doc([{ ...QUANTILE, classes }]));
+    const [clear, opaque] = screen
+      .getAllByRole("button", { name: "style_editor.class_color" })
+      .map((s) => getComputedStyle(s));
+    expect(clear.backgroundImage.match(/linear-gradient/g)).toHaveLength(3);
+    expect(opaque.backgroundImage).toBe("none");
+    expect(opaque.backgroundColor).toBe("rgb(253, 204, 138)");
+  });
+
+  it("a class's derived color shows as the map draws it, and its picker offers the row's choices", async () => {
+    const outlines = {
+      id: "edges",
+      field: "population",
+      method: "manual",
+      target: "outline.color",
+      classes: [
+        { id: "c1", to: 3000, outline: { color: "auto" } },
+        { id: "c2", from: 3000, outline: { color: "#000000" } },
+      ],
+    };
+    const { store } = shell(doc([outlines], { fill: { color: "#7f3c8d" }, outline: { width: 1 } }));
+    const [auto] = screen.getAllByRole("button", { name: "style_editor.class_color" });
+    expect(getComputedStyle(auto).backgroundColor).toBe("rgb(89, 42, 99)");
+    await userEvent.click(auto);
+    expect(screen.getByRole("button", { name: "style_editor.auto" }).getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    expect(screen.getByRole("button", { name: "style_editor.same_as_fill" })).toBeDefined();
+    await userEvent.click(screen.getByRole("button", { name: "style_editor.none" }));
+    // None keeps the hue the class drew.
+    expect(store.get("classify.0.classes.0.outline.color")).toBe("#592a6300");
+  });
+
+  it("a class's pattern color offers no Same as fill: unset, a class draws the layer's own color", async () => {
+    const patterns = {
+      id: "hatch",
+      field: "population",
+      method: "manual",
+      target: "fill.pattern_color",
+      classes: [
+        { id: "c1", to: 3000 },
+        { id: "c2", from: 3000, fill: { pattern_color: "#000000" } },
+      ],
+    };
+    shell(doc([patterns], { fill: { color: "#7f3c8d", pattern: "hatch_45", pattern_color: "#ff0000" } }));
+    await userEvent.click(screen.getAllByRole("button", { name: "style_editor.class_color" })[0]);
+    expect(screen.getByRole("button", { name: "style_editor.none" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "style_editor.same_as_fill" })).toBeNull();
+  });
+
   it("a hand-picked class color keeps the palette", async () => {
     const { store } = shell(doc([QUANTILE]));
     await userEvent.click(screen.getAllByRole("button", { name: "style_editor.class_color" })[0]);
-    await userEvent.click(screen.getByRole("button", { name: "#11a5c9" }));
+    await userEvent.click(screen.getByRole("button", { name: "#11A5C9" }));
     expect(store.get("classify.0.classes.0.fill.color")).toBe("#11a5c9");
     expect(store.get("classify.0.palette")).toBe("colorbrewer:OrRd");
   });
@@ -265,10 +356,55 @@ describe("classification editor", () => {
   it("a palette picked for computed classes takes every class, also a color picked by hand", async () => {
     const { store, saves } = shell(doc([QUANTILE]));
     await userEvent.click(screen.getByText("OrRd"));
+    // Ordered classes are offered the sequential and diverging palettes only.
+    expect(screen.queryByRole("button", { name: "style_editor.palette_kind_qualitative" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Set2" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Blues" }));
     expect(store.get("classify.0.palette")).toBe("colorbrewer:Blues");
     expect(store.get("classify.0.classes.0.fill")).toBeUndefined();
     expect(saves).toHaveLength(1);
+  });
+
+  // Quantiles as the server answers them: goatlib's `sample_colors` of GOAT green over 5 classes.
+  const GREEN = ["#e6f6ef", "#a7e2c7", "#5fca9b", "#259e72", "#145c42"];
+  const greenClasses = GREEN.map((color, i) => ({
+    id: `c${i + 1}`,
+    ...(i ? { from: i * 1000 } : {}),
+    ...(i < 4 ? { to: (i + 1) * 1000 } : {}),
+    fill: { color },
+  }));
+  const GREEN_QUANTILE = {
+    ...QUANTILE,
+    count: 5,
+    palette: "goat:green",
+    classes: greenClasses,
+    computed: {
+      generated: {
+        target: "fill.color",
+        values: Object.fromEntries(greenClasses.map((k) => [k.id, k.fill.color])),
+      },
+    },
+  };
+  const classColors = (store: { get(path: string): unknown }) =>
+    (store.get("classify.0.classes") as Array<{ fill?: { color?: string } }>).map((k) => k.fill?.color);
+
+  it("right after Method Manual the palette row still names the palette: nobody picked a color", async () => {
+    shell(doc([GREEN_QUANTILE]));
+    expect(screen.getByText("GOAT green")).toBeDefined();
+    await choose("style_editor.method", "style_editor.method_quantile", "style_editor.method_manual");
+    expect(screen.getByText("GOAT green")).toBeDefined();
+    expect(screen.queryByText("style_editor.palette_custom")).toBeNull();
+  });
+
+  it("a palette picked for manual classes colors them as the server colors computed classes of that count", async () => {
+    const { store } = shell(
+      doc([{ ...GREEN_QUANTILE, method: "manual", count: undefined, computed: undefined }])
+    );
+    await userEvent.click(screen.getByText("GOAT green"));
+    await userEvent.click(screen.getByRole("button", { name: "Viridis" }));
+    expect(store.get("classify.0.palette")).toBe("d3:viridis");
+    expect(classColors(store)).toEqual(["#440154", "#3e5189", "#21918c", "#6cc761", "#fde725"]);
+    expect(screen.queryByText("style_editor.palette_custom")).toBeNull();
   });
 
   it("widths typed into the classes read as your own values; a picked range takes every class again", async () => {
@@ -429,6 +565,59 @@ describe("class values", () => {
     expect(values()[3].placeholder).toBe("1");
   });
 
+  it("vector classes look as before", () => {
+    // The list's grid: the value, a rule, the lower bound (manual breaks), the label, the count, show or hide, and
+    // style this class; the head and every row are rows of it.
+    const MANUAL = {
+      id: "p",
+      field: "population",
+      method: "manual",
+      classes: [{ to: 10 }, { from: 10, to: 20 }, { from: 20 }],
+    };
+    shell(doc([MANUAL]));
+    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-class-row]"));
+    const grid = rows[0].parentElement as HTMLElement;
+    expect(getComputedStyle(grid).gridTemplateColumns).toBe("auto 1px auto minmax(0, 1fr) auto auto auto");
+    const head = grid.firstElementChild as HTMLElement;
+    expect(head.hasAttribute("data-class-row")).toBe(false);
+    for (const row of [head, ...rows]) {
+      expect(getComputedStyle(row).gridTemplateColumns).toBe("subgrid");
+      expect(getComputedStyle(row).gridColumn.replace(/ /g, "")).toBe("1/-1");
+    }
+    // The head: the property, a rule, the field over the bound and label columns, the count, two empty cells.
+    expect(Array.from(head.children).map((el) => el.textContent)).toEqual([
+      "style_editor.color",
+      "",
+      "population",
+      "features",
+      "",
+      "",
+    ]);
+    expect(getComputedStyle(head.children[2]).gridColumn).toBe("span 2");
+    // The first class has no bound: its label takes the bound's column too; the others have seven cells.
+    expect(rows[0].children.length).toBe(6);
+    expect(getComputedStyle(rows[0].children[2]).gridColumn).toBe("span 2");
+    expect((rows[0].children[2].querySelector("input") as HTMLInputElement).placeholder).toBe(
+      "style_editor.range_under 10"
+    );
+    expect(rows[1].children.length).toBe(7);
+    expect(rows[1].children[2].querySelector("input")?.getAttribute("aria-label")).toBe(
+      "style_editor.lower_bound"
+    );
+    expect(getComputedStyle(rows[1].children[3]).gridColumn).not.toBe("span 2");
+    expect(within(rows[1]).getByRole("button", { name: "style_editor.style_this_class" })).toBeDefined();
+    expect(within(rows[1]).getByRole("button", { name: "style_editor.hide_class" })).toBeDefined();
+  });
+
+  it("a computed classification's grid has no bound column", () => {
+    shell(doc([QUANTILE]));
+    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-class-row]"));
+    const grid = rows[0].parentElement as HTMLElement;
+    expect(getComputedStyle(grid).gridTemplateColumns).toBe("auto 1px minmax(0, 1fr) auto auto auto");
+    expect(rows.map((row) => row.children.length)).toEqual([6, 6, 6, 6]);
+    expect(getComputedStyle(rows[0].children[2]).gridColumn).not.toBe("span 2");
+  });
+
   it("manual lower bounds are one column too", () => {
     shell(
       doc([
@@ -561,6 +750,137 @@ describe("categories picked by hand", () => {
     expect(store.get("classify.0.classes.2.values")).toEqual(["forest"]);
   });
 
+  it.each([
+    // Two classes as a reversed Set2 colors two: the colors three classes get are the reversed three-class Set2.
+    [true, ["#b3b3b3", "#e5c494"], "#8da0cb"],
+    // Three classes as a reversed Set2 colors three: the next color of the four-class Set2, put in front.
+    [true, ["#8da0cb", "#fc8d62", "#66c2a5"], "#e78ac3"],
+    // A class color written in capitals is a color a class has.
+    [false, ["#66C2A5", "#fc8d62"], "#8da0cb"],
+  ])(
+    "Add class (reversed %s, classes %j) takes the first color no class has of those as many classes get",
+    async (reverse, colors, added) => {
+      const classes = colors.map((color, i) => ({ id: `c${i + 1}`, values: [`v${i}`], fill: { color } }));
+      const { store } = shell(doc([{ ...LAND_USE, reverse, classes }]), { ci: 0 }, withValues);
+      await userEvent.click(screen.getByRole("button", { name: "style_editor.add_class" }));
+      expect(store.get(`classify.0.classes.${colors.length}`)).toEqual({
+        id: `c${colors.length + 1}`,
+        values: [],
+        fill: { color: added },
+      });
+    }
+  );
+
+  // Travel times as categories, colored along YlGn as goatlib's `sample_colors` gives five classes.
+  const TRAVEL_TIMES = {
+    id: "minutes",
+    field: "population",
+    method: "categories",
+    palette: "colorbrewer:YlGn",
+    classes: ["#ffffcc", "#c2e699", "#78c679", "#31a354", "#006837"].map((color, i) => ({
+      id: `c${i + 1}`,
+      values: [String((i + 1) * 3)],
+      fill: { color },
+    })),
+  };
+
+  const fillColors = (store: { get(path: string): unknown }) =>
+    (store.get("classify.0.classes") as Array<{ fill?: { color?: string } }>).map((k) => k.fill?.color);
+
+  it("categories offer every palette; a sequential one picked colors the classes as the server samples it", async () => {
+    const { store } = shell(doc([TRAVEL_TIMES]), { ci: 0 }, withValues);
+    await userEvent.click(screen.getByText("YlGn"));
+    for (const kind of ["qualitative", "sequential", "diverging"])
+      expect(screen.getByRole("button", { name: `style_editor.palette_kind_${kind}` })).toBeDefined();
+    // The palette in use is among them, pressed; under All the palettes for categories come first.
+    expect(screen.getByRole("button", { name: "YlGn", pressed: true }).getAttribute("title")).toBe("YlGn");
+    const accent = screen.getByRole("button", { name: "Accent" });
+    const viridis = screen.getByRole("button", { name: "Viridis" });
+    expect(accent.compareDocumentPosition(viridis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "OrRd" }));
+    expect(store.get("classify.0.palette")).toBe("colorbrewer:OrRd");
+    expect(fillColors(store)).toEqual(["#fef0d9", "#fdcc8a", "#fc8d59", "#e34a33", "#b30000"]);
+    await userEvent.click(screen.getByRole("button", { name: "style_editor.reverse" }));
+    expect(store.get("classify.0.reverse")).toBe(true);
+    expect(fillColors(store)).toEqual(["#b30000", "#e34a33", "#fc8d59", "#fdcc8a", "#fef0d9"]);
+    expect(screen.queryByText("style_editor.palette_custom")).toBeNull();
+  });
+
+  it("a diverging palette picked for computed categories takes every class; the server colors them", async () => {
+    const { store, saves } = shell(doc([LAND_USE]), { ci: 0 }, withValues);
+    // The server recorded writing no color: the two the classes hold read as picked by hand.
+    await userEvent.click(screen.getByText("style_editor.palette_custom"));
+    await userEvent.click(screen.getByRole("button", { name: "RdBu" }));
+    expect(store.get("classify.0.palette")).toBe("colorbrewer:RdBu");
+    expect(store.get("classify.0.classes.0.fill")).toBeUndefined();
+    expect(saves).toHaveLength(1);
+  });
+
+  it("a class dragged to another row's place moves there; the classes are picked by hand from then on", async () => {
+    const { store } = shell(doc([LAND_USE]), { ci: 0 }, withValues);
+    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-class-row]"));
+    await dragRow(rows[1], rows[0]);
+    expect((store.get("classify.0.classes") as Array<{ id: string }>).map((c) => c.id)).toEqual(["c2", "c1"]);
+    expect(store.get("classify.0.count")).toBeUndefined();
+  });
+
+  const dragSecondOntoFirst = async () => {
+    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-class-row]"));
+    await dragRow(rows[1], rows[0]);
+  };
+
+  it("a class's open values go on with that class when another class is dragged beside it", async () => {
+    const { store } = shell(doc([LAND_USE]), { ci: 0 }, withValues);
+    await userEvent.click(screen.getByRole("button", { name: "home" }));
+    await dragSecondOntoFirst();
+    expect((store.get("classify.0.classes") as Array<{ id: string }>).map((c) => c.id)).toEqual(["c2", "c1"]);
+    await userEvent.click(screen.getByRole("menuitem", { name: /forest/ }));
+    expect(store.get("classify.0.classes")).toEqual([
+      { id: "c2", values: ["shop"], fill: { color: "#fc8d62" } },
+      { id: "c1", values: ["home", "forest"], fill: { color: "#66c2a5" } },
+    ]);
+  });
+
+  it("Escape during a drag puts the class back and leaves its open values open", async () => {
+    const { store } = shell(doc([LAND_USE]), { ci: 0 }, withValues);
+    await userEvent.click(screen.getByRole("button", { name: "home" }));
+    expect(screen.getByText("style_editor.in_this_class · 1")).toBeDefined();
+    const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-class-row]"));
+    await dragRow(rows[1], rows[0], () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape", code: "Escape" });
+    });
+    expect((store.get("classify.0.classes") as Array<{ id: string }>).map((c) => c.id)).toEqual(["c1", "c2"]);
+    expect(screen.getByText("style_editor.in_this_class · 1")).toBeDefined();
+    // Escape with no drag closes it as before.
+    fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+    await act(async () => {});
+    expect(screen.queryByText("style_editor.in_this_class · 1")).toBeNull();
+  });
+
+  it("classes without ids: a class's open values close when another class is dragged beside it", async () => {
+    const plain = { ...LAND_USE, classes: LAND_USE.classes.map(({ id: _id, ...rest }) => rest) };
+    shell(doc([plain]), { ci: 0 }, withValues);
+    await userEvent.click(screen.getByRole("button", { name: "home" }));
+    expect(screen.getByText("style_editor.in_this_class · 1")).toBeDefined();
+    await dragSecondOntoFirst();
+    expect(screen.queryByText("style_editor.in_this_class · 1")).toBeNull();
+  });
+
+  it("a class's color picker never writes to the class dragged into its place", async () => {
+    const { store } = shell(doc([LAND_USE]), { ci: 0 }, withValues);
+    await userEvent.click(screen.getAllByRole("button", { name: "style_editor.class_color" })[0]);
+    expect(screen.getByRole("button", { name: "#D7301F" })).toBeDefined();
+    await dragSecondOntoFirst();
+    const pick = screen.queryByRole("button", { name: "#D7301F" });
+    if (pick) await userEvent.click(pick);
+    // Class c2, now first, keeps its color.
+    expect(store.get("classify.0.classes.0")).toEqual({
+      id: "c2",
+      values: ["shop"],
+      fill: { color: "#fc8d62" },
+    });
+  });
+
   it("the class's bin removes it; its values fall to Other", async () => {
     const { store } = shell(doc([LAND_USE]), { ci: 0 }, withValues);
     await userEvent.click(screen.getByRole("button", { name: "shop" }));
@@ -643,6 +963,134 @@ describe("categories picked by hand", () => {
     unique.total = 158;
     shell(doc([LAND_USE]), { ci: 0 }, withValues);
     expect(screen.getByText("style_editor.id_field_hint")).toBeDefined();
+  });
+});
+
+describe("categories on a decimal field", () => {
+  // The unique values come as the database prints them; the classes hold goatlib's spelling, which the map compares.
+  const SHARE_DATA = {
+    layerId: "l1",
+    featureCount: 11,
+    fields: [{ name: "share", type: "number" as const, label: "share" }],
+    fieldTypes: { share: "number" as const },
+  };
+  const SHARE = {
+    id: "share",
+    field: "share",
+    method: "categories",
+    count: 3,
+    classes: [
+      { id: "c1", values: ["0"], fill: { color: "#66c2a5" } },
+      { id: "c2", values: ["1", "4"], fill: { color: "#fc8d62" } },
+      { id: "c3", values: ["2.5"], fill: { color: "#8da0cb" } },
+    ],
+    other: { fill: { color: "#aaaaaa" } },
+  };
+  const rows = () => Array.from(document.querySelectorAll<HTMLElement>("[data-class-row]"));
+  const otherRow = () =>
+    screen.getByPlaceholderText("style_editor.other").closest("[data-class-row]") as HTMLElement;
+  /** The picker's values: the text each shows and the note on where it is. */
+  const listed = () =>
+    screen
+      .getAllByRole("menuitem")
+      .map((item) => [item.querySelector("p")?.textContent, item.getAttribute("title")]);
+  beforeEach(() => {
+    unique.values = [
+      { value: "0.0", count: 5 },
+      { value: "1.0", count: 3 },
+      { value: "2.50", count: 2 },
+      { value: "4.0", count: 1 },
+    ];
+    unique.total = 4;
+    unique.matches = [];
+  });
+
+  it("each class counts its features and Other counts none", () => {
+    shell(doc([SHARE]), { ci: 0 }, SHARE_DATA);
+    // A row's count is its last number (a class labelled 0 shows that number first).
+    const counts = rows()
+      .slice(0, 3)
+      .map((row) => within(row).queryAllByText(/^\d+$/).at(-1)?.textContent);
+    expect(counts).toEqual(["5", "4", "2"]);
+    expect(otherRow().getAttribute("data-absent")).toBe("true");
+    expect(within(otherRow()).getByText("0")).toBeDefined();
+  });
+
+  it("Other counts only the features of values in no class", () => {
+    unique.values = [...unique.values, { value: "7.25", count: 6 }];
+    unique.total = 5;
+    shell(doc([SHARE]), { ci: 0 }, SHARE_DATA);
+    expect(otherRow().getAttribute("data-absent")).toBeNull();
+    expect(within(otherRow()).getByText("6")).toBeDefined();
+  });
+
+  it("the value picker shows each value in its class; a tick moves it in the classes' spelling", async () => {
+    const { store } = shell(doc([SHARE]), { ci: 0 }, SHARE_DATA);
+    await userEvent.click(screen.getByRole("button", { name: "2.5" }));
+    expect(screen.getByText("style_editor.in_this_class · 1")).toBeDefined();
+    expect(listed()).toEqual([
+      ["2.5", null],
+      ["0", "style_editor.value_in_class"],
+      ["1", "style_editor.value_in_class"],
+      ["4", "style_editor.value_in_class"],
+    ]);
+    await userEvent.click(screen.getAllByRole("menuitem")[2]);
+    expect(store.get("classify.0.classes")).toEqual([
+      { id: "c1", values: ["0"], fill: { color: "#66c2a5" } },
+      { id: "c2", values: ["4"], fill: { color: "#fc8d62" } },
+      { id: "c3", values: ["2.5", "1"], fill: { color: "#8da0cb" } },
+    ]);
+  });
+
+  it("the value picker's dot of a class color with its own transparency lies over the swatch checkerboard", async () => {
+    const clear = {
+      ...SHARE,
+      classes: SHARE.classes.map((c, i) => (i === 0 ? { ...c, fill: { color: "#66c2a580" } } : c)),
+    };
+    shell(doc([clear]), { ci: 0 }, SHARE_DATA);
+    await userEvent.click(screen.getByRole("button", { name: "2.5" }));
+    const [first, second] = screen
+      .getAllByLabelText("style_editor.value_in_class")
+      .map((dot) => getComputedStyle(dot).backgroundImage);
+    expect(first.match(/linear-gradient/g)).toHaveLength(3);
+    expect(second).toBe("none");
+  });
+
+  it("a class stored in the database's spelling (7.0) counts its features, shows its value and gives it up", async () => {
+    unique.values = [...unique.values, { value: "7.0", count: 6 }];
+    unique.total = 5;
+    const stored = {
+      ...SHARE,
+      classes: [...SHARE.classes, { id: "c4", values: ["7.0"], fill: { color: "#e78ac3" } }],
+    };
+    const { store } = shell(doc([stored]), { ci: 0 }, SHARE_DATA);
+    expect(within(rows()[3]).queryAllByText(/^\d+$/).at(-1)?.textContent).toBe("6");
+    expect(otherRow().getAttribute("data-absent")).toBe("true");
+    // In class 3's values, 7 is in class 4; ticked, it moves here in goatlib's spelling.
+    await userEvent.click(screen.getByRole("button", { name: "2.5" }));
+    expect(listed()).toContainEqual(["7", "style_editor.value_in_class"]);
+    const seven = screen
+      .getAllByRole("menuitem")
+      .find((item) => item.querySelector("p")?.textContent === "7");
+    await userEvent.click(seven as HTMLElement);
+    expect(store.get("classify.0.classes.3.values")).toEqual([]);
+    expect(store.get("classify.0.classes.2.values")).toEqual(["2.5", "7"]);
+  });
+
+  it("a stored 7.0 is listed as the class's own value 7, and unticking it takes it out", async () => {
+    const stored = {
+      ...SHARE,
+      classes: [...SHARE.classes, { id: "c4", values: ["7.0"], fill: { color: "#e78ac3" } }],
+    };
+    unique.values = [...unique.values, { value: "7.0", count: 6 }];
+    unique.total = 5;
+    const { store } = shell(doc([stored]), { ci: 0 }, SHARE_DATA);
+    // The class's label opens its values (the label reads the stored value as a number).
+    await userEvent.click(within(rows()[3]).getByRole("button", { name: /^7(\.0)?$/ }));
+    expect(screen.getByText("style_editor.in_this_class · 1")).toBeDefined();
+    expect(listed()[0]).toEqual(["7", null]);
+    await userEvent.click(screen.getAllByRole("menuitem")[0]);
+    expect(store.get("classify.0.classes.3.values")).toEqual([]);
   });
 });
 

@@ -4,7 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import PropertiesPanel from "@/components/map/panels/properties/Properties";
 
 vi.mock("react-i18next", () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { exists: () => false, language: "en" } }),
+  useTranslation: () => ({
+    // A file's format and a map service's kind are part of what its row says, so they are kept.
+    t: (key: string, options?: { kind?: string }) => (options?.kind ? `${key}:${options.kind}` : key),
+    i18n: { exists: () => false, language: "en" },
+  }),
 }));
 vi.mock("@/i18n/utils", () => ({ useDateFnsLocale: () => undefined }));
 
@@ -271,5 +275,105 @@ describe("PropertiesPanel dataset", () => {
     render(<PropertiesPanel activeLayer={featureLayer()} />);
 
     expect(data.asked.count).toEqual([]);
+  });
+});
+
+const remoteFile = (url: string, extra: Record<string, unknown> = {}) =>
+  ({
+    id: 1,
+    layer_id: "layer-1",
+    type: "raster",
+    data_type: "cog",
+    url,
+    other_properties: {},
+    ...extra,
+  }) as never;
+
+const SIGNED = "https://example.org/b.tif?sig=x";
+
+describe("PropertiesPanel origin", () => {
+  it("says a raster file added by its address is a remote file, and gives the address", () => {
+    render(<PropertiesPanel activeLayer={remoteFile("https://example.org/b.tif", { size: 2_500_000 })} />);
+
+    const details = screen.getByRole("heading", { name: "details" }).closest("section") as HTMLElement;
+    expect(within(details).getByText("source").parentElement).toBe(
+      within(details).getByText("metadata.source_remote_file:COG").parentElement?.parentElement
+    );
+    expect(within(details).getByRole("link").textContent).toBe("example.org/b.tif");
+    // Where it comes from first, then its address, then the facts.
+    expect(
+      within(details)
+        .getAllByText(/^(source|address|size)$/)
+        .map((label) => label.textContent)
+    ).toEqual(["source", "address", "size"]);
+  });
+
+  it("names a map service with its kind", () => {
+    render(
+      <PropertiesPanel
+        activeLayer={remoteFile("https://example.org/wms?SERVICE=WMS&BBOX={bbox-epsg-3857}", {
+          data_type: "wms",
+        })}
+      />
+    );
+
+    expect(screen.getByText("metadata.source_map_service:WMS")).toBeDefined();
+    expect(screen.getByText("address")).toBeDefined();
+  });
+
+  it("says a WFS layer is a copy, and gives the service it was copied from", () => {
+    render(
+      <PropertiesPanel
+        activeLayer={featureLayer({
+          data_type: "wfs",
+          other_properties: { url: "https://www.wfs.nrw.de/geobasis/wfs_nw_alkis?SERVICE=WFS" },
+        })}
+      />
+    );
+
+    expect(screen.getByText("metadata.source_wfs_copy")).toBeDefined();
+    expect(screen.getByText("address")).toBeDefined();
+    expect(screen.getByText("www.wfs.nrw.de/…/wfs_nw_alkis")).toBeDefined();
+  });
+
+  it("gives no source and no address for an uploaded layer", () => {
+    render(<PropertiesPanel activeLayer={featureLayer()} />);
+
+    expect(screen.queryByText("source")).toBeNull();
+    expect(screen.queryByText("address")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  // The address row itself (link, tooltip, copy, shortening) is tested with LayerAddress; here only that the panel
+  // hands it who may see the whole address.
+  it("shows someone who may not edit the layer the address without its query string", () => {
+    const { container } = render(<PropertiesPanel activeLayer={remoteFile(SIGNED)} />);
+
+    const link = screen.getByRole("link");
+    expect(link.textContent).toBe("example.org/b.tif");
+    expect(link.getAttribute("href")).toBe("https://example.org/b.tif");
+    expect(container.innerHTML).not.toContain("sig=x");
+  });
+
+  it("shows an editor the whole address", () => {
+    render(<PropertiesPanel activeLayer={remoteFile(SIGNED)} canEdit />);
+
+    const link = screen.getByRole("link");
+    expect(link.textContent).toBe("example.org/b.tif?sig=x");
+    expect(link.getAttribute("href")).toBe(SIGNED);
+  });
+
+  it("gives a catalog layer no address, whatever it carries", () => {
+    render(
+      <PropertiesPanel
+        activeLayer={remoteFile("https://example.org/a.tif", {
+          other_properties: { catalog_item: CATALOG_ITEM },
+        })}
+        canEdit
+      />
+    );
+
+    expect(screen.getByText("catalog")).toBeDefined();
+    expect(screen.queryByText("address")).toBeNull();
   });
 });

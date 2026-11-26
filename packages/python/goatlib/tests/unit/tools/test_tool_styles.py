@@ -83,7 +83,7 @@ class TestBuilders:
     def test_every_builder_writes_a_valid_document(
         self, doc: dict[str, Any], geometry: str
     ) -> None:
-        assert doc["version"] == 1
+        assert doc["version"] == "1.0.0"
         assert errors(doc, geometry) == []
 
     def test_categories_keep_the_value_types_and_take_palette_colors_in_order(
@@ -112,6 +112,13 @@ class TestBuilders:
             "colorbrewer:BuPu",
         )
         assert "classes" not in c
+
+    def test_tool_polygon_styles_keep_their_look_without_an_outline(self) -> None:
+        # A new upload's outline is the default style's; a tool's result keeps its own look.
+        doc = tool_style.classified("v", tool_style.EMRLD, "polygon")
+        assert doc["symbol"]["outline"] is False
+        given = tool_style.styled("polygon", {"outline": {"color": "#ffffff"}})
+        assert given["symbol"]["outline"] == {"color": "#ffffff"}
 
     def test_bundle_roles_keep_their_look(self) -> None:
         edges = tool_style.bundle_role_style("street_network", "edges", "line")
@@ -178,6 +185,40 @@ class TestComputedStyle:
         assert c["computed"]["data"] == "ducklake:7"
         assert errors(doc, "polygon") == []
 
+    def test_the_computed_style_carries_the_version_its_keys_need(
+        self,
+        con: duckdb.DuckDBPyConnection,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Computing writes keys (the classes): the stored version follows them,
+        and a newer patch comes down to what the keys need."""
+        from goatlib.style import version
+
+        relation = f"read_parquet('{cells(con, tmp_path)}')"
+        intent = tool_style.classified(
+            "total_accessibility", tool_style.EMRLD, "polygon"
+        )
+        runner = _Runner(con)
+        newer = runner.computed_style(
+            {**intent, "version": "1.0.9"},
+            relation=relation,
+            geometry="polygon",
+            fingerprint="ducklake:7",
+            seed="x",
+        )
+        assert newer["version"] == "1.0.0"
+        monkeypatch.setattr(version, "SPEC_VERSION", "1.2.0")
+        monkeypatch.setattr(version, "SINCE", {"Classification.classes": "1.2.0"})
+        doc = runner.computed_style(
+            intent,
+            relation=relation,
+            geometry="polygon",
+            fingerprint="ducklake:7",
+            seed="x",
+        )
+        assert doc["classify"][0]["classes"] and doc["version"] == "1.2.0"
+
     def test_without_a_tool_style_the_default_for_the_geometry_is_used(
         self, con: duckdb.DuckDBPyConnection, tmp_path: Path
     ) -> None:
@@ -194,6 +235,36 @@ class TestComputedStyle:
             None, relation="x", geometry="line", fingerprint="f", seed="layer-1"
         )
         assert again == doc
+
+    def test_a_tool_without_a_style_gets_the_layer_default_one_with_a_style_keeps_it(
+        self, con: duckdb.DuckDBPyConnection, tmp_path: Path
+    ) -> None:
+        # A result without a style of its own is an ordinary new layer, as an
+        # upload is: its polygons get the default outline in a darker shade of
+        # the fill. A tool that defines its look keeps it, without an outline.
+        from goatlib.style.defaults import default_style
+
+        relation = f"read_parquet('{cells(con, tmp_path)}')"
+        default = _Runner(con).computed_style(
+            None,
+            relation=relation,
+            geometry="polygon",
+            fingerprint="ducklake:1",
+            seed="layer-1",
+        )
+        assert default == default_style(
+            DataContext(kind="vector", geometry="polygon"), seed="layer-1"
+        )
+        assert default["symbol"]["outline"] == {"color": "auto", "width": 1}
+        own = _Runner(con).computed_style(
+            tool_style.styled("polygon", seed="layer-1"),
+            relation=relation,
+            geometry="polygon",
+            fingerprint="ducklake:1",
+            seed="layer-1",
+        )
+        assert own["symbol"]["outline"] is False
+        assert own["symbol"]["fill"] == default["symbol"]["fill"]
 
 
 class TestTempMode:

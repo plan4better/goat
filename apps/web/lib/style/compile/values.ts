@@ -18,6 +18,12 @@ export const isZoomed = (value: Value): value is Zoomed => "stops" in value;
 
 const constant = (value: unknown): Expr => (Array.isArray(value) ? ["literal", value] : value);
 
+/**
+ * Whether a feature has a value in `field`. A property left out and one holding null are both no value: vector tiles
+ * leave NULLs out, GeoJSON sources keep them as null (MapLibre's `has` is true for those). 0, "" and false are values.
+ */
+export const hasValue = (field: string): Expr => ["!=", ["get", field], null];
+
 const domainOf = (form: Record<string, unknown>): [number, number] | null => {
   const domain = Array.isArray(form.domain)
     ? form.domain
@@ -43,23 +49,24 @@ function scaleOf(scale: unknown, field: string, number: Expr) {
   if (scale === "sqrt")
     return {
       input: ["sqrt", number] as Expr,
-      has: ["all", ["has", field], [">=", number, 0]] as Expr,
+      has: ["all", hasValue(field), [">=", number, 0]] as Expr,
       at: Math.sqrt,
     };
   if (scale === "log")
     return {
       input: ["ln", number] as Expr,
-      has: ["all", ["has", field], [">", number, 0]] as Expr,
+      has: ["all", hasValue(field), [">", number, 0]] as Expr,
       at: Math.log,
     };
-  return { input: number, has: ["has", field] as Expr, at: (x: number) => x };
+  return { input: number, has: hasValue(field), at: (x: number) => x };
 }
 
-/** A value form by attribute: a palette ramp (colors) or a range (numbers) over a scale, guarded for missing data. */
-function byAttribute(form: Record<string, unknown>, fallback: Expr): Expr {
+/** A value form by attribute: a palette ramp (colors) or a range (numbers) over a scale, guarded for missing data;
+ * `map` turns its colors and its `no_data` as it turns fixed values. */
+function byAttribute(form: Record<string, unknown>, fallback: Expr, map: (v: unknown) => Expr): Expr {
   const field = form.field as string;
   const domain = domainOf(form);
-  const noData = "no_data" in form && form.no_data !== undefined ? form.no_data : fallback;
+  const noData = "no_data" in form && form.no_data !== undefined ? map(form.no_data) : fallback;
   if (!domain) return fallback;
   let [d0, d1] = domain;
   const number: Expr = ["to-number", ["get", field], 0];
@@ -72,7 +79,7 @@ function byAttribute(form: Record<string, unknown>, fallback: Expr): Expr {
     return d0 >= d1 || (scale === "log" && d0 <= 0);
   };
   if ("palette" in form) {
-    const colors = paletteColors(form.palette);
+    const colors = paletteColors(form.palette)?.map((c) => map(c));
     if (!colors || !colors.length) return fallback;
     if (form.reverse === true) colors.reverse();
     // A reversed domain is the same ramp the other way round; MapLibre needs ascending stops.
@@ -80,7 +87,7 @@ function byAttribute(form: Record<string, unknown>, fallback: Expr): Expr {
       [d0, d1] = [d1, d0];
       colors.reverse();
     }
-    if (colors.length === 1 || flat()) return ["case", ["has", field], colors[0], noData];
+    if (colors.length === 1 || flat()) return ["case", hasValue(field), colors[0], noData];
     const [t0, t1] = [at(d0), at(d1)];
     const stops = colors.flatMap((c, i) => [t0 + (i * (t1 - t0)) / (colors.length - 1), c]);
     return ["case", has, ["interpolate-lab", ["linear"], input, ...stops], noData];
@@ -90,7 +97,7 @@ function byAttribute(form: Record<string, unknown>, fallback: Expr): Expr {
     [d0, d1] = [d1, d0];
     range = [range[1], range[0]];
   }
-  if (flat()) return ["case", ["has", field], range[0], noData];
+  if (flat()) return ["case", hasValue(field), range[0], noData];
   return ["case", has, ["interpolate", ["linear"], input, at(d0), range[0], at(d1), range[1]], noData];
 }
 
@@ -121,7 +128,7 @@ export function fromForm(
     return { interpolate, stops, kind };
   }
   if (isObject(form) && typeof form.field === "string") {
-    if ("palette" in form || "range" in form) return { expr: byAttribute(form, fallback) };
+    if ("palette" in form || "range" in form) return { expr: byAttribute(form, fallback, map) };
     const get = ["get", form.field];
     if (kind === "number") return { expr: raw(["to-number", get, fallback]) };
     if (kind === "color") return { expr: ["to-color", get, fallback] };
@@ -244,9 +251,6 @@ export function toProperty(value: Value): Expr {
   return ["interpolate", interpolate, ["zoom"], ...stops.flat()];
 }
 
-/** Stands for a color another part supplies (an outline in the fill color, a pattern's default) until `substitute`. */
-export const FILL_COLOR = "\u0000fill";
-
 const uses = (expr: Expr, name: string): boolean =>
   expr === name || (Array.isArray(expr) && expr.some((e) => uses(e, name)));
 
@@ -257,8 +261,12 @@ const replaced = (expr: Expr, name: string, by: Expr): Expr =>
       ? expr.map((e) => replaced(e, name, by))
       : expr;
 
-/** `value` with the placeholder `name` replaced by the color `by`, stop by stop when either varies by zoom. */
-export function substitute(value: Value, name: string, by: Value): Value {
+/** `value` with the placeholder `name` replaced by the color `by` (worked out only where `value` holds `name`), stop by
+ * stop when either varies by zoom. */
+export function substitute(value: Value, name: string, by: Value | (() => Value)): Value {
   const found = isZoomed(value) ? value.stops.some(([, e]) => uses(e, name)) : uses(value.expr, name);
-  return found ? combine([value, by], ([v, b]) => replaced(v, name, b), { kind: "color" }) : value;
+  if (!found) return value;
+  return combine([value, typeof by === "function" ? by() : by], ([v, b]) => replaced(v, name, b), {
+    kind: "color",
+  });
 }

@@ -81,7 +81,7 @@ describe("applyCompiled", () => {
 
   it("a GeoJSON object source updates with setData, not a re-add", () => {
     const map = fakeMap();
-    const style = { version: 1, kind: "vector", symbol: { marker: { color: "#cc0000" } } };
+    const style = { version: "1.0.0", kind: "vector", symbol: { marker: { color: "#cc0000" } } };
     const point = (x: number) => ({
       type: "FeatureCollection" as const,
       features: [
@@ -106,7 +106,7 @@ describe("applyCompiled", () => {
     const ITEMS = "https://geoapi/collections/9/items?limit=100000&f=json";
     const clusters = (render: object, symbol: object = { marker: {} }) =>
       compiled(
-        { version: 1, kind: "vector", render: { type: "cluster", ...render }, symbol },
+        { version: "1.0.0", kind: "vector", render: { type: "cluster", ...render }, symbol },
         { geometry: "point", source: { type: "points", id: "src-9", data: ITEMS } }
       );
     const dataOf = (out: ReturnType<typeof compiled>) => (out.sources["src-9"] as { data: string }).data;
@@ -144,7 +144,7 @@ describe("applyCompiled", () => {
       const doc = (render: object) =>
         compiled(
           {
-            version: 1,
+            version: "1.0.0",
             kind: "vector",
             render: { type: "cluster", ...render },
             symbol: { marker: {} },
@@ -178,37 +178,37 @@ describe("applyCompiled", () => {
 
   it("a paint change calls only setPaintProperty", () => {
     const map = fakeMap();
-    const first = compiled({ version: 1, kind: "vector", symbol: { fill: { color: "#cccccc" } } });
+    const first = compiled({ version: "1.0.0", kind: "vector", symbol: { fill: { color: "#cccccc" } } });
     applyCompiled(map, null, first);
     map.calls.length = 0;
     applyCompiled(
       map,
       first,
-      compiled({ version: 1, kind: "vector", symbol: { fill: { color: "#ff0000" } } })
+      compiled({ version: "1.0.0", kind: "vector", symbol: { fill: { color: "#ff0000" } } })
     );
     expect(map.calls).toEqual(["setPaintProperty 9-fill fill-color"]);
   });
 
   it("unchanged output calls nothing", () => {
     const map = fakeMap();
-    const first = compiled({ version: 1, kind: "vector", symbol: { fill: { color: "#cccccc" } } });
+    const first = compiled({ version: "1.0.0", kind: "vector", symbol: { fill: { color: "#cccccc" } } });
     applyCompiled(map, null, first);
     map.calls.length = 0;
     applyCompiled(
       map,
       first,
-      compiled({ version: 1, kind: "vector", symbol: { fill: { color: "#cccccc" } } })
+      compiled({ version: "1.0.0", kind: "vector", symbol: { fill: { color: "#cccccc" } } })
     );
     expect(map.calls).toEqual([]);
   });
 
   it("turning labels on loads the source again with label=true, its layers with it", () => {
     const map = fakeMap();
-    const first = compiled({ version: 1, kind: "vector", symbol: { fill: {} } });
+    const first = compiled({ version: "1.0.0", kind: "vector", symbol: { fill: {} } });
     applyCompiled(map, null, first);
     map.calls.length = 0;
     const labelled = compiled({
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: { fill: {}, label: { text: "{name}" } },
     });
@@ -226,14 +226,14 @@ describe("applyCompiled", () => {
 
   it("a new part adds its layer before beforeId", () => {
     const map = fakeMap();
-    const first = compiled({ version: 1, kind: "vector", symbol: { fill: {} } });
+    const first = compiled({ version: "1.0.0", kind: "vector", symbol: { fill: {} } });
     applyCompiled(map, null, first, { beforeId: "basemap-labels" });
     expect(map.calls).toContain("addLayer 9-fill before basemap-labels");
     map.calls.length = 0;
     applyCompiled(
       map,
       first,
-      compiled({ version: 1, kind: "vector", symbol: { fill: {}, outline: { width: 2 } } }),
+      compiled({ version: "1.0.0", kind: "vector", symbol: { fill: {}, outline: { width: 2 } } }),
       {
         beforeId: "basemap-labels",
       }
@@ -246,7 +246,7 @@ describe("applyCompiled", () => {
     const circle = withTileParams(
       compileLayer(
         input(
-          { version: 1, kind: "vector", symbol: { marker: {}, label: { text: "{name}" } } },
+          { version: "1.0.0", kind: "vector", symbol: { marker: {}, label: { text: "{name}" } } },
           { geometry: "point" }
         )
       )
@@ -257,7 +257,7 @@ describe("applyCompiled", () => {
       compileLayer(
         input(
           {
-            version: 1,
+            version: "1.0.0",
             kind: "vector",
             symbol: { marker: { shape: "icon", icon: "goat:park" }, label: { text: "{name}" } },
           },
@@ -272,7 +272,11 @@ describe("applyCompiled", () => {
 
   it("uploads resolve to their URL through the resolver", async () => {
     const map = fakeMap();
-    const style = { version: 1, kind: "vector", symbol: { marker: { shape: "icon", icon: "asset:u1" } } };
+    const style = {
+      version: "1.0.0",
+      kind: "vector",
+      symbol: { marker: { shape: "icon", icon: "asset:u1" } },
+    };
     const out = withTileParams(
       compileLayer(
         input(style, {
@@ -300,7 +304,7 @@ describe("useLivePreview", () => {
 
   it("three changes in one frame apply once", () => {
     const map = fakeMap();
-    const doc = (color: string) => input({ version: 1, kind: "vector", symbol: { fill: { color } } });
+    const doc = (color: string) => input({ version: "1.0.0", kind: "vector", symbol: { fill: { color } } });
     const { rerender } = renderHook(({ value }) => useLivePreview(map as unknown as MaplibreMap, value), {
       initialProps: { value: doc("#111111") },
     });
@@ -318,18 +322,42 @@ describe("raster tiles on the map", () => {
     type: "raster",
     id: `src-${id}`,
     tiles: `https://geo/collections/${id}/raster/tiles/{z}/{x}/{y}.webp`,
-    dem: `https://geo/collections/${id}/raster/dem/{z}/{x}/{y}.webp`,
+    coverage: `https://geo/collections/${id}/coverage/tiles/WebMercatorQuad`,
+    values: {
+      encoding: { redFactor: 65536, greenFactor: 256, blueFactor: 1, baseShift: 1 },
+      range: [0, 255],
+      integer: true,
+      version: "1-e1",
+    },
   });
-  const raster = (palette: string, opacity = 1, id = "9") =>
+  /** Image tiles: geoapi colors them, with the coloring in their URL. */
+  const BANDS: Record<string, [number, number, number]> = {
+    rgb: [1, 2, 3],
+    bgr: [3, 2, 1],
+    gbr: [2, 3, 1],
+    brg: [3, 1, 2],
+  };
+  const raster = (bands: string, opacity = 1, id = "9") =>
     compileLayer({
       id,
       style: {
-        version: 1,
+        version: "1.0.0",
         kind: "raster",
         opacity,
-        render: { type: "continuous", palette, domain: [0, 9] },
+        render: { type: "image", bands: BANDS[bands] },
       } as LayerStyle,
       source: source(id),
+    });
+  /** Value tiles: colored in the browser. */
+  const relief = (palette: string) =>
+    compileLayer({
+      id: "9",
+      style: {
+        version: "1.0.0",
+        kind: "raster",
+        render: { type: "continuous", palette, domain: [0, 9] },
+      } as LayerStyle,
+      source: source(),
     });
   const tilesOf = (out: ReturnType<typeof compileLayer>, id = "src-9") =>
     (out.sources[id] as { tiles: string[] }).tiles.join(",");
@@ -339,21 +367,21 @@ describe("raster tiles on the map", () => {
 
   it("an unchanged coloring changes nothing; a paint change still goes through its setter", () => {
     const map = fakeMap();
-    const first = raster("goat:elevation");
+    const first = raster("rgb");
     applyCompiled(map, null, first);
     map.calls.length = 0;
-    applyCompiled(map, first, raster("goat:elevation", 0.5));
+    applyCompiled(map, first, raster("rgb", 0.5));
     vi.advanceTimersByTime(500);
     expect(map.calls).toEqual(["setPaintProperty 9-raster raster-opacity"]);
   });
 
   it("changed colorings set the tiles once, after a quiet moment, with the last coloring", () => {
     const map = fakeMap();
-    let prev = raster("goat:elevation");
+    let prev = raster("rgb");
     applyCompiled(map, null, prev);
     map.calls.length = 0;
-    for (const palette of ["d3:viridis", "goat:green", "colorbrewer:BuGn"]) {
-      const next = raster(palette);
+    for (const bands of ["bgr", "gbr", "brg"]) {
+      const next = raster(bands);
       applyCompiled(map, prev, next);
       prev = next;
       vi.advanceTimersByTime(50);
@@ -366,9 +394,9 @@ describe("raster tiles on the map", () => {
   it("a layer taken off before the quiet moment sets no tiles", async () => {
     const { removeCompiled } = await import("@/lib/style/render/apply");
     const map = fakeMap();
-    const first = raster("goat:elevation");
+    const first = raster("rgb");
     applyCompiled(map, null, first);
-    const next = raster("d3:viridis");
+    const next = raster("bgr");
     applyCompiled(map, first, next);
     removeCompiled(map, next);
     map.calls.length = 0;
@@ -378,18 +406,28 @@ describe("raster tiles on the map", () => {
 
   it("two raster layers set their own tiles", () => {
     const map = fakeMap();
-    const a1 = raster("goat:elevation", 1, "a");
-    const b1 = raster("goat:elevation", 1, "b");
+    const a1 = raster("rgb", 1, "a");
+    const b1 = raster("rgb", 1, "b");
     applyCompiled(map, null, a1);
     applyCompiled(map, null, b1);
     map.calls.length = 0;
-    const a2 = raster("d3:viridis", 1, "a");
-    const b2 = raster("goat:green", 1, "b");
+    const a2 = raster("bgr", 1, "a");
+    const b2 = raster("gbr", 1, "b");
     applyCompiled(map, a1, a2);
     applyCompiled(map, b1, b2);
     vi.advanceTimersByTime(250);
     expect(map.calls.sort()).toEqual(
       [`setTiles src-a ${tilesOf(a2, "src-a")}`, `setTiles src-b ${tilesOf(b2, "src-b")}`].sort()
     );
+  });
+
+  it("a color edit of a value render only sets paint: no source is added, removed or given new tiles", () => {
+    const map = fakeMap();
+    const first = relief("goat:elevation");
+    applyCompiled(map, null, first);
+    map.calls.length = 0;
+    applyCompiled(map, first, relief("d3:viridis"));
+    vi.advanceTimersByTime(500);
+    expect(map.calls).toEqual(["setPaintProperty 9-relief color-relief-color"]);
   });
 });

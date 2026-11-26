@@ -78,6 +78,10 @@ def _services(
             inputs = json.loads(request.content)["inputs"]
             if process == "feature-count":
                 return httpx.Response(200, json={"count": count})
+            if process == "histogram":
+                return httpx.Response(
+                    200, json={"bins": [], "missing_count": 0, "total_rows": count}
+                )
             if process == "class-breaks":
                 return httpx.Response(
                     200,
@@ -156,6 +160,7 @@ def _services(
             ("POST", f"/processes/{name}/execution"): respond(name)
             for name in (
                 "feature-count",
+                "histogram",
                 "class-breaks",
                 "unique-values",
                 "area-statistics",
@@ -201,6 +206,7 @@ async def test_field_statistics_read_the_joined_field() -> None:
     )
     [breaks] = _bodies(services[2], "class-breaks")
     assert breaks["attribute"] == "join_oev_guete_mittel"
+    assert _bodies(services[2], "histogram")[0]["column"] == "join_oev_guete_mittel"
     assert out["field"] == "join_oev_guete_mittel" and out["mean"] == 3.2
     assert _read("oev_guete_mittel") in out["note"]
 
@@ -246,8 +252,14 @@ async def test_group_statistics_read_joined_fields_of_both_layers() -> None:
     assert second["operation_column"] == "join_einwohner"
     assert second["group_by_column"] == "join_name"
     assert json.loads(second["filter"]) == {
-        "op": "not",
-        "args": [{"op": "isNull", "args": [{"property": "join_name"}]}],
+        "op": "and",
+        "args": [
+            {
+                "op": "not",
+                "args": [{"op": "isNull", "args": [{"property": "join_name"}]}],
+            },
+            {"op": "<>", "args": [{"property": "join_name"}, ""]},
+        ],
     }
     assert (out["field"], out["group_by"]) == ("join_oev_guete_mittel", "join_klasse")
     assert out["filter"] == "join_klasse != 'F'"

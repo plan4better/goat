@@ -23,6 +23,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse
+from goatlib.style.map_rows import MAX_DOCUMENT_BYTES, json_bytes
 from goatlib.tools.registry import TOOL_REGISTRY
 from goatlib.utils.credentials import redact_credentials
 from goatlib.workflows.run_errors import error_message, step_errors
@@ -260,6 +261,7 @@ def _execute_analytics_sync(
     inputs: dict[str, Any],
     user_id: UUID | None = None,
     raster_file: RasterFile | None = None,
+    issue_params: bool = False,
 ) -> dict[str, Any]:
     """Execute an analytics process synchronously.
 
@@ -267,6 +269,7 @@ def _execute_analytics_sync(
         process_id: Analytics process ID
         inputs: Process inputs
         raster_file: style-check of a raster file: its file from the layer row
+        issue_params: style-check: the issues carry their `params`
 
     Returns:
         Process result as dict
@@ -360,6 +363,7 @@ def _execute_analytics_sync(
                 stored=style_input.stored,
                 fingerprint=style_input.fingerprint,
                 raster_file=raster_file,
+                issue_params=issue_params,
             )
         elif process_id == "layer-search":
             return analytics_service.layer_search(
@@ -646,6 +650,21 @@ def _require_whole_numbers(inputs: dict[str, Any]) -> None:
         )
 
 
+def _require_document_size(inputs: dict[str, Any]) -> None:
+    """A style document above MAX_DOCUMENT_BYTES of compact UTF-8 JSON (the
+    limit core applies to every document it takes) is refused before any work."""
+    if json_bytes(inputs.get("document")) > MAX_DOCUMENT_BYTES:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "type": OGC_EXCEPTION_INVALID_PARAMETER,
+                "title": "Invalid parameter",
+                "status": 422,
+                "detail": f"document is larger than {MAX_DOCUMENT_BYTES} bytes",
+            },
+        )
+
+
 @router.post(
     "/processes/{process_id}/execution",
     summary="Execute a process",
@@ -664,6 +683,12 @@ async def execute_process(
     execute_request: ExecuteRequest,
     user_id: UUID | None = Depends(get_optional_user_id),
     access_token: str | None = Depends(oauth2_scheme),
+    issue_params: bool = Query(
+        False,
+        description="style-check: the issues carry their `params` (the facts "
+        "their message names). A query parameter, so a caller that does not "
+        "know it, or a processes that does not, works as before.",
+    ),
 ) -> JSONResponse:
     """Execute a process.
 
@@ -742,6 +767,8 @@ async def execute_process(
                 headers={"WWW-Authenticate": "Bearer"},
             )
         _require_whole_numbers(execute_request.inputs)
+        if process_id == "style-check":
+            _require_document_size(execute_request.inputs)
         # Every layer the query reads must be readable by the caller (a
         # layer of a published project is readable by anyone).
         await ensure_allowed(
@@ -803,6 +830,7 @@ async def execute_process(
                         execute_request.inputs,
                         user_id,
                         raster,
+                        issue_params,
                     ),
                     timeout=settings.ANALYTICS_QUERY_TIMEOUT,
                 )

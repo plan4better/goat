@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import * as compileModule from "@/lib/style/compile";
+import * as derivedModule from "@/lib/style/compile/derived";
 import type { CompileSource } from "@/lib/style/compile/types";
 import type { LayerStyle } from "@/lib/style/generated/types";
 import {
@@ -15,6 +16,10 @@ import {
 import { loadImage } from "@/lib/transformers/map-image";
 
 vi.mock("@/lib/transformers/map-image", () => ({ loadImage: vi.fn(async () => undefined) }));
+vi.mock("@/lib/style/compile/derived", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/style/compile/derived")>();
+  return { ...actual, usesTone: vi.fn(actual.usesTone) };
+});
 vi.mock("@/lib/style/compile", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/style/compile")>();
   return { ...actual, compileLayer: vi.fn(actual.compileLayer) };
@@ -81,7 +86,7 @@ const tiles = (key: string): CompileSource => ({
 const polygon = (key: string, extra: Partial<RenderLayer> = {}): RenderLayer => ({
   key,
   style: {
-    version: 1,
+    version: "1.0.0",
     kind: "vector",
     symbol: { fill: { color: "#cccccc" }, outline: { color: "#000000" } },
   } as LayerStyle,
@@ -123,11 +128,16 @@ describe("syncMapLayers", () => {
     const map = orderedMap();
     const hexagons = polygon("1", {
       geometry: "point",
-      style: { version: 1, kind: "vector", render: { type: "h3", points_from_zoom: 15 } } as LayerStyle,
+      style: {
+        version: "1.0.0",
+        kind: "vector",
+        render: { type: "h3", points_from_zoom: 15, outline: {} },
+      } as LayerStyle,
       filter: { exclude: [5], atlas: 7 },
     });
     syncMapLayers(map, null, [hexagons], { locale: "en" });
     expect(map.specs.get("1-h3-fill")?.filter).toBeUndefined();
+    expect(map.specs.has("1-h3-outline")).toBe(true);
     expect(map.specs.get("1-h3-outline")?.filter).toBeUndefined();
     const hexagonTiles = (map.getSource("src-1-h3") as { tiles: string[] }).tiles;
     expect(hexagonTiles[0]).toMatch(/[?&]ids=7(&|$)/);
@@ -142,7 +152,7 @@ describe("syncMapLayers", () => {
   it("one layer's en-US default never overwrites the map's locale", () => {
     const map = orderedMap();
     const labelled = polygon("1", {
-      style: { version: 1, kind: "vector", symbol: { label: { text: "{pop}" } } } as LayerStyle,
+      style: { version: "1.0.0", kind: "vector", symbol: { label: { text: "{pop}" } } } as LayerStyle,
     });
     const state = syncMapLayers(map, null, [labelled], { locale: "de-DE" });
     syncMapLayers(map, state, [labelled, polygon("2")], { locale: "de-DE" });
@@ -163,7 +173,7 @@ describe("syncMapLayers", () => {
     const map = orderedMap();
     const labelled = polygon("1", {
       style: {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { fill: { color: "#cccccc" }, outline: { color: "#000000" }, label: { text: "{name}" } },
       } as LayerStyle,
@@ -171,7 +181,7 @@ describe("syncMapLayers", () => {
     const clusters: RenderLayer = {
       key: "2",
       style: {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         render: { type: "cluster" },
         symbol: { marker: {} },
@@ -182,24 +192,30 @@ describe("syncMapLayers", () => {
     };
     const hillshade: RenderLayer = {
       key: "3",
-      style: { version: 1, kind: "raster", render: { type: "hillshade", band: 1 } } as LayerStyle,
+      style: { version: "1.0.0", kind: "raster", render: { type: "hillshade", band: 1 } } as LayerStyle,
       entry: {},
       source: {
         type: "raster",
         id: "src-3",
         tiles: "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp",
-        dem: "https://geo/collections/d/raster/dem/{z}/{x}/{y}.webp",
+        coverage: "https://geo/collections/d/coverage/tiles/WebMercatorQuad",
+        values: {
+          encoding: { redFactor: 65536, greenFactor: 256, blueFactor: 1, baseShift: 32769 },
+          range: [100, 400],
+          integer: true,
+          version: "1-e1",
+        },
       },
     };
     const image: RenderLayer = {
       key: "4",
-      style: { version: 1, kind: "raster", render: { type: "image" } } as LayerStyle,
+      style: { version: "1.0.0", kind: "raster", render: { type: "image" } } as LayerStyle,
       entry: {},
       source: {
         type: "raster",
         id: "src-4",
         tiles: "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp",
-        dem: "https://geo/collections/d/raster/dem/{z}/{x}/{y}.webp",
+        coverage: "https://geo/collections/d/coverage/tiles/WebMercatorQuad",
       },
     };
     syncMapLayers(map, null, [labelled, clusters, hillshade, image], { locale: "en" });
@@ -249,11 +265,89 @@ describe("syncMapLayers", () => {
     ]);
   });
 
+  it("a raster below the labels goes below the basemap's labels", () => {
+    const basemap = [
+      { id: "base-bg", type: "background" },
+      { id: "base-road", type: "line", "source-layer": "transportation" },
+      { id: "base-label", type: "symbol" },
+    ];
+    const anchors = basemapAnchors(basemap);
+    const coverage = "https://geo/collections/d/coverage/tiles/WebMercatorQuad";
+    const tilesUrl = "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp";
+    // A colored image of a file, a file's values colored and shaded in the browser, and a map service.
+    const image: RenderLayer = {
+      key: "1",
+      style: { version: "1.0.0", kind: "raster", render: { type: "image" } } as LayerStyle,
+      entry: { position: "below_labels" },
+      source: { type: "raster", id: "src-1", tiles: tilesUrl, coverage },
+    };
+    const values = {
+      encoding: { redFactor: 65536, greenFactor: 256, blueFactor: 1, baseShift: 32769 },
+      range: [100, 400] as [number, number],
+      integer: true,
+      version: "1-e1",
+    };
+    const reliefSource = { type: "raster" as const, id: "src-2", tiles: tilesUrl, coverage };
+    const relief: RenderLayer = {
+      key: "2",
+      style: {
+        version: "1.0.0",
+        kind: "raster",
+        render: { type: "hillshade", band: 1, palette: "goat:elevation", domain: [100, 400] },
+      } as LayerStyle,
+      entry: { position: "below_labels" },
+      source: reliefSource,
+    };
+    const service: RenderLayer = {
+      key: "3",
+      style: { version: "1.0.0", kind: "raster" } as LayerStyle,
+      entry: { position: "below_roads" },
+      source: {
+        type: "service",
+        id: "src-3",
+        service: "wms",
+        tiles: "https://wms.example/service?LAYERS=aerial&BBOX={bbox-epsg-3857}",
+      },
+    };
+    // A map service below the labels: between the roads and the labels.
+    const labelled: RenderLayer = {
+      ...service,
+      key: "4",
+      entry: { position: "below_labels" },
+      source: { ...service.source, id: "src-4" } as RenderLayer["source"],
+    };
+    const map = orderedMap(basemap);
+    // The value tiles' description loads after the first draw: the layer draws nothing until then.
+    const state = syncMapLayers(map, null, [polygon("0"), image, relief, service, labelled], {
+      locale: "en",
+      anchors,
+    });
+    expect(map.order.some((id) => id.startsWith("2-"))).toBe(false);
+    syncMapLayers(
+      map,
+      state,
+      [polygon("0"), image, { ...relief, source: { ...reliefSource, values } }, service, labelled],
+      { locale: "en", anchors }
+    );
+    const at = (id: string) => map.order.indexOf(id);
+    expect(at("1-raster")).toBeGreaterThan(at("base-road"));
+    expect(at("1-raster")).toBeLessThan(at("base-label"));
+    for (const id of ["2-relief", "2-hillshade"]) {
+      expect(at(id)).toBeGreaterThan(at("base-road"));
+      expect(at(id)).toBeLessThan(at("1-raster"));
+    }
+    expect(at("3-raster")).toBeGreaterThan(at("base-bg"));
+    expect(at("3-raster")).toBeLessThan(at("base-road"));
+    expect(at("4-raster")).toBeGreaterThan(at("base-road"));
+    expect(at("4-raster")).toBeLessThan(at("base-label"));
+    expect(at("0-fill")).toBeGreaterThan(at("base-label"));
+  });
+
   it("a basemap switch keeps layers, images, locale and time state", async () => {
     const map = orderedMap([{ id: "old-bg", type: "background" }]);
     const timed = polygon("1", {
       style: {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { marker: { shape: "icon", icon: "goat:park" }, label: { text: "{pop}" } },
         time: { field: "year" },
@@ -301,18 +395,18 @@ describe("syncMapLayers", () => {
       { id: "base-boundary", type: "line" },
     ];
     const point = polygon("1", {
-      style: { version: 1, kind: "vector", symbol: { marker: {} } } as LayerStyle,
+      style: { version: "1.0.0", kind: "vector", symbol: { marker: {} } } as LayerStyle,
       geometry: "point",
     });
     const labelled = polygon("2", {
       style: {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { fill: { color: "#cccccc" }, outline: { color: "#000000" }, label: { text: "{name}" } },
       } as LayerStyle,
     });
     const line = polygon("3", {
-      style: { version: 1, kind: "vector", symbol: { line: { color: "#3366cc" } } } as LayerStyle,
+      style: { version: "1.0.0", kind: "vector", symbol: { line: { color: "#3366cc" } } } as LayerStyle,
       geometry: "line",
     });
 
@@ -391,7 +485,7 @@ describe("syncMapLayers", () => {
   it("the time slider moves the global state without a recompile", () => {
     const map = orderedMap();
     const style = {
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: { fill: { color: "#cccccc" } },
       time: { field: "year" },
@@ -412,5 +506,130 @@ describe("syncMapLayers", () => {
     map.calls.length = 0;
     restoreGlobalState(map, next);
     expect(map.calls).toEqual(["state locale=en", "state 1:time=2021"]);
+  });
+
+  describe("the basemap's tone", () => {
+    const compileLayer = () => vi.mocked(compileModule.compileLayer);
+    const usesTone = vi.mocked(derivedModule.usesTone);
+    const toned = {
+      version: "1.0.0",
+      kind: "vector",
+      symbol: { fill: { color: "#7f3c8d" }, outline: { color: "auto" } },
+    } as LayerStyle;
+    const layers = () => [
+      polygon("1", { version: "a:1" }),
+      polygon("2", { style: toned, version: "b:1" }),
+      polygon("3", { version: "c:1" }),
+    ];
+    const compiledKeys = () => compileLayer().mock.calls.map(([input]) => input.id);
+    // Back to its own answer (vi.fn of the module's function).
+    afterEach(() => {
+      usesTone.mockReset();
+      vi.restoreAllMocks();
+    });
+
+    it("is passed to the compiler for every layer it compiles", () => {
+      compileLayer().mockClear();
+      syncMapLayers(orderedMap(), null, layers(), { locale: "en", tone: "dark" });
+      expect(compileLayer().mock.calls.map(([input]) => input.tone)).toEqual(["dark", "dark", "dark"]);
+      compileLayer().mockClear();
+      syncMapLayers(orderedMap(), null, layers(), { locale: "en" });
+      expect(compileLayer().mock.calls.map(([input]) => input.tone)).toEqual(["light", "light", "light"]);
+    });
+
+    it("a switch from light to dark compiles again exactly the layers whose style uses it", () => {
+      usesTone.mockImplementation((style) => style === (toned as unknown));
+      // A stand-in rule that reads the tone: the Auto outline is black on a dark basemap.
+      const shade = derivedModule.RULES.shade;
+      vi.spyOn(derivedModule.RULES, "shade").mockImplementation((color, inputs) =>
+        inputs.tone === "dark" ? "#000000" : shade(color, inputs)
+      );
+      const map = orderedMap();
+      const state = syncMapLayers(map, null, layers(), { locale: "en", tone: "light" });
+      compileLayer().mockClear();
+      const touched: string[] = [];
+      const record =
+        (name: "addLayer" | "removeLayer" | "setPaintProperty" | "setLayoutProperty" | "setFilter") =>
+        (id: unknown) =>
+          touched.push(`${name} ${typeof id === "string" ? id : (id as { id: string }).id}`);
+      for (const name of [
+        "addLayer",
+        "removeLayer",
+        "setPaintProperty",
+        "setLayoutProperty",
+        "setFilter",
+      ] as const)
+        vi.spyOn(map, name).mockImplementation(record(name) as never);
+      const next = syncMapLayers(map, state, layers(), { locale: "en", tone: "dark" });
+      expect(compiledKeys()).toEqual(["2"]);
+      expect(compileLayer().mock.calls[0][0].tone).toBe("dark");
+      // The new outline color reaches the map, on that layer only.
+      expect(touched).toEqual(["setPaintProperty 2-outline"]);
+      // The same tone again compiles nothing.
+      compileLayer().mockClear();
+      syncMapLayers(map, next, layers(), { locale: "en", tone: "dark" });
+      expect(compiledKeys()).toEqual([]);
+    });
+
+    it("a switch compiles again exactly the layers with a label Auto, and only their label colors change", () => {
+      const labelled = {
+        version: "1.0.0",
+        kind: "vector",
+        symbol: {
+          fill: { color: "#7f3c8d" },
+          label: { text: "{name}", color: "auto", halo: { color: "auto" } },
+        },
+      } as LayerStyle;
+      const outlined = toned;
+      const all = () => [
+        polygon("1", { version: "a:1" }),
+        polygon("2", { style: labelled, version: "b:1" }),
+        polygon("3", { style: outlined, version: "c:1" }),
+      ];
+      const map = orderedMap();
+      const state = syncMapLayers(map, null, all(), { locale: "en", tone: "light" });
+      compileLayer().mockClear();
+      const touched: string[] = [];
+      for (const name of [
+        "addLayer",
+        "removeLayer",
+        "setPaintProperty",
+        "setLayoutProperty",
+        "setFilter",
+      ] as const)
+        vi.spyOn(map, name).mockImplementation(((id: unknown, key?: unknown) =>
+          touched.push(
+            `${name} ${typeof id === "string" ? id : (id as { id: string }).id}${typeof key === "string" ? ` ${key}` : ""}`
+          )) as never);
+      const next = syncMapLayers(map, state, all(), { locale: "en", tone: "dark" });
+      expect(compiledKeys()).toEqual(["2"]);
+      expect(touched.sort()).toEqual([
+        "setPaintProperty 2-label text-color",
+        "setPaintProperty 2-label text-halo-color",
+      ]);
+      compileLayer().mockClear();
+      syncMapLayers(map, next, all(), { locale: "en", tone: "dark" });
+      expect(compiledKeys()).toEqual([]);
+    });
+
+    it("with no style using it, a switch compiles nothing that would not compile anyway", () => {
+      const map = orderedMap();
+      const state = syncMapLayers(map, null, layers(), { locale: "en", tone: "light" });
+      compileLayer().mockClear();
+      const addLayer = vi.spyOn(map, "addLayer");
+      const removeLayer = vi.spyOn(map, "removeLayer");
+      const next = syncMapLayers(map, state, layers(), { locale: "en", tone: "dark" });
+      expect(compiledKeys()).toEqual([]);
+      expect(addLayer).not.toHaveBeenCalled();
+      expect(removeLayer).not.toHaveBeenCalled();
+      // A changed style still compiles, and only that one.
+      const changed = [
+        polygon("1", { version: "a:2" }),
+        polygon("2", { style: toned, version: "b:1" }),
+        polygon("3", { version: "c:1" }),
+      ];
+      syncMapLayers(map, next, changed, { locale: "en", tone: "light" });
+      expect(compiledKeys()).toEqual(["1"]);
+    });
   });
 });

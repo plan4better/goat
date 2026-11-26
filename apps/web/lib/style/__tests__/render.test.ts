@@ -1,6 +1,7 @@
 import { createExpression } from "@maplibre/maplibre-gl-style-spec";
 import { describe, expect, it } from "vitest";
 
+import { shade } from "@/lib/style/colors";
 import { compileLayer } from "@/lib/style/compile";
 import type { CompileInput } from "@/lib/style/compile/types";
 import { PALETTES } from "@/lib/style/generated/catalog";
@@ -44,7 +45,7 @@ describe("heatmaps", () => {
   });
 
   it("without points_from_zoom only the heatmap draws", () => {
-    const out = compile({ version: 1, kind: "vector", render: { type: "heatmap" } });
+    const out = compile({ version: "1.0.0", kind: "vector", render: { type: "heatmap" } });
     expect(out.layers.map((l) => l.id)).toEqual(["9-heatmap"]);
     expect(byId(out, "heatmap")?.paint["heatmap-radius"]).toBe(26);
   });
@@ -77,7 +78,7 @@ describe("clusters", () => {
   it("puts the count on the cluster, without a halo unless the cluster symbol sets one", () => {
     const cluster = (symbol?: object) =>
       byId(
-        compile({ version: 1, kind: "vector", render: { type: "cluster", symbol } }, points),
+        compile({ version: "1.0.0", kind: "vector", render: { type: "cluster", symbol } }, points),
         "cluster-label"
       );
     const label = cluster();
@@ -98,7 +99,7 @@ describe("clusters", () => {
   it("lists the fields the drawing reads, for the points request", () => {
     const out = compile(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         render: {
           type: "cluster",
@@ -126,14 +127,14 @@ describe("clusters", () => {
   });
 
   it("asks for no fields when the drawing reads none", () => {
-    const out = compile({ version: 1, kind: "vector", render: { type: "cluster" } }, points);
+    const out = compile({ version: "1.0.0", kind: "vector", render: { type: "cluster" } }, points);
     expect(out.tileParams.fields).toEqual([]);
   });
 });
 
 describe("clusters drawn like the points (spec 8.2 look and count)", () => {
   const iconsByKind = {
-    version: 1,
+    version: "1.0.0",
     kind: "vector",
     symbol: { marker: { shape: "icon", icon: "goat:shop", color: "#5a1846", size: 20 } },
     classify: [
@@ -239,7 +240,7 @@ describe("clusters drawn like the points (spec 8.2 look and count)", () => {
     const colorsOnly = clustered(
       { look: "points" },
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { marker: { shape: "circle", color: "#5a1846", size: 12 } },
         classify: [
@@ -263,7 +264,7 @@ describe("clusters drawn like the points (spec 8.2 look and count)", () => {
 
   it("counts the first 12 categories that set an icon or a color; the points of the others count as Other", () => {
     const many = {
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: { marker: { shape: "circle", color: "#5a1846", size: 12 } },
       classify: [
@@ -345,7 +346,7 @@ describe("clusters drawn like the points (spec 8.2 look and count)", () => {
     const out = clustered(
       { look: "points", count: "badge" },
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { marker: { shape: "pin", color: "#5a1846", size: 30 } },
       }
@@ -358,7 +359,7 @@ describe("clusters drawn like the points (spec 8.2 look and count)", () => {
     const out = clustered(
       { look: "points", count: "badge" },
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { marker: { shape: "circle", color: "#5a1846", size: 8 } },
       }
@@ -375,7 +376,7 @@ describe("clusters drawn like the points (spec 8.2 look and count)", () => {
         count: "badge",
         symbol: { marker: { shape: "circle", size: { field: "count", range: [16, 40], scale: "sqrt" } } },
       },
-      { version: 1, kind: "vector" }
+      { version: "1.0.0", kind: "vector" }
     );
     expect(out.layers.map((l) => l.id)).toEqual(["9-marker", "9-cluster-marker", "9-cluster-badge"]);
     expect(offsets(out, { point_count: 2 })).toEqual({ icon: [10, -10], text: [10, -10] });
@@ -401,7 +402,7 @@ describe("clusters drawn like the points (spec 8.2 look and count)", () => {
     const out = clustered(
       { look: "points", count: "badge" },
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: {
           marker: {
@@ -455,7 +456,7 @@ describe("cluster values (spec 8.2 value)", () => {
     compileLayer({
       id: "9",
       style: {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         render: { type: "cluster", ...render, ...(symbol ? { symbol } : {}) },
       } as LayerStyle,
@@ -586,7 +587,8 @@ describe("cluster values (spec 8.2 value)", () => {
 describe("H3", () => {
   const VALUE = ["to-number", ["get", "value"], 0];
   const STAMP = { at: "2026-10-26T00:00:00Z", data: "ducklake:1", scope: "dataset" };
-  const h3 = (render: object) => compile({ version: 1, kind: "vector", render: { type: "h3", ...render } });
+  const h3 = (render: object) =>
+    compile({ version: "1.0.0", kind: "vector", render: { type: "h3", ...render } });
 
   it("compiles the spec 8.3 example: hexagon tiles from geoapi, the schools from zoom 15", () => {
     const out = compile(example(1736));
@@ -613,7 +615,28 @@ describe("H3", () => {
     expect((out.sources["s9-h3"] as { tiles: string[] }).tiles).toEqual([
       "https://t/{z}/{x}/{y}?h3=8&h3_value=count",
     ]);
-    expect(out.layers.map((l) => l.id)).toEqual(["9-h3-fill", "9-h3-outline"]);
+    expect(out.layers.map((l) => l.id)).toEqual(["9-h3-fill"]);
+  });
+
+  it("draws an outline only while render.outline is present: white 1 px for the keys it leaves out", () => {
+    const pal = ["#000001", "#000002", "#000003"];
+    const outline = (render: object) => byId(h3({ palette: pal, ...render }), "h3-outline")?.paint;
+    expect(outline({})).toBeUndefined();
+    expect(outline({ outline: {} })).toEqual({ "line-color": "#ffffff", "line-width": 1 });
+    expect(outline({ outline: { color: "#336699", width: 2.5 } })).toEqual({
+      "line-color": "#336699",
+      "line-width": 2.5,
+    });
+    // Auto: the shade of the color each hexagon draws.
+    expect(outline({ outline: { color: "auto" } })).toEqual({
+      "line-color": shade("#000002"),
+      "line-width": 1,
+    });
+    // None, or width 0, draws nothing; columns draw no outline.
+    expect(outline({ outline: { color: "#33669900" } })).toBeUndefined();
+    expect(outline({ outline: { width: 0 } })).toBeUndefined();
+    expect(outline({ outline: { color: "#336699" }, extrude: {} })).toBeUndefined();
+    expect(valid(h3({ outline: {} }))).toEqual([]);
   });
 
   it("colors classes per resolution from the computed breaks", () => {
@@ -676,7 +699,7 @@ describe("H3", () => {
     const out = compileLayer({
       id: "9",
       style: {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         opacity: 0.5,
         render: { type: "h3", outline: { width: 0 }, opacity: 0.8 },
@@ -692,11 +715,11 @@ describe("H3", () => {
 describe("heatmap weights over a single value", () => {
   it("a weight domain with d0 = d1 weighs every feature with the value the same", () => {
     const out = compile({
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       render: { type: "heatmap", weight: { field: "v", domain: [5, 5] } },
     });
-    expect(byId(out, "heatmap")?.paint["heatmap-weight"]).toEqual(["case", ["has", "v"], 1, 0]);
+    expect(byId(out, "heatmap")?.paint["heatmap-weight"]).toEqual(["case", ["!=", ["get", "v"], null], 1, 0]);
     expect(valid(out)).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@ import { DEFAULT_FONT_FAMILY, LEGEND_TYPOGRAPHY_DEFAULTS } from "@/lib/constants
 import { mapElementLayers } from "@/lib/print/mapElements";
 import type { Geometry } from "@/lib/style/compile/types";
 import { type JsonObject, isObject } from "@/lib/style/json";
-import { type Legend, baseSwatch, informative } from "@/lib/style/legend";
+import { type Legend, baseSwatch, informative, titleOnly } from "@/lib/style/legend";
 import { printScope } from "@/lib/style/render/viewPresence";
 import { cleanEditedText } from "@/lib/utils/editableText";
 import type { ReportElement } from "@/lib/validations/reportLayout";
@@ -329,13 +329,15 @@ const LayerLegendItem: React.FC<LayerLegendItemProps> = ({
   const style = (layer.style?.document ?? null) as JsonObject | null;
   const type = layer.feature_layer_geometry_type?.toLowerCase();
   const geometry = type && GEOMETRIES.has(type) ? (type as Geometry) : undefined;
-  // The classes its `legend.classes` lists: those the layer's filter keeps, or those in the connected map's extent.
+  // The classes its `legend.classes` lists: those the layer's filter keeps, or those in the connected map's extent. A
+  // raster file's classes ask for the values that close them where no map of the page loaded them (`askValues`).
   const legend = useLayerLegend(
     style,
     {
       geometry,
       zoom,
       serviceLegendUrl: (layer.other_properties as { legend_urls?: string[] } | null)?.legend_urls?.[0],
+      askValues: true,
     },
     legendLayerOf(layer),
     scope
@@ -391,7 +393,8 @@ const LayerLegendItem: React.FC<LayerLegendItemProps> = ({
         />
       )}
 
-      {legend && detailed && (
+      {/* A legend of the name only draws its own title alone. */}
+      {legend && (detailed || titleOnly(legend)) && (
         <StyleLegend
           legend={{ ...legend, caption: undefined }}
           variant="tree"

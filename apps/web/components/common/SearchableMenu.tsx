@@ -1,11 +1,12 @@
 "use client";
 
 // A list to pick from, opened at its control: the app's menu card (popoverSurface, lifted as MUI's menus are) with
-// MenuRow rows and MenuHeading headings. A long list has a search row at the top (a field list from SEARCH_FROM_FIELDS
+// MenuRow rows, MenuHeading headings and plain dividers between runs of rows. A long list has a search row at the top (a field list from SEARCH_FROM_FIELDS
 // rows on, a list of fixed choices from SEARCH_FROM_CHOICES), flush with the rows
 // and above them (the rows scroll under the divider, never under the search). Down moves from the search into the
 // rows, Enter takes the first match, typing on a row goes on in the search. It opens with the chosen row in view,
-// closes on a pointer-down outside it, and Escape closes it alone and gives the focus back to its control.
+// closes on a pointer-down outside it and when its control is scrolled out of view, and Escape closes it alone and gives
+// the focus back to its control.
 import SearchIcon from "@mui/icons-material/Search";
 import {
   Box,
@@ -66,6 +67,8 @@ export interface SearchableMenuItem {
   tooltip?: string;
   /** A heading row, not selectable. */
   heading?: boolean;
+  /** A plain divider between runs of rows (as PopperMenu's groups), not selectable; `label` is not shown. */
+  divider?: boolean;
   /** The row's name for assistive tech where its label alone is not (a font's "Bold" under "Italic"). */
   ariaLabel?: string;
   /** Matched by the search besides the label (a field's name under its display name). */
@@ -76,6 +79,9 @@ export interface SearchableMenuItem {
 }
 
 export type MenuPlacement = "bottom-start" | "bottom-end";
+
+/** A row to pick: neither a heading nor a divider. */
+const isRow = (item: SearchableMenuItem): boolean => !item.heading && !item.divider;
 
 export interface SearchableMenuProps {
   anchorEl: HTMLElement | null;
@@ -161,6 +167,9 @@ export default function SearchableMenu({
   // Opens with the chosen row in the middle of the list: once the list is on the page (the popper draws its content a
   // moment after it opens), scrolled within the list only.
   const scrolledFor = useRef<HTMLElement | null>(null);
+  // The control seen in view while the menu is open at it: the menu closes when it leaves the view (scrolled out of a
+  // panel or the window), not when it was never laid out.
+  const seenIn = useRef<HTMLElement | null>(null);
   const listRef = useCallback(
     (el: HTMLUListElement | null) => {
       list.current = el;
@@ -180,18 +189,18 @@ export default function SearchableMenu({
   // A control in an outlined field (a select, the panel's field buttons) aligns the menu with the whole field.
   const box = (anchorEl.closest(".MuiInputBase-root") as HTMLElement | null) ?? anchorEl;
   const all = typeof items === "function" ? items("") : items;
-  const searchable = all.filter((item) => !item.heading).length >= searchFrom;
+  const searchable = all.filter(isRow).length >= searchFrom;
   const needle = search.trim().toLocaleLowerCase();
-  // While searching, the matching rows only (headings drop out unless the caller keeps them).
+  // While searching, the matching rows only (headings and dividers drop out unless the caller keeps them).
   const shown = !needle
     ? all
     : typeof items === "function"
       ? items(needle)
-      : all.filter((item) => !item.heading && matches(item, needle));
-  const giveBack = () => (focusOnClose ?? anchorEl).focus();
-  const close = () => {
+      : all.filter((item) => isRow(item) && matches(item, needle));
+  const giveBack = (options?: FocusOptions) => (focusOnClose ?? anchorEl).focus(options);
+  const close = (options?: FocusOptions) => {
     onClose();
-    giveBack();
+    giveBack(options);
   };
   const pick = (item: SearchableMenuItem) => {
     if (item.disabled) return;
@@ -206,7 +215,7 @@ export default function SearchableMenu({
       rows()[0]?.focus();
     } else if (event.key === "Enter") {
       event.preventDefault();
-      const first = shown.find((item) => !item.heading && !item.disabled);
+      const first = shown.find((item) => isRow(item) && !item.disabled);
       if (first) pick(first);
     }
   };
@@ -291,7 +300,26 @@ export default function SearchableMenu({
       placement={placement}
       modifiers={[
         { name: "offset", options: { offset: [0, POPOVER_GAP] } },
-        { name: "preventOverflow", options: { padding: 12 } },
+        // Inside the window on both axes while its control is: a menu that would run past the window's bottom moves
+        // up over its control, so its last rows are never cut off (at most until it stands right above the control).
+        // Tethered, it goes with its control while that is scrolled toward the edge of the window or a panel rather
+        // than stay pinned at the edge; once the control is out of view, it closes (below).
+        { name: "preventOverflow", options: { padding: 12, altAxis: true, tether: true } },
+        // Its control scrolled out of view (Popper's hide: hidden by a scroll container or the window), it closes as
+        // Escape closes it, giving the focus back without scrolling the control into view again.
+        {
+          name: "closeWhenHidden",
+          enabled: true,
+          phase: "main",
+          requires: ["hide"],
+          fn: ({ state }) => {
+            if (!state.modifiersData.hide?.isReferenceHidden) seenIn.current = anchorEl;
+            else if (seenIn.current === anchorEl) {
+              seenIn.current = null;
+              close({ preventScroll: true });
+            }
+          },
+        },
       ]}
       sx={{ zIndex: 1400 }}>
       {/* A press on the control is left to it, which closes the menu: closing here too would reopen it. */}
@@ -398,9 +426,23 @@ export default function SearchableMenu({
               flex: "1 1 auto",
             }}>
             {shown.map((item, i) =>
-              item.heading ? <MenuHeading key={`h-${i}`}>{item.label}</MenuHeading> : rowOf(item, i)
+              item.divider ? (
+                // A menu may hold separators, a listbox options only: there the line is left out of what assistive
+                // tech reads. The arrow keys pass over it either way (it takes no focus).
+                <Divider
+                  key={`d-${i}`}
+                  component="li"
+                  role={role === "listbox" ? "presentation" : "separator"}
+                  aria-hidden={role === "listbox" || undefined}
+                  sx={{ my: "4px" }}
+                />
+              ) : item.heading ? (
+                <MenuHeading key={`h-${i}`}>{item.label}</MenuHeading>
+              ) : (
+                rowOf(item, i)
+              )
             )}
-            {!shown.some((item) => !item.heading) && (
+            {!shown.some(isRow) && (
               <Typography
                 component="li"
                 role="presentation"

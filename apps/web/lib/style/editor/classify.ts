@@ -2,12 +2,21 @@
 // palette or range; a value form's field or scale) is an intent edit: it is saved at once, and the classes or the
 // domain stay pending until the reply brings them (spec 12, 13.1).
 import type { Geometry } from "@/lib/style/compile/types";
-import { MAIN_COLOR, compoundKeys, compoundOf, targetsOf } from "@/lib/style/editor/forms";
+import { categoryText, numberText } from "@/lib/style/editor/categoryText";
+import {
+  MAIN_COLOR,
+  compoundKeys,
+  compoundOf,
+  isPerLayer,
+  partOn,
+  targetsOf,
+} from "@/lib/style/editor/forms";
 import { type Path, dropKey, getIn, setIn } from "@/lib/style/editor/paths";
 import type { EditorStore, Scope } from "@/lib/style/editor/store";
 import { CAPABILITIES } from "@/lib/style/generated/capabilities";
 import type { LayerStyle } from "@/lib/style/generated/types";
 import { type JsonObject, deepEqual, isObject } from "@/lib/style/json";
+import { paletteColors, paletteSteps } from "@/lib/style/palettes";
 
 export const INTENT_KEYS = [
   "field",
@@ -25,8 +34,21 @@ const list = (value: unknown): JsonObject[] => (Array.isArray(value) ? value.fil
 const classifyOf = (doc: LayerStyle | undefined): JsonObject[] =>
   list((doc as unknown as JsonObject | undefined)?.classify);
 
-/** How many classifications the style has. */
-export const classifyCount = (doc: LayerStyle): number => classifyOf(doc).length;
+/** How many classifications the style has; for a raster, how many classes its colors have: the categories
+ * (`render.classes`) or the classes of a palette (`render.classify`, spec 9.3, 9.4), hidden ones too, and the
+ * classification's `count` while no classes are written yet. */
+export function classifyCount(doc: LayerStyle): number {
+  const root = doc as unknown as JsonObject | undefined;
+  if (root?.kind !== "raster") return classifyOf(doc).length;
+  const render = isObject(root.render) ? root.render : {};
+  if (render.type === "categorical") return list(render.classes).length;
+  if (render.type !== "continuous" && render.type !== "hillshade") return 0;
+  // Own stops color a range without classes; shading without a palette has no colors.
+  if (render.type === "continuous" && Array.isArray(render.stops)) return 0;
+  if (render.type === "hillshade" && render.palette == null) return 0;
+  const classify = isObject(render.classify) ? render.classify : {};
+  return list(classify.classes).length || (typeof classify.count === "number" ? classify.count : 0);
+}
 
 /** What the server computes a classification from. */
 const intentOf = (c: JsonObject | undefined) =>
@@ -82,10 +104,11 @@ const NUMBER_FIELDS = new Set(["number", "integer"]);
 export const CATEGORY_COUNT = 8;
 /** The most classes a classification may ask for (goatlib `MAX_COUNT`, the schema's `count` maximum): "All values" of
  * a categories classification asks for that many, so every value of a field with up to this many gets its class. */
-export const MAX_CLASS_COUNT = 100;
+export const MAX_CLASS_COUNT = 256;
 export const CLASS_COUNT = 5;
-/** The class counts the panel's menus offer; a stored count outside them (spec: 1 to 100) is added (`withStored`). */
-export const CLASS_COUNTS: readonly number[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+/** The class counts the panel's menus offer (up to 13, as the raster service computes breaks for); a stored count
+ * outside them (spec: 1 to 256) is added (`withStored`). */
+export const CLASS_COUNTS: readonly number[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 
 const isMain = (key: string, geometry?: Geometry) =>
   geometry ? MAIN_COLOR[geometry] === key : Object.values(MAIN_COLOR).includes(key);
@@ -203,10 +226,12 @@ function handPicked(doc: LayerStyle, ci: number, classes: JsonObject[]): LayerSt
   return setIn(doc, `classify.${ci}`, { ...rest, classes });
 }
 
-/** A value of the field as the unique values list it (as text), in the field's type: class values match by type. */
+/** A value of the field as the unique values list it (as text), as goatlib writes it into category classes: a whole
+ * number or yes/no in the field's type, a number field's value as text in goatlib's spelling ("2.5" for "2.50"). */
 export function categoryValue(text: string, type?: string): string | number | boolean {
   if (type === "boolean") return text === "true" ? true : text === "false" ? false : text;
-  if (type === "integer" || type === "number") {
+  if (type === "number") return numberText(text);
+  if (type === "integer") {
     const n = Number(text);
     return text.trim() !== "" && Number.isFinite(n) ? n : text;
   }
@@ -214,17 +239,20 @@ export function categoryValue(text: string, type?: string): string | number | bo
 }
 
 /** `value` in class `to` of `classify[ci]`, out of the class that had it; `to` null leaves it in no class. A value is in
- * one class at most; values compare as text, as goatlib compares them. */
+ * one class at most; values compare as text, as goatlib compares them, a number field's (`type` "number") in goatlib's
+ * spelling ("2.50" is "2.5"). */
 export function moveCategoryValue(
   doc: LayerStyle,
   ci: number,
   value: string | number | boolean,
-  to: number | null
+  to: number | null,
+  type?: string
 ): LayerStyle {
   const c = classifyOf(doc)[ci];
   if (!c) return doc;
+  const key = categoryText(value, type);
   const classes = list(c.classes).map((k, i) => {
-    const values = (Array.isArray(k.values) ? k.values : []).filter((v) => String(v) !== String(value));
+    const values = (Array.isArray(k.values) ? k.values : []).filter((v) => categoryText(v, type) !== key);
     return { ...k, values: i === to ? [...values, value] : values };
   });
   return handPicked(doc, ci, classes);
@@ -239,6 +267,18 @@ export function addCategoryClass(doc: LayerStyle, ci: number, record: JsonObject
   let n = classes.length + 1;
   while (ids.has(`c${n}`)) n += 1;
   return handPicked(doc, ci, [...classes, { id: `c${n}`, values: [], ...record }]);
+}
+
+/** `classify[ci]` with class `from` moved to place `to` (the legend lists the classes in their order); the classes are
+ * picked by hand from then on, so the server keeps the order. */
+export function moveClass(doc: LayerStyle, ci: number, from: number, to: number): LayerStyle {
+  const c = classifyOf(doc)[ci];
+  if (!c) return doc;
+  const classes = list(c.classes);
+  const [moved] = classes.splice(from, 1);
+  if (!moved) return doc;
+  classes.splice(to, 0, moved);
+  return handPicked(doc, ci, classes);
 }
 
 /** `classify[ci]` without class `k`: its values fall to Other. */
@@ -267,6 +307,35 @@ export function recolorClasses(doc: LayerStyle, ci: number, target: string, colo
  * picked by hand, whose values the panel writes. */
 export const serverFillsClasses = (c: JsonObject): boolean =>
   c.method !== "manual" && !(c.method === "categories" && typeof c.count !== "number");
+
+/** The colors `n` classes of `c` take from `palette`, as goatlib's `sample_colors` colors the classes the server
+ * computes: spread over the whole palette, turned round when `c.reverse`; a list of colors on categories repeats in
+ * order, as a qualitative palette does. */
+export function classPaletteColors(c: JsonObject, palette: string | string[], n: number): string[] {
+  return paletteSteps(palette, n, {
+    reverse: c.reverse === true,
+    kind: c.method === "categories" && Array.isArray(palette) ? "qualitative" : undefined,
+  });
+}
+
+/** `classify[ci]` with the palette `palette`, turned round when `reversed`. The server colors the classes it fills
+ * again, also a color picked by hand; the panel colors manual classes and categories picked by hand itself, with the
+ * colors the server gives computed classes of the same count. */
+export function pickClassPalette(
+  doc: LayerStyle,
+  ci: number,
+  target: string,
+  palette: string | string[],
+  reversed: boolean
+): LayerStyle {
+  const c = classifyOf(doc)[ci];
+  if (!c) return doc;
+  let out = setIn(doc, `classify.${ci}.palette`, palette);
+  out = setIn(out, `classify.${ci}.reverse`, reversed || undefined);
+  if (serverFillsClasses(c)) return clearClassValues(out, ci, target);
+  const colors = classPaletteColors({ ...c, reverse: reversed }, palette, list(c.classes).length);
+  return recolorClasses(out, ci, target, colors);
+}
 
 /** The classes of `classify[ci]` without their value at `target`: a palette or range picked for classes the server
  * fills takes every class, also one picked by hand (the server only replaces the values it wrote). */
@@ -322,17 +391,25 @@ export function classValuesByHand(c: JsonObject, target: string, range: [number,
 
 /** Whether a class holds a color at `target` that was picked by hand. Classes the server fills: a color other than the
  * one it recorded writing (`computed.generated`), which it keeps on a new palette. Classes the panel colors: a color
- * the palette (`colors`) does not have. */
-export function classColorsByHand(c: JsonObject, target: string, colors: string[]): boolean {
+ * `palette` does not give them: neither one of its own colors nor one sampled for as many classes, as the server
+ * colors computed classes (classes switched to manual keep those). */
+export function classColorsByHand(c: JsonObject, target: string, palette: string | string[]): boolean {
   const generated = isObject(c.computed) && isObject(c.computed.generated) ? c.computed.generated : undefined;
   const written = generated?.target === target && isObject(generated.values) ? generated.values : {};
-  const palette = new Set(colors.map((color) => color.toLowerCase()));
+  const classes = list(c.classes);
+  const given = new Set(
+    [
+      ...paletteColors(palette),
+      ...paletteColors(palette, classes.length || undefined),
+      ...classPaletteColors(c, palette, classes.length),
+    ].map((color) => color.toLowerCase())
+  );
   const server = serverFillsClasses(c);
-  return list(c.classes).some((k) => {
+  return classes.some((k) => {
     const color = getIn(k, target);
     if (typeof color !== "string") return false;
     if (server) return typeof k.id !== "string" || written[k.id] !== color;
-    return !palette.has(color.toLowerCase());
+    return !given.has(color.toLowerCase());
   });
 }
 
@@ -342,6 +419,7 @@ const NUMERIC_METHODS = new Set([
   "natural_breaks",
   "std_dev",
   "heads_and_tails",
+  "geometric_interval",
   "manual",
 ]);
 const family = (method: unknown) => (method === "categories" ? "categories" : "numeric");
@@ -483,9 +561,9 @@ export function classifyShape(doc: LayerStyle, geometry?: Geometry): string {
 export const recordPathOf = (scope: Scope): Path =>
   "rule" in scope
     ? `rules.${scope.index}`
-    : scope.key === "other"
-      ? `classify.${scope.classify}.other`
-      : `classify.${scope.classify}.classes.${scope.key}`;
+    : typeof scope.key === "number"
+      ? `classify.${scope.classify}.classes.${scope.key}`
+      : `classify.${scope.classify}.${scope.key}`;
 
 const PART_KEYS = new Set(["fill", "outline", "extrude", "line", "casing", "arrows", "marker", "label"]);
 
@@ -541,4 +619,58 @@ export function scopedView(doc: LayerStyle, scope: Scope): ScopedView {
     writePath,
     overridden: (path) => path.startsWith("symbol.") && getIn(doc, writePath(path)) !== undefined,
   };
+}
+
+/** The keys a scoped class takes from its classification (its targets, a compound target's keys with it); none for a
+ * rule. */
+function ownTargets(doc: LayerStyle, scope: Scope, geometry?: Geometry): string[] {
+  if ("rule" in scope) return [];
+  const c = getIn(doc, `classify.${scope.classify}`);
+  if (!isObject(c)) return [];
+  return targetsOf(c, geometry).flatMap((target) => {
+    const compound = compoundOf(target);
+    return compound ? compoundKeys(compound) : [target];
+  });
+}
+
+/** Whether `value` at `prefix` sets a key that is not one of `targets` (a target's parent object is looked into) nor
+ * a key the layer sets once (spec 6.1: it holds for all features wherever it is kept). */
+function setsBeyond(value: JsonObject, prefix: string, targets: string[]): boolean {
+  return Object.entries(value).some(([key, inner]) => {
+    const path = `${prefix}.${key}`;
+    if (targets.includes(path) || isPerLayer(path)) return false;
+    if (isObject(inner) && targets.some((t) => t.startsWith(`${path}.`)))
+      return setsBeyond(inner, path, targets);
+    return inner !== undefined;
+  });
+}
+
+/** Whether the scoped class or rule draws `symbol.<part>` otherwise than all features beyond what its classification
+ * gives it: it switches off a part that is on, switches on a part the base leaves out, or sets a key of the part other
+ * than its classification's targets and the keys the layer sets once. An empty object over a part that is on changes
+ * nothing, and a part the base switches off stays off whatever the record keeps of it (spec 3). */
+export function partDiffers(doc: LayerStyle, scope: Scope, part: string, geometry: Geometry): boolean {
+  const own = getIn(doc, `${recordPathOf(scope)}.${part}`);
+  const base = getIn(doc, `symbol.${part}`);
+  if (base === false) return false;
+  const on = partOn(base, part, geometry);
+  if (own === false) return on;
+  if (!isObject(own)) return false;
+  if (!on) return true;
+  return setsBeyond(own, part, ownTargets(doc, scope, geometry));
+}
+
+/** The document with the scoped record's `part` removed once a reset left it an empty object over a part that is on,
+ * where it changes nothing (spec 3). An empty part over a part the base leaves out or switches off stays: it switches
+ * the part on for the record, now or once the layer allows it. */
+export function withoutEmptyPart(
+  doc: LayerStyle,
+  record: Path,
+  part: string,
+  geometry: Geometry
+): LayerStyle {
+  const path = `${record}.${part}`;
+  const own = getIn(doc, path);
+  if (!isObject(own) || Object.keys(own).length > 0) return doc;
+  return partOn(getIn(doc, `symbol.${part}`), part, geometry) ? setIn(doc, path, undefined) : doc;
 }

@@ -306,8 +306,12 @@
       [
        "case",
        [
-        "has",
-        "land_use"
+        "!=",
+        [
+         "get",
+         "land_use"
+        ],
+        null
        ],
        [
         "match",
@@ -347,6 +351,91 @@
       ],
       3,
       2
+     ]
+    }
+   }
+  ],
+  "images": [],
+  "state": {},
+  "tileParams": {},
+  "position": "top",
+  "unsupported": []
+ },
+ "232": {
+  "id": "1",
+  "sources": {
+   "s": {
+    "type": "vector",
+    "tiles": [
+     "https://tiles.example/{z}/{x}/{y}"
+    ],
+    "maxzoom": 14
+   }
+  },
+  "layers": [
+   {
+    "id": "1-fill",
+    "type": "fill",
+    "source": "s",
+    "source-layer": "default",
+    "paint": {
+     "fill-color": "#cccccc",
+     "fill-opacity": 0.8
+    }
+   },
+   {
+    "id": "1-outline",
+    "type": "line",
+    "source": "s",
+    "source-layer": "default",
+    "paint": {
+     "line-color": [
+      "case",
+      [
+       "any",
+       [
+        "boolean",
+        [
+         "feature-state",
+         "active"
+        ],
+        false
+       ],
+       [
+        "boolean",
+        [
+         "feature-state",
+         "hover"
+        ],
+        false
+       ]
+      ],
+      "#ffc300",
+      "#8f8f8f"
+     ],
+     "line-width": [
+      "case",
+      [
+       "any",
+       [
+        "boolean",
+        [
+         "feature-state",
+         "active"
+        ],
+        false
+       ],
+       [
+        "boolean",
+        [
+         "feature-state",
+         "hover"
+        ],
+        false
+       ]
+      ],
+      3,
+      1
      ]
     }
    }
@@ -1915,8 +2004,12 @@
        [
         "all",
         [
-         "has",
-         "population"
+         "!=",
+         [
+          "get",
+          "population"
+         ],
+         null
         ],
         [
          ">=",
@@ -2324,8 +2417,12 @@
        [
         "case",
         [
-         "has",
-         "area_km2"
+         "!=",
+         [
+          "get",
+          "area_km2"
+         ],
+         null
         ],
         [
          "number-format",
@@ -2453,8 +2550,12 @@
       [
        "case",
        [
-        "has",
-        "year"
+        "!=",
+        [
+         "get",
+         "year"
+        ],
+        null
        ],
        [
         "to-string",
@@ -2476,8 +2577,12 @@
       [
        "case",
        [
-        "has",
-        "vehicles"
+        "!=",
+        [
+         "get",
+         "vehicles"
+        ],
+        null
        ],
        [
         "case",
@@ -2706,8 +2811,12 @@
       [
        "case",
        [
-        "has",
-        "population"
+        "!=",
+        [
+         "get",
+         "population"
+        ],
+        null
        ],
        [
         "number-format",
@@ -4203,8 +4312,12 @@
        [
         "all",
         [
-         "has",
-         "pupils"
+         "!=",
+         [
+          "get",
+          "pupils"
+         ],
+         null
         ],
         [
          ">=",
@@ -4559,8 +4672,12 @@
     "source": "s",
     "source-layer": "default",
     "filter": [
-     "has",
-     "type"
+     "!=",
+     [
+      "get",
+      "type"
+     ],
+     null
     ],
     "paint": {
      "circle-radius": 8,
@@ -4598,8 +4715,12 @@
     "source": "s",
     "source-layer": "default",
     "filter": [
-     "has",
-     "type"
+     "!=",
+     [
+      "get",
+      "type"
+     ],
+     null
     ],
     "layout": {
      "icon-image": [
@@ -4630,8 +4751,12 @@
       [
        "case",
        [
-        "has",
-        "type"
+        "!=",
+        [
+         "get",
+         "type"
+        ],
+        null
        ],
        [
         "match",
@@ -4968,8 +5093,12 @@
      "fill-color": [
       "case",
       [
-       "has",
-       "density"
+       "!=",
+       [
+        "get",
+        "density"
+       ],
+       null
       ],
       [
        "step",
@@ -5226,8 +5355,12 @@
      "fill-color": [
       "case",
       [
-       "has",
-       "population"
+       "!=",
+       [
+        "get",
+        "population"
+       ],
+       null
       ],
       [
        "step",
@@ -5283,8 +5416,12 @@
       [
        "case",
        [
-        "has",
-        "population"
+        "!=",
+        [
+         "get",
+         "population"
+        ],
+        null
        ],
        [
         "step",
@@ -5361,8 +5498,12 @@
      "fill-color": [
       "case",
       [
-       "has",
-       "population"
+       "!=",
+       [
+        "get",
+        "population"
+       ],
+       null
       ],
       [
        "step",
@@ -5502,8 +5643,12 @@
        [
         "case",
         [
-         "has",
-         "population"
+         "!=",
+         [
+          "get",
+          "population"
+         ],
+         null
         ],
         [
          "step",
@@ -5530,8 +5675,12 @@
       [
        "case",
        [
-        "has",
-        "population"
+        "!=",
+        [
+         "get",
+         "population"
+        ],
+        null
        ],
        [
         "step",
@@ -5557,8 +5706,12 @@
      "line-dasharray": [
       "case",
       [
-       "has",
-       "land_use"
+       "!=",
+       [
+        "get",
+        "land_use"
+       ],
+       null
       ],
       [
        "match",
@@ -5820,8 +5973,12 @@
      "circle-color": [
       "case",
       [
-       "has",
-       "type"
+       "!=",
+       [
+        "get",
+        "type"
+       ],
+       null
       ],
       [
        "match",
@@ -5947,8 +6104,12 @@
      "fill-color": [
       "case",
       [
-       "has",
-       "land_use"
+       "!=",
+       [
+        "get",
+        "land_use"
+       ],
+       null
       ],
       [
        "match",
@@ -5965,8 +6126,12 @@
       [
        "case",
        [
-        "has",
-        "density"
+        "!=",
+        [
+         "get",
+         "density"
+        ],
+        null
        ],
        [
         "step",
@@ -6057,8 +6222,12 @@
       [
        "case",
        [
-        "has",
-        "density"
+        "!=",
+        [
+         "get",
+         "density"
+        ],
+        null
        ],
        [
         "step",
@@ -6203,8 +6372,12 @@
        [
         "!",
         [
-         "has",
-         "name"
+         "!=",
+         [
+          "get",
+          "name"
+         ],
+         null
         ]
        ],
        "#9aa3ad",
@@ -6308,8 +6481,12 @@
       [
        "!",
        [
-        "has",
-        "name"
+        "!=",
+        [
+         "get",
+         "name"
+        ],
+        null
        ]
       ],
       "#9aa3ad",
@@ -6980,8 +7157,12 @@
      "circle-color": [
       "case",
       [
-       "has",
-       "type"
+       "!=",
+       [
+        "get",
+        "type"
+       ],
+       null
       ],
       [
        "match",
@@ -7627,8 +7808,12 @@
        [
         "all",
         [
-         "has",
-         "point_count"
+         "!=",
+         [
+          "get",
+          "point_count"
+         ],
+         null
         ],
         [
          ">=",
@@ -7730,8 +7915,12 @@
      "text-field": [
       "case",
       [
-       "has",
-       "point_count"
+       "!=",
+       [
+        "get",
+        "point_count"
+       ],
+       null
       ],
       [
        "case",
@@ -7978,16 +8167,6 @@
      "fill-color": "#21918c",
      "fill-opacity": 0.85
     }
-   },
-   {
-    "id": "1-h3-outline",
-    "type": "line",
-    "source": "s-h3",
-    "source-layer": "h3",
-    "paint": {
-     "line-color": "#ffffff",
-     "line-width": 1
-    }
    }
   ],
   "images": [],
@@ -7999,20 +8178,25 @@
  "1776": {
   "id": "1",
   "sources": {
-   "s-dem": {
+   "s": {
     "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/dem/{z}/{x}/{y}.webp"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=bilinear&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256,
-    "encoding": "terrarium"
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 131072,
+    "greenFactor": 512,
+    "blueFactor": 2,
+    "baseShift": 2,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
     "id": "1-hillshade",
     "type": "hillshade",
-    "source": "s-dem",
+    "source": "s",
     "paint": {
      "hillshade-method": "standard",
      "hillshade-illumination-direction": [
@@ -8276,8 +8460,12 @@
      "text-field": [
       "case",
       [
-       "has",
-       "point_count"
+       "!=",
+       [
+        "get",
+        "point_count"
+       ],
+       null
       ],
       [
        "case",
@@ -8449,9 +8637,9 @@
    "s": {
     "type": "raster",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kcyI6WzEsMiwzXSwia2luZCI6InJnYiIsIm5vRGF0YSI6W10sInYiOjF9"
+     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kcyI6WzEsMiwzXSwia2luZCI6InJnYiIsIm5vRGF0YSI6W10sInYiOjF9&tilesize=512"
     ],
-    "tileSize": 256
+    "tileSize": 512
    }
   },
   "layers": [
@@ -8488,8 +8676,12 @@
       [
        "case",
        [
-        "has",
-        "pupils"
+        "!=",
+        [
+         "get",
+         "pupils"
+        ],
+        null
        ],
        [
         "to-number",
@@ -8507,8 +8699,12 @@
       [
        "case",
        [
-        "has",
-        "pupils"
+        "!=",
+        [
+         "get",
+         "pupils"
+        ],
+        null
        ],
        1,
        0
@@ -8808,9 +9004,9 @@
    "s": {
     "type": "raster",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kcyI6WzQsMSwyXSwia2luZCI6InJnYiIsIm5vRGF0YSI6W10sInYiOjF9"
+     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kcyI6WzQsMSwyXSwia2luZCI6InJnYiIsIm5vRGF0YSI6W10sInYiOjF9&tilesize=512"
     ],
-    "tileSize": 256
+    "tileSize": 512
    }
   },
   "layers": [
@@ -8833,9 +9029,9 @@
    "s": {
     "type": "raster",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kcyI6bnVsbCwia2luZCI6InJnYiIsIm5vRGF0YSI6W10sInYiOjF9"
+     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kcyI6bnVsbCwia2luZCI6InJnYiIsIm5vRGF0YSI6W10sInYiOjF9&tilesize=512"
     ],
-    "tileSize": 256
+    "tileSize": 512
    }
   },
   "layers": [
@@ -8858,20 +9054,68 @@
   "id": "1",
   "sources": {
    "s": {
-    "type": "raster",
+    "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kIjoxLCJjb2xvcnMiOlsiIzJmNmIzYSIsIiM1ZjllNGQiLCIjYThjNjZjIiwiI2U4ZGM4ZiIsIiNjOWEzNmIiLCIjOGY2YjRjIiwiI2YyZjJmMiJdLCJkb21haW4iOlsyMDAsNDUwXSwia2luZCI6InJhbXAiLCJub0RhdGEiOltdLCJvdXRzaWRlIjoiaGlkZSIsInYiOjF9"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
-    "id": "1-raster",
-    "type": "raster",
+    "id": "1-relief",
+    "type": "color-relief",
     "source": "s",
     "paint": {
-     "raster-opacity": 0.7
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(0, 0, 0, 0)",
+      199,
+      "rgba(0, 0, 0, 0)",
+      200,
+      "rgba(47, 107, 58, 1)",
+      241,
+      "rgba(94, 157, 77, 1)",
+      242,
+      "rgba(96, 158, 77, 1)",
+      283,
+      "rgba(167, 198, 108, 1)",
+      284,
+      "rgba(169, 198, 109, 1)",
+      325,
+      "rgba(232, 220, 143, 1)",
+      366,
+      "rgba(201, 164, 108, 1)",
+      367,
+      "rgba(201, 163, 107, 1)",
+      408,
+      "rgba(143, 107, 76, 1)",
+      409,
+      "rgba(145, 109, 79, 1)",
+      450,
+      "rgba(242, 242, 242, 1)",
+      451,
+      "rgba(0, 0, 0, 0)",
+      16777214,
+      "rgba(0, 0, 0, 0)"
+     ],
+     "color-relief-opacity": 0.7,
+     "resampling": "nearest"
     }
    }
   ],
@@ -8885,19 +9129,50 @@
   "id": "1",
   "sources": {
    "s": {
-    "type": "raster",
+    "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kIjoxLCJpbnRlcnBvbGF0ZSI6ImxpbmVhciIsImtpbmQiOiJzdG9wcyIsIm5vRGF0YSI6W10sIm91dHNpZGUiOiJjbGFtcCIsInN0b3BzIjpbeyJjb2xvciI6IiMxYTk4NTAiLCJ2YWx1ZSI6MTgwfSx7ImNvbG9yIjoiI2Q5ZWY4YiIsInZhbHVlIjoyNjB9LHsiY29sb3IiOiIjZmRhZTYxIiwidmFsdWUiOjM0MH0seyJjb2xvciI6IiNhNTAwMjYiLCJ2YWx1ZSI6NDQwfV0sInYiOjF9"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
-    "id": "1-raster",
-    "type": "raster",
+    "id": "1-relief",
+    "type": "color-relief",
     "source": "s",
-    "paint": {}
+    "paint": {
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(26, 152, 80, 1)",
+      180,
+      "rgba(26, 152, 80, 1)",
+      260,
+      "rgba(217, 239, 139, 1)",
+      340,
+      "rgba(253, 174, 97, 1)",
+      440,
+      "rgba(165, 0, 38, 1)",
+      16777214,
+      "rgba(165, 0, 38, 1)"
+     ],
+     "resampling": "nearest"
+    }
    }
   ],
   "images": [],
@@ -8910,19 +9185,60 @@
   "id": "1",
   "sources": {
    "s": {
-    "type": "raster",
+    "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kIjoxLCJjb2xvcnMiOlsiIzJmNmIzYSIsIiM1ZjllNGQiLCIjYThjNjZjIiwiI2U4ZGM4ZiIsIiNjOWEzNmIiLCIjOGY2YjRjIiwiI2YyZjJmMiJdLCJkb21haW4iOm51bGwsImtpbmQiOiJyYW1wIiwibm9EYXRhIjpbXSwib3V0c2lkZSI6ImNsYW1wIiwidiI6MX0"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
-    "id": "1-raster",
-    "type": "raster",
+    "id": "1-relief",
+    "type": "color-relief",
     "source": "s",
-    "paint": {}
+    "paint": {
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(47, 107, 58, 1)",
+      42,
+      "rgba(94, 157, 77, 1)",
+      43,
+      "rgba(96, 158, 77, 1)",
+      85,
+      "rgba(168, 198, 108, 1)",
+      127,
+      "rgba(231, 220, 143, 1)",
+      128,
+      "rgba(232, 219, 143, 1)",
+      170,
+      "rgba(201, 163, 107, 1)",
+      212,
+      "rgba(144, 108, 76, 1)",
+      213,
+      "rgba(144, 109, 78, 1)",
+      255,
+      "rgba(242, 242, 242, 1)",
+      16777214,
+      "rgba(242, 242, 242, 1)"
+     ],
+     "resampling": "nearest"
+    }
    }
   ],
   "images": [],
@@ -8935,19 +9251,64 @@
   "id": "1",
   "sources": {
    "s": {
-    "type": "raster",
+    "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kIjo0LCJjb2xvcnMiOlsiIzQ0MDE1NCIsIiM0NDM5ODMiLCIjMzE2ODhlIiwiIzIxOTE4YyIsIiMzNWI3NzkiLCIjOTBkNzQzIiwiI2ZkZTcyNSJdLCJkb21haW4iOlsxMCwyMzBdLCJraW5kIjoicmFtcCIsIm5vRGF0YSI6W10sIm91dHNpZGUiOiJjbGFtcCIsInYiOjF9"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=4&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
-    "id": "1-raster",
-    "type": "raster",
+    "id": "1-relief",
+    "type": "color-relief",
     "source": "s",
-    "paint": {}
+    "paint": {
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(68, 1, 84, 1)",
+      10,
+      "rgba(68, 1, 84, 1)",
+      46,
+      "rgba(68, 56, 130, 1)",
+      47,
+      "rgba(68, 57, 131, 1)",
+      83,
+      "rgba(49, 104, 142, 1)",
+      84,
+      "rgba(49, 105, 142, 1)",
+      120,
+      "rgba(33, 145, 140, 1)",
+      156,
+      "rgba(53, 182, 121, 1)",
+      157,
+      "rgba(54, 183, 121, 1)",
+      193,
+      "rgba(143, 215, 67, 1)",
+      194,
+      "rgba(146, 215, 66, 1)",
+      230,
+      "rgba(253, 231, 37, 1)",
+      16777214,
+      "rgba(253, 231, 37, 1)"
+     ],
+     "resampling": "nearest"
+    }
    }
   ],
   "images": [],
@@ -8960,19 +9321,44 @@
   "id": "1",
   "sources": {
    "s": {
-    "type": "raster",
+    "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kIjoiKGI0IC0gYjEpIC8gKGI0ICsgYjEpIiwiY29sb3JzIjpbIiNlNmY2ZWYiLCIjYmZlOWQ2IiwiIzhmZGFiOSIsIiM1ZmNhOWIiLCIjMmJiMzgxIiwiIzFmOGE2MyIsIiMxNDVjNDIiXSwiZG9tYWluIjpbLTAuNCwwLjddLCJraW5kIjoicmFtcCIsIm5vRGF0YSI6W10sIm91dHNpZGUiOiJjbGFtcCIsInYiOjF9"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&formula=(b4%20-%20b1)%20%2F%20(b4%20%2B%20b1)&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
-    "id": "1-raster",
-    "type": "raster",
+    "id": "1-relief",
+    "type": "color-relief",
     "source": "s",
-    "paint": {}
+    "paint": {
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(134, 215, 180, 1)",
+      1,
+      "rgba(20, 92, 66, 1)",
+      16777214,
+      "rgba(20, 92, 66, 1)"
+     ],
+     "resampling": "nearest"
+    }
    }
   ],
   "images": [],
@@ -8985,19 +9371,60 @@
   "id": "1",
   "sources": {
    "s": {
-    "type": "raster",
+    "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kIjoxLCJjb2xvcnMiOlsiIzJmNmIzYSIsIiM1ZjllNGQiLCIjYThjNjZjIiwiI2U4ZGM4ZiIsIiNjOWEzNmIiLCIjOGY2YjRjIiwiI2YyZjJmMiJdLCJkb21haW4iOlsxODEsNDQwXSwia2luZCI6InJhbXAiLCJub0RhdGEiOltdLCJvdXRzaWRlIjoiY2xhbXAiLCJ2IjoxfQ"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
-    "id": "1-raster",
-    "type": "raster",
+    "id": "1-relief",
+    "type": "color-relief",
     "source": "s",
-    "paint": {}
+    "paint": {
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(47, 107, 58, 1)",
+      42,
+      "rgba(94, 157, 77, 1)",
+      43,
+      "rgba(96, 158, 77, 1)",
+      85,
+      "rgba(168, 198, 108, 1)",
+      127,
+      "rgba(231, 220, 143, 1)",
+      128,
+      "rgba(232, 219, 143, 1)",
+      170,
+      "rgba(201, 163, 107, 1)",
+      212,
+      "rgba(144, 108, 76, 1)",
+      213,
+      "rgba(144, 109, 78, 1)",
+      255,
+      "rgba(242, 242, 242, 1)",
+      16777214,
+      "rgba(242, 242, 242, 1)"
+     ],
+     "resampling": "nearest"
+    }
    }
   ],
   "images": [],
@@ -9010,19 +9437,58 @@
   "id": "1",
   "sources": {
    "s": {
-    "type": "raster",
+    "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiMyZjZiM2EiLCJ0byI6MjQwfSx7ImNvbG9yIjoiIzg0YjI1YyIsImZyb20iOjI0MCwidG8iOjI3NX0seyJjb2xvciI6IiNlOGRjOGYiLCJmcm9tIjoyNzUsInRvIjozMDB9LHsiY29sb3IiOiIjYWM4NzViIiwiZnJvbSI6MzAwLCJ0byI6MzQwfSx7ImNvbG9yIjoiI2YyZjJmMiIsImZyb20iOjM0MH1dLCJraW5kIjoiY2xhc3NlcyIsIm5vRGF0YSI6W10sInYiOjF9"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
-    "id": "1-raster",
-    "type": "raster",
+    "id": "1-relief",
+    "type": "color-relief",
     "source": "s",
-    "paint": {}
+    "paint": {
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(47, 107, 58, 1)",
+      239,
+      "rgba(47, 107, 58, 1)",
+      240,
+      "rgba(132, 178, 92, 1)",
+      274,
+      "rgba(132, 178, 92, 1)",
+      275,
+      "rgba(232, 220, 143, 1)",
+      299,
+      "rgba(232, 220, 143, 1)",
+      300,
+      "rgba(172, 135, 91, 1)",
+      339,
+      "rgba(172, 135, 91, 1)",
+      340,
+      "rgba(242, 242, 242, 1)",
+      16777214,
+      "rgba(242, 242, 242, 1)"
+     ],
+     "resampling": "nearest"
+    }
    }
   ],
   "images": [],
@@ -9035,21 +9501,56 @@
   "id": "1",
   "sources": {
    "s": {
-    "type": "raster",
+    "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiM0YTkwYzIiLCJ2YWx1ZSI6MX0seyJjb2xvciI6IiNjMDUwNGQiLCJ2YWx1ZSI6Mn0seyJjb2xvciI6IiMyZTdkMzIiLCJ2YWx1ZSI6M30seyJjb2xvciI6IiNlNmMzNWMiLCJ2YWx1ZSI6NH0seyJjb2xvciI6IiM5Y2NjNjUiLCJ2YWx1ZSI6NX0seyJjb2xvciI6bnVsbCwidmFsdWUiOjZ9XSwia2luZCI6ImNhdGVnb3JpZXMiLCJub0RhdGEiOltdLCJvdGhlciI6IiNjY2NjY2MiLCJ2IjoxfQ"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
-    "id": "1-raster",
-    "type": "raster",
+    "id": "1-relief",
+    "type": "color-relief",
     "source": "s",
     "paint": {
-     "raster-opacity": 0.75,
-     "raster-resampling": "nearest"
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(204, 204, 204, 1)",
+      1,
+      "rgba(74, 144, 194, 1)",
+      2,
+      "rgba(192, 80, 77, 1)",
+      3,
+      "rgba(46, 125, 50, 1)",
+      4,
+      "rgba(230, 195, 92, 1)",
+      5,
+      "rgba(156, 204, 101, 1)",
+      6,
+      "rgba(0, 0, 0, 0)",
+      7,
+      "rgba(204, 204, 204, 1)",
+      16777214,
+      "rgba(204, 204, 204, 1)"
+     ],
+     "color-relief-opacity": 0.75,
+     "resampling": "nearest"
     }
    }
   ],
@@ -9062,20 +9563,25 @@
  "2013": {
   "id": "1",
   "sources": {
-   "s-dem": {
+   "s": {
     "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/dem/{z}/{x}/{y}.webp"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=bilinear&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256,
-    "encoding": "terrarium"
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 131072,
+    "greenFactor": 512,
+    "blueFactor": 2,
+    "baseShift": 2,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
     "id": "1-hillshade",
     "type": "hillshade",
-    "source": "s-dem",
+    "source": "s",
     "paint": {
      "hillshade-method": "multidirectional",
      "hillshade-illumination-direction": [
@@ -9117,32 +9623,71 @@
   "id": "1",
   "sources": {
    "s": {
-    "type": "raster",
-    "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kIjoxLCJjb2xvcnMiOlsiIzJmNmIzYSIsIiM1ZjllNGQiLCIjYThjNjZjIiwiI2U4ZGM4ZiIsIiNjOWEzNmIiLCIjOGY2YjRjIiwiI2YyZjJmMiJdLCJkb21haW4iOlsxODEsNDQwXSwia2luZCI6InJhbXAiLCJub0RhdGEiOltdLCJvdXRzaWRlIjoiY2xhbXAiLCJ2IjoxfQ"
-    ],
-    "tileSize": 256
-   },
-   "s-dem": {
     "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/dem/{z}/{x}/{y}.webp"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=bilinear&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256,
-    "encoding": "terrarium"
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 131072,
+    "greenFactor": 512,
+    "blueFactor": 2,
+    "baseShift": 2,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
-    "id": "1-raster",
-    "type": "raster",
+    "id": "1-relief",
+    "type": "color-relief",
     "source": "s",
-    "paint": {}
+    "paint": {
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -2,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(47, 107, 58, 1)",
+      362,
+      "rgba(47, 107, 58, 1)",
+      448,
+      "rgba(95, 158, 77, 1)",
+      450,
+      "rgba(96, 159, 78, 1)",
+      534,
+      "rgba(167, 198, 108, 1)",
+      536,
+      "rgba(169, 198, 109, 1)",
+      620,
+      "rgba(231, 220, 143, 1)",
+      622,
+      "rgba(232, 219, 143, 1)",
+      706,
+      "rgba(201, 164, 108, 1)",
+      708,
+      "rgba(201, 163, 107, 1)",
+      792,
+      "rgba(144, 108, 77, 1)",
+      794,
+      "rgba(143, 108, 77, 1)",
+      880,
+      "rgba(242, 242, 242, 1)",
+      33554428,
+      "rgba(242, 242, 242, 1)"
+     ],
+     "resampling": "nearest"
+    }
    },
    {
     "id": "1-hillshade",
     "type": "hillshade",
-    "source": "s-dem",
+    "source": "s",
     "paint": {
      "hillshade-method": "standard",
      "hillshade-illumination-direction": [
@@ -9178,20 +9723,25 @@
  "2052": {
   "id": "1",
   "sources": {
-   "s-dem": {
+   "s": {
     "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/dem/{z}/{x}/{y}.webp"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=bilinear&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256,
-    "encoding": "terrarium"
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 131072,
+    "greenFactor": 512,
+    "blueFactor": 2,
+    "baseShift": 2,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
     "id": "1-hillshade",
     "type": "hillshade",
-    "source": "s-dem",
+    "source": "s",
     "paint": {
      "hillshade-method": "combined",
      "hillshade-illumination-direction": [
@@ -9226,20 +9776,25 @@
  "2057": {
   "id": "1",
   "sources": {
-   "s-dem": {
+   "s": {
     "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/dem/{z}/{x}/{y}.webp"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=bilinear&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256,
-    "encoding": "terrarium"
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 131072,
+    "greenFactor": 512,
+    "blueFactor": 2,
+    "baseShift": 2,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
     "id": "1-hillshade",
     "type": "hillshade",
-    "source": "s-dem",
+    "source": "s",
     "paint": {
      "hillshade-method": "igor",
      "hillshade-illumination-direction": [
@@ -9274,20 +9829,25 @@
  "2062": {
   "id": "1",
   "sources": {
-   "s-dem": {
+   "s": {
     "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/dem/{z}/{x}/{y}.webp"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=bilinear&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256,
-    "encoding": "terrarium"
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 131072,
+    "greenFactor": 512,
+    "blueFactor": 2,
+    "baseShift": 2,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
     "id": "1-hillshade",
     "type": "hillshade",
-    "source": "s-dem",
+    "source": "s",
     "paint": {
      "hillshade-method": "basic",
      "hillshade-illumination-direction": [
@@ -9325,9 +9885,9 @@
    "s": {
     "type": "raster",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kcyI6WzEsMiwzXSwia2luZCI6InJnYiIsIm5vRGF0YSI6W10sInYiOjF9"
+     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kcyI6WzEsMiwzXSwia2luZCI6InJnYiIsIm5vRGF0YSI6W10sInYiOjF9&tilesize=512"
     ],
-    "tileSize": 256
+    "tileSize": 512
    }
   },
   "layers": [
@@ -9349,19 +9909,66 @@
   "id": "1",
   "sources": {
    "s": {
-    "type": "raster",
+    "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/tiles/{z}/{x}/{y}.webp?style=eyJiYW5kIjoxLCJjb2xvcnMiOlsiIzJmNmIzYSIsIiM1ZjllNGQiLCIjYThjNjZjIiwiI2U4ZGM4ZiIsIiNjOWEzNmIiLCIjOGY2YjRjIiwiI2YyZjJmMiJdLCJkb21haW4iOlsxODEsNDQwXSwia2luZCI6InJhbXAiLCJub0RhdGEiOltdLCJvdXRzaWRlIjoiY2xhbXAiLCJ2IjoxfQ"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
-    "id": "1-raster",
-    "type": "raster",
+    "id": "1-relief",
+    "type": "color-relief",
     "source": "s",
-    "paint": {}
+    "paint": {
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(47, 107, 58, 1)",
+      181,
+      "rgba(47, 107, 58, 1)",
+      224,
+      "rgba(95, 158, 77, 1)",
+      225,
+      "rgba(96, 159, 78, 1)",
+      267,
+      "rgba(167, 198, 108, 1)",
+      268,
+      "rgba(169, 198, 109, 1)",
+      310,
+      "rgba(231, 220, 143, 1)",
+      311,
+      "rgba(232, 219, 143, 1)",
+      353,
+      "rgba(201, 164, 108, 1)",
+      354,
+      "rgba(201, 163, 107, 1)",
+      396,
+      "rgba(144, 108, 77, 1)",
+      397,
+      "rgba(143, 108, 77, 1)",
+      440,
+      "rgba(242, 242, 242, 1)",
+      16777214,
+      "rgba(242, 242, 242, 1)"
+     ],
+     "resampling": "nearest"
+    }
    }
   ],
   "images": [],
@@ -9678,20 +10285,25 @@
  "2310": {
   "id": "1",
   "sources": {
-   "s-dem": {
+   "s": {
     "type": "raster-dem",
     "tiles": [
-     "https://geo/collections/d/raster/dem/{z}/{x}/{y}.webp"
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=7&resampling=bilinear&tilesize=512&base=-1&step=1&v=1-e1"
     ],
-    "tileSize": 256,
-    "encoding": "terrarium"
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 131072,
+    "greenFactor": 512,
+    "blueFactor": 2,
+    "baseShift": 2,
+    "maxzoom": 14
    }
   },
   "layers": [
    {
     "id": "1-hillshade",
     "type": "hillshade",
-    "source": "s-dem",
+    "source": "s",
     "paint": {
      "hillshade-method": "standard",
      "hillshade-illumination-direction": [
@@ -9894,6 +10506,146 @@
     " name "
    ]
   },
+  "position": "top",
+  "unsupported": []
+ },
+ "2403": {
+  "id": "1",
+  "sources": {
+   "s": {
+    "type": "raster-dem",
+    "tiles": [
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
+    ],
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
+   }
+  },
+  "layers": [
+   {
+    "id": "1-relief",
+    "type": "color-relief",
+    "source": "s",
+    "paint": {
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(0, 0, 0, 0)",
+      249,
+      "rgba(0, 0, 0, 0)",
+      250,
+      "rgba(47, 107, 58, 1)",
+      274,
+      "rgba(47, 107, 58, 1)",
+      275,
+      "rgba(168, 198, 108, 1)",
+      299,
+      "rgba(168, 198, 108, 1)",
+      300,
+      "rgba(201, 163, 107, 1)",
+      339,
+      "rgba(201, 163, 107, 1)",
+      340,
+      "rgba(242, 242, 242, 1)",
+      400,
+      "rgba(242, 242, 242, 1)",
+      401,
+      "rgba(0, 0, 0, 0)",
+      16777214,
+      "rgba(0, 0, 0, 0)"
+     ],
+     "resampling": "nearest"
+    }
+   }
+  ],
+  "images": [],
+  "state": {},
+  "tileParams": {},
+  "position": "top",
+  "unsupported": []
+ },
+ "2520": {
+  "id": "1",
+  "sources": {
+   "s": {
+    "type": "raster-dem",
+    "tiles": [
+     "https://geo/collections/d/coverage/tiles/WebMercatorQuad/{z}/{y}/{x}?f=webp&band=1&resampling=nearest&tilesize=512&base=-1&step=1&v=1-e1"
+    ],
+    "tileSize": 512,
+    "encoding": "custom",
+    "redFactor": 65536,
+    "greenFactor": 256,
+    "blueFactor": 1,
+    "baseShift": 1,
+    "maxzoom": 14
+   }
+  },
+  "layers": [
+   {
+    "id": "1-relief",
+    "type": "color-relief",
+    "source": "s",
+    "paint": {
+     "color-relief-color": [
+      "interpolate",
+      [
+       "linear"
+      ],
+      [
+       "elevation"
+      ],
+      -1,
+      "rgba(0, 0, 0, 0)",
+      0,
+      "rgba(47, 107, 58, 1)",
+      181,
+      "rgba(47, 107, 58, 1)",
+      224,
+      "rgba(95, 158, 77, 1)",
+      225,
+      "rgba(96, 159, 78, 1)",
+      267,
+      "rgba(167, 198, 108, 1)",
+      268,
+      "rgba(169, 198, 109, 1)",
+      310,
+      "rgba(231, 220, 143, 1)",
+      311,
+      "rgba(232, 219, 143, 1)",
+      353,
+      "rgba(201, 164, 108, 1)",
+      354,
+      "rgba(201, 163, 107, 1)",
+      396,
+      "rgba(144, 108, 77, 1)",
+      397,
+      "rgba(143, 108, 77, 1)",
+      440,
+      "rgba(242, 242, 242, 1)",
+      16777214,
+      "rgba(242, 242, 242, 1)"
+     ],
+     "resampling": "nearest"
+    }
+   }
+  ],
+  "images": [],
+  "state": {},
+  "tileParams": {},
   "position": "top",
   "unsupported": []
  },
@@ -10267,8 +11019,12 @@
      "fill-color": [
       "case",
       [
-       "has",
-       "density"
+       "!=",
+       [
+        "get",
+        "density"
+       ],
+       null
       ],
       [
        "step",
@@ -10371,8 +11127,12 @@
       [
        "case",
        [
-        "has",
-        "area_km2"
+        "!=",
+        [
+         "get",
+         "area_km2"
+        ],
+        null
        ],
        [
         "number-format",

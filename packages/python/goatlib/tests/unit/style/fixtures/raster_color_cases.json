@@ -3,7 +3,7 @@
     "id": "ramp-two-colors",
     "about": "A ramp of a color list over its domain, values beyond take the end colors; the layer opacity stays in the browser.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "opacity": 0.6,
       "render": { "type": "continuous", "band": 1, "palette": ["#000000", "#ffffff"], "domain": [0, 255] }
@@ -23,7 +23,7 @@
     "id": "ramp-palette-reversed-hide",
     "about": "A catalog palette reversed, values outside the domain transparent.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "render": {
         "type": "continuous",
@@ -48,7 +48,7 @@
     "id": "ramp-computed-domain",
     "about": "A catalog palette over the domain the server computed from the band.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "render": {
         "type": "continuous",
@@ -69,7 +69,7 @@
     "id": "stops-even",
     "about": "Own colors at evenly spaced values, blended in between.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "render": {
         "type": "continuous",
@@ -98,7 +98,7 @@
     "id": "stops-uneven",
     "about": "Own colors at unevenly spaced values (the spec's color map example).",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "render": {
         "type": "continuous",
@@ -125,7 +125,7 @@
     "id": "stops-nearest",
     "about": "Each cell takes the color of the closest stop (the lower one on a midpoint), values outside transparent.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "render": {
         "type": "continuous",
@@ -156,7 +156,7 @@
     "id": "classes-manual",
     "about": "Manual classes [from, to): an own color, a hidden class, colors from the palette, an open last class.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "render": {
         "type": "continuous",
@@ -174,7 +174,7 @@
         }
       }
     },
-    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiMxMTExMTEiLCJ0byI6MjQwfSx7ImNvbG9yIjpudWxsLCJmcm9tIjoyNDAsInRvIjoyNzV9LHsiY29sb3IiOiIjMDAwMGFhIiwiZnJvbSI6Mjc1LCJ0byI6MzAwfSx7ImNvbG9yIjoiI2FhYWEwMCIsImZyb20iOjMwMH1dLCJraW5kIjoiY2xhc3NlcyIsIm5vRGF0YSI6W10sInYiOjF9",
+    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiMxMTExMTEiLCJ0byI6MjQwfSx7ImNvbG9yIjpudWxsLCJmcm9tIjoyNDAsInRvIjoyNzV9LHsiY29sb3IiOiIjMDAwMGFhIiwiZnJvbSI6Mjc1LCJ0byI6MzAwfSx7ImNvbG9yIjoiI2FhYWEwMCIsImZyb20iOjMwMH1dLCJkb21haW4iOm51bGwsImtpbmQiOiJjbGFzc2VzIiwibm9EYXRhIjpbXSwib3V0c2lkZSI6ImNsYW1wIiwidiI6MX0",
     "samples": [
       { "value": 100, "color": "#111111" },
       { "value": 239.5, "color": "#111111" },
@@ -191,7 +191,7 @@
     "id": "classes-palette",
     "about": "Classes with their bounds filled and their colors not yet written: the web takes them from a catalog palette.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "render": {
         "type": "continuous",
@@ -205,7 +205,7 @@
         }
       }
     },
-    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiNlNmY2ZWYiLCJ0byI6MTB9LHsiY29sb3IiOiIjNWZjYTliIiwiZnJvbSI6MTAsInRvIjoyMH0seyJjb2xvciI6IiMxNDVjNDIiLCJmcm9tIjoyMH1dLCJraW5kIjoiY2xhc3NlcyIsIm5vRGF0YSI6W10sInYiOjF9",
+    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiNlNmY2ZWYiLCJ0byI6MTB9LHsiY29sb3IiOiIjNWZjYTliIiwiZnJvbSI6MTAsInRvIjoyMH0seyJjb2xvciI6IiMxNDVjNDIiLCJmcm9tIjoyMH1dLCJkb21haW4iOm51bGwsImtpbmQiOiJjbGFzc2VzIiwibm9EYXRhIjpbXSwib3V0c2lkZSI6ImNsYW1wIiwidiI6MX0",
     "samples": [
       { "value": -5, "color": "#e6f6ef" },
       { "value": 9.5, "color": "#e6f6ef" },
@@ -219,7 +219,7 @@
     "id": "classes-palette-reversed",
     "about": "The same classes with the palette reversed: the class colors run the other way.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "render": {
         "type": "continuous",
@@ -234,7 +234,7 @@
         }
       }
     },
-    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiMxNDVjNDIiLCJ0byI6MTB9LHsiY29sb3IiOiIjNWZjYTliIiwiZnJvbSI6MTAsInRvIjoyMH0seyJjb2xvciI6IiNlNmY2ZWYiLCJmcm9tIjoyMH1dLCJraW5kIjoiY2xhc3NlcyIsIm5vRGF0YSI6W10sInYiOjF9",
+    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiMxNDVjNDIiLCJ0byI6MTB9LHsiY29sb3IiOiIjNWZjYTliIiwiZnJvbSI6MTAsInRvIjoyMH0seyJjb2xvciI6IiNlNmY2ZWYiLCJmcm9tIjoyMH1dLCJkb21haW4iOm51bGwsImtpbmQiOiJjbGFzc2VzIiwibm9EYXRhIjpbXSwib3V0c2lkZSI6ImNsYW1wIiwidiI6MX0",
     "samples": [
       { "value": 5, "color": "#145c42" },
       { "value": 15, "color": "#5fca9b" },
@@ -245,7 +245,7 @@
     "id": "classes-formula",
     "about": "Classes of a band formula's value: the cells' bands go into the formula.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "render": {
         "type": "continuous",
@@ -261,7 +261,7 @@
         }
       }
     },
-    "token": "eyJiYW5kIjoiYjIgLSBiMSIsImNsYXNzZXMiOlt7ImNvbG9yIjoiI2ZmMDAwMCIsInRvIjowfSx7ImNvbG9yIjoiIzAwZmYwMCIsImZyb20iOjB9XSwia2luZCI6ImNsYXNzZXMiLCJub0RhdGEiOltdLCJ2IjoxfQ",
+    "token": "eyJiYW5kIjoiYjIgLSBiMSIsImNsYXNzZXMiOlt7ImNvbG9yIjoiI2ZmMDAwMCIsInRvIjowfSx7ImNvbG9yIjoiIzAwZmYwMCIsImZyb20iOjB9XSwiZG9tYWluIjpudWxsLCJraW5kIjoiY2xhc3NlcyIsIm5vRGF0YSI6W10sIm91dHNpZGUiOiJjbGFtcCIsInYiOjF9",
     "samples": [
       { "value": -5, "cells": [10, 5], "color": "#ff0000" },
       { "value": 5, "cells": [5, 10], "color": "#00ff00" },
@@ -270,10 +270,96 @@
     ]
   },
   {
+    "id": "classes-hide",
+    "about": "Computed classes with values outside transparent: the open first and last class end at the computed range, the last one holding its end.",
+    "style": {
+      "version": "1.0.0",
+      "kind": "raster",
+      "render": {
+        "type": "continuous",
+        "band": 1,
+        "palette": ["#aa0000", "#00aa00", "#0000aa"],
+        "outside": "hide",
+        "classify": {
+          "method": "quantile",
+          "count": 3,
+          "classes": [{ "to": 10 }, { "from": 10, "to": 20 }, { "from": 20 }]
+        },
+        "computed": { "domain": [0, 30], "at": "2026-11-21T10:00:00Z", "data": "url:raster-color-cases" }
+      }
+    },
+    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiNhYTAwMDAiLCJ0byI6MTB9LHsiY29sb3IiOiIjMDBhYTAwIiwiZnJvbSI6MTAsInRvIjoyMH0seyJjb2xvciI6IiMwMDAwYWEiLCJmcm9tIjoyMH1dLCJkb21haW4iOlswLDMwXSwia2luZCI6ImNsYXNzZXMiLCJub0RhdGEiOltdLCJvdXRzaWRlIjoiaGlkZSIsInYiOjF9",
+    "samples": [
+      { "value": -1, "color": null },
+      { "value": 0, "color": "#aa0000" },
+      { "value": 9.5, "color": "#aa0000" },
+      { "value": 10, "color": "#00aa00" },
+      { "value": 25, "color": "#0000aa" },
+      { "value": 29.5, "color": "#0000aa" },
+      { "value": 31, "color": null },
+      { "value": 1000, "color": null },
+      { "value": -9999, "color": null, "no_data": true }
+    ]
+  },
+  {
+    "id": "classes-hide-own-ends",
+    "about": "Manual classes with their own outer ends and values outside transparent: the ends come before the range.",
+    "style": {
+      "version": "1.0.0",
+      "kind": "raster",
+      "render": {
+        "type": "continuous",
+        "band": 1,
+        "palette": ["#aa0000", "#00aa00", "#0000aa"],
+        "domain": [0, 30],
+        "outside": "hide",
+        "classify": {
+          "method": "manual",
+          "classes": [{ "from": 5, "to": 10 }, { "from": 10, "to": 20 }, { "from": 20, "to": 25 }]
+        }
+      }
+    },
+    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiNhYTAwMDAiLCJmcm9tIjo1LCJ0byI6MTB9LHsiY29sb3IiOiIjMDBhYTAwIiwiZnJvbSI6MTAsInRvIjoyMH0seyJjb2xvciI6IiMwMDAwYWEiLCJmcm9tIjoyMCwidG8iOjI1fV0sImRvbWFpbiI6WzAsMzBdLCJraW5kIjoiY2xhc3NlcyIsIm5vRGF0YSI6W10sIm91dHNpZGUiOiJoaWRlIiwidiI6MX0",
+    "samples": [
+      { "value": 4, "color": null },
+      { "value": 5, "color": "#aa0000" },
+      { "value": 15, "color": "#00aa00" },
+      { "value": 24.5, "color": "#0000aa" },
+      { "value": 26, "color": null },
+      { "value": 29, "color": null }
+    ]
+  },
+  {
+    "id": "classes-clamp-own-ends",
+    "about": "The same classes with the end colors outside: the first and last class are open, whatever ends they carry.",
+    "style": {
+      "version": "1.0.0",
+      "kind": "raster",
+      "render": {
+        "type": "continuous",
+        "band": 1,
+        "palette": ["#aa0000", "#00aa00", "#0000aa"],
+        "domain": [0, 30],
+        "classify": {
+          "method": "manual",
+          "classes": [{ "from": 5, "to": 10 }, { "from": 10, "to": 20 }, { "from": 20, "to": 25 }]
+        }
+      }
+    },
+    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiNhYTAwMDAiLCJ0byI6MTB9LHsiY29sb3IiOiIjMDBhYTAwIiwiZnJvbSI6MTAsInRvIjoyMH0seyJjb2xvciI6IiMwMDAwYWEiLCJmcm9tIjoyMH1dLCJkb21haW4iOm51bGwsImtpbmQiOiJjbGFzc2VzIiwibm9EYXRhIjpbXSwib3V0c2lkZSI6ImNsYW1wIiwidiI6MX0",
+    "samples": [
+      { "value": -100, "color": "#aa0000" },
+      { "value": 4, "color": "#aa0000" },
+      { "value": 15, "color": "#00aa00" },
+      { "value": 26, "color": "#0000aa" },
+      { "value": 1000, "color": "#0000aa" }
+    ]
+  },
+  {
     "id": "categories",
     "about": "The spec's land cover categories: a hidden class, a class without a color, other values in grey, a no-data value of the style; opacity and sharp cells stay in the browser.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "opacity": 0.75,
       "resampling": "nearest",
@@ -313,7 +399,7 @@
     "id": "categories-band-two",
     "about": "Categories of band 2, the first band holding other categories; values without a class and no other color are transparent.",
     "style": {
-      "version": 1,
+      "version": "1.0.0",
       "kind": "raster",
       "render": {
         "type": "categorical",
@@ -334,9 +420,66 @@
     ]
   },
   {
+    "id": "classes-alpha",
+    "about": "Class colors with their own alpha: from the palette, blended between its colors with their alphas, and an own color; the colors' alpha is painted, the layer opacity stays in the browser.",
+    "style": {
+      "version": "1.0.0",
+      "kind": "raster",
+      "opacity": 0.5,
+      "render": {
+        "type": "continuous",
+        "band": 1,
+        "palette": ["#aa000080", "#0000aa"],
+        "domain": [0, 30],
+        "classify": {
+          "method": "manual",
+          "classes": [
+            { "to": 10 },
+            { "from": 10, "to": 20 },
+            { "from": 20, "to": 25, "color": "#00aa0033" },
+            { "from": 25 }
+          ]
+        }
+      }
+    },
+    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiNhYTAwMDA4MCIsInRvIjoxMH0seyJjb2xvciI6IiM5NDAwM2ZhYSIsImZyb20iOjEwLCJ0byI6MjB9LHsiY29sb3IiOiIjMDBhYTAwMzMiLCJmcm9tIjoyMCwidG8iOjI1fSx7ImNvbG9yIjoiIzAwMDBhYSIsImZyb20iOjI1fV0sImRvbWFpbiI6bnVsbCwia2luZCI6ImNsYXNzZXMiLCJub0RhdGEiOltdLCJvdXRzaWRlIjoiY2xhbXAiLCJ2IjoxfQ",
+    "samples": [
+      { "value": 5, "color": "#aa000080" },
+      { "value": 15, "color": "#94003faa" },
+      { "value": 22, "color": "#00aa0033" },
+      { "value": 28, "color": "#0000aa" },
+      { "value": -9999, "color": null, "no_data": true }
+    ]
+  },
+  {
+    "id": "categories-alpha",
+    "about": "Categories with their own alpha, an opaque one beside them, and other values in a transparent grey.",
+    "style": {
+      "version": "1.0.0",
+      "kind": "raster",
+      "render": {
+        "type": "categorical",
+        "band": 1,
+        "classes": [
+          { "value": 1, "color": "#4a90c280" },
+          { "value": 3, "color": "#2e7d32" }
+        ],
+        "other_color": "#cccccc40"
+      }
+    },
+    "token": "eyJiYW5kIjoxLCJjbGFzc2VzIjpbeyJjb2xvciI6IiM0YTkwYzI4MCIsInZhbHVlIjoxfSx7ImNvbG9yIjoiIzJlN2QzMiIsInZhbHVlIjozfV0sImtpbmQiOiJjYXRlZ29yaWVzIiwibm9EYXRhIjpbXSwib3RoZXIiOiIjY2NjY2NjNDAiLCJ2IjoxfQ",
+    "file": { "dtype": "int16", "no_data": -9999 },
+    "samples": [
+      { "value": 1, "color": "#4a90c280" },
+      { "value": 3, "color": "#2e7d32" },
+      { "value": 7, "color": "#cccccc40" },
+      { "value": -9999, "color": null, "no_data": true }
+    ]
+  },
+  {
     "id": "image-bands",
     "about": "An 8-bit image with bands 3, 1 and 2 as red, green and blue; an image has no legend.",
-    "style": { "version": 1, "kind": "raster", "render": { "type": "image", "bands": [3, 1, 2] } },
+    "style": { "version": "1.0.0", "kind": "raster", "render": { "type": "image", "bands": [3, 1, 2] } },
     "token": "eyJiYW5kcyI6WzMsMSwyXSwia2luZCI6InJnYiIsIm5vRGF0YSI6W10sInYiOjF9",
     "file": { "dtype": "uint8", "no_data": null },
     "legend": false,

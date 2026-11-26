@@ -65,6 +65,7 @@ from pathlib import Path
 
 import duckdb
 
+from goatlib.catalog.item import OWN_KINDS, PLAIN_BUNDLE_TYPES
 from goatlib.io.config import parquet_copy_options
 
 logger = logging.getLogger(__name__)
@@ -108,7 +109,13 @@ __all__ = [
 #:     ordering needs no knowledge of that vocabulary. Higher is better.
 #: v10: a Collection's `geometry` is the union of its layers' footprints, not
 #:      the envelope of its extent -- a bbox cannot exclude Koblenz from NRW.
-MIRROR_FORMAT_VERSION = 10
+#: v11: an item's `goat:layerType` is its own kind (feature, table, raster, wms,
+#:      wmts), not the `bundle` its dataset is published as.
+#: v12: the layers of a typed bundle (`goat:bundleType` other than generic, an
+#:      XPlan plan) carry the bundle's type, so the catalog lists the plan as one.
+#: v13: a typed bundle's layers keep their own `goat:layerType`; the catalog's Data
+#:      type is `goat:dataType`, the bundle's type for them, else the layer's own.
+MIRROR_FORMAT_VERSION = 13
 
 ITEMS_FILENAME = "items.parquet"
 COLLECTIONS_FILENAME = "collections.parquet"
@@ -140,6 +147,7 @@ GUARANTEED_ITEM_COLUMNS: tuple[tuple[str, str], ...] = (
     ("created", "TIMESTAMPTZ"),
     ("parquet_url", "VARCHAR"),
     ("goat:layerType", "VARCHAR"),
+    ("goat:dataType", "VARCHAR"),
     ("goat:geometryType", "VARCHAR"),
     ("goat:geographical_code", "VARCHAR"),
 )
@@ -510,10 +518,50 @@ def build_mirror(
         # published item. Doing the join once per harvest is what keeps a
         # faceted search a single-relation scan.
         publisher = coll_expr(_opt(collections, "providers", "c.providers[1].name"))
-        layer_type = "COALESCE({}, {}, 'feature')".format(
-            item_expr(_opt(items, "goat:layerType", 'i."goat:layerType"')),
-            coll_expr(_opt(collections, "goat:layerType", 'c."goat:layerType"')),
+        # Each layer's own kind. A bundle's layers are published as `bundle`, the
+        # dataset's word, so "datasets with a WMS layer" could not be asked: the
+        # kind comes from the layer itself, by the same rule as the web's
+        # `catalogKindOf` and goatlib's `layer_type`. The dataset row keeps
+        # `bundle` for display; the type filter reads the layers (registry).
+        declared = item_expr(_opt(items, "goat:layerType", 'lower(i."goat:layerType")'))
+        inherited = coll_expr(
+            _opt(collections, "goat:layerType", 'lower(c."goat:layerType")')
         )
+        bundle_type = coll_expr(
+            _opt(collections, "goat:bundleType", 'lower(c."goat:bundleType")')
+        )
+
+        def has_link(rel: str) -> str:
+            return item_expr(
+                _opt(
+                    items,
+                    "links",
+                    f"len(list_filter(i.links, l -> l.rel = '{rel}' "
+                    "AND l.href IS NOT NULL)) > 0",
+                )
+            )
+
+        data_href = item_expr(_opt(items, "assets", "lower(i.assets.data.href)"))
+        data_type = item_expr(_opt(items, "assets", "lower(i.assets.data.type)"))
+        own = "(" + ", ".join(f"'{k}'" for k in sorted(OWN_KINDS)) + ")"
+        plain = "(" + ", ".join(f"'{t}'" for t in sorted(PLAIN_BUNDLE_TYPES)) + ")"
+        layer_type = f"""CASE
+            WHEN {item_expr(_opt(items, "goat:geometryType", 'i."goat:geometryType"'))}
+                IS NOT NULL THEN 'feature'
+            WHEN {declared} IN {own} THEN {declared}
+            WHEN regexp_matches(coalesce({data_href}, ''), '\\.tiff?$')
+                OR coalesce({data_type}, '') LIKE 'image/%' THEN 'raster'
+            WHEN coalesce({has_link("wms")}, false) THEN 'wms'
+            WHEN coalesce({has_link("wmts")}, false) THEN 'wmts'
+            WHEN {inherited} IN {own} THEN {inherited}
+            WHEN {declared} = 'bundle' OR {inherited} = 'bundle' THEN 'table'
+            ELSE 'feature'
+        END"""
+        # The catalog's Data type: a typed bundle (an XPlan plan) is found as one.
+        filter_type = f"""CASE
+            WHEN coalesce({bundle_type}, '') NOT IN {plain} THEN {bundle_type}
+            ELSE {layer_type}
+        END"""
         # Description and keywords are published on the Collection ONLY -- 0 of
         # 10,793 items carry either, while 3,834 of 3,834 collections carry a
         # description and 96% carry keywords. Inheriting them here is what lets a
@@ -563,6 +611,7 @@ def build_mirror(
             "datetime_start",
             "datetime_end",
             "goat:layerType",
+            "goat:dataType",
             "goat:geographical_code",
             "license",
             "attribution",
@@ -579,6 +628,7 @@ def build_mirror(
                 {", ".join(_passthrough(items, "i", item_derived))},
                 {_geometry_expr(items, "i")}                  AS geometry,
                 {_text(layer_type)}                           AS "goat:layerType",
+                {_text(filter_type)}                          AS "goat:dataType",
                 {_text(geographical_code)}                    AS "goat:geographical_code",
                 {_text(f"COALESCE({item_expr(_opt(items, 'license', 'i.license'))}, "
                        f"{coll_expr(_opt(collections, 'license', 'c.license'))})")} AS license,

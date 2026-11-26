@@ -63,7 +63,10 @@ The public URL must be a bare origin (no path). All services live under it:
 certificate into `./certs` and set `GOAT_CA_BUNDLE=/certs/<file>.pem` in `.env`.
 This also covers an SMTP relay whose certificate comes from that CA: GOAT and
 Keycloak verify the relay's certificate against the public CAs and this file.
-The assistant trusts `GOAT_CA_BUNDLE` like the other services.
+The assistant trusts `GOAT_CA_BUNDLE` like the other services. geoapi and
+processes trust it for raster files and S3 too: they start through
+`init/ca/ca-bundle.sh`, which writes the public CAs plus this file into one
+file and points `GDAL_CURL_CA_BUNDLE` and `AWS_CA_BUNDLE` at it.
 
 More in the docs: [HTTPS and addresses](https://goat.plan4better.de/docs/self_hosting/docker_compose/https)
 
@@ -92,14 +95,15 @@ More in the docs: [HTTPS and addresses](https://goat.plan4better.de/docs/self_ho
   layer cannot make GOAT read from inside your network. List the hosts that may
   anyway (an object store holding COGs) in `RASTER_PRIVATE_HOSTS`, comma-separated.
   core asks the bundle's geoapi for a COG's bounds when a raster layer is added
-  (`GOAT_GEOAPI_URL`, `http://geoapi:8000`; change it only if geoapi runs elsewhere).
+  or its file address changes (`GOAT_GEOAPI_URL`, `http://geoapi:8000`; change it
+  only if geoapi runs elsewhere).
 
 More in the docs: [External services](https://goat.plan4better.de/docs/self_hosting/docker_compose/external_services)
 
 ## Optional integrations
 
 In `.env`: `NEXT_PUBLIC_MAPTILER_KEY` (satellite basemap), `NEXT_PUBLIC_MAPBOX_TOKEN`
-(place search), `SMTP_*` (email, below), `CATALOG_S3_*` (GOAT data catalog, and the OpenStreetMap and Overture mirror for Add layer › Connect service),
+(place search), `SMTP_*` (email, below), `CATALOG_S3_*` (GOAT data catalog with its previews for signed-in users, and the OpenStreetMap and Overture mirror for Add layer › Connect service),
 `GEOCODING_URL` / `GEOCODING_AUTHORIZATION`, `ODOO_*` (Odoo connection and support tickets, below),
 `NEXT_PUBLIC_SUPPORT_EMAIL` (address of "Report a problem" and the AI assistant's "Feedback" link without tickets, default `support@plan4better.de`),
 `OTEL_*` (telemetry export).
@@ -243,8 +247,28 @@ file. Fill it in once for layers added before (idempotent, `--dry-run` lists wha
 it would store):
 
 ```bash
-docker compose exec geoapi python -m geoapi.scripts.backfill_raster_extents
+docker compose run --rm --no-deps geoapi python -m geoapi.scripts.backfill_raster_extents
 ```
+
+That release also tiles point layers with a new recipe. Run the Windmill task
+`f/goat/tasks/sync_pmtiles` once, with `force` off, so existing point layers get
+the new tiles (see "Windmill" in the docs for how to reach it).
+
+Ask users to reload GOAT tabs that were open during the upgrade: a tab that
+still runs the old version sends styles the old way, and core refuses those
+saves (422) until the tab is reloaded. API scripts that still send `properties`
+when they update a layer, a project layer or a layer group get the same answer,
+with a message that names the style routes.
+
+The upgrade also converts saved filters with a negation ("is not", "is none of",
+"does not contain the text" and the negated date conditions) into the form the
+filter panel writes now: they keep the features without a value, so a map with
+such a filter can show more features than before.
+
+The migration commits the new columns first and then converts the styles while
+the running release keeps serving. If a long-running transaction holds one of
+the tables, the migration stops after a few seconds with a lock timeout error
+and changes nothing more: run the upgrade again.
 
 More in the docs: [Operations → Upgrades](https://goat.plan4better.de/docs/self_hosting/docker_compose/operations#upgrade)
 

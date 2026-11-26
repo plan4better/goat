@@ -226,7 +226,13 @@ export async function generate() {
   const catalog = Object.fromEntries(
     palettes.map((p) => [
       p.id,
-      { name: p.name, kind: p.kind, colors: p.colors, ...(p.variants ? { variants: p.variants } : {}) },
+      {
+        name: p.name,
+        kind: p.kind,
+        colors: p.colors,
+        ...(p.variants ? { variants: p.variants } : {}),
+        ...(p.group ? { group: p.group } : {}),
+      },
     ])
   );
 
@@ -234,7 +240,8 @@ export async function generate() {
     "lib/style/generated/types.ts": types,
     "lib/style/generated/catalog.ts":
       `${BANNER}\nexport interface CataloguePalette {\n  name: string;\n  kind: "sequential" | "diverging" | "qualitative";\n` +
-      `  colors: readonly string[];\n  variants?: Readonly<Record<number, readonly string[]>>;\n}\n\n` +
+      `  colors: readonly string[];\n  variants?: Readonly<Record<number, readonly string[]>>;\n` +
+      `  /** Shown together in the picker (\`science\`: perceptual, elevation and vegetation ramps). */\n  group?: string;\n}\n\n` +
       `export const PALETTES: Readonly<Record<string, CataloguePalette>> = ${JSON.stringify(catalog, null, 2)};\n\n` +
       `export const ICON_NAMES: readonly string[] = ${JSON.stringify(icons, null, 2)};\n\n` +
       `export const ICON_GROUPS: readonly { id: string; labelKey: string; icons: readonly string[] }[] = ${JSON.stringify(
@@ -255,7 +262,9 @@ export async function generate() {
     "lib/style/generated/defaults.ts":
       constant("DEFAULTS", "Readonly<Record<string, unknown>>", defaults) +
       `\n/** From which zoom each H3 resolution draws under "auto" (goatlib AUTO_FROM_ZOOM); geoapi picks it per tile. */\n` +
-      `export const H3_AUTO_FROM_ZOOM: readonly (readonly [number, number])[] = ${JSON.stringify(schema["x-h3-auto"])};\n`,
+      `export const H3_AUTO_FROM_ZOOM: readonly (readonly [number, number])[] = ${JSON.stringify(schema["x-h3-auto"])};\n` +
+      `\n/** The raster renders whose style opens a popup on click without a \`popup\` key (goatlib RASTER_POPUP_ON_BY_DEFAULT): the color scales. An image opens none. */\n` +
+      `export const RASTER_POPUP_ON_BY_DEFAULT: readonly string[] = ${JSON.stringify(schema["x-raster-popup-on"])};\n`,
     "lib/style/generated/capabilities.ts": capabilitiesModule(schema),
     "lib/style/generated/scene.ts":
       `${BANNER}\nexport type SceneTone = "light" | "dark";\n\n` +

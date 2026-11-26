@@ -24,7 +24,9 @@ from core.db.models.layer import (
     LayerBase,
     LayerType,
     RasterDataType,
+    check_layer_url,
 )
+from core.schemas.properties_refused import RefusesProperties
 from core.utils import optional
 
 
@@ -166,12 +168,7 @@ class ExternalServiceAttributesBase(BaseModel):
     def convert_httpurl_to_str(
         cls: type["ExternalServiceAttributesBase"], value: str | HttpUrl | None
     ) -> str | None:
-        if value is None:
-            return value
-        elif isinstance(value, HttpUrl):
-            return str(value)
-        assert HttpUrl(value)
-        return value
+        return check_layer_url(value)
 
 
 ################################################################################
@@ -199,7 +196,7 @@ class FeatureReadBaseAttributes(
     size: int | None = Field(None, description="Size of the layer in bytes")
 
 
-class FeatureUpdateBase(LayerBase, GeospatialAttributes):
+class FeatureUpdateBase(RefusesProperties, LayerBase, GeospatialAttributes):
     """Base model for feature layer updates. A layer's style is its default style
     row (`PUT /layer/{id}/style`), never part of these."""
 
@@ -300,7 +297,9 @@ imagery_layer_attributes_example = {
 }
 
 
-class IRasterCreate(LayerBase, GeospatialAttributes, RasterAttributesBase):
+class IRasterCreate(
+    RefusesProperties, LayerBase, GeospatialAttributes, RasterAttributesBase
+):
     """Model to create a raster layer."""
 
     pass
@@ -329,7 +328,7 @@ class IRasterLayerRead(RasterRead):
 
 
 @optional
-class IRasterUpdate(LayerBase, GeospatialAttributes):
+class IRasterUpdate(RefusesProperties, LayerBase, GeospatialAttributes):
     """Model to update a raster layer."""
 
     url: str | None = Field(None, description="Layer URL")
@@ -342,12 +341,7 @@ class IRasterUpdate(LayerBase, GeospatialAttributes):
     def convert_httpurl_to_str(
         cls: type["IRasterUpdate"], value: str | HttpUrl | None
     ) -> str | None:
-        if value is None:
-            return value
-        elif isinstance(value, HttpUrl):
-            return str(value)
-        assert HttpUrl(value)
-        return value
+        return check_layer_url(value)
 
 
 imagery_layer_update_base_example = {

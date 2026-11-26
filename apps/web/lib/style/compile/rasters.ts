@@ -1,20 +1,40 @@
-// Raster files (spec 9) drawn from geoapi's raster service: the coloring travels in the tile URL as a token, so the
-// service colors the cells for every render type and screen, print and thumbnails draw the same tiles. Hillshade is
-// MapLibre's hillshade over the service's Terrarium elevation tiles.
-import type { LayerSpecification } from "maplibre-gl";
+// Raster files (spec 9) drawn from geoapi. Continuous, classified and categorical renders color the cells' values in
+// the browser: value tiles as a `raster-dem` source with their custom encoding, colored by `color-relief`, so a color
+// edit is a paint change. Hillshade shades the same values. An image drawn with its file's color table colors its
+// table band's codes the same way, in the table's colors, so the map holds every cell's code. Other images, and a
+// coloring needing more stops than color-relief takes, draw image tiles that geoapi colors, with the coloring in the
+// tile URL as a token.
+import type { LayerSpecification, SourceSpecification } from "maplibre-gl";
 
-import { imagePaint, zoomRange } from "@/lib/style/compile/services";
+import { imageAdjustment, imagePaint, zoomRange } from "@/lib/style/compile/services";
 import type { CompileSource, CompiledLayer } from "@/lib/style/compile/types";
 import { combine, fromForm, toProperty } from "@/lib/style/compile/values";
 import { DEFAULTS } from "@/lib/style/generated/defaults";
 import { type JsonObject, isObject } from "@/lib/style/json";
-import { rasterColorSpec } from "@/lib/style/raster/color";
+import {
+  type RasterColorSpec,
+  alphaShare,
+  rasterColorSpec,
+  rgbOf,
+  tableColorSpec,
+} from "@/lib/style/raster/color";
 import { MAX_TOKEN_LENGTH, rasterToken } from "@/lib/style/raster/token";
+import {
+  type BandFacts,
+  type RasterValues,
+  type ReliefStop,
+  TILE_SIZE,
+  type ValueQuery,
+  reliefColor,
+  reliefStops,
+  resamplingOf,
+  valueQuery,
+  valueTilesUrl,
+  verticalScale,
+} from "@/lib/style/raster/values";
 
 type RasterSource = Extract<CompileSource, { type: "raster" }>;
-
-/** The service's tiles are 256 px. */
-const TILE_SIZE = 256;
+type Bounds = RasterSource["bounds"];
 
 /** A URL template with query parameters added. */
 function withQuery(template: string, params: Record<string, string | undefined>): string {
@@ -26,12 +46,6 @@ function withQuery(template: string, params: Record<string, string | undefined>)
   return `${template}${template.includes("?") ? "&" : "?"}${query}`;
 }
 
-const rgbOf = (hex: string): [number, number, number] => {
-  const h = hex.replace(/^#/, "");
-  const full = h.length === 3 ? h.replace(/./g, (c) => c + c) : h.slice(0, 6);
-  return [parseInt(full.slice(0, 2), 16), parseInt(full.slice(2, 4), 16), parseInt(full.slice(4, 6), 16)];
-};
-
 /** A hillshade's light (3D spec 7.4): the scene's light through the global state `sunAzimuth` and `sunAltitude`,
  * its own direction and altitude while those are null (an automatic light), measured from north. */
 export const illumination = (direction: number, altitude: number): Record<string, unknown> => ({
@@ -41,7 +55,7 @@ export const illumination = (direction: number, altitude: number): Record<string
 });
 
 /** The hillshade paint (spec 9.6): one light that follows the scene's, or GDAL's four for `multidirectional`; the
- * layer opacity goes into the colors' alpha, since a hillshade has no opacity of its own. */
+ * layer opacity multiplies the colors' own alpha, since a hillshade has no opacity of its own. */
 function hillshadePaint(style: JsonObject, render: JsonObject): Record<string, unknown> {
   const pick = <T>(key: string): T => (render[key] ?? DEFAULTS[`hillshade.${key}`]) as T;
   const method = pick<string>("method");
@@ -54,7 +68,9 @@ function hillshadePaint(style: JsonObject, render: JsonObject): Record<string, u
         [opacity],
         ([a]) => {
           const [r, g, b] = rgbOf(hex);
-          return `rgba(${r}, ${g}, ${b}, ${typeof a === "number" ? Number(a.toFixed(4)) : 1})`;
+          // The color's own alpha times the layer opacity (spec 4.6).
+          const alpha = alphaShare(hex) * (typeof a === "number" ? a : 1);
+          return `rgba(${r}, ${g}, ${b}, ${Number(alpha.toFixed(4))})`;
         },
         { kind: "color" }
       )
@@ -86,6 +102,59 @@ function hillshadePaint(style: JsonObject, render: JsonObject): Record<string, u
   return paint;
 }
 
+/** The value tiles' source: the cells' codes, decoded by MapLibre with their encoding, the values raised `k` times. */
+function valueSource(
+  coverage: string,
+  query: ValueQuery,
+  values: RasterValues,
+  k: number,
+  bounds: Bounds
+): SourceSpecification {
+  const { redFactor, greenFactor, blueFactor, baseShift } = values.encoding;
+  return {
+    type: "raster-dem",
+    tiles: [valueTilesUrl(coverage, query, values)],
+    tileSize: TILE_SIZE,
+    encoding: "custom",
+    redFactor: redFactor * k,
+    greenFactor: greenFactor * k,
+    blueFactor: blueFactor * k,
+    baseShift: baseShift * k,
+    ...(values.maxzoom !== undefined ? { maxzoom: values.maxzoom } : {}),
+    ...(bounds ? { bounds } : {}),
+  };
+}
+
+/** The color-relief stops of a coloring over value tiles of `values`; null where the browser does not color them and
+ * geoapi does: images, float codes of an unknown range (they cover only a stand-in span, too narrow to place colors
+ * on), a coloring past the stop limit. */
+export function browserStops(spec: RasterColorSpec | null, values: RasterValues): ReliefStop[] | null {
+  const placeable = values.range !== null || values.integer;
+  return placeable && spec && spec.kind !== "rgb" ? reliefStops(spec, values) : null;
+}
+
+/** Whether a raster style draws value tiles once their description (`values`) is loaded: colors the browser paints,
+ * or a hillshade's shading; for an image drawn with its file's color table, with the file's band facts (`facts`).
+ * Where it does not, nothing on the map holds the cells' values. */
+export function drawsValueTiles(
+  style: JsonObject,
+  values: RasterValues,
+  facts?: Partial<BandFacts>
+): boolean {
+  const render: JsonObject = isObject(style.render) ? style.render : { type: "image" };
+  if (!valueQuery(style, facts)) return false;
+  const spec = tableColorSpec(style, facts) ?? rasterColorSpec(render);
+  return render.type === "hillshade" || browserStops(spec, values) !== null;
+}
+
+/** An image's coloring by its file's color table (`tableColorSpec`) with the style's adjustments on its colors, as
+ * MapLibre's raster layer would show the image (`imageAdjustment`). */
+function adjusted<S extends { classes: Array<{ color: string | null }> }>(spec: S, style: JsonObject): S {
+  const adjust = imageAdjustment(style);
+  if (!adjust) return spec;
+  return { ...spec, classes: spec.classes.map((c) => ({ ...c, color: c.color && adjust(c.color) })) };
+}
+
 /** The layers of a raster file style; its sources and colorings go into `out`. */
 export function rasterLayers(
   id: string,
@@ -94,25 +163,52 @@ export function rasterLayers(
   out: CompiledLayer
 ): LayerSpecification[] {
   const render: JsonObject = isObject(style.render) ? style.render : { type: "image" };
-  const spec = rasterColorSpec(render);
-  const token = spec ? rasterToken(spec) : null;
-  // A coloring too long for a URL (several hundred categories) is not sent (spec 19: raster_service).
+  // An image drawn with its file's color table colors its table band's values in the table's colors, once the colored
+  // tiles' description has told the table; where those values failed (null), the colored tiles draw it, as any image.
+  const facts = source.values === null ? undefined : source.image?.bands;
+  const table = tableColorSpec(style, facts);
+  // The adjustments are an image's (categories without classes have none, as `imagePaint` gives them none).
+  const image = render.type === "image" || render.type === undefined;
+  const spec = table ? (image ? adjusted(table, style) : table) : rasterColorSpec(render);
+  const query = valueQuery(style, facts);
+  const values = query ? (source.values ?? undefined) : undefined;
+  // A render of values draws once their description is loaded, an image whose source names the colored tiles'
+  // description once that has answered (null: there is none); until then nothing, and nothing is missing.
+  if (query ? !values : source.tileset !== undefined && source.image === undefined) return [];
+  // A hillshade alone still draws from values of an unknown range (flat, as their span is).
+  const stops = values ? browserStops(spec, values) : null;
+  // Images, colors over an unknown range and a coloring with more stops than color-relief takes draw image tiles; an
+  // image's own coloring, never its table's classes.
+  const token = spec && !stops ? rasterToken(table ? rasterColorSpec(render)! : spec) : null;
+  // A coloring too long for a URL (hundreds of categories past the stop limit) is not sent (spec 19: raster_service).
   if (token && token.length > MAX_TOKEN_LENGTH) {
     out.unsupported.push("raster_service");
     return [];
   }
   const zooms = zoomRange(style);
+  // What a loaded description says, the value tiles' or else the colored tiles': the file's bounds as read from its
+  // header (none when they are no box on earth), its native zoom, and the version that lets caches keep the tiles.
+  // Without one, the bounds the layer holds.
+  const described = values ?? source.image ?? undefined;
+  const bounds = described ? described.bounds : source.bounds;
   const layers: LayerSpecification[] = [];
   if (token) {
     out.sources[source.id] = {
       type: "raster",
-      tiles: [withQuery(source.tiles, { style: token, v: source.version })],
+      tiles: [
+        withQuery(source.tiles, {
+          style: token,
+          v: described?.version ?? source.version,
+          tilesize: String(TILE_SIZE),
+        }),
+      ],
       tileSize: TILE_SIZE,
+      // Past the file's native zoom MapLibre magnifies the deepest tiles with the layer's resampling.
+      ...(described?.maxzoom !== undefined ? { maxzoom: described.maxzoom } : {}),
+      ...(bounds ? { bounds } : {}),
     };
     const paint = imagePaint(style, render.type === "image" || render.type === undefined);
-    // Categories keep their cells sharp unless the style says otherwise (spec 9).
-    const resampling = style.resampling ?? (render.type === "categorical" ? "nearest" : undefined);
-    if (resampling === "nearest") paint["raster-resampling"] = "nearest";
+    if (resamplingOf(style, facts) === "nearest") paint["raster-resampling"] = "nearest";
     layers.push({
       id: `${id}-raster`,
       type: "raster",
@@ -121,18 +217,30 @@ export function rasterLayers(
       paint,
     } as LayerSpecification);
   }
+  if (!query || !values || (!stops && render.type !== "hillshade")) return layers;
+  // The value tiles: the colors' and the shading's source, next to image tiles when those draw the colors. A hillshade
+  // raises flat terrain on the source (spec 9.6), and the colors on it move with the heights.
+  const valuesId = token ? `${source.id}-values` : source.id;
+  const k = render.type === "hillshade" ? verticalScale(values.range) : 1;
+  out.sources[valuesId] = valueSource(source.coverage, query, values, k, bounds);
+  if (stops) {
+    const paint: Record<string, unknown> = { "color-relief-color": reliefColor(stops, values, k) };
+    const opacity = toProperty(fromForm(style.opacity, "number", 1));
+    if (opacity !== 1) paint["color-relief-opacity"] = opacity;
+    if (resamplingOf(style, facts) === "nearest") paint.resampling = "nearest";
+    layers.push({
+      id: `${id}-relief`,
+      type: "color-relief",
+      source: valuesId,
+      ...zooms,
+      paint,
+    } as LayerSpecification);
+  }
   if (render.type === "hillshade") {
-    const dem = `${source.id}-dem`;
-    out.sources[dem] = {
-      type: "raster-dem",
-      tiles: [withQuery(source.dem, { v: source.version })],
-      tileSize: TILE_SIZE,
-      encoding: "terrarium",
-    };
     layers.push({
       id: `${id}-hillshade`,
       type: "hillshade",
-      source: dem,
+      source: valuesId,
       ...zooms,
       paint: hillshadePaint(style, render),
     } as LayerSpecification);

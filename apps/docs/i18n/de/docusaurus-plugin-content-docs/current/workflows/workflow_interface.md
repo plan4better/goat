@@ -150,12 +150,7 @@ Wenn ein **Datensatz-Knoten** ausgewählt ist, erscheint das Datensatz-Panel mit
 
 **Quelle Tab**: Zeigen Sie Metadaten aus der Datenquelle an und greifen Sie auf Tabellen- und Kartenansichten zu. Sie können auch den dem Knoten zugewiesenen Datensatz von diesem Tab aus ändern.
 
-Ein leerer Datensatz-Knoten zeigt <code>Datensatz hinzufügen</code> mit zwei Quellen: <code>Aus Projekt</code> und <code>Meine Datensätze</code>. Sobald ein Datensatz gesetzt ist, wählen Sie mit <code>Datensatz ändern</code> einen anderen.
-
-**Filter Tab** schon vor der ersten Ausführung eingerichtet werden können. Mit <code>Bearbeiten</code> öffnen Sie die Auswahl erneut.
-- Jede Ausführung holt die Daten neu, das Ergebnis folgt also Änderungen in der Quelle.
-- Kann die Verbindung nicht ausgeführt werden, zeigt der Knoten ein Hinweis-Symbol mit dem Grund, zum Beispiel wenn eine Ausführung stoppte, weil der WFS nicht erreichbar war.
-- Es werden höchstens 1.000.000 Features abgerufen, sehr große Gebiete werden abgelehnt. <code>Im Workflow verwenden</code> bleibt deaktiviert, bis die Auswahl gültig ist, und nennt den Grund.
+Ein leerer Datensatz-Knoten zeigt <code>Datensatz hinzufügen</code> mit zwei Quellen: <code>Aus Projekt</code> und <code>Meine Datensätze</code>. Sobald ein Datensatz gesetzt ist, wählen Sie mit <code>Datensatz ändern</code> einen anderen. Workflows verwenden Feature-Layer und Tabellen; Raster-Layer werden nicht angeboten und lassen sich nicht auf die Leinwand ziehen.
 
 **Filter Tab**: Wenden Sie spezifische Filter für den Workflow an, ohne die ursprüngliche Ebene zu beeinträchtigen.
 
@@ -304,8 +299,8 @@ Sie können den Assistenten auch bitten, einen Workflow des geöffneten Projekts
 - Der Assistent liest den Workflow zuerst und ändert nur, worum Sie bitten: Schritte, Einstellungen, Verbindungen und Textkarten. Einen Workflow löscht er nie.
 - Er prüft den geänderten Workflow mit derselben Prüfung wie der Editor und speichert keine Änderung, die einen Fehler hinzufügt. In seiner Antwort nennt er, was er geändert hat.
 - Ist der Workflow im Editor geöffnet, zeigt die Leinwand die Änderung sofort. `Strg+Z` (unter macOS `⌘+Z`) auf der Leinwand nimmt die Änderung in einem Schritt zurück.
-- Unter einer Antwort, die einen Workflow geändert hat, steht <code>Rückgängig</code>; bei älteren Antworten zeigen Sie auf die Antwort, um es zu sehen. Ein Klick nimmt alle Änderungen dieser Antwort zurück, auch wenn der Workflow nicht geöffnet ist. Die Schaltfläche lautet danach <code>Rückgängig gemacht</code>.
-- Wurde der Workflow nach der Antwort erneut gespeichert, fragt <code>Rückgängig</code> zuerst nach und nennt, wer ihn wann geändert hat. <code>Trotzdem rückgängig machen</code> nimmt auch diese späteren Änderungen zurück. Hat der Editor Änderungen, die noch nicht gespeichert sind, fragt <code>Rückgängig</code> ebenfalls; nach <code>Trotzdem rückgängig machen</code> wählen Sie im Hinweis oben auf der Leinwand, welche Fassung bleibt.
+- Bei einer Antwort, die einen Workflow geändert hat, steht <code>Rückgängig</code> am Ende der Zeile, die die Änderung nennt, zum Beispiel <code>Workflow geändert</code>; bei älteren Antworten zeigen Sie auf die Antwort, um es zu sehen. Ein Klick nimmt alle Änderungen dieser Antwort zurück, auch wenn der Workflow nicht geöffnet ist. Die Zeile zeigt danach <code>Rückgängig gemacht</code>.
+- Wurde der Workflow nach der Antwort erneut gespeichert, fragt <code>Rückgängig</code> zuerst nach; zeigen Sie auf die Frage, um zu sehen, wer ihn wann geändert hat. <code>Trotzdem rückgängig machen</code> nimmt auch diese späteren Änderungen zurück. Hat der Editor Änderungen, die noch nicht gespeichert sind, fragt <code>Rückgängig</code> ebenfalls; nach <code>Trotzdem rückgängig machen</code> wählen Sie im Hinweis oben auf der Leinwand, welche Fassung bleibt.
 
 ### Einen Workflow mit dem KI-Assistenten ausführen
 

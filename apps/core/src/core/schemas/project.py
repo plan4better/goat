@@ -5,12 +5,14 @@ from typing import Any, List, Literal, Optional
 from uuid import UUID
 
 from goatlib.style import limits
+from goatlib.utils.layer_address import layer_shown
 from pydantic import (
     UUID4,
     BaseModel,
     ConfigDict,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
 from sqlmodel import ARRAY, Column, Field, ForeignKey, SQLModel, Text
 from sqlmodel import UUID as UUID_PG
@@ -27,6 +29,7 @@ from core.schemas.layer import (
     RasterRead,
     TableRead,
 )
+from core.schemas.properties_refused import RefusesProperties
 from core.schemas.style import StyleRead
 from core.utils import optional
 
@@ -48,6 +51,19 @@ class IProjectCopy(BaseModel):
     folder_id: UUID4 | None = Field(
         None, description="Target folder. If None, same folder as original."
     )
+
+
+class ICatalogUpdate(BaseModel):
+    """What moves to the catalog's newer version: a layer entry or a bundle group."""
+
+    layer_project_id: int | None = None
+    group_id: int | None = None
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> "ICatalogUpdate":
+        if (self.layer_project_id is None) == (self.group_id is None):
+            raise ValueError("Give exactly one of layer_project_id and group_id")
+        return self
 
 
 class InitialViewState(BaseModel):
@@ -378,15 +394,15 @@ class IFeatureStreetNetworkProjectRead(
     )
 
 
-class IFeatureStandardProjectUpdate(IFeatureBaseProject):
+class IFeatureStandardProjectUpdate(RefusesProperties, IFeatureBaseProject):
     name: str | None = Field(None, description="Layer name")
 
 
-class IFeatureStreetNetworkProjectUpdate(IFeatureBaseProject):
+class IFeatureStreetNetworkProjectUpdate(RefusesProperties, IFeatureBaseProject):
     name: str | None = Field(None, description="Layer name")
 
 
-class IFeatureToolProjectUpdate(IFeatureBaseProject):
+class IFeatureToolProjectUpdate(RefusesProperties, IFeatureBaseProject):
     name: str | None = Field(None, description="Layer name")
 
 
@@ -427,7 +443,7 @@ class IRasterProjectRead(LayerProjectIds, RasterRead):
 
 
 @optional
-class IRasterProjectUpdate(BaseModel):
+class IRasterProjectUpdate(RefusesProperties):
     name: str | None = Field(None, description="Layer name", max_length=255)
     group: str | None = Field(None, description="Layer group name", max_length=255)
     other_properties: ExternalServiceOtherProperties | None = Field(
@@ -518,6 +534,29 @@ class ProjectPublicConfig(BaseModel):
         "computed values included, a published map never computes (spec 13.2)",
     )
 
+    @field_validator("layers", mode="before")
+    @classmethod
+    def file_addresses_without_query(cls, layers: Any) -> Any:
+        """The public snapshot is read without signing in, so nobody reading it
+        can edit a layer: a remote raster file's address and a WFS copy's
+        source address come without their query string. Publishing stores
+        them that way, and a snapshot stored with them whole is shortened here
+        on every read."""
+        if not isinstance(layers, list):
+            return layers
+        shown = []
+        for layer in layers:
+            if isinstance(layer, dict):
+                # A stored row is a read model, which has no
+                # `catalog_external_uid`; a catalog layer is known by the
+                # `catalog_item` its `other_properties` keep, as the web reads
+                # it. Catalog rasters store no address anyway.
+                other = layer.get("other_properties")
+                catalog = isinstance(other, dict) and "catalog_item" in other
+                layer = dict(layer_shown(layer, catalog=catalog, can_edit=False))
+            shown.append(layer)
+        return shown
+
 
 class PublicAnalytics(BaseModel):
     """Analytics block included in the public-project response.
@@ -560,7 +599,7 @@ class ProjectPublicRead(BaseModel):
 
 
 # WRITE Model (PUT) - for the bulk update
-class LayerTreeItem(BaseModel):
+class LayerTreeItem(RefusesProperties):
     """One item of the layer tree: its place, and the map state the tree shows
     (spec 10). `visible` on groups and layers, `expanded` on groups,
     `legend_expanded` on layers; what is left out stays as it is."""
@@ -579,22 +618,24 @@ class LayerTreeUpdate(BaseModel):
 
 
 # --- Schemas for Group CRUD (Renamed) ---
-class ILayerProjectGroupCreate(BaseModel):
+class ILayerProjectGroupCreate(RefusesProperties):
     # The column is unbounded `text`, so nothing else stops a group name of any
     # size — 5,000 characters was accepted and stored.
     name: str = Field(..., max_length=255)
     parent_id: Optional[int] = None
 
 
-class ILayerProjectGroupUpdate(BaseModel):
+class ILayerProjectGroupUpdate(RefusesProperties):
     name: Optional[str] = Field(None, max_length=255)
     parent_id: Optional[int] = None
 
 
-class ILayerProjectGroupRead(ILayerProjectGroupCreate):
-    # Unbounded on read, though it inherits a bounded field: a group named
-    # before the limit existed must still be readable.
+class ILayerProjectGroupRead(BaseModel):
+    # Not a subclass of the create model: it is built from rows, which keep a
+    # `properties` column. Unbounded on read: a group named before the limit
+    # existed must still be readable.
     name: str
+    parent_id: Optional[int] = None
     id: int
     project_id: UUID4
     order: int

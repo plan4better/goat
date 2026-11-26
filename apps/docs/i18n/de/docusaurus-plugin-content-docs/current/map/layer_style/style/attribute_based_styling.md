@@ -73,7 +73,7 @@ Nach Klassen teilt die Werte eines Feldes in Klassen und gibt jeder Klasse einen
 
 <div class="step">
   <div class="step-number">4</div>
-  <div class="content">Wählen Sie bei Farben eine <code>Palette</code>, bei Größen und Breiten einen <code>Bereich</code>. Bei einem Zahlenfeld zeigt ein Histogramm die Werte und die Klassengrenzen.</div>
+  <div class="content">Wählen Sie bei Farben eine <code>Palette</code>, bei Größen und Breiten einen <code>Bereich</code>. Bei einem Zahlenfeld zeigt ein Histogramm die Werte und die Klassengrenzen; ziehen Sie eine Grenze daran entlang, oder klicken Sie darauf und verwenden Sie die Pfeiltasten: Die Klassen werden zu <code>Manuelle Grenzen</code>, und die übrigen Grenzen bleiben. Eine Grenze bleibt einen Schritt innerhalb der Balken des Histogramms; bei einem Feld aus ganzen Zahlen bewegt sie sich in ganzen Zahlen.</div>
 </div>
 
 <div class="step">
@@ -104,7 +104,7 @@ Am Ende der Liste steht <code>Andere</code> für Werte in keiner Klasse und <cod
 
 Einen Wert, den Sie in einer Klassenzeile ändern, behält die Klasse, auch wenn der Server die Klassen neu berechnet. Solange die Klassen eingegebene Größen oder Breiten haben, zeigt <code>Bereich</code> <code>Eigene Werte</code>; solange sie selbst gewählte Farben haben, zeigt <code>Palette</code> <code>Eigene Farben</code>. Wählen Sie einen Bereich oder eine Palette, erhalten alle Klassen ihre Werte wieder daraus.
 
-**Selbst gewählte Kategorien.** Bei der Methode <code>Kategorien</code> klicken Sie auf den Namen einer Klasse, um ihre Werte zu öffnen: Haken Sie die Werte an, die in diese Klasse gehören, durchsuchen Sie sie oder entfernen Sie die Klasse. <code>Klasse hinzufügen</code> beginnt eine neue Klasse (<code>Werte auswählen</code>). Sobald Sie die Klassen von Hand ändern, zeigt <code>Klassen</code> den Eintrag <code>Von Hand gewählt</code>: Neue Daten behalten diese Klassen, und Werte in keiner Klasse erscheinen als <code>Andere</code>.
+**Selbst gewählte Kategorien.** Bei der Methode <code>Kategorien</code> klicken Sie auf den Namen einer Klasse, um ihre Werte zu öffnen: Haken Sie die Werte an, die in diese Klasse gehören, durchsuchen Sie sie oder entfernen Sie die Klasse. <code>Klasse hinzufügen</code> beginnt eine neue Klasse (<code>Werte auswählen</code>). Ziehen Sie eine Klasse an die Stelle einer anderen, um sie zu verschieben, oder verschieben Sie sie mit Alt und der Pfeiltaste nach oben oder unten um eine Stelle, während eines ihrer Bedienelemente den Fokus hat (nur bei Kategorien, Klassen aus Wertebereichen behalten ihre Reihenfolge): Die Legende folgt der Reihenfolge. Sobald Sie die Klassen von Hand ändern, auch durch Verschieben, zeigt <code>Klassen</code> den Eintrag <code>Von Hand gewählt</code>: Neue Daten behalten diese Klassen, und Werte in keiner Klasse erscheinen als <code>Andere</code>.
 
 ### Datenklassifizierungsmethoden {#datenklassifizierungsmethoden}
 
@@ -116,9 +116,10 @@ Einen Wert, den Sie in einer Klassenzeile ändern, behält die Klasse, auch wenn
 | <code>Natürliche Unterbrechungen</code> | Grenzen dort, wo die Werte springen (Jenks). | Werte, die Gruppen bilden. |
 | <code>Standardabweichung</code> | Klassen um den Mittelwert ([Standardabweichung](https://www.plan4better.de/de/glossar/standardabweichung-klassifizierung)). | Zeigen, wie weit Objekte vom Durchschnitt entfernt liegen; am besten bei normalverteilten Daten. |
 | <code>Head/Tail-Breaks</code> | Für Werte, bei denen wenige sehr groß sind. | Schiefe Daten, bei denen die Extreme zählen. |
+| <code>Geometrische Intervalle</code> | Klassen, die um denselben Faktor breiter werden. Nur für Felder, deren Werte alle über 0 liegen; sonst ist die Methode nicht verfügbar. | Werte, die über Größenordnungen wachsen, etwa Einwohnerzahlen oder Preise. |
 | <code>Manuelle Grenzen</code> | Sie geben die Untergrenze jeder Klasse ein. | Eigene Schwellenwerte, gleich über mehrere Karten. |
 
-<code>Klassen</code> legt fest, wie viele: von <code>2 Klassen</code> bis <code>12 Klassen</code> bei Zahlen (Standard: 5) und <code>Alle Werte</code> oder die häufigsten (<code>Top 3</code> bis <code>Top 12</code>) bei Kategorien.
+<code>Klassen</code> legt fest, wie viele: von <code>2 Klassen</code> bis <code>13 Klassen</code> bei Zahlen (Standard: 5) und <code>Alle Werte</code> (bis zu 256) oder die häufigsten (<code>Top 3</code>, <code>Top 5</code>, <code>Top 8</code> oder <code>Top 12</code>) bei Kategorien. Teilen viele Objekte denselben Wert oder bliebe eine Klasse leer, bildet eine Methode weniger Klassen als gewählt; ein Hinweis im Panel nennt den Grund und die Zahl der Klassen.
 
 ### Mehrere Klassifizierungen
 
@@ -140,7 +141,7 @@ Eine Klasse kann mit denselben Einstellungen wie der ganze Layer eine eigene Fü
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Ändern Sie die Zeilen wie gewohnt: Die Änderungen gelten nur für diese Klasse. Um einer Eigenschaft wieder den Wert aller Objekte zu geben, wählen Sie im Menü ihrer Schaltfläche <code>Zurücksetzen</code>. Eine Klasse kann einen Teil ausschalten, den der Layer zeigt; ein Teil, der für den ganzen Layer ausgeschaltet ist, zum Beispiel die Füllung, bleibt aber in jeder Klasse aus: Sein Schalter ist ausgegraut mit <code>Für den Layer ausgeschaltet</code>, und die Klasse behält ihre Einstellungen für den Fall, dass Sie den Teil für alle Objekte wieder einschalten. Die Zeile eines solchen Teils zeigt <code>Für alle aus</code>. Bei jedem Teil außer dem Hauptteil (die Füllung von Polygonen, die Linie von Linien, der Marker von Punkten) bietet der Editor der Klasse <code>Pro Klasse erlauben</code> an: Der Teil bleibt für alle Objekte aus, und Klassen können ihn einschalten.</div>
+  <div class="content">Ändern Sie die Zeilen wie gewohnt: Die Änderungen gelten nur für diese Klasse. Um einer Eigenschaft wieder den Wert aller Objekte zu geben, wählen Sie im Menü ihrer Schaltfläche <code>Zurücksetzen</code>. Eine Klasse kann einen Teil ausschalten, den der Layer zeigt; ein Teil, der für den ganzen Layer ausgeschaltet ist, zum Beispiel die Füllung, bleibt aber in jeder Klasse aus: Sein Schalter ist ausgegraut mit <code>Für den Layer ausgeschaltet</code>, und die Klasse behält ihre Einstellungen für den Fall, dass Sie den Teil für alle Objekte wieder einschalten. Solange eine Klasse ausgewählt ist, zeigt die Zeile eines solchen Teils <code>Für alle aus</code>. Bei jedem Teil außer dem Hauptteil (die Füllung von Polygonen, die Linie von Linien, der Marker von Punkten) bietet der Editor der Klasse <code>Pro Klasse erlauben</code> an: Der Teil bleibt für alle Objekte aus, und Klassen können ihn einschalten.</div>
 </div>
 
 <div class="step">
@@ -169,7 +170,7 @@ Eine Klasse kann mit denselben Einstellungen wie der ganze Layer eine eigene Fü
 
 ## Farbpaletten {#color-palettes}
 
-Die Palettenauswahl öffnet sich über <code>Palette</code> oder <code>Farben</code>. Sie zeigt die Paletten von GOAT nach Art (<code>Alle</code>, <code>Sequenziell</code>, <code>Divergierend</code> und <code>Kategorien</code>), die Paletten, die dieser Stil verwendet (<code>Verwendet</code>), und Ihre eigenen (<code>Eigene</code>). <code>Umkehren</code> dreht die Farben um.
+Die Palettenauswahl öffnet sich über <code>Palette</code> oder <code>Farben</code>. Sie zeigt die Paletten von GOAT nach Art (<code>Alle</code>, <code>Sequenziell</code>, <code>Divergierend</code> und <code>Kategorien</code>), die Paletten, die dieser Stil verwendet (<code>Verwendet</code>), und Ihre eigenen (<code>Eigene</code>). Unter <code>Alle</code> steht <code>Wissenschaft und Gelände</code> zuerst: die wahrnehmungsgleichen Verläufe Viridis, Magma, Cividis, Inferno und Plasma sowie Verläufe für Höhen und Vegetation (Elevation, Terrain, Hypsometric tints, NDVI), für Raster wie für Zahlenfelder. Bei der Methode <code>Kategorien</code> listet die Auswahl zuerst die Paletten der Art <code>Kategorien</code> und danach alle anderen Arten, sodass geordnete Kategorien, etwa Reisezeiten, eine sequenzielle Palette erhalten können. <code>Umkehren</code> dreht die Farben um.
 
 | Art | Beispiel | Beschreibung |
 | :-: | -------- | ------------ |
@@ -177,7 +178,7 @@ Die Palettenauswahl öffnet sich über <code>Palette</code> oder <code>Farben</c
 | <code>Divergierend</code> |   | **Für Werte um einen Mittelpunkt**, etwa positive und negative Werte. |
 | <code>Kategorien</code> | <img src={require('/img/map/styling/qualitative_palette.png').default} alt="Paletten für Kategorien"/> | **Für unterschiedliche Kategorien** ohne Reihenfolge oder Rangordnung. |
 
-Für eine eigene Palette klicken Sie auf <code>Eigene Palette erstellen</code>. Klicken Sie auf eine Farbe, um sie zu ändern, ziehen Sie Farben, um ihre Reihenfolge zu ändern, fügen Sie Farben hinzu oder entfernen Sie sie, und klicken Sie auf <code>Anwenden</code>.
+Eine Farbe nach Attribut (ein stufenloser Verlauf) listet die Farben der Palette unten in ihrem Editor als Klassenliste (<code>Farbe</code> und <code>Wert</code>): Jede Zeile zeigt eine Farbe und den Feldwert, an dem sie liegt (den Farbcode, solange die Werte noch nicht bekannt sind); ein Klick auf das Farbfeld ändert sie, zeigen Sie auf eine Zeile (oder erreichen Sie sie mit der Tastatur), dann fügt das Plus eine Kopie ihrer Farbe dahinter ein (bis zu 12 Farben) und der Papierkorb entfernt ihre Farbe (solange mehr als zwei übrig sind), eine Zeile lässt sich an eine andere Stelle ziehen (oder mit Alt und der Pfeiltaste nach oben oder unten um eine Stelle verschieben, während eines ihrer Bedienelemente den Fokus hat), und <code>Farbe hinzufügen</code> fügt am Ende eine an. Die erste Änderung macht die Palette zu eigenen Farben (2 bis 12; eine umgekehrte Palette behält die Reihenfolge, in der sie gezeichnet wird), und eine Palette erneut zu wählen ersetzt sie. Dieselbe Liste steht unter <code>Farben</code> einer Heatmap und von H3-Sechsecken ohne Klassen. Klassen haben keine solche Liste: Ihre Zeilen sind die Farben zum Bearbeiten, und <code>Palette</code> färbt sie alle neu.
 
 ## Regeln {#rules}
 

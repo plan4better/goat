@@ -12,9 +12,9 @@ analysis algorithms, geospatial I/O, and shared models used by the `core`,
 | `analysis/` | Analysis algorithms backing the tools |
 | `io/` | Dataset import/export, format conversion, remote sources (WFS, …), and the readers for GOAT's base data: the OpenStreetMap/Overture mirror, the street network and the public transport network (`io/fetch/`) |
 | `models/` | Pydantic models shared across services |
-| `style/` | GOAT Style, the layer style format: validation, conversion of today's styles, merge, defaults, JSON Schema |
-| `filter/` | Layer filters (CQL2-JSON): the spellings the services read, the checker, the limits |
-| `raster/` | Raster files read and colored on the server: band formulas, the coloring a tile URL carries, coloring, reading COGs with rio-tiler, statistics for computed values (the `raster` extra) |
+| `style/` | GOAT Style, the layer style format: validation, conversion of today's styles, merge, defaults, JSON Schema, the edit operations and one-line summaries the AI uses |
+| `filter/` | Layer filters (CQL2-JSON): the spellings the services read, the checker, the limits, the filter panel's rows and areas |
+| `raster/` | Raster files read on the server: band formulas, value tiles the browser colors (`values.py`), the coloring an image tile's URL carries and coloring those tiles, reading COGs with rio-tiler, statistics for computed values (the `raster` extra) |
 | `services/`, `storage/`, `tasks/` | Service clients, object storage, background task helpers |
 | `workflows/` | Workflow code that needs no analytics dependencies: the shape check core runs on save, the graph helpers and settings-visibility rules the full check in processes builds on, and the operations the assistant edits a stored workflow with |
 | `computed_columns/`, `i18n/`, `config/`, `utils/` | Supporting modules |
@@ -141,7 +141,20 @@ READMEs means section N of that file.
   JSON pointer (list items addressed by their `id`): the models (`parse.py`),
   rules about the document as a whole (`check.py`), and rules against the data
   (`data_check.py`), which read a `DataContext` built by whoever can see the data.
-  `validate.py` runs all three.
+  `validate.py` runs all three. The message is English, for people and the AI
+  alike. The issues the style panel words also carry `params`, the facts their
+  message names, so the panel shows them in the user's language; for any other
+  code it shows the message. A service reads another's issues with
+  `read_issue`, which leaves out keys it does not know, so a newer sender never
+  fails an older reader.
+- **Versions are three numbers** (`style/version.py`, spec 14 and 21), one for
+  layer styles and the map document. A written document gets the lowest
+  version its keys need (`stamp`, which every writer calls: core's saves,
+  `stored_document`, the map document): the keys of 1.0.0 (catalogue palettes and
+  library icons count as keys) are listed in `style/data/keys-1.0.0.json`,
+  later ones in `SINCE`, and a test fails for a schema key in neither, so a
+  document that uses nothing newer stays readable by older servers. A newer major or minor is refused (`newer_version`), a
+  newer patch only warns, and the integer 1 of earlier documents reads as 1.0.0.
 - **Styles before GOAT Style are version 0.** `convert_v0.py` turns them into
   documents and returns map state (`visibility`, `legend.collapsed`) and what it
   could not keep separately; it never raises, because the server never validated
@@ -183,6 +196,20 @@ READMEs means section N of that file.
   (or band formula) as the field: its range as `render.computed.domain`, classes
   into `render.classify`, computed by `raster.stats` from an overview sample with
   the shared class breaks.
+- **A derived color is the word `"auto"` on a color key** (spec 18.10): the
+  color follows another part's color, and for labels the basemap's tone. Which
+  keys take it, by which rule and following what, is defined once, in the
+  specification's table and in `style/data/color_keys.json`; a test walks the
+  JSON Schema and fails for a color key the table does not name, so no key takes
+  the word by accident. The rules themselves (a darker shade, a label's text and
+  halo, the color that reads on a marker) exist once here in `style/colors.py`
+  and once in the web, held equal by the shared fixture
+  `tests/unit/style/fixtures/color_rules.json`. goatlib only validates the word:
+  resolving it for the map, and knowing the basemap's tone, is the web
+  compiler's, since only the map knows what it draws on. A key left out keeps
+  its reference color, so a style that never says `"auto"` keeps its look. The
+  AI's operations write the word on the key itself (`/symbol/outline/color`);
+  `"auto"` sent as a whole part is refused (`style/edit.py`, below).
 
 - **The data fingerprint** (`fingerprint.py`): computed values record the data
   they come from (`ducklake:<layer.data_snapshot>`; a promoted catalog layer's
@@ -215,6 +242,16 @@ READMEs means section N of that file.
   checks the scene against what only the caller knows, through `MapContext`:
   which layers draw heights and whether the deployment has terrain and building
   sources.
+- **The AI edits a style with operations** (`style/edit.py`, spec 20):
+  `apply_edits` applies a list of them (`set`, `remove`, `retarget`,
+  `use_field`, `round`, `add`, `move`) in order, all or none, and a refusal
+  names what exists, so the model's next call can be right; validating the
+  result stays the server's check. A key set under a part that is `false`
+  switches the part on, because models change a part key by key and rarely send
+  it as one object.
+- **A style in one line** (`style/summary.py`): `summarize` describes a
+  document in plain words for the layer lists the AI reads, from the plain
+  dict, so a damaged document gives a shorter line instead of an error.
 
 ## Layer filters (`filter/`)
 
@@ -242,6 +279,15 @@ features pass.
   it passes on (resolved at its entry, `cql_filter_query`), which so stays one
   filter all day. A filter saved before kept a date and a note in `query.ui`;
   the panel reads it as the row and writes `daysAgo` on the next save.
+- **Saved negations were converted once, not reinterpreted** (`convert.py`).
+  The panel writes every negation with the empty value as an alternative (and
+  "is empty" on text with the empty text), while `normalize` keeps evaluating a
+  `!=` or a bare `isNull` as written, since other clients still send them. Core's
+  data migration `0023_filter_empty_values` rewrote the stored filters into the
+  panel's form with `convert_query`, so a saved row filters the same before and
+  after the panel saves it again. It follows the web's reader and writer, which
+  a fixture shared with the web's tests (`filter_conversions.json`) holds to the
+  same answers.
 - **A tool or an export applies a filter in full or not at all**
   (`checked_cql_filter` in `storage/query_builder.py`). `build_cql_filter`
   drops a filter it cannot read, which on the map shows every feature; a tool
@@ -285,6 +331,15 @@ features pass.
   the issues the checker reports and the rows the web's panel reads; the web's
   tests read the same file, and `test_saved_shapes.py` runs every error-free
   case through the evaluator and DuckDB.
+- **The panel's rows and areas in Python** (`rows.py`, `areas.py`), for the
+  assistant, which changes a layer's filter the way the panel does:
+  `read_rows` and `write_rows` turn a stored filter into the panel's rows and
+  back, and `areas.py` builds an area from its pieces (regions, another
+  layer's features, the map view) as the panel writes it, simplifying an
+  outline to fit the limits. Both use the standard library only, since the
+  assistant has no geometry libraries, and fixtures shared with the web's
+  tests (`filter_rows.json`, `filter_areas.json`) hold both sides to the same
+  answers.
 - **A workflow's filter rows are a second writer of the same CQL2.** A dataset
   step and an If step store their conditions as the panel's rows
   (`{attribute, expression, value}`), which the assistant reads and writes too;
@@ -303,18 +358,45 @@ features pass.
 
 ## Raster files (`raster/`)
 
-Raster layers are COG addresses read in place over HTTP: geoapi serves colored
-tiles, elevation tiles, statistics and point values from them, processes computes
-a raster style's values. Both install the `raster` extra (rio-tiler; rasterio's
-wheel bundles its own GDAL, so neither image needs a system GDAL). core needs
-none of it: `formula` and `token` import no raster stack, so validation runs in
-core too.
+Raster layers are COG addresses read in place over HTTP: geoapi serves value
+tiles, colored tiles for images, statistics and point values from them,
+processes computes a raster style's values. Both install the `raster` extra
+(rio-tiler; rasterio's wheel bundles its own GDAL, so neither image needs a
+system GDAL). core needs none of it: `formula` and `token` import no raster
+stack, so validation runs in core too.
 
 - **One formula grammar** (`formula.py`): `b1`, `b2`, ... up to the file's band
   count, numbers, `+ - * /`, brackets, parsed into a small tree and evaluated with
   numpy, never `eval`. Validation (`style.data_check`) and evaluation use the same
-  parser. Division by zero is no data.
-- **The coloring travels in the tile URL** (`token.py`): the web resolves the
+  parser, and the web's style panel mirrors it to check a typed formula (both run
+  the cases of `tests/unit/raster/fixtures/formulas.json`). Division by zero is no
+  data.
+- **Value tiles hold the cells' values; the browser colors them** (`values.py`):
+  each pixel holds a code `q = R * 65536 + G * 256 + B` for the value
+  `base + q * step`, `q = 0` for no data, which a MapLibre `raster-dem` source
+  with the custom encoding decodes. A color edit is then a paint change in the
+  browser, and hillshade shades the same values. Unscaled 8 and 16 bit whole
+  numbers are stored exactly, 32 bit ones too when their range fits in the codes;
+  everything else steps by eight float32 units at the range's magnitude, with a
+  tenth of the span as room below the sampled minimum (statistics come from an
+  overview). MapLibre decodes in float32, which sets the limits: a narrow range
+  far from zero gets few levels (1,000,000 to 1,000,010 gets 20), a 32 bit range
+  wider than the codes is stored in steps (32 for 0 to 40,000,000), and whole
+  numbers beyond 2^24 are no longer exact in the browser. `ENCODING_VERSION`
+  joins every value tile's and colored tile's version, so a changed encoding
+  never serves old tiles: caches keep both for good, so any change in a tile's
+  pixels for the same address (the packing, the read, the resampling, which is
+  the reprojection's too, `colorize`, and the statistics or sample whose range
+  a coloring without a domain spreads over, which a colored tile's address does
+  not name) bumps it, and `tests/unit/raster/test_reference_value_tiles.py` pins
+  reference value and colored tiles to catch one. Tiles are lossless WebP at
+  libwebp's effort 50 (`WEBP_EFFORT`, GDAL's
+  `QUALITY` for a lossless image): the same pixels as the default 75 at about the
+  same size, in less time; the bytes may differ, which needs no bump.
+- **An image tile's coloring travels in its URL** (`token.py`): for image renders,
+  colors over float values of an unknown range (their codes cover only a stand-in
+  span), and colorings with more stops than the browser takes whose coloring fits
+  in a URL (longer ones are reported as not supported), the web resolves the
   style into a coloring (palette colors, class bounds and colors) and sends it as
   base64url JSON; the service needs no palette catalogue and no lookup, and the
   token is its own cache key. `tests/unit/raster/fixtures/web_tokens.json` holds
@@ -322,17 +404,100 @@ core too.
 - **Colors match the browser's of before the service** (`color.py`): a ramp is a
   256-color lookup, stops blend or take the nearest, classes are `[from, to)`,
   categories match the rounded value; no data (the file's, with float32 rounding,
-  NaN, the style's values) is transparent.
+  NaN, the style's values) is transparent. `outside` works for classes as for a
+  ramp: with `clamp` the first and last class are open, with `hide` they end at
+  their own `from` and `to`, else at the token's `domain`, else at the band's
+  range (the last holding its end), and the cells beyond are transparent. A
+  color's own alpha (`#rrggbbaa`) is painted, blended premultiplied as MapLibre
+  blends the browser's colors; the layer opacity stays the browser's.
+- **A band's class breaks come ready for every method and count** (`stats.py`,
+  `precomputed_breaks`): geoapi's raster info gives them with the band's
+  statistics for the band it is asked for alone (none without one), or for a
+  band formula with its
+  statistics (`formula_statistics`, over the formula's values from the same
+  overview), so a style panel switches methods without asking. They are the
+  vector classes' breaks: one call of the shared classifier per method gives
+  every count, exactly as asking for each count alone does
+  (`calculate_class_breaks_by_count`: one quantile query, one Fisher-Jenks run),
+  over an in-memory DuckDB table on one thread (DuckDB sums in parallel, and
+  every pod must give the same digits), from at most 100,000 of the overview's
+  values drawn with a fixed seed (`classified_sample`). The style check
+  classifies a band or formula with every method but equal intervals
+  (quantiles, natural breaks, standard deviation, geometric intervals, heads
+  and tails) over the same sample of the whole band, whatever the style's
+  `render.domain`, so the breaks a panel offers are the classes a saved style
+  gets; only equal intervals use the domain (they split it), and without one
+  read the ends of all the overview's values. A count's list can be shorter
+  than its count less one, or empty (equal breaks merge; standard deviation
+  leaves out breaks outside the data). Counts run from 3 to 13; geometric
+  intervals need every value above 0, so a band reaching 0 or below has none
+  (`{}`). A file of whole numbers (`whole_number_values`: an integer type,
+  neither scaled nor offset) gets whole-number breaks for its bands, rounded
+  half up and kept once, in the info and the check alike; formulas keep theirs,
+  except a formula of one band alone (`b2`, ` b2 `, `b02`: `single_band` in
+  `formula.py`, which both take), which is that band. geoapi reads the band's
+  values alone
+  (`RasterSource.sample` of `b<n>`, as the check reads them) with
+  `remember_failures` off, so a failed read for the breaks never marks the
+  file failing for its tiles.
+- **An alpha band is the image's transparency, not a band of values**
+  (`source.py`, `RasterInfo.value_bands`): rio-tiler reads it as the other
+  bands' mask, so statistics, band samples, class breaks and point values cover
+  the other bands only. Tiles and validation take the same bands, wherever the
+  alpha band is: a coloring or formula naming it is refused in the same words
+  ("The raster has 3 bands.", `check_bands`; validation checks the band indexes
+  it knows), and its popup has no field for it (`raster_fields`). The file's
+  band count (`RasterInfo.count`) still includes it.
+- **An image without chosen bands draws the bands its file marks red, green and
+  blue** (`color.py`, `image_bands`, from `RasterInfo.color_interp`): a file
+  stored blue, green, red and marked so draws red from its third band. Without
+  all three marks it draws its first three value bands, or its first. The web
+  mirrors this rule (`imageBands` in `apps/web/lib/style/raster/metadata.ts`) to
+  read an image's values from its pixels, so a change here changes both.
 - **Only checked addresses open** (`source.py`): http(s) hosts that resolve to
   public addresses or are listed by the service (`private_hosts`); redirects
   answered to a HEAD request are followed hop by hop with the same check
   (`io/remote_source/url_guard.py`, shared with WFS imports), the result kept ten
-  minutes. GDAL resolves the name again and follows redirects a server sends only
-  to its reads: the residual `url_guard` names, so deployments also restrict the
-  services' outgoing traffic. A file that does not answer fails within seconds
-  (no retries, a stalled transfer cut after five seconds) and then fails at once
-  for 30 seconds. A read that would decimate the coarsest overview more than 8x
-  is skipped, so a COG without overviews is never downloaded whole.
+  minutes. The guard also refuses an address that its URL parser and the HTTP
+  client's (urllib3) would read with another scheme, host or port, and any
+  address with a backslash, whitespace or a control character inside it
+  (`assert_unambiguous_url`, which core's layer address check runs too, so such
+  an address is never stored). Remote and stored files open with GDAL's
+  GeoTIFF driver only (`GEOTIFF_DRIVER`, which reads COGs), never a driver GDAL
+  picks by the content: a file of another format under a `.tif` name is
+  unavailable like any file that cannot be read. The same HEAD gives the file's ETag or Last-Modified
+  (`remote_validator`; none from a HEAD that fails, as a host that refuses HEAD
+  may still send one), which geoapi adds to the value tiles' version, so a file
+  replaced at the same address gets new tiles. GDAL keeps what it read of a
+  remote file for the process, so a check that finds another validator, or none,
+  drops those blocks (`forget_cached_reads`). GDAL resolves the name again and
+  follows redirects a server sends only to its reads: the residual `url_guard`
+  names, so deployments also restrict the services' outgoing traffic. A file
+  that does not answer fails within seconds (no retries, a stalled transfer cut
+  after five seconds) and then fails at once for 30 seconds; geoapi marks a file
+  failing in the same memory when a tile read runs past its deadline
+  (`remember_failure`). A read that would decimate the coarsest overview more
+  than 8x is skipped, so a COG without overviews is never downloaded whole.
+  Only a path GDAL reads through S3 (`s3://`, `/vsis3/`) opens with rasterio's
+  AWS session (`gdal_env`): with AWS credentials in the environment that session
+  builds a boto3 session for every open, and GDAL reads an http(s) address
+  unsigned, a bucket's included, so the session would do nothing there. goatlib
+  opens an http(s) address by its `/vsicurl/` name (`_gdal_path`), as rasterio
+  would pass it, because rasterio's own open takes an amazonaws.com address for
+  S3 and builds a session for it: without AWS credentials in the environment, as
+  geoapi runs, botocore then looks for them, the cloud's metadata service last,
+  about two seconds for every open. rasterio's reprojection helper still builds
+  a session of its own for a file in another projection when credentials are in
+  the environment (dev stacks): a few ms and a "Found credentials" line.
+- **A file's address is an access key in answers and logs** (`source.py`): a
+  signed link carries one in its query. A failure answers in plain words
+  (`read_failure`), and goatlib's own log names the file and the error without
+  query, fragment or `user:password@` (`logged`). rasterio logs GDAL's errors
+  with the whole address at INFO and urllib3 the HEAD's request line at DEBUG,
+  so importing the reader puts a filter that removes those parts on every
+  rasterio, rio-tiler and urllib3 logger there is (`_clean_library_logs`); a
+  filter acts only on its own logger, so a rasterio logger created after the
+  import (a module the reader never imports) is not covered.
 
 ## Styles of the layers goatlib creates
 
@@ -355,7 +520,12 @@ documents goatlib built or upgraded:
   project layer's named styles with the active one, the map state of layers and
   groups, and the uploaded icons the styles name (`asset:<id>`, remapped to the
   imported assets); archives before 1.2 carry `properties`, which the import
-  converts.
+  converts. The import reads the version of every style in the archive first
+  (`tools/project_import.py`): a newer GOAT Style minor or major refuses the
+  whole import before anything is written, since `stored_document` would swap
+  such a style for the default one; a newer patch is imported with the version
+  its keys need, the styles inside workflow and report layout configs too, and
+  the job result lists it under `warnings`.
 ## GTFS bundles are stored typed
 
 A GTFS bundle keeps one member layer per file of the feed, every column as
@@ -393,46 +563,53 @@ lists. The XPlan importer (`bundles/importers/xplan/`) writes them into the
 data, a `<field>Wert` column per code field, the linked clause text in
 `refTextInhaltWert` and the plan's details on every object, because the AI
 assistant, filters and exports read columns and never the map style. Decoding
-only in the style, as the QGIS XPlan-Reader does, would leave all of them with
+only in the style, as plan viewers commonly do, would leave all of them with
 numbers.
 
 - What GOAT knows about the format is the XPlan schema
   (`bundles/importers/xplan/schema.py`), the counterpart of the GTFS importer's
-  `gtfs_schema.py`: per version, which fields of a class hold codes, from which
-  code list, and what each code means. A format needs as much schema as its
+  `gtfs_schema.py`: per version, which fields of a class hold codes (the ones
+  inside the data types it holds included, under the innermost name GDAL reads
+  them into), from which code list, and what each code means. A format needs as much schema as its
   files leave out: Overture's GeoParquet names its values in words, GTFS is
   untyped text, XPlan states only codes. At about 1,700 codes per version it
   is generated (`generate_schema.py`, into `versions/`) from the XLeitstelle's
   own publication, not fetched at import: the worker may have no internet and
-  the decoding must not depend on a website. xPlanBox ships the same lists, but
-  under the AGPL. A code the version's list does not hold stays without a name.
+  the decoding must not depend on a website. The same lists ship with an open
+  source XPlan server, but under the AGPL. A code the version's list does not hold stays without a name.
 - One member layer per XPlan class, as every XPlan tool cuts a plan. The plan
   is a bundle because its layers only make sense together, not because a tool
   needs a particular member, so the `xplan` type declares no roles: a plan holds
   whichever of the standard's classes it uses, and each member's role is its
   class name, which is what its style is looked up by.
-- The file is read with pyogrio, not DuckDB's `ST_Read`: plans draw arcs, which
-  GDAL reads as curve geometries DuckDB rejects, so `io/curves.py`
-  straightens them (plain `.gml` uploads go through it too). Links are read only with `GML_ATTRIBUTES_TO_OGR_FIELDS`,
-  and for some WFS downloads only when the root declares the xlink namespace
-  (`with_root_xlink`).
+- The file is read by `io/gml.py`, as a plain `.gml` upload is (see "A file is
+  read as the format it is named" below). Plans draw arcs,
+  which GDAL hands over as curve geometries DuckDB does not parse, so the
+  geometry is read as WKB and `io/curves.py` straightens it. Links between
+  objects are read only with `GML_ATTRIBUTES_TO_OGR_FIELDS`, and for some WFS
+  downloads only when the root declares the xlink namespace
+  (`copy_with_root_xlink`).
 - A `.gml` is XPlan by its content (the namespace declared on the root), not
   its name; the web app reads the same 64 KB to route the upload.
+- A plan also comes as its archive (XPlanArchiv): a ZIP holding the plan as
+  `xplan.gml`, its documents and raster sheets beside it. An archive is one by
+  that member in its directory, which core and the web app can tell without
+  unpacking anything. The importer has no unpacking of its own: the archive
+  goes through the dataset upload's `extract_zip_safely` (`io/discover.py`),
+  so one limit on the unpacked size and one refusal of members outside the
+  archive hold for both, and what was unpacked is removed after the read.
+  Only the plan is imported; the files beside it are not.
 
 ## GOAT's public transport network is cut like an upload
 
-GOAT's default public transport network is one GTFS feed combining several
-countries, too large to be a bundle. Its timetable lies on the workers' shared
-volume (`${DATA_DIR}/pt_network/gtfs.bin`), and next to it the same feed as
-GTFS tables (`${DATA_DIR}/pt_network/gtfs_tables/`), which `fetch_pt_network`
-cuts to an area as a new GTFS bundle. Both arrive with the `public_transport`
-base data version (`tasks/sync_base_data.py`). When the combined feed is regenerated, the
-`build_pt_network` task builds the version from it (the timetable, the walking
-access/egress table and the tables) and publishes it: the same timetable and
-access/egress build as any GTFS bundle's, against the worker's global street
-network. It does not build the legacy `gtfs/` files that ÖV-Güteklassen and
-trip count read, so a channel should not point at its version until those
-come with it.
+GOAT's default public transport network combines many operators' feeds, too
+large to be a bundle. Its timetable lies on the workers' shared volume
+(`${DATA_DIR}/pt_network/gtfs.bin`), and next to it the same feeds as GTFS
+tables (`${DATA_DIR}/pt_network/gtfs_tables/`), which `fetch_pt_network` cuts
+to an area as a new GTFS bundle. Both arrive with the `public_transport` base
+data version (`tasks/sync_base_data.py`), which is built and published outside
+this repository (the goat-data pipeline), with the network's coverage mask and
+the dates its timetable covers.
 
 The tables are the GTFS importer's own output, and a cut writes the same, so
 it is ingested, typed and built (timetable, access and egress) exactly as an
@@ -442,9 +619,35 @@ the area or not, so a trip still runs end to end. Every other table keeps a
 row only where each id it names is kept, so no reference is left dangling
 (`io/fetch/pt_network.py`).
 
+Finding a cut's lines and reading their rows would otherwise read every stop
+time and shape point of the network, tens of seconds on a worker's one CPU
+for any area. So the tables are indexed for the cut (`index_store` in
+`bundles/importers/pt_network/store.py`, schema 2): which line serves which
+stop, and every line numbered along a Hilbert curve through its stops'
+centre, with `stop_times` and `shapes` sorted by that number. An area's rows
+then lie together, and DuckDB reads only the row groups of the kept lines'
+numbers. The number is a column because DuckDB skips row groups by column
+statistics, not by row position; the cut leaves it out of what it writes.
+Tables written outside `build_store` are indexed on their own with
+`--index`, before the version's manifest is made. Schema 1 tables still cut,
+the slow way.
+
 Both network fetches create their bundle through
-`BundleImportRunner.create_bundle_from_layers`, so a cut is created, ingested,
-built and rolled back as an import is.
+`BundleImportRunner.create_bundle_from_layers`: created and ingested as an
+import is, and in the project as soon as its layers are. Its artifacts (a
+timetable and the stops' links to the streets, or a routable graph) take
+about as long again, so they are built by a `bundle_artifact_rebuild` job of
+their own, started as a top-level job so it shows in the jobs list. Until then
+they read as building, which keeps the routing tools off the bundle; a build
+that fails, or cannot be started, leaves them failed and the bundle offers a
+rebuild. A failed ingest still rolls the whole bundle back.
+
+Trip count and ÖV-Güteklassen count departures from the same tables, for one
+date: a bundle's own on the date picked, the default network's on the anchor
+date of the kind of day picked (`analysis/pt_time.py`). The default network is
+cut to the area and the date first (`cut_network_tables` in
+`tools/pt_network.py`), as a count joined across a continent's stop times
+would not fit a worker; indexed tables are read only in the area's lines.
 
 ## Copies behind a project entry
 
@@ -672,6 +875,20 @@ user file's schema and CRS come from a `DESCRIBE` of its reader; only a
 GeoPackage's layers are listed with it, and only once the file has the SQLite
 header (`io/discover.py`).
 
+GML has a reader of its own for that reason (`io/gml.py`), and no plain
+`ST_Read` is built for it (`allowed_drivers_sql` refuses the suffix):
+
+- Its classes come from the schema file (`.gfs`) the GML driver writes on the
+  first read, not from `ST_Read_Meta`.
+- That first read runs in a process of its own: DuckDB's reader ends the
+  process on a GML without any feature class instead of raising, and only the
+  read tells whether a file has one.
+- A file is read through a link in a directory of its own, where the schema
+  file is written. GDAL takes a `.gfs` or `.xsd` beside a GML as its schema,
+  and one beside an upload is the uploader's.
+- A field GDAL types a whole number stays text when a value has a leading zero
+  (a municipality key, a postal code): the GDAL in DuckDB would drop the zero.
+
 A file's name (an archive member's is the uploader's own text), its layer and
 its column names are data, never SQL: each is a bound parameter where DuckDB
 takes one, otherwise written through `sql_literal` or `sql_identifier`
@@ -712,6 +929,21 @@ exported. `project_import` uploads each file through `/asset/upload` with the us
 while the token is fresh (core keeps it, records it and reuses an identical file of the user's), and writes the
 records with the ids core returns. Nothing refreshes the token: a file core refuses stays out with a warning and the
 import goes on. A failed import deletes the uploads it created, with the same token, as far as it can.
+
+## A remote file's address in a project archive
+
+A raster layer added from a file's address can carry an access key in it (a signed link's query string, a user and
+password before the host), and so can a WFS copy's source address (`other_properties.url`, in the layer and in its
+project links), which names the service its features came from. Whoever may read a project may export it, so
+`project_export` writes those addresses whole only for an exporter core's `layer_write_allowed` lets edit the layer,
+asked in its layer query; anyone else's archive holds them without query string, fragment and credentials. The rule
+is `utils/layer_address.py` (`layer_shown`), which core's layer reads use too. Map services keep their address, since
+the browser loads their tiles from it. A remote-file layer imported from such an archive needs its full address set
+again before its file can be read. A WFS copy imported from it keeps the shortened source address too, so refreshing
+it asks the service without the key; no route edits that address (a link save keeps the stored one), so the way back
+is a new import from the service. Log lines and job errors, which more people read than a layer's editors, never hold
+such a key: the raster reader and the WFS import (`tools/layer_import.py`, `io/remote_source/`) name an address with
+`without_key` and clean quoted error text (GDAL's, requests') with `text_without_keys`.
 
 ## Files another pod just wrote
 
@@ -766,7 +998,7 @@ directory:
 One builder, `PMTilesGenerator` in `io/pmtiles.py`, makes the PMTiles of every layer: tool results, imports and copies, catalog materialization, `sync_pmtiles` and `rebuild_edited_pmtiles`, and the workflow previews in `tools/temp_writer.py`. It writes the layer from a DuckDB query (`tile_query`), ordered by feature id, to a GeoParquet file in the build's temporary directory, then runs manby on that file with a recipe per geometry type (`manby_flags` holds them). A polygon layer gets its label points in a second file, `_anchor.pmtiles`, built from the same input.
 
 - **The marker**: the tileset's description records `MANBY_MARKER` and the version of its recipe next to the DuckLake snapshot id. geoapi filters a stored tile only when it finds the marker, so tiles from before manby (whose point tiles merged nearby points at every zoom) keep the DuckDB path until they are rebuilt. `is_pmtiles_in_sync` wants the marker, the current version of the file's recipe and the snapshot, so a plain `sync_pmtiles` run after the deploy rebuilds those tiles; stopped and started again, it goes on with the layers still stale, where `force` would rebuild every layer. Each kind of tiles (points, lines, polygons, label anchors) has its own version in `MANBY_RECIPES`, and the file says which kind it holds (its anchor layer, else the geometry of its tile statistics), so bumping one after a change to its recipe in `manby_flags` rebuilds only the tiles of that kind, catalog layers' included. A polygon layer's anchor file has to be in sync too, and is published before the main file, so a main file in sync always has its anchors.
-- **Catalog layers**: `sync_pmtiles` also rebuilds the tiles of promoted catalog layers (its `layers` parameter picks DuckLake layers, catalog layers or both), from their local GeoParquet copy with the materialize job's own step (`generate_catalog_pmtiles` in `tools/catalog_materialize.py`). It never downloads or changes the copy. Catalog layers have no snapshot: their tiles are in sync with the current marker when they are no older than the copy, which the job writes before it builds the tiles, so a dataset materialized again makes its old tiles stale. The layers come from the layer rows, never from listing the directory: feature layers a project uses, without a materialize job queued or running, because `catalog_gc` deletes the files of the others.
+- **Catalog layers**: `sync_pmtiles` also rebuilds the tiles of promoted catalog layers (its `layers` parameter picks DuckLake layers, catalog layers or both), from their local GeoParquet copy with the materialize job's own step (`generate_catalog_pmtiles` in `tools/catalog_materialize.py`). It never downloads or changes the copy. Catalog layers have no snapshot: their tiles are in sync with the current marker when they are no older than the copy, which the job writes before it builds the tiles, so a dataset materialized again makes its old tiles stale. The layers come from the layer rows, never from listing the directory: feature layers a project uses, without a materialize job queued or running, because `catalog_gc` deletes the files of the others (a layer that lost its project entries, such as the old version after an update, stays only while a published map, a workflow or a template still names it, and keeps its tiles as they are).
 - **Recipes per geometry type** (`manby_flags`): points and label points end each branch of the pyramid where its tile holds everything below (variable depth). Lines and polygons do not: such a tile holds its features whole at full detail, which made the zoomed out tiles of large polygons and of sparse networks the heaviest of a layer. They are stored at every zoom down to the one manby guesses from the spacing of the vertices, at most `max_zoom` (`--largest-maximum-zoom-guess`, so one build), with full precision at the deepest zoom for the tiles geoapi overzooms from it. A point tile holds far fewer features than the others (`POINT_TILE_FEATURE_LIMIT`): MapLibre numbers the pictures of one symbol layer in a tile with a 16-bit counter, so a denser tile of points drawn as icons or shaped markers is not drawn at all. manby drops the densest points where a tile is over the limit and adds zooms where they are needed.
 - **manby is the only builder**: a build manby fails returns None and never fails the tool. geoapi serves a layer without PMTiles from DuckDB, and `sync_pmtiles` builds the missing files when it runs. When only a polygon layer's label build fails, its main tiles are published without anchors (older anchors are removed, or they would leave the layer stale on every sync): the layer is drawn from its tiles, and its label requests go to DuckDB. The one retry is for points whose spacing `-zg` cannot guess a max zoom from (`MANBY_EXIT_NO_ZOOM_GUESS`): they are built to the configured max zoom.
 - **DuckDB first, then manby**: streamed straight from the query, manby and the DuckDB connection sorting the layer had to fit in the worker at the same time, and manby slowed to a crawl under the small memory budget that left it. With the file in between, DuckDB has finished before manby starts, so manby gets half the container (`MANBY_MEMORY_SHARE` in `utils/container_memory.py` says why not more). Streaming also crashed the process on a second build unless pyarrow was imported first (`tests/unit/io/test_manby_repeat_calls.py`); with a file, manby's feeder thread does not run.

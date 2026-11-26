@@ -11,7 +11,8 @@ from goatlib.style.context import DataContext
 #: published in the JSON Schema as `x-defaults`. Defaults that depend on the
 #: document (the pattern color is the fill color, arrows take the line color, the
 #: icon on a hollow marker takes the marker color, the label placement follows the
-#: geometry) are the compiler's.
+#: geometry, a raster color scale draws crisp cells while `raster.resampling` holds
+#: for images and hillshade alone) are the compiler's.
 REFERENCE_DEFAULTS: dict[str, Any] = {
     "opacity": 1,
     "min_zoom": 0,
@@ -74,6 +75,7 @@ REFERENCE_DEFAULTS: dict[str, Any] = {
     "format.thousands_separator": True,
     "format.abbreviate": False,
     "format.always_show_sign": False,
+    "format.percent": False,
     "zoom.interpolate": "linear",
     "zoom.base": 1.6,
     "heatmap.radius": 26,
@@ -120,19 +122,23 @@ REFERENCE_DEFAULTS: dict[str, Any] = {
     "popup.header": "standard",
     "popup.highlight_active_feature": True,
     "legend.classes": "filter",
+    "legend.display": "standard",
 }
 
-#: Today's look for new layers: a color from the Spectral palette, picked by the
-#: layer id instead of at random, so the same layer always gets the same color.
-DEFAULT_PALETTE = "colorbrewer:Spectral"
-#: Spectral's light yellows and greens, left out: they are hard to see on a light basemap.
-_PALE = {"#fee08b", "#ffffbf", "#e6f598", "#abdda4"}
+#: The raster renders whose popup is on without a `popup` key, on click (spec
+#: 9.7): the colour scales, whose cell values the map's tiles hold. Images, and
+#: so map services, have none. The web reads this list from the schema
+#: (`x-raster-popup-on`).
+RASTER_POPUP_ON_BY_DEFAULT = ("continuous", "categorical", "hillshade")
+
+
+#: The look of new layers: a color from this palette, picked by the layer id
+#: instead of at random, so the same layer always gets the same color.
+DEFAULT_PALETTE = "carto:Bold"
 
 
 def _color(seed: str | None) -> str:
-    colors = [c for c in palette_colors(DEFAULT_PALETTE) if c.lower() not in _PALE] or [
-        "#2bb381"
-    ]
+    colors = palette_colors(DEFAULT_PALETTE) or ["#2bb381"]
     if seed is None:
         return colors[0]
     return colors[hashlib.sha256(seed.encode()).digest()[0] % len(colors)]
@@ -141,13 +147,8 @@ def _color(seed: str | None) -> str:
 def default_style(ctx: DataContext, *, seed: str | None = None) -> dict[str, Any]:
     """A minimal valid document for a dataset; `seed` (the layer id) picks the color."""
     if ctx.kind == "raster":
-        # Files and map services start slightly see-through, as they always did.
-        return {
-            "version": 1,
-            "kind": "raster",
-            "opacity": 0.8,
-            "render": {"type": "image"},
-        }
+        # Files and map services draw at full opacity, so the colors on the map match the legend.
+        return {"version": "1.0.0", "kind": "raster", "render": {"type": "image"}}
     color = _color(seed)
     if ctx.geometry == "point":
         symbol: dict[str, Any] = {
@@ -156,5 +157,9 @@ def default_style(ctx: DataContext, *, seed: str | None = None) -> dict[str, Any
     elif ctx.geometry == "line":
         symbol = {"line": {"color": color, "width": 2}}
     else:
-        symbol = {"fill": {"color": color, "opacity": 0.8}, "outline": False}
-    return {"version": 1, "kind": "vector", "symbol": symbol}
+        # A thin outline in a darker shade of the fill, which follows the fill's color.
+        symbol = {
+            "fill": {"color": color, "opacity": 0.8},
+            "outline": {"color": "auto", "width": 1},
+        }
+    return {"version": "1.0.0", "kind": "vector", "symbol": symbol}

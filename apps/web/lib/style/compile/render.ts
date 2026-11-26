@@ -3,29 +3,31 @@
 // from geoapi's hexagon tiles.
 import type { LayerSpecification, SourceSpecification } from "maplibre-gl";
 
-import { cascade, categoryInput, isSet, partUsed, perLayer } from "@/lib/style/compile/cascade";
+import { isNone } from "@/lib/style/colors";
+import { cascade, categoryLabels, isSet, partUsed, perLayer } from "@/lib/style/compile/cascade";
 import { FONT_STACKS, TILE_MAXZOOM } from "@/lib/style/compile/constants";
+import { RULES, derivedValue, ruleOf } from "@/lib/style/compile/derived";
 import { colorText, concat, numberText } from "@/lib/style/compile/imageNames";
 import { type NumberFormatSpec, labelLayers, textField } from "@/lib/style/compile/labels";
 import { MARKER_IMAGE } from "@/lib/style/compile/markerImage";
-import { type PartContext, layerOpacity, makeLayer, put, withLayerOpacity } from "@/lib/style/compile/parts";
+import {
+  type PartContext,
+  layerOpacity,
+  makeLayer,
+  put,
+  ruleInputs,
+  withLayerOpacity,
+} from "@/lib/style/compile/parts";
 import { pointLayers } from "@/lib/style/compile/points";
 import type { FieldType } from "@/lib/style/compile/types";
-import {
-  FILL_COLOR,
-  type Value,
-  combine,
-  fromForm,
-  isZoomed,
-  substitute,
-  toProperty,
-} from "@/lib/style/compile/values";
+import { type Value, combine, fromForm, hasValue, isZoomed, toProperty } from "@/lib/style/compile/values";
 import type { Expr } from "@/lib/style/compile/values";
 import { PALETTES } from "@/lib/style/generated/catalog";
 import { DEFAULTS, H3_AUTO_FROM_ZOOM } from "@/lib/style/generated/defaults";
 import { type JsonObject, clone, isObject } from "@/lib/style/json";
 import { isPin } from "@/lib/style/markerShapes";
 import { paletteColors, paletteSteps } from "@/lib/style/palettes";
+import { STYLE_VERSION } from "@/lib/style/version";
 
 /** The cluster count's domain when a value form over `count` gives none: counts exist only in the browser. */
 export const CLUSTER_COUNT_MAX = 1000;
@@ -52,7 +54,7 @@ export function heatmapLayer(ctx: PartContext, render: JsonObject): LayerSpecifi
       // a reversed domain weighs the other way round.
       paint["heatmap-weight"] =
         d0 === d1
-          ? ["case", ["has", weight.field], 1, 0]
+          ? ["case", hasValue(weight.field), 1, 0]
           : d0 < d1
             ? ["interpolate", ["linear"], x, d0, 0, d1, 1]
             : ["interpolate", ["linear"], x, d1, 1, d0, 0];
@@ -108,15 +110,12 @@ function markerCategories(style: JsonObject, fields?: Record<string, FieldType>)
     list(c.classes).some((k) => isObject(k.marker) && typeof k.marker[key] === "string");
   const c = classifications.find((c) => sets(c, "icon")) ?? classifications.find((c) => sets(c, "color"));
   if (!c) return null;
-  const { input, label } = categoryInput(c.field as string, fields);
-  const seen = new Set<string>();
+  const all = list(c.classes);
+  const { input, labels: labelsOf } = categoryLabels(c.field as string, all, fields);
   const classes: MarkerCategories["classes"] = [];
-  for (const k of list(c.classes)) {
+  for (const [i, k] of all.entries()) {
     if (classes.length === CLUSTER_CATEGORIES_MAX) break;
-    const labels = (Array.isArray(k.values) ? k.values : [])
-      .map(label)
-      .filter((l) => l !== undefined && !seen.has(JSON.stringify(l)));
-    labels.forEach((l) => seen.add(JSON.stringify(l)));
+    const labels = labelsOf[i];
     const marker = isObject(k.marker) ? k.marker : {};
     const icon = typeof marker.icon === "string" ? marker.icon : undefined;
     const color = typeof marker.color === "string" ? marker.color : undefined;
@@ -175,11 +174,17 @@ function dominantIcon(categories: MarkerCategories, base: unknown): PartContext[
   };
 }
 
-/** A cluster's color: that of its most common category, the base color otherwise (one by zoom stays as it is). */
-function dominantColor(categories: MarkerCategories, style: JsonObject): Expr | undefined {
+/** A cluster's color: that of its most common category, the base color otherwise (one by zoom stays as it is), each
+ * color `map`ped. */
+function dominantColor(categories: MarkerCategories, style: JsonObject): PartContext["color"] {
   if (!categories.classes.some((k) => k.color)) return undefined;
-  const base = cascade(style, "marker.color", {});
-  return isZoomed(base) ? undefined : dominant(categories, (k) => k.color, base.expr);
+  if (isZoomed(cascade(style, "marker.color", {}))) return undefined;
+  return (map) =>
+    dominant(
+      categories,
+      (k) => (k.color ? map(k.color) : undefined),
+      (cascade(style, "marker.color", { map }) as { expr: Expr }).expr
+    );
 }
 
 const drawsLikeThePoints = (render: JsonObject) => (render.look ?? DEFAULTS["cluster.look"]) === "points";
@@ -232,7 +237,7 @@ function valueAccumulators(render: JsonObject): Record<string, unknown> {
   const aggregate = aggregateOf(render);
   if (!aggregate) return {};
   const { op, field } = aggregate;
-  const has: Expr = ["has", field];
+  const has = hasValue(field);
   const x: Expr = ["to-number", ["get", field], 0];
   const value =
     op === "min" || op === "max"
@@ -266,10 +271,16 @@ function withValue(node: unknown, value: { get: Expr; has: Expr }): unknown {
     return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, withValue(v, value)]));
   }
   if (node[0] === "literal") return node;
-  if (node.length === 2 && node[1] === SHOWN) {
-    if (node[0] === "get") return value.get;
-    if (node[0] === "has") return value.has;
-  }
+  if (node.length === 2 && node[1] === SHOWN && node[0] === "get") return value.get;
+  // `hasValue` of the stand-in.
+  if (
+    node[0] === "!=" &&
+    node[2] === null &&
+    Array.isArray(node[1]) &&
+    node[1][0] === "get" &&
+    node[1][1] === SHOWN
+  )
+    return value.has;
   return node.map((item) => withValue(item, value));
 }
 
@@ -304,7 +315,7 @@ const SHORT = { abbreviate: true, decimals: 0 };
 
 /** The cluster symbol's count label on the cluster itself (spec 8.2: the placement is fixed), without the labels'
  * default halo unless the symbol sets one: the count sits on the cluster's own color. */
-function onCluster(symbol: unknown): unknown {
+export function onCluster(symbol: unknown): unknown {
   if (!isObject(symbol) || !isObject(symbol.label)) return symbol;
   const label: JsonObject = { ...symbol.label, placement: "center" };
   if (label.halo === undefined) label.halo = { width: 0 };
@@ -406,6 +417,9 @@ function mapNumbers(value: Value, fn: (n: number) => Expr): Value | null {
   return stops.some(([, e]) => e === null) ? null : { ...value, stops };
 }
 
+/** A value by zoom held at each stop up to the next (a step), as a badge image draws it. */
+const held = (value: Value): Value => (isZoomed(value) ? { ...value, interpolate: "step" } : value);
+
 /**
  * The count on a badge at the cluster marker's upper right (spec 8.2 `count: badge`): a filled circle in the cluster
  * symbol's marker color with its outline, the number in its label color. The badge and the number are moved by the same
@@ -414,7 +428,7 @@ function mapNumbers(value: Value, fn: (n: number) => Expr): Value | null {
  */
 function badgeLayer(clusters: PartContext, own: JsonObject): LayerSpecification {
   const marker = clusters.style;
-  const symbol: JsonObject = { version: 1, kind: "vector", symbol: own };
+  const symbol: JsonObject = { version: STYLE_VERSION, kind: "vector", symbol: own };
   const label = isObject(own.label) ? own.label : {};
   const textSize = typeof label.size === "number" ? label.size : (DEFAULTS["label.size"] as number);
   const scale = textSize / (DEFAULTS["label.size"] as number);
@@ -423,11 +437,11 @@ function badgeLayer(clusters: PartContext, own: JsonObject): LayerSpecification 
   const fill = cascade(symbol, "marker.color", {});
   const outline = partUsed(symbol, "outline");
   const stroke = outline
-    ? substitute(
-        cascade(symbol, "outline.color", { map: (v) => (v === "fill" ? FILL_COLOR : v) }),
-        FILL_COLOR,
-        fill
-      )
+    ? derivedValue(symbol, "outline.color", {
+        geometry: "point",
+        follow: (map) => (map ? cascade(symbol, "marker.color", { map }) : fill),
+        inputs: ruleInputs(clusters),
+      })
     : { expr: BADGE_RING.color };
   const strokeWidth = outline ? cascade(symbol, "outline.width", {}) : { expr: BADGE_RING.width };
   const sides = BADGE_SIDES.map((side) => Math.round(side * scale));
@@ -494,8 +508,19 @@ function badgeLayer(clusters: PartContext, own: JsonObject): LayerSpecification 
     "text-ignore-placement": true,
   };
   const paint: Record<string, unknown> = {
+    // The badge draws its number without a halo, so the number is not read on one.
     "text-color": toProperty(
-      cascade(symbol, "label.color", { fallback: DEFAULT_CLUSTER_SYMBOL.label.color })
+      derivedValue(
+        { ...symbol, symbol: { ...own, label: { ...label, halo: { width: 0 } } } },
+        "cluster.symbol.label.color",
+        {
+          geometry: "point",
+          // The badge's color as its image draws it: a color by zoom holds each stop up to the next.
+          follow: (map) => held(map ? cascade(symbol, "marker.color", { map }) : fill),
+          fallback: DEFAULT_CLUSTER_SYMBOL.label.color,
+          inputs: ruleInputs(clusters),
+        }
+      )
     ),
   };
   return makeLayer(clusters, "badge", "symbol", "marker", layout, paint, "default", { ordered: false });
@@ -517,7 +542,7 @@ export function clusterLayers(ctx: PartContext, render: JsonObject): LayerSpecif
   if (!badge && label !== undefined) symbol.label = label;
   const categories = points ? markerCategories(ctx.style, ctx.fields) : null;
   const base = isObject(ctx.style.symbol) && isObject(ctx.style.symbol.marker) ? ctx.style.symbol.marker : {};
-  const style: JsonObject = { version: 1, kind: "vector", symbol: onCluster(symbol) };
+  const style: JsonObject = { version: STYLE_VERSION, kind: "vector", symbol: onCluster(symbol) };
   const clusters: PartContext = {
     ...ctx,
     id: `${ctx.id}-cluster`,
@@ -527,6 +552,7 @@ export function clusterLayers(ctx: PartContext, render: JsonObject): LayerSpecif
     sortKey: undefined,
     icon: categories ? dominantIcon(categories, base.icon) : undefined,
     color: categories ? dominantColor(categories, style) : undefined,
+    cluster: true,
   };
   const layers = [...pointLayers(clusters), ...labelLayers(clusters)];
   if (badge) layers.push(badgeLayer(clusters, own));
@@ -604,15 +630,18 @@ export function h3Scale(render: JsonObject, resolution: number): H3Scale {
   return { kind: "ramp", colors: all, min: cells.min, max: cells.max };
 }
 
-function scaleExpr(scale: H3Scale): Expr {
+function scaleExpr(scale: H3Scale, map: (color: string) => string): Expr {
   const value: Expr = ["to-number", ["get", "value"], 0];
-  if (scale.kind === "color") return scale.color;
-  if (scale.kind === "classes")
+  if (scale.kind === "color") return map(scale.color);
+  if (scale.kind === "classes") {
+    const colors = scale.colors.map(map);
     // One class (every cell holds the same value) has no breaks to step through.
     return scale.breaks.length
-      ? ["step", value, scale.colors[0], ...scale.breaks.flatMap((b, i) => [b, scale.colors[i + 1]])]
-      : scale.colors[0];
-  const { colors, min, max } = scale;
+      ? ["step", value, colors[0], ...scale.breaks.flatMap((b, i) => [b, colors[i + 1]])]
+      : colors[0];
+  }
+  const { min, max } = scale;
+  const colors = scale.colors.map(map);
   return [
     "interpolate",
     ["linear"],
@@ -621,8 +650,9 @@ function scaleExpr(scale: H3Scale): Expr {
   ];
 }
 
-/** The hexagons' fill color: one scale per computed resolution, chosen by the hexagon's `resolution`. */
-function h3Color(render: JsonObject): Expr {
+/** The hexagons' fill color: one scale per computed resolution, chosen by the hexagon's `resolution`; `map` turns each
+ * of its colors (into a darker shade, say). */
+function h3Color(render: JsonObject, map: (color: string) => string = (color) => color): Expr {
   const fallback = h3Scale({ ...render, computed: undefined }, 0);
   const computed =
     isObject(render.computed) && isObject(render.computed.resolutions) ? render.computed.resolutions : {};
@@ -632,14 +662,14 @@ function h3Color(render: JsonObject): Expr {
     .sort((a, b) => a - b)
     .map((res) => [res, h3Scale(render, res)] as const)
     .filter(([, scale]) => scale.kind !== "color");
-  if (isObject(render.classify) && render.classify.method === "manual") return scaleExpr(fallback);
-  if (!byResolution.length) return scaleExpr(fallback);
-  if (byResolution.length === 1) return scaleExpr(byResolution[0][1]);
+  if (isObject(render.classify) && render.classify.method === "manual") return scaleExpr(fallback, map);
+  if (!byResolution.length) return scaleExpr(fallback, map);
+  if (byResolution.length === 1) return scaleExpr(byResolution[0][1], map);
   return [
     "match",
     ["get", "resolution"],
-    ...byResolution.flatMap(([res, scale]) => [res, scaleExpr(scale)]),
-    scaleExpr(fallback),
+    ...byResolution.flatMap(([res, scale]) => [res, scaleExpr(scale, map)]),
+    scaleExpr(fallback, map),
   ];
 }
 
@@ -689,8 +719,9 @@ function h3ColumnPaint(ctx: PartContext, render: JsonObject, extrude: JsonObject
   return paint;
 }
 
-/** The hexagons over geoapi's H3 tiles: a fill and, unless its width is 0, an outline; up to `points_from_zoom`.
- * With `extrude` the fill is a fill-extrusion of columns and the outline is not drawn (3D spec 7.6). */
+/** The hexagons over geoapi's H3 tiles: a fill and, where `render.outline` is present and its width is not 0, an
+ * outline; up to `points_from_zoom`. With `extrude` the fill is a fill-extrusion of columns and the outline is not
+ * drawn (3D spec 7.6). */
 export function h3Layers(ctx: PartContext, render: JsonObject): LayerSpecification[] {
   const source = h3SourceId(ctx.sourceId);
   const zooms: { minzoom?: number; maxzoom?: number } = {};
@@ -716,11 +747,19 @@ export function h3Layers(ctx: PartContext, render: JsonObject): LayerSpecificati
   const layers = [
     { id: `${ctx.id}-h3-fill`, type: "fill", source, "source-layer": "h3", ...zooms, paint: fillPaint },
   ] as LayerSpecification[];
-  const outline = isObject(render.outline) ? render.outline : {};
+  // No outline unless `render.outline` is present; the keys it leaves out are white and 1 px.
+  if (!isObject(render.outline)) return layers;
+  const outline = render.outline;
   const width = typeof outline.width === "number" ? outline.width : (DEFAULTS["h3.outline.width"] as number);
-  if (width > 0) {
+  const rule = ruleOf("h3.outline.color", outline.color);
+  // An outline that is None draws as one of width 0 (spec 4.6).
+  if (width > 0 && (rule || !isNone(outline.color))) {
     const linePaint: Record<string, unknown> = {
-      "line-color": typeof outline.color === "string" ? outline.color : DEFAULTS["h3.outline.color"],
+      "line-color": rule
+        ? h3Color(render, (color) => RULES[rule](color, ruleInputs(ctx)))
+        : typeof outline.color === "string"
+          ? outline.color
+          : DEFAULTS["h3.outline.color"],
       "line-width": width,
     };
     const layer = layerOpacity(ctx);

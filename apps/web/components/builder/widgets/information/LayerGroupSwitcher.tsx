@@ -19,7 +19,7 @@ import { SYSTEM_LAYERS_IDS } from "@/lib/constants";
 import { emitInteractionEvent } from "@/lib/store/interaction/slice";
 import type { Geometry } from "@/lib/style/compile/types";
 import { type JsonObject, isObject } from "@/lib/style/json";
-import { informative } from "@/lib/style/legend";
+import { informative, titleOnly } from "@/lib/style/legend";
 import { MAP_SCOPE } from "@/lib/style/render/viewPresence";
 import type { GroupSwitcherType } from "@/lib/validations/widget";
 
@@ -78,14 +78,32 @@ const ActiveLayerLegend = ({
         </Typography>
       )}
       {legend && informative(legend) ? (
-        <StyleLegend legend={{ ...legend, caption: undefined }} variant="tree" hideHeading={hideHeading} />
+        <StyleLegend
+          legend={{ ...legend, caption: undefined }}
+          variant="tree"
+          hideHeading={hideHeading}
+          // A long list of entries (of any legend) shows its first ten and "Show N more".
+          collapseAfter={10}
+        />
       ) : (
-        <Stack direction="row" alignItems="center" spacing={1}>
-          {layerSwatchIcon(layer, zoom)}
-          <Typography variant="body2" color="text.secondary">
-            {layer.name}
-          </Typography>
-        </Stack>
+        <>
+          <Stack direction="row" alignItems="center" spacing={1}>
+            {layerSwatchIcon(layer, zoom)}
+            {/* A name the row cuts off shows in full on hover. */}
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              noWrap
+              title={layer.name ?? undefined}
+              sx={{ minWidth: 0 }}>
+              {layer.name}
+            </Typography>
+          </Stack>
+          {/* A legend of the name only: its own title under the name. */}
+          {legend && titleOnly(legend) && (
+            <StyleLegend legend={{ ...legend, caption: undefined }} variant="tree" />
+          )}
+        </>
       )}
     </Box>
   );
@@ -227,6 +245,8 @@ export const LayerGroupSwitcher = ({
       {control}
       {active && !legendHiddenLayers.includes(active.id) && (
         <ActiveLayerLegend
+          // Each layer's legend starts with its long lists collapsed.
+          key={active.id}
           layer={active}
           simple={simpleLegendLayers.includes(active.id)}
           hideHeading={hideLegendHeading ?? true}

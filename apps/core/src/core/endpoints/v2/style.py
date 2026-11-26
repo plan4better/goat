@@ -9,7 +9,7 @@ browser's save loop reads the code (spec 13.1).
 import hashlib
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import (
@@ -22,6 +22,7 @@ from fastapi import (
     Response,
     status,
 )
+from goatlib.style.map_rows import MAX_MAP_VALUE_BYTES, json_bytes
 from pydantic import UUID4
 
 from core.core import authz
@@ -94,11 +95,15 @@ LAYER_WRITE = [Depends(access("layer", "write")), Depends(auth_z)]
 
 @asynccontextmanager
 async def answering() -> AsyncIterator[None]:
-    """A StyleSaveError as its status with `{"detail": {"code": ...}}`."""
+    """A StyleSaveError as its status with `{"detail": {"code": ...}}`, and the
+    issues that refused it under `issues` when there are any."""
     try:
         yield
     except StyleSaveError as error:
-        raise HTTPException(status_code=error.status, detail={"code": error.code})
+        detail: dict[str, Any] = {"code": error.code}
+        if error.issues:
+            detail["issues"] = issues_json(error.issues)
+        raise HTTPException(status_code=error.status, detail=detail)
 
 
 async def project_layer(
@@ -345,9 +350,12 @@ async def write_layer_state(
     session: AsyncSession = Depends(get_db),
     user_id: UUID = Depends(get_user_id),
 ) -> Response:
-    """A project layer's map state: shown, active style, position, time, legend."""
+    """A project layer's map state: shown, active style, position, time, legend.
+    A time position above MAX_MAP_VALUE_BYTES answers 422 `time_value_too_large`."""
     await project_layer(session, project_id, layer_project_id, user_id)
     async with answering():
+        if json_bytes(body.time_value) > MAX_MAP_VALUE_BYTES:
+            raise StyleSaveError(422, "time_value_too_large")
         await write_layer_map_state(
             session, layer_project_id=layer_project_id, state=body
         )

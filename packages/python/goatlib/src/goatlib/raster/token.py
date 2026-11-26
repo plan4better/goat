@@ -102,6 +102,10 @@ class RangeClass(BaseModel):
 class Classes(_OneBand):
     kind: Literal["classes"]
     classes: Annotated[list[RangeClass], Field(min_length=1, max_length=MAX_CLASSES)]
+    #: Where open first and last classes end when `outside` hides: None for the
+    #: band's minimum and maximum, as a ramp's.
+    domain: tuple[float, float] | None = None
+    outside: Literal["clamp", "hide"] = "clamp"
 
 
 class ValueClass(BaseModel):
@@ -119,7 +123,8 @@ class Categories(_OneBand):
 
 class Rgb(_Coloring):
     kind: Literal["rgb"]
-    #: None: the file as it is (its color table, bands 1 to 3, or one band in grey).
+    #: None: the file as it is (its color table, the bands it marks red, green and
+    #: blue or its first three, or one band in grey: `color.image_bands`).
     bands: tuple[BandNumber, BandNumber, BandNumber] | None = None
 
 

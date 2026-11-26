@@ -16,7 +16,7 @@ sidebar_position: 5
 
 <div class="step">
   <div class="step-number">2</div>
-  <div class="content">Use the <code>Show</code> switch to <strong>show or hide the legend</strong>: <code>In the layer list</code> or <code>Hidden</code>.</div>
+  <div class="content">Use the <code>Show</code> switch to <strong>show or hide the legend</strong>: <code>In the layer list</code> or <code>Hidden</code>. Under <code>Display</code>, <code>Standard</code> shows the layer's colors, classes or symbols, and <code>Name only</code> shows the layer's name without entries, for example for a hillshade, an aerial photo or a long list of categories. With a <code>Title</code> of its own, <code>Name only</code> shows that title under the layer's name, in the layer list, a dashboard's <code>Layers</code> widget and a print layout.</div>
 </div>
 
 <div class="step">
@@ -46,6 +46,7 @@ The legend lists what the map draws:
 - A layer drawn as <code>Clusters</code> lists <code>Clusters</code> first, as long as the map still clusters at the current zoom, then the single points: their classes, or in a layer without classes <code>Single points</code>.
 - Colors that change with the zoom follow the map. Symbol sizes do not: every symbol keeps one size in the legend, so the legend does not move while you zoom. Only classes by size are drawn at different sizes, in proportion to each other. A size that follows a field and grows with the zoom shows its samples at the sizes the map draws halfway between its first and last stop.
 - A name too long for its row is cut. Hover it to read it in full.
+- In the layer list and a dashboard's <code>Layers</code> widget, a section of more than 12 entries shows its first 10 and <code>Show N more</code>. A print layout lists every entry.
 
 In <code>Contents</code>, each classification has these settings:
 
@@ -55,7 +56,7 @@ In <code>Contents</code>, each classification has these settings:
 - <code>Numbers</code> (number fields): how the class bounds read, with <code>Decimals</code>, <code>Thousands</code>, <code>Abbreviate</code>, <code>Sign</code>, <code>Prefix</code> and <code>Suffix</code>. <code>As in the dataset</code> keeps the dataset's own format.
 - <code>Order</code> (with several classifications): the place of the classification. It is also the order in which they apply: where two set the same property, the later one wins.
 
-For a raster with a color range, <code>Contents</code> also has <code>Unit</code>, <code>Lowest label</code> and <code>Highest label</code>, which replace the end values of the ramp.
+For a raster, <code>Contents</code> also has <code>Unit</code>: a unit after the numbers in the legend, at the ends of a ramp, in class bounds and after category values, such as m or dB(A). A raster drawn as a ramp without classes or categories also has <code>Lowest label</code> and <code>Highest label</code>, which replace the end values of the ramp. For a raster with classes or categories, the <code>Contents</code> row shows how many it has, for example <code>5 classes</code>; for a ramp, what its ends read, for example <code>Color ramp, 32 to 119 m</code>. The unit can also be set in the raster's <code>Popup</code> section: it is one value for the legend and the popup.
 
 While the legend settings differ from the dataset's style, the header of the editor shows <code>Reset to the dataset's style</code> (a circular arrow), which puts them back as the dataset's style has them.
 

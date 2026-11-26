@@ -1,7 +1,7 @@
 "use client";
 
 // The number format of a label (level 2; spec 18.3, prototype 4.12): decimals, thousands separator, abbreviation,
-// sign, prefix and suffix. Only what differs from the defaults is written; an empty format removes the key, so the
+// sign, percent, prefix and suffix. Only what differs from the defaults is written; an empty format removes the key, so the
 // field's own format from the dataset applies again.
 import { Typography } from "@mui/material";
 import { useTranslation } from "react-i18next";
@@ -11,6 +11,7 @@ import { formatNumberText } from "@/lib/style/editor/labels";
 import type { Path } from "@/lib/style/editor/store";
 
 import { useEditor, useStyleValue } from "@/components/map/panels/styleEditor/context";
+import { PLAIN } from "@/components/map/panels/styleEditor/plainText";
 import { ChoiceRow, SwitchRow, TextRow } from "@/components/map/panels/styleEditor/rows";
 
 const DECIMALS = ["auto", "0", "1", "2", "3", "4", "5"];
@@ -22,6 +23,7 @@ const DEFAULT_FORMAT: Required<Omit<NumberFormatSpec, "prefix" | "suffix">> = {
   thousands_separator: true,
   abbreviate: false,
   always_show_sign: false,
+  percent: false,
 };
 
 /** The format without the keys at their defaults; undefined when nothing is left. */
@@ -48,7 +50,7 @@ export function NumberFormatEditor({ path }: { path: Path }) {
       <ChoiceRow<string>
         label={label}
         value={decimals}
-        options={values.map((v) => ({ value: v, label: v === "auto" ? t("style_editor.auto") : v }))}
+        options={values.map((v) => ({ value: v, label: v === "auto" ? t("style_editor.decimals_auto") : v }))}
         onChange={(v) => write({ decimals: v === "auto" ? "auto" : Number(v) })}
       />
       <SwitchRow
@@ -69,6 +71,12 @@ export function NumberFormatEditor({ path }: { path: Path }) {
         on={format.always_show_sign === true}
         onToggle={() => write({ always_show_sign: format.always_show_sign !== true })}
       />
+      <SwitchRow
+        label={t("style_editor.percent")}
+        note={t("style_editor.note_percent")}
+        on={format.percent === true}
+        onToggle={() => write({ percent: format.percent !== true })}
+      />
       <TextRow
         label={t("style_editor.prefix")}
         placeholder={t("style_editor.prefix_placeholder")}
@@ -82,7 +90,10 @@ export function NumberFormatEditor({ path }: { path: Path }) {
         onChange={(suffix) => write({ suffix })}
       />
       <Typography variant="caption" color="text.secondary" sx={{ display: "block", px: 3, pt: 2 }}>
-        {t("style_editor.format_hint", { preview: formatNumberText(PREVIEW_NUMBER, format, i18n.language) })}
+        {t("style_editor.format_hint", {
+          preview: formatNumberText(PREVIEW_NUMBER, format, i18n.language),
+          ...PLAIN,
+        })}
       </Typography>
     </>
   );

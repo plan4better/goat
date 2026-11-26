@@ -16,6 +16,7 @@ import boto3
 import duckdb
 
 from goatlib.io.formats import ALL_EXTS, FileFormat
+from goatlib.io.gml import NotGmlError, gml_classes
 from goatlib.io.utils import detect_path_type
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,11 @@ ARCHIVE_SKIP_EXTS = frozenset({FileFormat.TXT.value, FileFormat.DSV.value})
 
 # The first bytes of every SQLite database, so of every GeoPackage.
 _SQLITE_HEADER = b"SQLite format 3\x00"
+
+
+#: The most an uploaded archive may unpack to, by the sizes its directory
+#: states; a member is never written past the size stated for it.
+ZIP_MAX_UNPACKED_BYTES = 500 * 1024 * 1024
 
 
 class DiscoveryError(Exception):
@@ -136,27 +142,18 @@ def _discover_gpkg_layers(gpkg: Path) -> list[str]:
 
 
 def _discover_gml_layers(gml: Path) -> list[str]:
-    """The GML's feature classes as virtual paths 'file::class'.
+    """The GML's feature classes as virtual paths 'file::class'; the file
+    alone when it is no GML that can be read (its conversion then says so).
 
-    `ST_Read_Meta` takes no open options, so it writes GDAL's `.gfs` schema
-    cache beside the file; one it created is removed again.
+    Not from `ST_Read_Meta`, which names no drivers: `io/gml.py` lists them
+    with the GML driver alone.
     """
-    gfs = gml.with_suffix(".gfs")
-    existed = gfs.exists()
     try:
-        with duckdb.connect(database=":memory:") as con:
-            con.execute("INSTALL spatial; LOAD spatial;")
-            result = con.execute("SELECT * FROM ST_Read_Meta(?)", [str(gml)]).fetchone()
-    except Exception as e:
-        logger.warning("Failed to introspect GML classes for %s: %s", gml, e)
+        classes = gml_classes(gml)
+    except NotGmlError as e:
+        logger.warning("No GML classes in %s: %s", gml, e)
         return [str(gml)]
-    finally:
-        if not existed:
-            gfs.unlink(missing_ok=True)
-    layers = result[3] if result and len(result) >= 4 else None
-    if not isinstance(layers, list) or not layers:
-        return [str(gml)]
-    return [f"{gml}::{layer['name']}" for layer in layers]
+    return [f"{gml}::{name}" for name in classes]
 
 
 def _discover_from_dir(directory: Path) -> Iterator[Path]:
@@ -193,9 +190,13 @@ def _discover_from_dir(directory: Path) -> Iterator[Path]:
 
 
 @contextmanager
-def _extract_zip_safely(zip_path: Path) -> Iterator[Path]:
+def extract_zip_safely(zip_path: Path) -> Iterator[Path]:
     """
     Safely extract ZIP contents to temporary directory.
+
+    The one place an uploaded archive is unpacked: a dataset upload and a
+    bundle importer that takes an archive (a zipped XPlan plan) both use it.
+    The directory stays after a normal exit, for the caller to remove.
 
     The archive's own directory structure is preserved. Flattening to basenames loses
     data: an archive holding `wien/stops.geojson` and `graz/stops.geojson` — the shape a
@@ -214,7 +215,7 @@ def _extract_zip_safely(zip_path: Path) -> Iterator[Path]:
         with zipfile.ZipFile(zip_path) as zf:
             # Check for potentially malicious ZIP files
             total_size = sum(zf.getinfo(name).file_size for name in zf.namelist())
-            if total_size > 500 * 1024 * 1024:  # 500MB limit
+            if total_size > ZIP_MAX_UNPACKED_BYTES:
                 raise DiscoveryError(f"ZIP file too large: {total_size} bytes")
 
             root = tmp_dir.resolve()
@@ -276,7 +277,7 @@ def _discover_from_zip(
     top_level = _skipped is None
     skipped: list[Path] = [] if _skipped is None else _skipped
     found = False
-    with _extract_zip_safely(zip_path) as tmp_dir:
+    with extract_zip_safely(zip_path) as tmp_dir:
         # Recursively, because the archive's folders are kept: a dataset can sit at any
         # depth, and `sorted` so the order a caller sees does not depend on the
         # filesystem.

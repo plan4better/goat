@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { PRESENCE_PENDING, buildLegend } from "@/lib/style/legend";
@@ -26,6 +26,7 @@ vi.mock("react-i18next", () => ({
           "style_editor.legend_single_points": "Single points",
           "style_editor.legend_none_view": "None in view",
           "style_editor.legend_none_filter": "None kept by the filter",
+          show_more_count: "Show {{count}} more",
         })[key] ?? "and more"
       ).replace(/{{(\w+)}}/g, (_, name: string) => String(options?.[name] ?? "")),
     i18n: { language: "en" },
@@ -36,8 +37,116 @@ const legendOf = (doc: object, geometry?: "point" | "line" | "polygon") =>
   buildLegend(doc as never, { geometry, zoom: 12 })!;
 
 describe("StyleLegend", () => {
+  it("a long list of entries shows its first ten and Show N more where asked; print lists all", () => {
+    const legend = {
+      sections: [
+        {
+          kind: "entries" as const,
+          id: "raster",
+          entries: Array.from({ length: 15 }, (_, i) => ({
+            id: String(i),
+            name: `Class ${i + 1}`,
+            swatch: { geometry: "polygon" as const, fill: { color: "#cccccc" } },
+          })),
+        },
+      ],
+    };
+    const { unmount } = render(<StyleLegend legend={legend} variant="tree" collapseAfter={10} />);
+    expect(screen.getByText("Class 10")).toBeDefined();
+    expect(screen.queryByText("Class 11")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
+    expect(screen.getByText("Class 15")).toBeDefined();
+    unmount();
+    render(<StyleLegend legend={legend} variant="tree" />);
+    expect(screen.getByText("Class 15")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Show 5 more" })).toBeNull();
+  });
+
+  it("a list collapses only where at least three entries hide", () => {
+    const entries = (count: number) => ({
+      sections: [
+        {
+          kind: "entries" as const,
+          id: "use",
+          entries: Array.from({ length: count }, (_, i) => ({
+            id: String(i),
+            name: `Class ${i + 1}`,
+            swatch: { geometry: "polygon" as const, fill: { color: "#cccccc" } },
+          })),
+        },
+      ],
+    });
+    // One or two entries more than the ten: the link would take the room of what it hides.
+    for (const count of [11, 12]) {
+      const { unmount } = render(<StyleLegend legend={entries(count)} variant="tree" collapseAfter={10} />);
+      expect(screen.getByText(`Class ${count}`)).toBeDefined();
+      expect(screen.queryByRole("button")).toBeNull();
+      unmount();
+    }
+    render(<StyleLegend legend={entries(13)} variant="tree" collapseAfter={10} />);
+    expect(screen.getByText("Class 10")).toBeDefined();
+    expect(screen.queryByText("Class 11")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show 3 more" }));
+    expect(screen.getByText("Class 13")).toBeDefined();
+  });
+
+  it("a legend of the name only draws its title alone under the layer's row", () => {
+    const legend = legendOf(
+      {
+        version: "1.0.0",
+        kind: "vector",
+        symbol: { fill: { color: "#cccccc" } },
+        legend: { display: "name_only", title: "Land use 2024" },
+      },
+      "polygon"
+    );
+    const { container } = render(<StyleLegend legend={legend} variant="tree" />);
+    expect(screen.getByText("Land use 2024")).toBeDefined();
+    expect(container.querySelector("svg")).toBeNull();
+  });
+
+  it("a long heading stays on one line, cut, with the full name on hover; print wraps it", () => {
+    const long = "Copernicus_DSM_COG_10_N52_00_E013_00_DEM";
+    const heading = (node: HTMLElement) => {
+      expect(node.getAttribute("title")).toBe(long);
+      expect(node.className).toContain("MuiTypography-noWrap");
+    };
+    const plain = legendOf(
+      { version: "1.0.0", kind: "vector", symbol: { fill: { color: "#cccccc" } } },
+      "polygon"
+    );
+    const titled = legendOf(
+      {
+        version: "1.0.0",
+        kind: "vector",
+        symbol: { fill: { color: "#cccccc" } },
+        legend: { display: "name_only", title: long },
+      },
+      "polygon"
+    );
+    // The panel's heading: the layer's name, or the legend's own title.
+    const panel = render(<StyleLegend legend={plain} layerName={long} />);
+    heading(screen.getByText(long));
+    panel.unmount();
+    const custom = render(<StyleLegend legend={titled} layerName="Short" />);
+    heading(screen.getByText(long));
+    custom.unmount();
+    // Under a layer list row: the legend's own title.
+    const tree = render(<StyleLegend legend={titled} variant="tree" />);
+    heading(screen.getByText(long));
+    tree.unmount();
+    // Print draws its texts itself and wraps them: paper has no hover.
+    render(<StyleLegend legend={titled} variant="tree" renderText={(_, text) => <span>{text}</span>} />);
+    const printed = screen.getByText(long);
+    expect(printed.getAttribute("title")).toBeNull();
+    expect(printed.className).not.toContain("MuiTypography-noWrap");
+  });
+
   const twoBlocks = (classify: object[]) =>
-    legendOf({ version: 1, kind: "vector", symbol: { marker: { color: "#e01903" } }, classify }, "point");
+    legendOf(
+      { version: "1.0.0", kind: "vector", symbol: { marker: { color: "#e01903" } }, classify },
+      "point"
+    );
   const SIZE = {
     id: "size",
     field: "share",
@@ -57,7 +166,12 @@ describe("StyleLegend", () => {
   };
 
   it("a classification still being counted draws placeholder rows under its heading, no classes", () => {
-    const doc = { version: 1, kind: "vector", symbol: { marker: { color: "#e01903" } }, classify: [COLOR] };
+    const doc = {
+      version: "1.0.0",
+      kind: "vector",
+      symbol: { marker: { color: "#e01903" } },
+      classify: [COLOR],
+    };
     const legend = buildLegend(doc as never, { geometry: "point", zoom: 12, present: PRESENCE_PENDING })!;
     const { container } = render(<StyleLegend legend={legend} variant="tree" />);
     expect(screen.getByText("share")).toBeDefined();
@@ -69,7 +183,7 @@ describe("StyleLegend", () => {
 
   it("a legend the counts emptied shows a note in place of a swatch", () => {
     const doc = {
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: { marker: { color: "#e01903" } },
       classify: [COLOR],
@@ -102,13 +216,13 @@ describe("StyleLegend", () => {
     const withUnit = { ...COLOR, unit: "km²", format: { decimals: 1 } };
     render(<StyleLegend legend={twoBlocks([withUnit])} variant="tree" />);
     expect(screen.getByText("under 10.0 km²")).toBeInTheDocument();
-    expect(screen.getByText("10.0 and more km²")).toBeInTheDocument();
+    expect(screen.getByText("10.0 km² and more")).toBeInTheDocument();
   });
 
   it("numeric categories read with their classification's unit, beside a second classification", () => {
     // The zensus shape: categories on the size, quantiles on the color, both of one field; the unit is on the first.
     const doc = {
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: { marker: { color: "#e01903" } },
       classify: [
@@ -146,7 +260,7 @@ describe("StyleLegend", () => {
 
   it("categories read with the number format where one is set; the unit follows numbers, not names", () => {
     const doc = {
-      version: 1,
+      version: "1.0.0",
       kind: "vector",
       symbol: { marker: { color: "#e01903" } },
       classify: [
@@ -175,7 +289,7 @@ describe("StyleLegend", () => {
   it("the caption stands under the layer's name, above the entries, as in the layer list and print", () => {
     const legend = legendOf(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { marker: { color: "#e01903" } },
         classify: [SIZE, COLOR],
@@ -221,7 +335,7 @@ describe("StyleLegend", () => {
 
     const categories = legendOf(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { line: { color: "#2166ac" } },
         classify: [
@@ -244,7 +358,7 @@ describe("StyleLegend", () => {
     second.unmount();
 
     const ramp = legendOf(
-      { version: 1, kind: "vector", render: { type: "heatmap", palette: ["#000000", "#ffffff"] } },
+      { version: "1.0.0", kind: "vector", render: { type: "heatmap", palette: ["#000000", "#ffffff"] } },
       "point"
     );
     const third = render(<StyleLegend legend={ramp} variant="tree" />);
@@ -252,7 +366,7 @@ describe("StyleLegend", () => {
     third.unmount();
 
     const raster = legendOf({
-      version: 1,
+      version: "1.0.0",
       kind: "raster",
       render: { type: "continuous", palette: ["#000000", "#ffffff"], domain: [200, 450] },
       legend: { unit: "m", caption: "Elevation model" },
@@ -266,7 +380,7 @@ describe("StyleLegend", () => {
 
   it("a raster's nearest stops draw as hard steps, and its other values as an Other entry", () => {
     const stops = legendOf({
-      version: 1,
+      version: "1.0.0",
       kind: "raster",
       render: {
         type: "continuous",
@@ -286,7 +400,7 @@ describe("StyleLegend", () => {
     first.unmount();
 
     const categories = legendOf({
-      version: 1,
+      version: "1.0.0",
       kind: "raster",
       render: {
         type: "categorical",
@@ -298,10 +412,24 @@ describe("StyleLegend", () => {
     expect(["Water", "Other"].map((text) => screen.getByText(text))).toHaveLength(2);
   });
 
+  it("a ramp's end labels keep a gap between them, so they never run together in a narrow box", () => {
+    const raster = legendOf({
+      version: "1.0.0",
+      kind: "raster",
+      render: { type: "continuous", palette: ["#000000", "#ffffff"], domain: [0, 255] },
+    });
+    const { container } = render(<StyleLegend legend={raster} variant="tree" />);
+    const labels = container.querySelector("[data-legend-ramp-labels]") as HTMLElement;
+    expect(labels).not.toBeNull();
+    expect([...labels.children].map((child) => child.textContent)).toEqual(["0", "255"]);
+    // The gap is a theme step; any width will do, as long as there is one.
+    expect(getComputedStyle(labels).gap).toMatch(/^[1-9][\d.]*(px|rem)$/);
+  });
+
   it("a ramp on a log scale names its middle value between the ends", () => {
     const legend = legendOf(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { fill: { color: { field: "d", palette: "goat:green", scale: "log", domain: [1, 100] } } },
       },
@@ -314,7 +442,7 @@ describe("StyleLegend", () => {
   it("ramp bars and H3 swatches draw at the features' own opacity, not the layer's", () => {
     const fill = legendOf(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         opacity: 0.3,
         symbol: { fill: { color: { field: "d", palette: "goat:green", domain: [0, 10] }, opacity: 0.5 } },
@@ -327,7 +455,7 @@ describe("StyleLegend", () => {
 
     const stamp = { at: "2026-10-26T00:00:00Z", data: "ducklake:1", scope: "dataset" };
     const h3 = (render: object) =>
-      legendOf({ version: 1, kind: "vector", render: { type: "h3", ...render } }, "point");
+      legendOf({ version: "1.0.0", kind: "vector", render: { type: "h3", ...render } }, "point");
     const ramp = render(
       <StyleLegend
         legend={h3({
@@ -361,7 +489,7 @@ describe("StyleLegend", () => {
     const heatmap = render(
       <StyleLegend
         legend={legendOf(
-          { version: 1, kind: "vector", render: { type: "heatmap", palette: ["#000000", "#ffffff"] } },
+          { version: "1.0.0", kind: "vector", render: { type: "heatmap", palette: ["#000000", "#ffffff"] } },
           "point"
         )}
         variant="tree"
@@ -411,7 +539,7 @@ describe("StyleLegend", () => {
   it("clusters with a value say what the value is", () => {
     const legend = buildLegend(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         render: {
           type: "cluster",
@@ -433,7 +561,7 @@ describe("StyleLegend", () => {
   it("below the Clusters row, the base look reads as the single points", () => {
     const legend = legendOf(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         render: { type: "cluster" },
         symbol: { marker: { shape: "circle", color: "#283593", size: 8 } },
@@ -442,6 +570,32 @@ describe("StyleLegend", () => {
     );
     const { container } = render(<StyleLegend legend={legend} variant="tree" />);
     expect(container.textContent).toBe("ClustersSingle points");
+  });
+
+  it("a badge color with its own transparency lies over the swatch checkerboard", () => {
+    const { container } = render(
+      <SwatchIcon
+        swatch={{
+          geometry: "point",
+          marker: { shape: "circle", color: "#5a1846" },
+          badge: { color: "#2838b280", text: "#ffff00", ring: "#ffffff" },
+        }}
+      />
+    );
+    expect((container.querySelector("[data-cluster-badge]") as HTMLElement).style.background).toContain(
+      "linear-gradient"
+    );
+  });
+
+  it("a library icon tinted with a color that is not opaque lies over the swatch checkerboard", () => {
+    const { container } = render(
+      <SwatchIcon
+        swatch={{ geometry: "point", marker: { shape: "icon", icon: "goat:shop", color: "#5a184680" } }}
+      />
+    );
+    expect((container.querySelector("[data-marker-icon]") as HTMLElement).style.background).toContain(
+      "linear-gradient"
+    );
   });
 
   it("a cluster swatch with a badge draws a dot in the badge color at the marker's upper right", () => {
@@ -520,7 +674,7 @@ describe("StyleLegend", () => {
   it("a point outline in the fill color takes the marker's color", () => {
     const legend = legendOf(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         symbol: { marker: { color: "#d62728" }, outline: { color: "fill", width: 1 } },
       },
@@ -547,7 +701,11 @@ describe("StyleLegend", () => {
 
   it("a layer with height ends with its Height line", () => {
     const storeys = legendOf(
-      { version: 1, kind: "vector", symbol: { extrude: { height: { field: "levels" }, unit: "storeys" } } },
+      {
+        version: "1.0.0",
+        kind: "vector",
+        symbol: { extrude: { height: { field: "levels" }, unit: "storeys" } },
+      },
       "polygon"
     );
     const { unmount } = render(<StyleLegend legend={storeys} variant="tree" />);
@@ -555,7 +713,7 @@ describe("StyleLegend", () => {
     unmount();
     const h3 = legendOf(
       {
-        version: 1,
+        version: "1.0.0",
         kind: "vector",
         render: { type: "h3", value: { op: "sum", field: "residents" }, extrude: { tallest: 500 } },
       },

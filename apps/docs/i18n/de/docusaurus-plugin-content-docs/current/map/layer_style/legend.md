@@ -16,7 +16,7 @@ sidebar_position: 5
 
 <div class="step">
   <div class="step-number">2</div>
-  <div class="content">Mit dem Schalter <code>Anzeigen</code> <strong>blenden Sie die Legende ein oder aus</strong>: <code>In der Layerliste</code> oder <code>Ausgeblendet</code>.</div>
+  <div class="content">Mit dem Schalter <code>Anzeigen</code> <strong>blenden Sie die Legende ein oder aus</strong>: <code>In der Layerliste</code> oder <code>Ausgeblendet</code>. Unter <code>Darstellung</code> zeigt <code>Standard</code> die Farben, Klassen oder Symbole des Layers und <code>Nur Name</code> den Namen des Layers ohne Einträge, etwa für eine Schummerung, ein Luftbild oder eine lange Liste von Kategorien. Mit einem eigenen <code>Titel</code> zeigt <code>Nur Name</code> diesen Titel unter dem Namen des Layers, in der Layerliste, im <code>Layer</code>-Widget eines Dashboards und in einem Drucklayout.</div>
 </div>
 
 <div class="step">
@@ -46,6 +46,7 @@ Die Legende führt auf, was die Karte zeichnet:
 - Ein als <code>Cluster</code> dargestellter Layer führt zuerst <code>Cluster</code> auf, solange die Karte bei der aktuellen Zoomstufe noch gruppiert, dann die einzelnen Punkte: ihre Klassen, oder in einem Layer ohne Klassen <code>Einzelne Punkte</code>.
 - Farben, die sich mit dem Zoom ändern, folgen der Karte. Symbolgrößen nicht: Jedes Symbol behält in der Legende eine Größe, damit sich die Legende beim Zoomen nicht verschiebt. Nur Klassen nach Größe werden in verschiedenen Größen gezeichnet, im Verhältnis zueinander. Eine Größe, die einem Feld folgt und mit dem Zoom wächst, zeigt ihre Beispiele in den Größen, die die Karte in der Mitte zwischen ihrem ersten und letzten Stopp zeichnet.
 - Ein Name, der zu lang für seine Zeile ist, wird gekürzt. Halten Sie den Mauszeiger darüber, um ihn ganz zu lesen.
+- In der Layerliste und im <code>Layer</code>-Widget eines Dashboards zeigt ein Abschnitt mit mehr als 12 Einträgen die ersten 10 und <code>N weitere anzeigen</code>. Ein Drucklayout führt jeden Eintrag auf.
 
 Unter <code>Inhalt</code> hat jede Klassifizierung diese Einstellungen:
 
@@ -55,7 +56,7 @@ Unter <code>Inhalt</code> hat jede Klassifizierung diese Einstellungen:
 - <code>Zahlen</code> (bei Zahlenfeldern): wie die Klassengrenzen erscheinen, mit <code>Dezimalstellen</code>, <code>Tausender</code>, <code>Abkürzen</code>, <code>Vorzeichen</code>, <code>Präfix</code> und <code>Suffix</code>. <code>Wie im Datensatz</code> behält das Format des Datensatzes.
 - <code>Reihenfolge</code> (bei mehreren Klassifizierungen): der Platz der Klassifizierung. Er ist auch die Reihenfolge, in der sie gelten: Wo zwei dieselbe Eigenschaft setzen, gewinnt die spätere.
 
-Bei einem Raster mit Farbverlauf hat <code>Inhalt</code> außerdem <code>Einheit</code>, <code>Beschriftung unten</code> und <code>Beschriftung oben</code>, die die Endwerte des Verlaufs ersetzen.
+Bei einem Raster hat <code>Inhalt</code> außerdem <code>Einheit</code>: eine Einheit hinter den Zahlen der Legende, an den Enden eines Verlaufs, an Klassengrenzen und hinter den Werten von Kategorien, etwa m oder dB(A). Ein Raster, das als Verlauf ohne Klassen oder Kategorien gezeichnet ist, hat zusätzlich <code>Beschriftung unten</code> und <code>Beschriftung oben</code>, die die Endwerte des Verlaufs ersetzen. Bei einem Raster mit Klassen oder Kategorien zeigt die Zeile <code>Inhalt</code>, wie viele es hat, zum Beispiel <code>5 Klassen</code>; bei einem Verlauf, was seine Enden zeigen, zum Beispiel <code>Farbverlauf, 32 bis 119 m</code>. Die Einheit lässt sich auch im Abschnitt <code>Popup</code> des Rasters einstellen: Sie ist ein Wert für Legende und Popup.
 
 Solange die Einstellungen der Legende vom Stil des Datensatzes abweichen, zeigt der Kopf des Editors <code>Auf den Stil des Datensatzes zurücksetzen</code> (ein kreisförmiger Pfeil); damit setzen Sie sie so zurück, wie sie der Stil des Datensatzes hat.
 

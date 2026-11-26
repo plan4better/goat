@@ -16,7 +16,7 @@ export interface GoatStyleDocuments {
  * via the `definition` "VectorStyle".
  */
 export interface VectorStyle {
-  version: 1;
+  version: string;
   kind: "vector";
   geometry?: ("point" | "line" | "polygon") | null;
   opacity?: (number | ZoomLayerOpacity) | null;
@@ -64,7 +64,7 @@ export interface Symbol {
 export interface Fill {
   min_zoom?: number | null;
   max_zoom?: number | null;
-  color?: (string | ZoomColor | ByAttributeColor | RawField) | null;
+  color?: (string | ZoomColor | ByAttributeColor | RawColorField) | null;
   opacity?: (number | ZoomUnit | ByAttributeNumber | RawField) | null;
   pattern?:
     | (
@@ -72,7 +72,7 @@ export interface Fill {
         | ZoomStepPattern
       )
     | null;
-  pattern_color?: (string | ZoomColor | ByAttributeColor | RawField) | null;
+  pattern_color?: (string | ZoomColor | ByAttributeColor | RawColorField) | null;
   pattern_spacing?: (number | ZoomStepPatternPx) | null;
   pattern_width?: (number | ZoomStepPatternPx) | null;
 }
@@ -129,12 +129,13 @@ export interface Generated {
   };
 }
 /**
- * A field's value used as it is: degrees for a rotation, hex colors from a text field.
+ * Hex colors read from a text field as they are. `no_data` is not drawn; it takes
+ * any value but the derived words `"auto"` and `"fill"`.
  *
  * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
- * via the `definition` "RawField".
+ * via the `definition` "RawColorField".
  */
-export interface RawField {
+export interface RawColorField {
   field: string;
   no_data?: {
     [k: string]: unknown;
@@ -167,6 +168,18 @@ export interface ByAttributeNumber {
   computed?: Computed | null;
 }
 /**
+ * A field's value used as it is: degrees for a rotation, hex colors from a text field.
+ *
+ * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
+ * via the `definition` "RawField".
+ */
+export interface RawField {
+  field: string;
+  no_data?: {
+    [k: string]: unknown;
+  };
+}
+/**
  * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
  * via the `definition` "ZoomStepPattern".
  */
@@ -191,7 +204,7 @@ export interface ZoomStepPatternPx {
 export interface Outline {
   min_zoom?: number | null;
   max_zoom?: number | null;
-  color?: (string | ZoomOutlineColor | ByAttributeColor | RawField) | null;
+  color?: (string | ZoomOutlineColor | ByAttributeColor | RawColorField) | null;
   width?: (number | ZoomPx | ByAttributeNumber | RawField) | null;
   opacity?: (number | ZoomUnit | ByAttributeNumber | RawField) | null;
   dash?: (("solid" | "dashed" | "dotted" | "dash_dot") | ZoomStepDash) | null;
@@ -240,7 +253,7 @@ export interface ZoomStepOutlinePosition {
 export interface Line {
   min_zoom?: number | null;
   max_zoom?: number | null;
-  color?: (string | ZoomColor | ByAttributeColor | RawField) | null;
+  color?: (string | ZoomColor | ByAttributeColor | RawColorField) | null;
   width?: (number | ZoomPx | ByAttributeNumber | RawField) | null;
   opacity?: (number | ZoomUnit | ByAttributeNumber | RawField) | null;
   dash?: (("solid" | "dashed" | "dotted" | "dash_dot") | ZoomStepDash) | null;
@@ -283,9 +296,18 @@ export interface ZoomLineOffset {
 export interface Casing {
   min_zoom?: number | null;
   max_zoom?: number | null;
-  color?: (string | ZoomColor | ByAttributeColor | RawField) | null;
+  color?: (string | ZoomCasingColor | ByAttributeColor | RawColorField) | null;
   width?: (number | ZoomPx | ByAttributeNumber | RawField) | null;
   opacity?: (number | ZoomUnit | ByAttributeNumber | RawField) | null;
+}
+/**
+ * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
+ * via the `definition` "ZoomCasingColor".
+ */
+export interface ZoomCasingColor {
+  zoom: [unknown, unknown][];
+  interpolate?: "linear" | "exponential" | "step";
+  base?: number;
 }
 /**
  * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
@@ -298,7 +320,7 @@ export interface Arrows {
   direction?: ("forward" | "backward" | "both") | null;
   spacing?: (number | ZoomSpacing) | null;
   size?: (number | ZoomPx | ByAttributeNumber | RawField) | null;
-  color?: (string | ZoomColor | ByAttributeColor | RawField) | null;
+  color?: (string | ZoomColor | ByAttributeColor | RawColorField) | null;
   icon?: string | null;
   turn_with_line?: boolean | null;
 }
@@ -334,12 +356,12 @@ export interface Marker {
         | "icon"
       )
     | null;
-  color?: (string | ZoomColor | ByAttributeColor | RawField) | null;
+  color?: (string | ZoomColor | ByAttributeColor | RawColorField) | null;
   fill?: boolean | null;
   size?: (number | ZoomPx | ByAttributeNumber | RawField) | null;
   opacity?: (number | ZoomUnit | ByAttributeNumber | RawField) | null;
   icon?: (string | ZoomStepIcon) | null;
-  icon_color?: (string | ZoomColor | ByAttributeColor | RawField) | null;
+  icon_color?: (string | ZoomAutoColor | ByAttributeColor | RawColorField) | null;
   rotation?: (number | ZoomDegrees | ByAttributeNumber | RawField) | null;
   anchor?:
     | (
@@ -365,6 +387,15 @@ export interface Marker {
  * via the `definition` "ZoomStepIcon".
  */
 export interface ZoomStepIcon {
+  zoom: [unknown, unknown][];
+  interpolate?: "linear" | "exponential" | "step";
+  base?: number;
+}
+/**
+ * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
+ * via the `definition` "ZoomAutoColor".
+ */
+export interface ZoomAutoColor {
   zoom: [unknown, unknown][];
   interpolate?: "linear" | "exponential" | "step";
   base?: number;
@@ -409,7 +440,7 @@ export interface Label {
     [k: string]: NumberFormat;
   } | null;
   size?: (number | ZoomPx | ByAttributeNumber | RawField) | null;
-  color?: (string | ZoomColor | ByAttributeColor | RawField) | null;
+  color?: (string | ZoomAutoColor | ByAttributeColor | RawColorField) | null;
   halo?: Halo | null;
   font?: Font | null;
   placement?:
@@ -448,6 +479,7 @@ export interface NumberFormat {
   thousands_separator?: boolean;
   abbreviate?: boolean;
   always_show_sign?: boolean;
+  percent?: boolean;
   prefix?: string | null;
   suffix?: string | null;
 }
@@ -456,7 +488,7 @@ export interface NumberFormat {
  * via the `definition` "Halo".
  */
 export interface Halo {
-  color?: (string | ZoomColor | ByAttributeColor | RawField) | null;
+  color?: (string | ZoomAutoColor | ByAttributeColor | RawColorField) | null;
   width?: (number | ZoomPx | ByAttributeNumber | RawField) | null;
 }
 /**
@@ -586,6 +618,7 @@ export interface Classification {
     | "natural_breaks"
     | "std_dev"
     | "heads_and_tails"
+    | "geometric_interval"
     | "manual";
   count?: number | null;
   target?:
@@ -805,6 +838,7 @@ export interface Legend {
   title?: string | null;
   caption?: string | null;
   classes?: ("all" | "filter" | "view") | null;
+  display?: ("standard" | "name_only") | null;
 }
 /**
  * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
@@ -1042,7 +1076,14 @@ export interface H3Value {
  */
 export interface ColorClassification {
   id?: string | null;
-  method: "quantile" | "equal_interval" | "natural_breaks" | "std_dev" | "heads_and_tails" | "manual";
+  method:
+    | "quantile"
+    | "equal_interval"
+    | "natural_breaks"
+    | "std_dev"
+    | "heads_and_tails"
+    | "geometric_interval"
+    | "manual";
   count?: number | null;
   palette?: string | string[] | null;
   reverse?: boolean;
@@ -1067,6 +1108,9 @@ export interface ColorClass {
   max_zoom?: number | null;
 }
 /**
+ * The cell borders of flat hexagons, drawn while this is present (also
+ * empty: white, 1 px); absent, no borders are drawn.
+ *
  * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
  * via the `definition` "H3Outline".
  */
@@ -1126,7 +1170,7 @@ export interface H3Cells {
  * via the `definition` "RasterStyle".
  */
 export interface RasterStyle {
-  version: 1;
+  version: string;
   kind: "raster";
   opacity?: (number | ZoomLayerOpacity) | null;
   min_zoom?: number | null;
@@ -1248,16 +1292,27 @@ export interface RasterLegend {
   unit?: string | null;
   min_label?: string | null;
   max_label?: string | null;
+  display?: ("standard" | "name_only") | null;
 }
 /**
- * A raster's popup: the cell values from the raster service, or a map service's feature info.
+ * A raster's popup (the specification's section 9.7): a vector popup over the
+ * cell's fields `value`, `class` and `band_<n>`, or a map service's feature info.
+ * It has no feature to highlight.
  *
  * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
  * via the `definition` "RasterPopup".
  */
 export interface RasterPopup {
   enabled?: boolean | null;
-  trigger?: ("click" | "hover") | null;
+  trigger?: ("click" | "hover" | "click_and_hover") | null;
+  mode?: ("simple" | "html") | null;
+  blocks?: (FieldListBlock | TextBlock | ImageBlock | ButtonBlock | BadgeBlock | DividerBlock)[] | null;
+  html?: string | null;
+  layout?: ("popup" | "pinned" | "modal" | "left_sidebar" | "right_sidebar") | null;
+  anchor?: ("top_left" | "top_right" | "bottom_left" | "bottom_right") | null;
+  width?: number | null;
+  max_height?: number | null;
+  header?: ("standard" | "compact" | "none") | null;
   bands?: ("styled" | "all") | null;
 }
 /**
@@ -1265,7 +1320,7 @@ export interface RasterPopup {
  * via the `definition` "MapDocument".
  */
 export interface MapDocument {
-  version: 1;
+  version: string;
   basemap?: Basemap | null;
   view?: View | null;
   locale?: string | null;
@@ -1475,10 +1530,16 @@ export interface Catalog {
     | "colorbrewer:YlGnBu"
     | "colorbrewer:YlOrBr"
     | "colorbrewer:YlOrRd"
+    | "d3:cividis"
+    | "d3:inferno"
     | "d3:magma"
+    | "d3:plasma"
     | "d3:viridis"
     | "goat:elevation"
     | "goat:green"
+    | "goat:hypsometric"
+    | "goat:ndvi"
+    | "goat:terrain"
     | "uber:global_warming"
     | "uber:global_warming_3"
     | "uber:global_warming_4"

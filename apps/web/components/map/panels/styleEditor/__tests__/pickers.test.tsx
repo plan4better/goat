@@ -1,6 +1,9 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { classPaletteColors } from "@/lib/style/editor/classify";
+import { paletteColors } from "@/lib/style/palettes";
 
 import type { FieldInfo } from "@/components/map/panels/styleEditor/context";
 import { ColorPicker } from "@/components/map/panels/styleEditor/pickers/ColorPicker";
@@ -21,10 +24,10 @@ describe("pickers", () => {
     fireEvent.keyDown(saturation, { key: "ArrowLeft", keyCode: 37 });
     expect(onChange).toHaveBeenCalledTimes(2);
     expect(onChange.mock.calls.every(([hex]) => /^#[0-9a-f]{6}$/.test(hex))).toBe(true);
-    await userEvent.click(screen.getByRole("button", { name: "#2bb381" }));
+    await userEvent.click(screen.getByRole("button", { name: "#2BB381" }));
     expect(onChange).toHaveBeenLastCalledWith("#2bb381");
-    expect(screen.getByRole("button", { name: "#ff0000" })).toBeDefined();
-    expect(screen.getAllByRole("button", { name: /^#[0-9a-f]{6}$/ }).length).toBeGreaterThanOrEqual(21);
+    expect(screen.getByRole("button", { name: "#FF0000" })).toBeDefined();
+    expect(screen.getAllByRole("button", { name: /^#[0-9A-F]{6}$/ }).length).toBeGreaterThanOrEqual(21);
   });
 
   it("ColorPicker shows and reads the color as Hex, RGB or HSL, and has no opacity", async () => {
@@ -54,7 +57,7 @@ describe("pickers", () => {
         value="#2bb381"
         onChange={vi.fn()}
         docColors={["#ff0000"]}
-        sentinel={{ ...sentinel, selected: false }}
+        sentinels={[{ ...sentinel, selected: false }]}
       />
     );
     const option = screen.getByRole("button", { name: "style_editor.same_as_fill" });
@@ -62,7 +65,7 @@ describe("pickers", () => {
     const firstTitle = screen.getByText("style_editor.colors_in_this_style");
     expect(option.compareDocumentPosition(firstTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(option.getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getAllByRole("button", { name: "#2bb381" })[0].getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getAllByRole("button", { name: "#2BB381" })[0].getAttribute("aria-pressed")).toBe("true");
     await userEvent.click(option);
     expect(onPick).toHaveBeenCalledTimes(1);
     unmount();
@@ -73,7 +76,7 @@ describe("pickers", () => {
         value="#2bb381"
         onChange={vi.fn()}
         docColors={["#ff0000"]}
-        sentinel={{ ...sentinel, selected: true }}
+        sentinels={[{ ...sentinel, selected: true }]}
       />
     );
     expect(
@@ -94,11 +97,18 @@ describe("pickers", () => {
     expect(() => unmount()).not.toThrow();
   });
 
+  it("a style color with its own transparency lies over the swatch checkerboard", () => {
+    renderPanel(<ColorPicker value="#145c42" onChange={vi.fn()} docColors={["#145c4280", "#e6f6ef"]} />);
+    const clear = getComputedStyle(screen.getByRole("button", { name: "#145C42 · 50%" }));
+    expect(clear.backgroundImage.match(/linear-gradient/g)).toHaveLength(3);
+    expect(getComputedStyle(screen.getByRole("button", { name: "#E6F6EF" })).backgroundImage).toBe("none");
+  });
+
   it("a color listed twice among the style's colors shows as one swatch", () => {
     renderPanel(
       <ColorPicker value="#145c42" onChange={vi.fn()} docColors={["#145c42", "#145C42", "#e6f6ef"]} />
     );
-    expect(screen.getAllByRole("button", { name: "#145c42" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "#145C42" })).toHaveLength(1);
   });
 
   it("PalettePicker filters by kind and reverses; strips carry their names for hover and screen readers", async () => {
@@ -128,18 +138,192 @@ describe("pickers", () => {
     expect(screen.queryByRole("button", { name: "RdBu" })).toBeNull();
   });
 
-  it("my own palette: pick a color to change it, add and remove, then apply it", async () => {
+  it("the science ramps come first in All palettes, under their heading; a kind lists them in their place", async () => {
+    renderPanel(
+      <PalettePicker value="goat:elevation" onChange={vi.fn()} kinds={["sequential", "diverging"]} />
+    );
+    const strips = () =>
+      screen.getAllByRole("button").filter((b) => b.hasAttribute("aria-pressed") && b.getAttribute("title"));
+    const headings = () =>
+      // The grid's headings, not the name line above it.
+      within(strips()[0].parentElement as HTMLElement)
+        .getAllByText(/^style_editor\.palette_(group|kind)_/)
+        .map((el) => el.textContent);
+    expect(headings()[0]).toBe("style_editor.palette_group_science");
+    expect(
+      strips()
+        .slice(0, 9)
+        .map((b) => b.getAttribute("aria-label"))
+    ).toEqual([
+      "Viridis",
+      "Elevation",
+      "Magma",
+      "Cividis",
+      "Inferno",
+      "Plasma",
+      "Terrain",
+      "Hypsometric tints",
+      "NDVI",
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: "style_editor.palette_kind_sequential" }));
+    expect(screen.queryByText("style_editor.palette_group_science")).toBeNull();
+    expect(strips()[0].getAttribute("aria-label")).toBe("BuGn");
+  });
+
+  const tabs = () =>
+    screen
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label") ?? "")
+      .filter((name) => name.startsWith("style_editor.palette_kind_"));
+  /** The palette grid as [heading, strips under it] in order. */
+  const sections = () => {
+    const strip = screen
+      .getAllByRole("button")
+      .find((b) => b.hasAttribute("aria-pressed") && b.getAttribute("title"));
+    const out: Array<[string, number]> = [];
+    for (const el of Array.from((strip?.parentElement as HTMLElement).children)) {
+      if (el.tagName === "BUTTON") out[out.length - 1][1] += 1;
+      else out.push([el.textContent ?? "", 0]);
+    }
+    return out;
+  };
+
+  it("the numeric picker lists sequential and diverging palettes: the science ramps, then the catalogue's runs", () => {
+    renderPanel(
+      <PalettePicker value="goat:green" steps={5} onChange={vi.fn()} kinds={["sequential", "diverging"]} />
+    );
+    expect(tabs()).toEqual([
+      "style_editor.palette_kind_all",
+      "style_editor.palette_kind_sequential",
+      "style_editor.palette_kind_diverging",
+    ]);
+    expect(sections()).toEqual([
+      ["style_editor.palette_group_science", 9],
+      ["style_editor.palette_kind_sequential", 18],
+      ["style_editor.palette_kind_diverging", 9],
+      ["style_editor.palette_kind_sequential", 6],
+      ["style_editor.palette_kind_diverging", 23],
+      ["style_editor.palette_kind_sequential", 31],
+    ]);
+  });
+
+  it("the categories' picker offers every palette: the qualitative ones first, then sequential, then diverging", async () => {
+    const onChange = vi.fn();
+    const onReverse = vi.fn();
+    renderPanel(
+      <PalettePicker
+        value={["#111111", "#222222", "#333333"]}
+        steps={5}
+        categories
+        onChange={onChange}
+        onReverse={onReverse}
+        kinds={["qualitative", "sequential", "diverging"]}
+      />
+    );
+    expect(tabs()).toEqual([
+      "style_editor.palette_kind_all",
+      "style_editor.palette_kind_qualitative",
+      "style_editor.palette_kind_sequential",
+      "style_editor.palette_kind_diverging",
+    ]);
+    expect(sections()).toEqual([
+      ["style_editor.palette_yours", 1],
+      ["style_editor.palette_kind_qualitative", 9],
+      ["style_editor.palette_group_science", 9],
+      ["style_editor.palette_kind_sequential", 55],
+      ["style_editor.palette_kind_diverging", 32],
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: "OrRd" }));
+    expect(onChange).toHaveBeenCalledWith("colorbrewer:OrRd");
+    await userEvent.click(screen.getByRole("button", { name: "style_editor.reverse" }));
+    expect(onReverse).toHaveBeenCalledWith(true);
+    await userEvent.click(screen.getByRole("button", { name: "style_editor.palette_kind_diverging" }));
+    expect(screen.queryByRole("button", { name: "Set2" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "OrRd" })).toBeNull();
+    expect(screen.getByRole("button", { name: "RdBu" })).toBeDefined();
+  });
+
+  /** The colors a strip draws, in order (the computed style writes them as rgb). */
+  const stripColors = (name: string) =>
+    Array.from(
+      getComputedStyle(screen.getByRole("button", { name })).background.matchAll(
+        /rgb\((\d+), (\d+), (\d+)\)/g
+      ),
+      (m) =>
+        `#${m
+          .slice(1, 4)
+          .map((v) => Number(v).toString(16).padStart(2, "0"))
+          .join("")}`
+    );
+
+  it("in classes, a strip shows the colors that many classes get from the palette, reversed as they are", () => {
+    const mine = ["#111111", "#222222", "#333333"];
+    renderPanel(
+      <PalettePicker
+        value={mine}
+        reverse
+        steps={10}
+        categories
+        onChange={vi.fn()}
+        kinds={["qualitative", "sequential", "diverging"]}
+      />
+    );
+    // Ten categories of a qualitative palette repeat its colors in order, the palette turned round first.
+    const categories = { method: "categories", reverse: true };
+    expect(stripColors("Set2")).toEqual(classPaletteColors(categories, "colorbrewer:Set2", 10));
+    expect(stripColors("Set2")).toHaveLength(10);
+    // One's own colors repeat in order too, never blended.
+    expect(stripColors("style_editor.my_colors")).toEqual(classPaletteColors(categories, mine, 10));
+    expect(stripColors("style_editor.my_colors")).toEqual([
+      "#333333",
+      "#222222",
+      "#111111",
+      "#333333",
+      "#222222",
+      "#111111",
+      "#333333",
+      "#222222",
+      "#111111",
+      "#333333",
+    ]);
+    // A sequential or diverging palette gives categories the colors it gives as many ordered classes, reversed.
+    expect(stripColors("OrRd")).toEqual(classPaletteColors(categories, "colorbrewer:OrRd", 10));
+    expect(stripColors("OrRd")).toEqual(
+      classPaletteColors({ method: "quantile", reverse: true }, "colorbrewer:OrRd", 10)
+    );
+    expect(stripColors("RdBu")).toEqual(classPaletteColors(categories, "colorbrewer:RdBu", 10));
+  });
+
+  it("in the numeric picker, one's own colors are blended for that many classes", () => {
+    const mine = ["#000000", "#ffffff"];
+    renderPanel(
+      <PalettePicker value={mine} steps={3} onChange={vi.fn()} kinds={["sequential", "diverging"]} />
+    );
+    expect(stripColors("style_editor.my_colors")).toEqual(
+      classPaletteColors({ method: "quantile" }, mine, 3)
+    );
+    expect(stripColors("style_editor.my_colors")).toHaveLength(3);
+    expect(stripColors("style_editor.my_colors")[1]).not.toBe("#000000");
+  });
+
+  it("in classes of numbers, a strip shows the colors blended for that many classes; without classes, the ramp", () => {
+    const { unmount } = renderPanel(
+      <PalettePicker value="goat:elevation" steps={4} onChange={vi.fn()} kinds={["sequential"]} />
+    );
+    expect(stripColors("Viridis")).toEqual(classPaletteColors({ method: "quantile" }, "d3:viridis", 4));
+    expect(stripColors("Viridis")).toHaveLength(4);
+    unmount();
+    renderPanel(<PalettePicker value="goat:elevation" reverse onChange={vi.fn()} kinds={["sequential"]} />);
+    expect(stripColors("Viridis")).toEqual([...paletteColors("d3:viridis")].reverse());
+  });
+
+  it("an inline palette shows as yours; its colors are edited in the list under the Palette row, not here", async () => {
     const onChange = vi.fn();
     renderPanel(<PalettePicker value={["#000000", "#ffffff"]} onChange={onChange} kinds={["sequential"]} />);
-    await userEvent.click(screen.getByRole("button", { name: "style_editor.make_my_own_palette" }));
-    await userEvent.click(screen.getByRole("button", { name: "style_editor.add_color" }));
-    expect(screen.getAllByRole("button", { name: "style_editor.palette_color" })).toHaveLength(3);
-    const [first] = screen.getAllByRole("button", { name: "style_editor.palette_color" });
-    await userEvent.click(first);
-    await userEvent.click(screen.getByRole("button", { name: "#d7301f" }));
-    await userEvent.click(screen.getAllByRole("button", { name: "style_editor.remove_color" })[1]);
-    await userEvent.click(screen.getByRole("button", { name: "apply" }));
-    expect(onChange).toHaveBeenCalledWith(["#d7301f", "#ffffff"]);
+    const mine = screen.getByRole("button", { name: "style_editor.my_colors" });
+    expect(mine.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.click(screen.getByRole("button", { name: "Blues" }));
+    expect(onChange).toHaveBeenCalledWith("colorbrewer:Blues");
   });
 
   const fields: FieldInfo[] = [

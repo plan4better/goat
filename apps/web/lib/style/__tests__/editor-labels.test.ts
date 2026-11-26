@@ -58,7 +58,12 @@ const tEn = summaryI18n.getFixedT("en");
 const tDe = summaryI18n.getFixedT("de");
 
 const withLabel = (label: object, extra: object = {}) =>
-  ({ version: 1, kind: "vector", symbol: { label: { text: "{name}", ...label } }, ...extra }) as LayerStyle;
+  ({
+    version: "1.0.0",
+    kind: "vector",
+    symbol: { label: { text: "{name}", ...label } },
+    ...extra,
+  }) as LayerStyle;
 const FIELDS = [{ name: "rank", type: "integer" as const, label: "Rank" }];
 const at = (geometry: "point" | "line" | "polygon", language = "en") => ({
   fields: FIELDS,
@@ -150,6 +155,9 @@ describe("label summaries", () => {
     expect(halo({ halo: { color: "#000000", width: 3 } })).toEqual({ text: "3 px", swatch: "#000000" });
     expect(halo({ halo: { width: 0 } }).text).toBe("None");
     expect(halo({ halo: { width: 0 } }, "de").text).toBe("Keiner");
+    // A None color is no halo either, whatever its width; a color with its own transparency keeps the width.
+    expect(halo({ halo: { color: "#00000000", width: 2 } }).text).toBe("None");
+    expect(halo({ halo: { color: "#00000080", width: 2 } }).text).toBe("2 px");
     expect(
       halo({
         halo: {

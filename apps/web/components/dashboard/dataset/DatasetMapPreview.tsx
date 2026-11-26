@@ -1,4 +1,4 @@
-import { Box, Paper, useTheme } from "@mui/material";
+import { Box } from "@mui/material";
 import bbox from "@turf/bbox";
 import "maplibre-gl/dist/maplibre-gl.css";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -6,27 +6,32 @@ import type { MapRef } from "react-map-gl/maplibre";
 import { MapProvider } from "react-map-gl/maplibre";
 
 import { useDatasetStyle } from "@/lib/api/map";
+import { useLoadedRasterValues } from "@/lib/api/rasters";
 import { getBasemapUrl } from "@/lib/constants/basemaps";
 import { DrawProvider } from "@/lib/providers/DrawProvider";
 import { setHighlightedFeature, setPopupInfo } from "@/lib/store/map/slice";
 import type { LayerStyle } from "@/lib/style/generated/types";
 import type { JsonObject } from "@/lib/style/json";
+import { coverageUrl } from "@/lib/style/layerSource";
 import { buildLegend, informative } from "@/lib/style/legend";
 import { fromPopupConfig } from "@/lib/style/popup";
+import { valueQuery, valuesUrl } from "@/lib/style/raster/values";
 import type { ViewLayer } from "@/lib/style/render/viewLayers";
+import { basemapTone } from "@/lib/style/tone";
 import { detailPopupConfig } from "@/lib/utils/map/detailPopup";
-import { resolveLayerBounds, storedBounds } from "@/lib/utils/map/layerExtent";
+import { storedBounds } from "@/lib/utils/map/extentBounds";
+import { resolveLayerBounds } from "@/lib/utils/map/layerExtent";
 import { fitBounds } from "@/lib/utils/map/navigate";
 import { globalExtent, wktToGeoJSON } from "@/lib/utils/map/wkt";
 import type { Layer } from "@/lib/validations/layer";
 
-import { useCatalogBasemapStyle } from "@/hooks/catalog/useCatalogBasemapStyle";
+import { useCatalogBasemap } from "@/hooks/catalog/useCatalogBasemapStyle";
 import useLayerFields from "@/hooks/map/CommonHooks";
 import { useAppDispatch } from "@/hooks/store/ContextHooks";
 
 import DetailMapAttribution from "@/components/dashboard/common/DetailMapAttribution";
+import DetailMapLegend from "@/components/dashboard/common/DetailMapLegend";
 import MapViewer from "@/components/map/MapViewer";
-import { StyleLegend } from "@/components/map/legend/StyleLegend";
 import { MapFixedPopupSlot } from "@/components/map/popover/MapFixedPopupSlot";
 
 /** Room kept clear for the credit strip, which sits in the corner opposite the pinned panel. */
@@ -44,11 +49,11 @@ interface DatasetMapPreviewProps {
  * the chrome the catalog's detail map wears. It fills the box it is placed in,
  * which is where its height comes from. */
 const DatasetMapPreview: React.FC<DatasetMapPreviewProps> = ({ dataset }) => {
-  const theme = useTheme();
   const mapRef = useRef<MapRef | null>(null);
   // `MapViewer` needs a style from the first render; the light basemap stands
   // in where the theme lookup finds none.
-  const basemapStyle = useCatalogBasemapStyle() ?? getBasemapUrl(null);
+  const catalogBasemap = useCatalogBasemap();
+  const basemapStyle = catalogBasemap?.url ?? getBasemapUrl(null);
   const geojson = wktToGeoJSON(dataset.extent || globalExtent);
   const boundingBox = bbox(geojson);
   // A dataset stored without an extent (a COG, a map service) opens on the world; the area the file or the service
@@ -114,6 +119,12 @@ const DatasetMapPreview: React.FC<DatasetMapPreviewProps> = ({ dataset }) => {
   }, [dataset, popup, style]);
 
   const geometry = dataset.feature_layer_geometry_type?.toLowerCase();
+  // A raster file's classes read the minimum and maximum of the values the map loaded for it, as in the project.
+  const query =
+    style?.document.kind === "raster" ? valueQuery(style.document as unknown as JsonObject) : null;
+  const valueRange = useLoadedRasterValues(
+    query ? valuesUrl(coverageUrl(String(dataset.id)), query) : undefined
+  )?.range;
   const legend = useMemo(
     () =>
       style
@@ -123,9 +134,10 @@ const DatasetMapPreview: React.FC<DatasetMapPreviewProps> = ({ dataset }) => {
             zoom: 12,
             serviceLegendUrl: (dataset.other_properties as { legend_urls?: string[] } | null)
               ?.legend_urls?.[0],
+            valueRange,
           })
         : null,
-    [style, geometry, dataset.other_properties]
+    [style, geometry, dataset.other_properties, valueRange]
   );
 
   return (
@@ -140,6 +152,7 @@ const DatasetMapPreview: React.FC<DatasetMapPreviewProps> = ({ dataset }) => {
               fitBoundsOptions: { padding: 40 },
             }}
             mapStyle={basemapStyle}
+            layerTone={basemapTone(catalogBasemap)}
             touchZoomRotate={false}
             // The highlight alone marks the hovered feature, as on the catalog map.
             activeFeatureMarker={false}
@@ -157,32 +170,9 @@ const DatasetMapPreview: React.FC<DatasetMapPreviewProps> = ({ dataset }) => {
                 `MapViewer`'s own root. */}
             <MapFixedPopupSlot layers={layers} />
 
-            {/* The dataset's legend, drawn like the layer list's from the style
-                the features are rendered with, only where it says more than the
+            {/* The dataset's legend, from the style the features are rendered with, only where it says more than the
                 base look. */}
-            {legend && informative(legend) && (
-              <Paper
-                elevation={0}
-                sx={{
-                  position: "absolute",
-                  left: 8,
-                  bottom: 8,
-                  maxWidth: 280,
-                  maxHeight: "70%",
-                  overflowY: "auto",
-                  px: 2,
-                  py: 1.5,
-                  borderRadius: 1.5,
-                  backgroundColor: theme.palette.background.paper,
-                  opacity: 0.96,
-                  // Above the credit strip, which sets a z-index of its own and
-                  // would otherwise cover the legend where the two meet on a
-                  // narrow map.
-                  zIndex: 2,
-                }}>
-                <StyleLegend legend={legend} variant="tree" />
-              </Paper>
-            )}
+            <DetailMapLegend legend={legend && informative(legend) ? legend : null} />
           </MapViewer>
         </Box>
       </MapProvider>
