@@ -1,5 +1,5 @@
 ---
-description: "Aggregieren Sie Punkte auf Polygone oder ein H3-Gitter und berechnen Sie je Fläche Anzahl, Summe, Mittelwert, Min, Max oder Standardabweichung eines Attributs."
+description: "Aggregieren Sie Punkte auf Polygone oder ein H3-Gitter und berechnen Sie je Fläche Anzahl, Summe, Mittelwert, Minimum, Maximum oder Standardabweichung eines Attributs."
 sidebar_position: 1
 ---
 import Tabs from '@theme/Tabs';
@@ -79,23 +79,23 @@ Um mehr über das H3-Gitter zu erfahren, können Sie das [Glossar](https://www.p
 
 <div class="step">
   <div class="step-number">5</div>
-  <div class="content">Wählen Sie unter <code>Statistik-Konfiguration</code> die <code>Operation</code>. Wählen Sie für alle Operationen außer <b>Count</b> zusätzlich unter <code>Field</code> das Feld des Punkt-Layers, für das die Statistik berechnet wird. Es können nur numerische Felder ausgewählt werden.</div>
+  <div class="content">Wählen Sie unter <code>Statistik-Konfiguration</code> die <code>Operation</code>. Wählen Sie für alle Operationen außer <b>Anzahl</b> zusätzlich unter <code>Feld</code> das Feld des Punkt-Layers, für das die Statistik berechnet wird. Es können nur numerische Felder ausgewählt werden.</div>
 </div>
 
 Die folgenden **Operationen** stehen zur Verfügung:
 
 | Operation          | Feld     | Beschreibung                                                   |
 | ------------------ | -------- | -------------------------------------------------------------- |
-| Count              | –        | Zählt die Punkte in jeder Fläche                               |
-| Sum                | `number` | Berechnet die Summe der Werte des ausgewählten Felds           |
-| Min                | `number` | Liefert den Mindestwert des ausgewählten Felds                 |
-| Max                | `number` | Liefert den Höchstwert des ausgewählten Felds                  |
-| Mean               | `number` | Berechnet den Durchschnittswert (Mittelwert) des ausgewählten Felds |
-| Standard Deviation | `number` | Berechnet die Standardabweichung des ausgewählten Felds        |
+| Anzahl             | –        | Zählt die Punkte in jeder Fläche                               |
+| Summe              | `number` | Berechnet die Summe der Werte des ausgewählten Felds           |
+| Minimum            | `number` | Liefert den Mindestwert des ausgewählten Felds                 |
+| Maximum            | `number` | Liefert den Höchstwert des ausgewählten Felds                  |
+| Mittelwert         | `number` | Berechnet den Durchschnittswert (Mittelwert) des ausgewählten Felds |
+| Standardabweichung | `number` | Berechnet die Standardabweichung des ausgewählten Felds        |
 
 <div class="step">
   <div class="step-number">6</div>
-  <div class="content">Geben Sie optional unter <code>Result Name</code> einen Namen für die Ergebnisspalte ein. Wenn Sie das Feld leer lassen, heißt die Spalte bei Count <code>count</code> und sonst <code>&lt;Feld&gt;_&lt;Operation&gt;</code> (z.B. <code>population_sum</code>).</div>
+  <div class="content">Geben Sie optional unter <code>Name der Ergebnisspalte</code> einen Namen für die Ergebnisspalte ein. Wenn Sie das Feld leer lassen, heißt die Spalte bei Anzahl <code>count</code> und sonst <code>&lt;Feld&gt;_&lt;Operation&gt;</code> (z.B. <code>population_sum</code>).</div>
 </div>
 
 <div class="step">
