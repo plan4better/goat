@@ -43,6 +43,8 @@ const scenes: Scene[] = [];
 /** The light and the dark ground with the streets and the name: filled in before the tests. */
 let streets: LabGround;
 let darkStreets: LabGround;
+/** A muted green land with a yellow and a blue street, for the blends that take a hue or a saturation from below. */
+let coloredStreets: LabGround;
 
 /** A basemap's ground with the streets (the first at STREET_ROWS[0]) and the name drawn over its land, as a picture. */
 function streetGround(ground: LabGround, colors: [string, string], name: string): LabGround {
@@ -71,6 +73,11 @@ beforeAll(async () => {
   // streets lighter than its land, the lighter one first.
   streets = streetGround(LAB_GROUNDS.light, ["#b4b4b4", "#7a7a7a"], "#333333");
   darkStreets = streetGround(LAB_GROUNDS.dark, ["#6e6e6e", "#3c3c3c"], "#c8c8c8");
+  coloredStreets = streetGround(
+    { name: "colored", color: "#b7c9a8", tone: LAB_GROUNDS.light.tone },
+    ["#e6b450", "#6a8fc4"],
+    "#333333"
+  );
 });
 
 beforeEach(() => performance.clearResourceTimings());
@@ -121,12 +128,10 @@ const lum = ([r, g, b]: number[]) => 0.3 * r + 0.59 * g + 0.11 * b;
  * pulled toward its luminosity where a channel left 0 to 1, so its hue and saturation stay and its luminosity is the
  * ground's. */
 function color(a: Rgb, b: Rgb): Rgb {
-  const src = a.map((c) => c / 255);
-  const l = lum(b.map((c) => c / 255));
-  let out = src.map((c) => c + (l - lum(src)));
-  const [n, x] = [Math.min(...out), Math.max(...out)];
-  if (n < 0) out = out.map((c) => l + ((c - l) * l) / (l - n));
-  if (x > 1) out = out.map((c) => l + ((c - l) * (1 - l)) / (x - l));
+  const out = setLum(
+    a.map((c) => c / 255),
+    lum(b.map((c) => c / 255))
+  );
   return out.map((c) => c * 255) as Rgb;
 }
 
@@ -142,6 +147,50 @@ function hue([r, g, b]: Rgb): number | null {
   const d = x - n;
   const h = x === r ? ((g - b) / d) % 6 : x === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return (h * 60 + 360) % 360;
+}
+
+/** The W3C separable blends of a channel of the layer `s` over the ground `b`, both 0 to 1. Dodge and burn keep their
+ * divisor above zero as MapLibre's shader does, which gives the formulas' own results at 0 and 1. */
+const SEPARABLE: Record<string, (s: number, b: number) => number> = {
+  darken: (s, b) => Math.min(s, b),
+  lighten: (s, b) => Math.max(s, b),
+  "color-burn": (s, b) => 1 - Math.min(1, (1 - b) / Math.max(s, 1e-3)),
+  "color-dodge": (s, b) => Math.min(1, b / Math.max(1 - s, 1e-3)),
+  // Multiplied by twice the layer where it is below half, screened above.
+  "hard-light": (s, b) => (s < 0.5 ? 2 * s * b : 1 - (1 - b) * (2 - 2 * s)),
+  "soft-light": (s, b) => {
+    const d = b <= 0.25 ? ((16 * b - 12) * b + 4) * b : Math.sqrt(b);
+    return s < 0.5 ? b - (1 - 2 * s) * b * (1 - b) : b + (2 * s - 1) * (d - b);
+  },
+  difference: (s, b) => Math.abs(s - b),
+  exclusion: (s, b) => s + b - 2 * s * b,
+};
+
+/** A color moved to the luminosity `l`, then pulled toward it where a channel left 0 to 1 (W3C SetLum), 0 to 1. */
+function setLum(c: number[], l: number): number[] {
+  let out = c.map((v) => v + (l - lum(c)));
+  const [n, x] = [Math.min(...out), Math.max(...out)];
+  if (n < 0) out = out.map((v) => l + ((v - l) * l) / (l - n));
+  if (x > 1) out = out.map((v) => l + ((v - l) * (1 - l)) / (x - l));
+  return out;
+}
+/** A color's saturation set to `s` with its hue kept (W3C SetSat); a grey has no hue and gives black. */
+function setSat(c: number[], s: number): number[] {
+  const [n, x] = [Math.min(...c), Math.max(...c)];
+  return x > n ? c.map((v) => ((v - n) * s) / (x - n)) : [0, 0, 0];
+}
+const sat = (c: number[]) => Math.max(...c) - Math.min(...c);
+
+/** The layer's color `a` over the ground `b` in a blend of SEPARABLE, `hue` or `saturation`, by the W3C formulas. */
+function blendOf(mode: string, a: Rgb, b: Rgb): Rgb {
+  const [s, d] = [a, b].map((c) => c.map((v) => v / 255));
+  const separable = SEPARABLE[mode];
+  const out = separable
+    ? s.map((v, i) => separable(v, d[i]))
+    : mode === "hue"
+      ? setLum(setSat(s, sat(d)), lum(d))
+      : setLum(setSat(d, sat(s)), lum(d));
+  return out.map((v) => v * 255) as Rgb;
 }
 
 /** A pixel against the color a formula gives, both in the message where they differ. */
@@ -546,6 +595,61 @@ describe("blend over the basemap (spec 4.7)", () => {
     });
 });
 
+/** Darken, lighten, burn, dodge, the two lights, difference, exclusion, hue and saturation, each with a ground and a
+ * fill that show it: light colors on the light ground darken; dark ones on the dark ground lighten; the land's own
+ * color in difference and exclusion, so the plain ground turns black and the streets and the name show; the colored
+ * ground for the blends that take a hue or a saturation from below, which a grey ground leaves grey. */
+const MODES: Array<{ blend: string; ground: () => LabGround; fill: string }> = [
+  { blend: "darken", ground: () => streets, fill: "#fdae61" },
+  { blend: "color-burn", ground: () => streets, fill: "#fdae61" },
+  { blend: "lighten", ground: () => darkStreets, fill: "#2166ac" },
+  { blend: "color-dodge", ground: () => darkStreets, fill: "#2166ac" },
+  { blend: "soft-light", ground: () => streets, fill: "#2166ac" },
+  { blend: "hard-light", ground: () => streets, fill: "#2166ac" },
+  { blend: "difference", ground: () => streets, fill: BASEMAP_LAND.light },
+  { blend: "exclusion", ground: () => streets, fill: BASEMAP_LAND.light },
+  { blend: "hue", ground: () => coloredStreets, fill: "#2166ac" },
+  { blend: "saturation", ground: () => coloredStreets, fill: "#d7301f" },
+];
+
+describe("darken to saturation over the basemap (spec 4.7)", () => {
+  /** A purple whose channels lie on both sides of half, for the blends that switch there. */
+  const LINE = "#7b3294";
+  /** Where the area is read, clear of the line down its middle at x 320. */
+  const AREA_X = 260;
+
+  for (const { blend, ground, fill } of MODES)
+    it(`${blend}: an area and a line each mix by the formula, the line over the mixed area`, async () => {
+      const id = `blend-${blend}`;
+      const s = await scene(
+        vector(id, { blend, symbol: { fill: { color: fill }, outline: false } }),
+        ground()
+      );
+      expect(blendsOf(s)).toEqual({ [`${id}-fill`]: blend });
+      await draw(s, polygons(s, [AREA]));
+      await addLayer(s, `${id}-line`, { blend, symbol: { line: { color: LINE, width: 6 } } }, "line", [
+        lineBetween(s, [320, 40], [320, 440]),
+      ]);
+      expect(s.map.getPaintProperty(`${id}-line-line`, "line-layer-blend")).toBe(blend);
+      const [area, line] = [fill, LINE].map(rgbOf);
+      for (const y of [PLAIN_ROW, ...STREET_ROWS]) {
+        const below = groundAt(s, y);
+        const mixed = blendOf(blend, area, below);
+        expectNear(pixel(s, [AREA_X, y]), mixed, `the area at row ${y}`);
+        expectNear(pixel(s, [320, y]), blendOf(blend, line, mixed), `the line over the area at row ${y}`);
+      }
+      expectNear(pixel(s, [320, 100]), blendOf(blend, line, groundAt(s, 100)), "the line alone");
+      // The blend shows: somewhere on the area the drawn color is not the fill's own.
+      expect([PLAIN_ROW, ...STREET_ROWS].some((y) => distance(pixel(s, [AREA_X, y]), area) > TOLERANCE)).toBe(
+        true
+      );
+      if (blend === "difference")
+        // Where the area's color is the ground's, nothing differs: black.
+        expectNear(pixel(s, [AREA_X, PLAIN_ROW]), [0, 0, 0], "the plain ground in difference");
+      await matchesScreenshot(s, id);
+    });
+});
+
 describe("a raster image blended over a polygon (spec 4.7)", () => {
   // The raster service's picture of the paletted fixture (make_tiles.py): eight blocks of 32 px in its top row, white,
   // white, grey, grey, green, blue, black and orange, transparent no data around them. The lab answers every tile
@@ -646,4 +750,46 @@ describe("a raster image blended over a polygon (spec 4.7)", () => {
     expectNear(pixel(s, [x + TILE / 2, y + 2.5 * BLOCK]), fill, "no data");
     await matchesScreenshot(s, "blend-luminosity-over-polygon");
   });
+
+  /** The eight blocks' colors as the image draws them without a blend, read once from a scene of its own. */
+  let plainBlocks: Promise<Rgb[]> | undefined;
+  const blocks = (): Promise<Rgb[]> =>
+    (plainBlocks ??= scene(image("blend-raster-plain")).then((s) => {
+      const { x, y } = s.map.project([0, 0]);
+      return [...Array(8).keys()].map((k) => pixel(s, [x + (k + 0.5) * BLOCK, y + BLOCK / 2]));
+    }));
+
+  for (const { blend } of MODES)
+    it(`${blend}: each block mixes with the polygon below by the formula, and with the white ground beside it`, async () => {
+      const raw = await blocks();
+      const id = `blend-raster-${blend}`;
+      const s = await scene(image(id, blend));
+      expect(blendsOf(s)).toEqual({ [`${id}-raster`]: blend });
+      const { x, y } = s.map.project([0, 0]);
+      await addLayer(
+        s,
+        "below",
+        { symbol: { fill: { color: FILL }, outline: false } },
+        "polygon",
+        polygons(s, [{ at: [x + TILE / 2, y + 2 * BLOCK], side: TILE - 8 }]),
+        `${id}-raster`
+      );
+      const fill = rgbOf(FILL);
+      const row = y + BLOCK / 2;
+      for (let k = 0; k < 8; k++) {
+        expectNear(
+          pixel(s, [x + (k + 0.5) * BLOCK, row]),
+          blendOf(blend, raw[k], fill),
+          `block ${k} over the polygon`
+        );
+        expectNear(
+          pixel(s, [x - TILE + (k + 0.5) * BLOCK, row]),
+          blendOf(blend, raw[k], WHITE),
+          `block ${k} alone`
+        );
+      }
+      // The transparent no data below the blocks leaves the polygon's color.
+      expectNear(pixel(s, [x + TILE / 2, y + 2.5 * BLOCK]), fill, "no data");
+      await matchesScreenshot(s, `${id}-over-polygon`);
+    });
 });

@@ -326,12 +326,22 @@ def test_blend_belongs_to_1_0_0() -> None:
         for model in ("VectorStyle", "RasterStyle")
         for value in (
             "normal",
+            "darken",
             "multiply",
+            "color-burn",
+            "lighten",
             "screen",
+            "color-dodge",
+            "plus-lighter",
             "overlay",
+            "soft-light",
+            "hard-light",
+            "difference",
+            "exclusion",
+            "hue",
+            "saturation",
             "color",
             "luminosity",
-            "plus-lighter",
         )
     }
     assert keys <= base

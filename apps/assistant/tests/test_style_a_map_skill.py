@@ -991,7 +991,8 @@ def test_blend_tints_the_basemap_and_names_what_draws_without_it() -> None:
 
 def test_blend_lists_its_values_and_says_what_luminosity_and_add_do() -> None:
     """The raster reference names the values of blend in the panel's order
-    and says in a phrase what luminosity and plus-lighter do."""
+    and says in a phrase what luminosity, plus-lighter, the two lights and
+    difference do."""
     values = json_schema()["$defs"]["RasterStyle"]["properties"]["blend"]["anyOf"][0]
     rasters = _plain(_texts()["rasters.md"])
     assert f"({', '.join(values['enum'])})" in rasters
@@ -1000,6 +1001,11 @@ def test_blend_lists_its_values_and_says_what_luminosity_and_add_do() -> None:
         in rasters
     )
     assert "plus-lighter adds its light, a glow on a dark basemap" in rasters
+    assert (
+        "soft-light or hard-light lays a grey relief over an aerial image below"
+        in rasters
+    )
+    assert "difference shows what changed between two images of one place" in rasters
 
 
 #: The parts a class record can switch on for its features.

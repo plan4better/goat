@@ -20,7 +20,27 @@ export interface VectorStyle {
   kind: "vector";
   geometry?: ("point" | "line" | "polygon") | null;
   opacity?: (number | ZoomLayerOpacity) | null;
-  blend?: ("normal" | "multiply" | "screen" | "overlay" | "color" | "luminosity" | "plus-lighter") | null;
+  blend?:
+    | (
+        | "normal"
+        | "darken"
+        | "multiply"
+        | "color-burn"
+        | "lighten"
+        | "screen"
+        | "color-dodge"
+        | "plus-lighter"
+        | "overlay"
+        | "soft-light"
+        | "hard-light"
+        | "difference"
+        | "exclusion"
+        | "hue"
+        | "saturation"
+        | "color"
+        | "luminosity"
+      )
+    | null;
   min_zoom?: number | null;
   max_zoom?: number | null;
   symbol?: Symbol | null;
@@ -1176,7 +1196,27 @@ export interface RasterStyle {
   version: string;
   kind: "raster";
   opacity?: (number | ZoomLayerOpacity) | null;
-  blend?: ("normal" | "multiply" | "screen" | "overlay" | "color" | "luminosity" | "plus-lighter") | null;
+  blend?:
+    | (
+        | "normal"
+        | "darken"
+        | "multiply"
+        | "color-burn"
+        | "lighten"
+        | "screen"
+        | "color-dodge"
+        | "plus-lighter"
+        | "overlay"
+        | "soft-light"
+        | "hard-light"
+        | "difference"
+        | "exclusion"
+        | "hue"
+        | "saturation"
+        | "color"
+        | "luminosity"
+      )
+    | null;
   min_zoom?: number | null;
   max_zoom?: number | null;
   resampling?: ("linear" | "nearest") | null;

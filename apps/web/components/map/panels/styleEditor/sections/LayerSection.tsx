@@ -44,7 +44,29 @@ import { ChoiceRow, NavRow, PanelSection } from "@/components/map/panels/styleEd
 
 const OPACITY: PartRow = { type: "number", key: "opacity", label: "style_editor.opacity" };
 const DATE_STEPS = ["year", "month", "day"];
-const BLENDS = ["normal", "multiply", "screen", "overlay", "color", "luminosity", "plus-lighter"];
+/** The modes in the W3C's groups: normal; the darkening ones; the lightening ones; the contrast ones; the differences;
+ * the ones that take a part of the color. */
+const BLENDS = [
+  "normal",
+  "darken",
+  "multiply",
+  "color-burn",
+  "lighten",
+  "screen",
+  "color-dodge",
+  "plus-lighter",
+  "overlay",
+  "soft-light",
+  "hard-light",
+  "difference",
+  "exclusion",
+  "hue",
+  "saturation",
+  "color",
+  "luminosity",
+];
+/** The first mode of each group after Normal: the menu draws a divider above it. */
+const BLEND_GROUP_HEADS = new Set(["darken", "lighten", "overlay", "difference", "hue"]);
 
 /** "All zooms", "From zoom 8", "Up to zoom 14", "Zoom 8 to 14". */
 export function zoomText(t: TFunction, from: unknown, until: unknown): string {
@@ -107,7 +129,8 @@ export function VisibleRow() {
 
 /** How the layer mixes with what is drawn under it (spec 4.7), vector and raster layers alike; Normal writes nothing.
  * Where the layer's kind draws without it, the section passes the note and the row shows its value, disabled; else
- * Multiply on a dark basemap notes that it darkens the colors, and Plus lighter on a light basemap that it turns them white. */
+ * Multiply on a dark basemap notes that it darkens the colors, and Plus lighter or Color dodge on a light basemap that it
+ * turns them white. */
 export function BlendRow({ disabled = false, note }: { disabled?: boolean; note?: string }) {
   const { t } = useTranslation("common");
   const store = useEditor();
@@ -122,6 +145,7 @@ export function BlendRow({ disabled = false, note }: { disabled?: boolean; note?
         value: v,
         label: choiceLabel(t, "blend", v),
         sub: t(`style_editor.value_blend_${v}_sub`),
+        divider: BLEND_GROUP_HEADS.has(v),
       }))}
       disabled={disabled}
       note={note ?? basemapNote(t, current, tone)}
@@ -130,10 +154,12 @@ export function BlendRow({ disabled = false, note }: { disabled?: boolean; note?
   );
 }
 
-/** The note a mode needs on the basemap's tone: Multiply darkens a dark one, Plus lighter whitens a light one. */
+/** The note a mode needs on the basemap's tone: Multiply darkens a dark one, Plus lighter and Color dodge whiten a light
+ * one. */
 function basemapNote(t: TFunction, blend: string, tone: Tone): string | undefined {
   if (blend === "multiply" && tone === "dark") return t("style_editor.blend_dark_basemap");
-  if (blend === "plus-lighter" && tone === "light") return t("style_editor.blend_light_basemap");
+  if ((blend === "plus-lighter" || blend === "color-dodge") && tone === "light")
+    return t("style_editor.blend_light_basemap");
   return undefined;
 }
 

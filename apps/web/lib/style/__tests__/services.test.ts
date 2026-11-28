@@ -160,7 +160,24 @@ describe("blend (spec 4.7)", () => {
     ] as const) {
       const source = { type: "service" as const, id: "s9", service, tiles };
       const plain = compile(style, source);
-      for (const blend of ["multiply", "screen", "overlay", "color", "luminosity", "plus-lighter"]) {
+      for (const blend of [
+        "darken",
+        "multiply",
+        "color-burn",
+        "lighten",
+        "screen",
+        "color-dodge",
+        "plus-lighter",
+        "overlay",
+        "soft-light",
+        "hard-light",
+        "difference",
+        "exclusion",
+        "hue",
+        "saturation",
+        "color",
+        "luminosity",
+      ]) {
         const out = compile({ ...style, blend }, source);
         expect(out.layers).toEqual([
           { ...plain.layers[0], paint: { ...plain.layers[0].paint, "raster-layer-blend": blend } },
