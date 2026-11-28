@@ -224,7 +224,9 @@ SHARE_OF = {
 }
 
 
-def _band(district: str | None, band: str | None, value: float) -> dict[str, Any]:
+def _band(
+    district: str | None, band: str | None, value: float | None
+) -> dict[str, Any]:
     return {
         "grouped_value": district,
         "grouped_secondary_value": band,
@@ -232,7 +234,7 @@ def _band(district: str | None, band: str | None, value: float) -> dict[str, Any
     }
 
 
-def _district(district: str | None, value: float) -> dict[str, Any]:
+def _district(district: str | None, value: float | None) -> dict[str, Any]:
     return _band(district, None, value)
 
 
@@ -363,6 +365,32 @@ async def test_a_zero_denominator_gives_no_share_and_says_so() -> None:
     )
     assert [r.get("share") for r in out["rows"]] == [0.1, None, 0.1]
     assert out["unmatched"] == 0
+    assert "1 group(s) have no value or a denominator of 0" in out["note"]
+
+
+async def test_a_group_without_a_value_keeps_none_and_gets_no_share() -> None:
+    """processes answers null for a group whose values are all empty (the
+    mean of areas without features): the row has no value, not 0, and no
+    share."""
+    rows = {
+        BANDS: [_district("Mitte", 1200), _district("Nord", None)],
+        DISTRICTS: [_district("Mitte", 12000), _district("Nord", 500)],
+    }
+    out = await execute(
+        GROUP_STATISTICS,
+        _env(_services(rows=rows)),
+        {
+            "layer_project_id": 90,
+            "operation": "mean",
+            "field": "einwohner",
+            "group_by": "name",
+            "share_of": SHARE_OF,
+        },
+    )
+    assert [(r["group"], r.get("value"), r.get("share")) for r in out["rows"]] == [
+        ("Mitte", 1200.0, 0.1),
+        ("Nord", None, None),
+    ]
     assert "1 group(s) have no value or a denominator of 0" in out["note"]
 
 

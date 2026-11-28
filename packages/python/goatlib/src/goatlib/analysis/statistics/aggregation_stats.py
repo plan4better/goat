@@ -101,8 +101,9 @@ def calculate_aggregation_stats(
     else:
         raise ValueError(f"Unsupported operation: {operation}")
 
-    # Map order
-    order_dir = "DESC" if order == SortOrder.descendent else "ASC"
+    # Map order. A group without a value has nothing to rank it by: it comes
+    # after every group with one, in either order, so a limit cuts it first.
+    order_dir = "DESC NULLS LAST" if order == SortOrder.descendent else "ASC NULLS LAST"
 
     # Build the query
     has_secondary = group_by_column and group_by_secondary_column
@@ -201,10 +202,23 @@ def calculate_aggregation_stats(
 
     # Build result items
     # For expression operations, preserve the raw value (may be string or number).
-    # For standard operations, cast to float.
-    def _cast_value(val: Any) -> float | str:
+    # For standard operations, cast to float. A group without a value (every
+    # value of its column NULL) keeps None: 0 would be a value it does not
+    # have. COUNT is never NULL, so a count is always a number.
+    #
+    # Without groups, the sum of no rows (a filter that selects nothing) is 0,
+    # as an aggregation tool writes for an area without features; only rows
+    # whose values are all NULL leave it without a value. A group always
+    # holds rows.
+    no_rows_sum = (
+        not group_by_column
+        and operation == StatisticsOperation.sum
+        and total_count == 0
+    )
+
+    def _cast_value(val: Any) -> float | str | None:
         if val is None:
-            return 0.0
+            return 0.0 if no_rows_sum else None
         if operation == StatisticsOperation.expression:
             try:
                 return float(val)
