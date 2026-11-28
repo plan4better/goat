@@ -15,6 +15,7 @@ from goatlib.style.compute import (
     class_decimals,
     decimals_for,
     needed_stats,
+    same_ignoring_stamps,
     value_decimals,
 )
 from goatlib.style.context import DataContext
@@ -403,10 +404,13 @@ def test_an_edit_that_ends_fit_keeps_the_format_it_states() -> None:
 
 
 def test_a_compute_on_the_same_data_changes_nothing() -> None:
+    """Only the stamps move: a recompute that gives the same values updates
+    `computed.at` (section 12), which reads the clock to the second."""
     con = table(HUNDREDTHS)
     out, _ = computed(con, fit_doc())
     again, _ = compute_into(con, "t", out, geometry="polygon", fingerprint="f")
-    assert again == out
+    assert same_ignoring_stamps(again, out)
+    assert again["classify"][0]["computed"]["data"] == "f"
 
 
 def test_a_field_that_is_gone_keeps_what_it_computed() -> None:
