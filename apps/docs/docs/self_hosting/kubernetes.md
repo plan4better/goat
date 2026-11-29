@@ -12,19 +12,18 @@ GOAT has a Helm chart for Kubernetes clusters, published at `oci://ghcr.io/plan4
 For a single server, the [Docker Compose bundle](./docker_compose/installation.md) is the recommended path. It includes the login server, object storage and HTTPS, which the Helm chart leaves to you.
 :::
 
-This page describes chart version **0.9.1**, which installs GOAT **v3.2.1** by default.
-
 ## Install {#install}
 
 ```bash
 helm install goat oci://ghcr.io/plan4better/charts/goat \
-  --version 0.9.1 \
   --namespace goat --create-namespace \
   --values your-values.yaml \
   --wait --timeout 25m
 ```
 
 A first install pulls several large images, which is why the timeout is long. A fresh cluster needs this one command only.
+
+Without `--version`, Helm installs the newest published chart, and with it the GOAT release that chart was made for. To stay on one chart version, add `--version <chart version>`: the [package page](https://github.com/plan4better/goat/pkgs/container/charts%2Fgoat) lists the published versions, and the version history in the [chart README](https://github.com/plan4better/goat/tree/main/deploy/helm/goat) names the GOAT release each one installs.
 
 ## What the chart includes {#included}
 

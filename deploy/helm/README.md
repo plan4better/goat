@@ -46,9 +46,9 @@ in the [chart README](goat/README.md) until the next chart release.
 
    It sets `version` and `appVersion`, adds a block to `Chart.yaml`'s
    description, turns the Unreleased row into the new version's row (or adds
-   one), and updates the README's install command, the unit tests' default
-   image tag and the [Kubernetes docs page](../../apps/docs/docs/self_hosting/kubernetes.md)
-   in English and German. Without a chart version, a GOAT release with the
+   one), and updates the README's install command and the unit tests' default
+   image tag. The documentation's Kubernetes page names no version, so a chart
+   release leaves it alone. Without a chart version, a GOAT release with the
    same major.minor as the current `appVersion` raises the chart's patch
    version (0.9.0 → 0.9.1), any other its minor version (0.9.3 → 0.10.0). It
    refuses a tag lower than `appVersion`, and the current one when nothing is

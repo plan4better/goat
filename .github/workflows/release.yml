@@ -489,10 +489,7 @@ jobs:
           ref: main
           path: main
           token: ${{ steps.bot-token.outputs.token }}
-          sparse-checkout: |
-            deploy/helm
-            apps/docs/docs/self_hosting
-            apps/docs/i18n/de/docusaurus-plugin-content-docs/current/self_hosting
+          sparse-checkout: deploy/helm
 
       - name: 🤖 Bump the chart and open the pull request
         id: bot
@@ -530,12 +527,12 @@ jobs:
           title="chore(helm): chart $version for GOAT $TAG"
           bot="$APP_SLUG[bot]"
           git checkout -q -b "$branch"
-          git add -A deploy/helm apps/docs
+          git add -A deploy/helm
           git -c user.name="$bot" -c user.email="$bot@users.noreply.github.com" \
             commit -q -m "$title"
           git push -q origin "$branch"
           body=$(cat <<'EOF'
-          GOAT @TAG@ is released. `deploy/helm/bump.sh @TAG@` made this change: the chart's version @VERSION@ and `appVersion` @TAG@, the chart README, the unit tests' image tag and the Kubernetes docs pages.
+          GOAT @TAG@ is released. `deploy/helm/bump.sh @TAG@` made this change: the chart's version @VERSION@ and `appVersion` @TAG@, the chart README and the unit tests' image tag.
 
           Review the chart README's row for @VERSION@ and the description block in `Chart.yaml`, and extend them where this release changed the chart.
 
@@ -581,7 +578,7 @@ jobs:
 
           To release the chart:
 
-          1. On a branch, run `deploy/helm/bump.sh @TAG@`. It sets the chart's version and `appVersion` and updates the chart README, the unit tests and the Kubernetes docs pages.
+          1. On a branch, run `deploy/helm/bump.sh @TAG@`. It sets the chart's version and `appVersion` and updates the chart README and the unit tests.
           2. Run `deploy/helm/check.sh`, then open a pull request.
           3. Merging it into `main` publishes the chart (`.github/workflows/helm.yml`) once the GOAT @TAG@ images are on ghcr.io.
 

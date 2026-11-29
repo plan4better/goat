@@ -12,8 +12,6 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 chart_rel=deploy/helm/goat
-docs_en=apps/docs/docs/self_hosting/kubernetes.md
-docs_de=apps/docs/i18n/de/docusaurus-plugin-content-docs/current/self_hosting/kubernetes.md
 
 field() { awk -v k="$1:" 'index($0, k) == 1 {gsub(/"/, "", $2); print $2; exit}' "$2"; }
 cur_ver=$(field version "$repo/$chart_rel/Chart.yaml")
@@ -34,30 +32,16 @@ patch_ver="${cv[0]}.${cv[1]}.$((cv[2] + 1))"
 minor_ver="${cv[0]}.$((cv[1] + 1)).0"
 explicit_ver="$((cv[0] + 1)).0.0"
 
-# The docs pages are missing in a sparse checkout of deploy/helm (the pull
-# request job); stand-ins with the two lines bump.sh edits take their place.
-docs_real=true
-[ -f "$repo/$docs_en" ] && [ -f "$repo/$docs_de" ] || docs_real=false
-
-# A copy of every file bump.sh touches, plus the rest of the chart so
-# `helm show chart` and `helm unittest` run on it. $1: with or without an
-# "Unreleased" row in the README's version history. Runs in a command
-# substitution, which does not inherit errexit.
+# A copy of the chart, which holds every file bump.sh touches; nothing else of
+# the repository is there, as in a sparse checkout of deploy/helm. $1: with or
+# without an "Unreleased" row in the README's version history. Runs in a
+# command substitution, which does not inherit errexit.
 fixture() {
   set -e
   local d readme
   d=$(mktemp -d "$work/case.XXXXXX")
-  mkdir -p "$d/deploy/helm" "$(dirname "$d/$docs_en")" "$(dirname "$d/$docs_de")"
+  mkdir -p "$d/deploy/helm"
   cp -R "$repo/$chart_rel" "$d/$chart_rel"
-  if $docs_real; then
-    cp "$repo/$docs_en" "$d/$docs_en"
-    cp "$repo/$docs_de" "$d/$docs_de"
-  else
-    printf 'This page describes chart version **%s**, which installs GOAT **%s** by default.\n\n  --version %s \\\n' \
-      "$cur_ver" "$cur_app" "$cur_ver" > "$d/$docs_en"
-    printf 'Diese Seite beschreibt die Chart-Version **%s**, die standardmäßig GOAT **%s** installiert.\n\n  --version %s \\\n' \
-      "$cur_ver" "$cur_app" "$cur_ver" > "$d/$docs_de"
-  fi
   readme="$d/$chart_rel/README.md"
   grep -v '^| Unreleased |' "$readme" > "$readme.tmp" || true
   if [ "$1" = unreleased ]; then
@@ -113,13 +97,6 @@ check_bumped() {
   if [ "$tag" != "$cur_app" ]; then
     ! grep -rq "plan4better/goat/[a-z-]*:$cur_app" "$tests" || fail "$ver: a test still expects $cur_app"
   fi
-
-  grep -qF "chart version **$ver**, which installs GOAT **$tag** by default." "$d/$docs_en" \
-    || fail "$ver: English docs sentence"
-  grep -qF "Chart-Version **$ver**, die standardmäßig GOAT **$tag** installiert." "$d/$docs_de" \
-    || fail "$ver: German docs sentence"
-  grep -q "^  --version $ver \\\\$" "$d/$docs_en" || fail "$ver: English docs install command"
-  grep -q "^  --version $ver \\\\$" "$d/$docs_de" || fail "$ver: German docs install command"
 }
 
 # A refused bump exits non-zero, says why ($3, in its output) and changes
@@ -182,12 +159,12 @@ check_refused "explicit version not higher" none "not higher than" "$patch_tag" 
 # a file without the expected line fails the bump, names the file and leaves
 # every file as it was
 d=$(fixture none)
-grep -v -- "--version" "$d/$docs_de" > "$d/$docs_de.tmp" && mv "$d/$docs_de.tmp" "$d/$docs_de"
+readme="$d/$chart_rel/README.md"
+grep -v -- "^  --version" "$readme" > "$readme.tmp" && mv "$readme.tmp" "$readme"
 pristine=$(mktemp -d "$work/pristine.XXXXXX"); cp -R "$d/." "$pristine/"
 if out=$(bump "$d" "$patch_tag" 2>&1); then fail "missing line: accepted"; fi
-grep -qF "$docs_de" <<< "$out" || fail "missing line: message does not name the file: $out"
+grep -qF "$chart_rel/README.md" <<< "$out" || fail "missing line: message does not name the file: $out"
 diff -r "$pristine" "$d" >/dev/null || fail "missing line: files changed"
 rm -rf "$d" "$pristine"; pass
 
-$docs_real || echo "bump-check: docs pages not checked out, used stand-ins"
 echo "bump-check: PASS ($passed cases)"
