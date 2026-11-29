@@ -4,6 +4,37 @@ description: |
   Helm chart for GOAT (Geo Open Accessibility Tool) — a WebGIS platform for
   spatial analysis, accessibility modeling, and collaborative mapping.
 
+  v0.9.0:
+
+  - Tracks GOAT v3.2.0 (GOAT Style, the 3D view, raster layers, files
+    attached to GOAT AI). core's migrate hook converts every layer style
+    and saved filter once: back up the database first, see "Upgrading
+    0.8.0 → 0.9.0" in the README.
+  - core's ConfigMap gets DUCKLAKE_CATALOG_SCHEMA (from
+    `ducklakeBootstrap.catalogSchema`) and GOAT_GEOAPI_URL (the in-chart
+    geoapi service): core reads DuckLake's change log to mark styles whose
+    data changed, and asks geoapi for the bounds of a raster layer's file.
+    processes' ConfigMap gets CORE_URL (the in-chart core service) for
+    project export and import. A service's `config` wins in each case.
+  - NEW: `global.rasterPrivateHosts` (RASTER_PRIVATE_HOSTS for geoapi and
+    processes): raster files on hosts with private addresses that may be
+    read. Both services need outbound HTTPS to the files' hosts.
+  - NEW: `map.terrainTilesUrl` and `map.buildingsTilesUrl`, the 3D view's
+    terrain and building sources (Mapterhorn and OpenFreeMap by default;
+    empty turns a source off), rendered into the web's and core's
+    ConfigMaps.
+  - geoapi gets the catalog bucket (`catalog.s3`, CATALOG_S3_*) for the
+    catalog page's previews. With `global.caBundle` set, geoapi and
+    processes get a `ca-bundle` init container and trust the company CA for
+    raster hosts and S3.
+  - The assistant's memory limit is 2Gi instead of 1Gi: files attached to a
+    conversation are read in sandboxed child processes of its pod. An
+    ingress in front of it must accept request bodies of at least 51 MB.
+    `assistant.config.ASSISTANT_RUN_MAX_TOKENS` defaults to 400000. GOAT
+    AI's address search reads `assistant.config.GEOCODING_URL` with
+    GEOCODING_AUTHORIZATION in `assistant.extraEnv`, else
+    `assistant.config.NEXT_PUBLIC_MAPBOX_TOKEN`.
+
   v0.8.0:
 
   - Tracks GOAT v3.1.0. NEW: the `assistant` component (AI assistant:
@@ -284,8 +315,8 @@ description: |
     `NEXT_PUBLIC_AUTH` (inverted meaning), matching the upstream single
     AUTH switch.
 type: application
-version: 0.8.0
-appVersion: "v3.1.0"   # GOAT release every image defaults to; override per service with <service>.image.tag
+version: 0.9.0
+appVersion: "v3.2.0"   # GOAT release every image defaults to; override per service with <service>.image.tag
 icon: https://goat.plan4better.de/favicon.ico
 home: https://github.com/plan4better/goat/tree/main/deploy/helm/goat
 sources:
