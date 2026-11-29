@@ -93,16 +93,14 @@ const carriedOnly = (doc: LayerStyle, path: Path): boolean =>
   getIn(doc, path) === undefined &&
   partUsed(doc as unknown as JsonObject, path.slice("symbol.".length));
 
-/** Switches a part off (remembering it) or on (restoring it, else `start`, by default `{}`); `after` adjusts the
- * document in the same edit when the part comes on (heights take one fill opacity). A layer's part that only classes or
- * rules turned on goes back to them when it is switched off again, instead of off for every feature. `offAbsent`: the
- * part has no `false` and is off while absent (the hexagons' outline, or a number such as the zoom from which points
- * show, which is remembered as it is). */
+/** Switches a part off (remembering it) or on (restoring it, else `start`, by default `{}`). A layer's part that only
+ * classes or rules turned on goes back to them when it is switched off again, instead of off for every feature.
+ * `offAbsent`: the part has no `false` and is off while absent (the hexagons' outline, or a number such as the zoom from
+ * which points show, which is remembered as it is). */
 export function togglePart(
   store: EditorStore,
   path: Path,
   on: boolean,
-  after?: (doc: LayerStyle) => LayerStyle,
   start: JsonObject | number = {},
   { offAbsent = false }: { offAbsent?: boolean } = {}
 ): void {
@@ -111,10 +109,7 @@ export function togglePart(
   if (on) {
     const value = memory.get(path) ?? start;
     const carried = carriedOnly(store.document, path);
-    store.update((doc) => {
-      const next = setIn(doc, path, value);
-      return after ? after(next) : next;
-    }, path);
+    store.update((doc) => setIn(doc, path, value), path);
     memory.delete(path);
     if (carried) memory.set(absent, true);
     else memory.delete(absent);
@@ -297,7 +292,6 @@ export function PartSwitch({ part }: { part: string }) {
           store,
           writePath,
           !on,
-          undefined,
           group.part === "label"
             ? labelStart(store.document, geometry, scope)
             : partStart(store.document, group.part, scope)

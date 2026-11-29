@@ -160,7 +160,8 @@ RULES: dict[tuple[str, ...], Pair] = {
         or (t == "pattern" and g != "polygon")
         or (t == "dash" and g in POINTS)
         or (t == "height" and g != "polygon_raised")
-        # A raised polygon has one opacity for the whole layer, and no outline.
+        # Raised polygons draw no outline. They can take classes of the opacity, but those stay out of these cases:
+        # adding them would regenerate this shared fixture and the lab's cases generated from it.
         or (g == "polygon_raised" and t in ("opacity", "outline_color", "size", "dash"))
         # An icon alone has no outline.
         or (g == "point_icon" and t == "outline_color")

@@ -278,7 +278,7 @@ def check_document(
     _duplicate_ids(issues, doc)
     _classifications(issues, doc, geometry, ctx)
     if geometry in (None, "polygon"):
-        _extrude(issues, doc, places)
+        _extrude(issues, places)
 
     render = doc.get("render")
     if (
@@ -368,25 +368,14 @@ def _blend_not_drawn(
     )
 
 
-def _per_feature(value: Any) -> bool:
-    """Whether a value differs by feature: by attribute, a raw field, or zoom stops holding either."""
-    if isinstance(value, dict) and isinstance(value.get("zoom"), list):
-        return any(
-            isinstance(stop, list) and len(stop) == 2 and _per_feature(stop[1])
-            for stop in value["zoom"]
-        )
-    return isinstance(value, dict) and "field" in value
-
-
 def _extrude(
     issues: list[Issue],
-    doc: dict[str, Any],
     places: list[tuple[list[str], dict[str, Any], bool]],
 ) -> None:
     """The height part's rules: they apply once any record switches `extrude` on."""
     if not any(isinstance(record.get("extrude"), dict) for _, record, _ in places):
         return
-    for path, record, in_override in places:
+    for path, record, _ in places:
         extrude = record.get("extrude")
         if isinstance(extrude, dict):
             height, base = extrude.get("height"), extrude.get("base")
@@ -409,26 +398,6 @@ def _extrude(
                     "Heights draw without a fill pattern.",
                 )
             )
-        if "opacity" in fill and (in_override or _per_feature(fill["opacity"])):
-            issues.append(
-                make_issue(
-                    "override_not_per_feature",
-                    to_pointer(path + ["fill", "opacity"]),
-                    _ONE_OPACITY,
-                )
-            )
-    for ci, c in enumerate(as_list(doc.get("classify"))):
-        if isinstance(c, dict) and c.get("target") == "fill.opacity":
-            issues.append(
-                make_issue(
-                    "override_not_per_feature",
-                    to_pointer(["classify", item_key(c, ci), "target"]),
-                    _ONE_OPACITY,
-                )
-            )
-
-
-_ONE_OPACITY = "Heights draw with one opacity for the whole layer: set the fill opacity fixed or by zoom."
 
 
 def _zoom_range(

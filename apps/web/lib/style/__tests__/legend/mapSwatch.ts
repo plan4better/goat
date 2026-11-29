@@ -98,9 +98,10 @@ export function mapLook(
       out["fill.color"] = read("paint", "fill-color");
       out["fill.opacity"] = read("paint", "fill-opacity");
     } else if (part === "fill" && layer.type === "fill-extrusion") {
-      // MapLibre draws a volume's color without its alpha (the layer's opacity carries a fixed color's).
-      const color = read("paint", "fill-extrusion-color") as Color;
-      out["fill.color"] = new Color(color.rgb[0], color.rgb[1], color.rgb[2], 1, false);
+      // A volume's color is drawn opaque, its opacity carries the color's alpha, the fill opacity and the layer
+      // opacity: the look's fill opacity is that opacity (a legend swatch compares as `asVolume` turns it).
+      out["fill.color"] = read("paint", "fill-extrusion-color");
+      out["fill.opacity"] = read("paint", "fill-extrusion-opacity");
       out["extrude.height"] = read("paint", "fill-extrusion-height");
     } else if (part === "pattern" && layer.type === "fill") {
       const image = parsePatternImage(imageName(read("paint", "fill-pattern", tileZoom)));
