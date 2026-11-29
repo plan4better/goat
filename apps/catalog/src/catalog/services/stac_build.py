@@ -246,7 +246,9 @@ _PRIVATE_ASSET_ROLES = frozenset({"collection-mirror"})
 #: (`numberInArea`), and searches rank by place and language in a new order.
 #: 5: a single-point dataset fits as the smallest place, not as a perfect fit,
 #: and the fit takes the share inside from the footprint.
-DOCUMENT_VERSION = 5
+#: 6: rows an explicit `sortby` leaves equal, and suggest's matches, are ordered
+#: newest first, then by id.
+DOCUMENT_VERSION = 6
 
 
 #: Assets this API serves itself, and the ``/assets`` kind each is served as.

@@ -5,7 +5,7 @@ from typing import Any
 
 import duckdb
 import pytest
-from goatlib.tasks.catalog_mirror import build_mirror
+from goatlib.tasks.catalog_mirror import MIRROR_ROW_GROUP_SIZE, build_mirror
 from goatlib.tasks.sync_catalog import (
     REQUIRED_ITEM_COLUMNS,
 )
@@ -579,3 +579,41 @@ def test_a_bundles_layers_say_what_they_are(tmp_path: Path) -> None:
     assert check.execute(
         f"SELECT \"goat:role\" FROM read_parquet('{out.as_posix()}') WHERE id = 'x-poly'"
     ).fetchone() == ("BP_BaugebietsTeilFlaeche",)
+
+
+def test_the_mirror_files_are_written_in_row_groups(tmp_path: Path) -> None:
+    """The catalog service queries the mirror through views over the files, and
+    DuckDB scans a parquet file with one thread per row group: a file written
+    as one row group is searched on one core."""
+    rows = 2 * MIRROR_ROW_GROUP_SIZE + 1
+    con = duckdb.connect()
+    con.execute("INSTALL spatial; LOAD spatial;")
+    items_path, collections_path = tmp_path / "i.parquet", tmp_path / "c.parquet"
+    con.execute(
+        f"""COPY (
+              SELECT 'i-' || i AS id, 'c-' || i AS collection, 'Layer ' || i AS title,
+                     ST_Point(10 + i / {rows}, 50) AS geometry
+              FROM range({rows}) t(i)
+            ) TO '{items_path.as_posix()}' (FORMAT PARQUET)"""
+    )
+    con.execute(
+        f"""COPY (SELECT 'c-' || i AS id, 'Dataset ' || i AS title FROM range({rows}) t(i))
+            TO '{collections_path.as_posix()}' (FORMAT PARQUET)"""
+    )
+    con.close()
+
+    out, out_c = tmp_path / "mi.parquet", tmp_path / "mc.parquet"
+    assert build_mirror(items_path, collections_path, out, out_c) == (rows, rows)
+
+    check = duckdb.connect()
+    for path in (out, out_c):
+        sizes = [
+            row[0]
+            for row in check.execute(
+                "SELECT row_group_num_rows FROM parquet_metadata(?) "
+                "GROUP BY row_group_id, row_group_num_rows ORDER BY row_group_id",
+                [path.as_posix()],
+            ).fetchall()
+        ]
+        assert sizes == [MIRROR_ROW_GROUP_SIZE, MIRROR_ROW_GROUP_SIZE, 1], path.name
+    check.close()
