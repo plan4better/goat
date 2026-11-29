@@ -11,14 +11,16 @@ import { StyleSaver, type StyleTransport } from "@/lib/style/save";
 
 import { StyledLayers, useLiveLayer } from "@/components/map/StyledLayers";
 
-const { syncMock, useMapMock, valuesMock } = vi.hoisted(() => ({
+const { syncMock, useMapMock, valuesMock, forgetMock } = vi.hoisted(() => ({
   syncMock: vi.fn(),
   useMapMock: vi.fn(),
   valuesMock: vi.fn(),
+  forgetMock: vi.fn(),
 }));
 vi.mock("@/lib/style/render/mapLayers", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   syncMapLayers: (...args: unknown[]) => syncMock(...args) ?? { placed: new Map(), order: [] },
+  forgetRaised: (...args: unknown[]) => forgetMock(...args),
 }));
 vi.mock("react-map-gl/maplibre", () => ({ useMap: () => useMapMock() }));
 vi.mock("@/lib/api/rasters", () => ({
@@ -340,6 +342,39 @@ describe("StyledLayers", () => {
     );
     await waitFor(() => expect(syncMock).toHaveBeenCalledTimes(2));
     expect((syncMock.mock.calls.at(-1) as unknown[])[2]).toEqual((syncMock.mock.calls[0] as unknown[])[2]);
+  });
+
+  /** The map's last `style.load` listener: a new style (a basemap switch). */
+  const newStyle = () =>
+    (fakeMap.on.mock.calls.filter(([type]) => type === "style.load").at(-1)?.[1] as () => void)();
+
+  it("a new style forgets the basemap layers moved up for the blended layers", async () => {
+    render(<StyledLayers layers={[layer("1", "#aaaaaa")]} locale="en" tone="light" />);
+    await waitFor(() => expect(syncMock).toHaveBeenCalledTimes(1));
+    forgetMock.mockReset();
+    act(() => newStyle());
+    expect(forgetMock).toHaveBeenCalledWith(fakeMap);
+    await waitFor(() => expect(syncMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("a new style places every layer again", async () => {
+    render(<StyledLayers layers={[layer("1", "#aaaaaa")]} locale="en" tone="light" />);
+    await waitFor(() => expect(syncMock).toHaveBeenCalledTimes(1));
+    act(() => newStyle());
+    await waitFor(() => expect(syncMock).toHaveBeenCalledTimes(2));
+    expect((syncMock.mock.calls.at(-1) as unknown[])[1]).toMatchObject({ newStyle: true });
+  });
+
+  it("draws for the applied scene's terrain: on with it, off without it", async () => {
+    const layers = [layer("1", "#aaaaaa")];
+    const flat = { layers: [], terrain: null } as unknown as CompiledScene;
+    const { rerender } = render(<StyledLayers layers={layers} locale="en" tone="light" scene={flat} />);
+    await waitFor(() => expect(syncMock).toHaveBeenCalledTimes(1));
+    expect((syncMock.mock.calls.at(-1) as unknown[])[3]).toMatchObject({ terrain: false });
+    const hilly = { layers: [], terrain: { source: "terrain", exaggeration: 1 } } as unknown as CompiledScene;
+    rerender(<StyledLayers layers={layers} locale="en" tone="light" scene={hilly} />);
+    await waitFor(() => expect(syncMock).toHaveBeenCalledTimes(2));
+    expect((syncMock.mock.calls.at(-1) as unknown[])[3]).toMatchObject({ terrain: true });
   });
 
   it("a map without buildings does not place the layers again on a move", async () => {

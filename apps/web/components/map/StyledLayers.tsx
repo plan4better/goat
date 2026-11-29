@@ -19,7 +19,9 @@ import {
   type MapLayersState,
   type RenderLayer,
   type RendererMap,
+  afterNewStyle,
   basemapAnchorsOf,
+  forgetRaised,
   rendererLayerIds,
   restoreGlobalState,
   syncMapLayers,
@@ -53,7 +55,7 @@ interface StyledLayersProps {
    * the renderer derives from it (`syncMapLayers`), or where they go without buildings. */
   ground?: string;
   /** The scene as applied last (`useScene`): a new one draws again, so the building layers are read again (the zoom
-   * from which they draw) without compiling a layer. */
+   * from which they draw) without compiling a layer, and the layers with a blend are placed for its terrain. */
   scene?: CompiledScene | null;
   /** Every MapLibre layer id the renderer drew, after each change (interactive layers, snapping). */
   onLayersChange?: (ids: string[]) => void;
@@ -143,8 +145,12 @@ export function StyledLayers({
 }: StyledLayersProps) {
   const { current } = useMap();
   const map = current?.getMap() as StyleMap | undefined;
-  const latest = useRef({ layers, locale, tone, overlay, ground, onLayersChange, onValuesPending });
-  latest.current = { layers, locale, tone, overlay, ground, onLayersChange, onValuesPending };
+  // The scene's terrain, not the map's: below the globe's handover zoom the scene keeps terrain set while the map shows
+  // none, so the layers with a blend stay below the labels there; they still blend, only the basemap's labels draw
+  // over them.
+  const terrain = Boolean(scene?.terrain);
+  const latest = useRef({ layers, locale, tone, overlay, ground, terrain, onLayersChange, onValuesPending });
+  latest.current = { layers, locale, tone, overlay, ground, terrain, onLayersChange, onValuesPending };
   const drawnIds = useRef("");
   const redraw = useRef<() => void>(() => undefined);
   const [rasterValues] = useState(() => rasterValuesOver(loadRasterValues, () => redraw.current()));
@@ -181,6 +187,7 @@ export function StyledLayers({
       tone: nextTone,
       overlay: nextOverlay,
       ground: nextGround,
+      terrain: nextTerrain,
     } = latest.current;
     anchors.current ??= basemapAnchorsOf(map);
     const edits = next.map((layer) => {
@@ -196,6 +203,7 @@ export function StyledLayers({
         overlay: nextOverlay ?? lowestOverlayId(map.getStyle()?.layers),
         ground: nextGround,
         tone: nextTone,
+        terrain: nextTerrain,
       });
     } catch (error) {
       if (!String(error).includes("Style is not done loading")) throw error;
@@ -269,6 +277,10 @@ export function StyledLayers({
     if (!map) return;
     const onStyleLoad = () => {
       anchors.current = null;
+      // It is on the map in its own order: the basemap layers moved for the blended layers are forgotten.
+      forgetRaised(map);
+      // `setStyle` carried the project layers over on top of it: every layer is placed again.
+      state.current = afterNewStyle(state.current);
       restoreGlobalState(map, state.current);
       draw();
     };
