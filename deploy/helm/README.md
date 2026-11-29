@@ -74,11 +74,15 @@ commit starts the chart's release by itself, in `release.yml`:
   tag and opens the pull request of steps 1 and 2 (branch
   `chore/helm-chart-<version>`) as the bot; review, extend and merge it. The
   bot is a GitHub App installed on this repository with write access to
-  contents and pull requests: its client ID is the repository variable
+  contents and pull requests: its client ID is the variable
   `RELEASE_BOT_CLIENT_ID`, its private key the secret
-  `RELEASE_BOT_PRIVATE_KEY`. The workflow makes a token from them for the one
-  run, so nothing expires. A pull request opened with the workflow's own token
-  would get no checks, hence the app.
+  `RELEASE_BOT_PRIVATE_KEY`, both of the environment `release-bot`. The
+  workflow makes a token from them for the one run, so nothing expires. A pull
+  request opened with the workflow's own token would get no checks, hence the
+  app. The environment must allow only tags `v*` (deployment branches and
+  tags: selected, one rule of type tag), which only organization admins can
+  create: as a repository secret the key would be readable by a workflow on
+  any branch, and its holder can act as the app.
 - Without the bot, for a tag on a side branch, or when one of its steps fails,
   it opens an issue "Release the Helm chart for <tag>" as a reminder.
 

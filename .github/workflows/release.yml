@@ -418,10 +418,15 @@ jobs:
   # commit, this job gets the chart's release going:
   #   - With the release bot set up (a GitHub App that may write contents and
   #     pull requests here: its client ID in the variable RELEASE_BOT_CLIENT_ID,
-  #     its private key in the secret RELEASE_BOT_PRIVATE_KEY) and a tag on
-  #     main, it runs deploy/helm/bump.sh and opens the pull request as that
-  #     app. A pull request opened with the workflow's own token would get no
-  #     checks, hence the app; its token is made for this run and ends with it.
+  #     its private key in the secret RELEASE_BOT_PRIVATE_KEY, both of the
+  #     environment `release-bot`) and a tag on main, it runs
+  #     deploy/helm/bump.sh and opens the pull request as that app. A pull
+  #     request opened with the workflow's own token would get no checks, hence
+  #     the app; its token is made for this run and ends with it.
+  #   The environment allows only `v*` tags, which only organization admins
+  #   can create (ruleset release-tags): a workflow on any other branch or tag
+  #   cannot read the key. As a repository secret every branch's workflow
+  #   could, and whoever holds the key can act as the app.
   #   - Without the bot, for a tag on a side branch, or when one of its steps
   #     fails, it opens an issue that says how to release the chart; one open
   #     issue per tag.
@@ -432,11 +437,10 @@ jobs:
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: release-bot
     permissions:
       contents: read # read Chart.yaml at the tag
       issues: write # open the reminder
-    env:
-      HAS_BOT: ${{ vars.RELEASE_BOT_CLIENT_ID != '' && secrets.RELEASE_BOT_PRIVATE_KEY != '' }}
     steps:
       - name: 📥 Checkout
         uses: actions/checkout@v7
@@ -466,7 +470,7 @@ jobs:
       # exists) is no failed release: the issue below then asks a person.
       - name: 🔑 Token of the release bot
         id: bot-token
-        if: ${{ steps.plan.outputs.bump == 'true' && env.HAS_BOT == 'true' }}
+        if: ${{ steps.plan.outputs.bump == 'true' && vars.RELEASE_BOT_CLIENT_ID != '' }}
         continue-on-error: true
         uses: actions/create-github-app-token@v3
         with:
