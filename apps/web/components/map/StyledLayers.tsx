@@ -19,7 +19,9 @@ import {
   type MapLayersState,
   type RenderLayer,
   type RendererMap,
+  afterNewStyle,
   basemapAnchorsOf,
+  forgetRaised,
   rendererLayerIds,
   restoreGlobalState,
   syncMapLayers,
@@ -275,6 +277,10 @@ export function StyledLayers({
     if (!map) return;
     const onStyleLoad = () => {
       anchors.current = null;
+      // It is on the map in its own order: the basemap layers moved for the blended layers are forgotten.
+      forgetRaised(map);
+      // `setStyle` carried the project layers over on top of it: every layer is placed again.
+      state.current = afterNewStyle(state.current);
       restoreGlobalState(map, state.current);
       draw();
     };
