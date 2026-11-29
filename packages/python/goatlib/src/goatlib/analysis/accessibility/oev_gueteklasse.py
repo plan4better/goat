@@ -202,6 +202,13 @@ class OevGueteklasseTool(PTToolBase):
         # every 10 minutes each way reads 10 minutes, its termini on one
         # platform or several too, a turning loop's, and a one-way loop's
         # stops; short turns keep their way.
+        # Which ways a line runs is read from the whole day, not from the
+        # window: a line running into town in the morning and back in the
+        # afternoon runs both ways, and a window of two hours must not make
+        # it a one-way line counted in full. It counts over two directions
+        # where the station is also served both ways in the window, by all
+        # its lines of a kind (transport group) together; a stop the window
+        # sees one way only keeps every call.
         # Worked on numbered ids, and each step on the rows it needs: a
         # country's weekday is millions of calls, each followed along its
         # trip. The ids are numbered, not hashed: hash() gives some pairs of
@@ -209,10 +216,8 @@ class OevGueteklasseTool(PTToolBase):
         weekday_col = time_window.weekday_column
         from_time = time_window.from_time_str
         to_time = time_window.to_time_str
-        in_window = (
-            f"t.{weekday_col} = true AND t.arrival_time >= '{from_time}' "
-            f"AND t.arrival_time <= '{to_time}'"
-        )
+        on_day = f"t.{weekday_col} = true"
+        in_window = f"t.arrival_time >= '{from_time}' AND t.arrival_time <= '{to_time}'"
         self.con.execute("""
             CREATE OR REPLACE TABLE stop_places AS
             SELECT stop_id, row_number() OVER (ORDER BY stop_id) AS stop,
@@ -230,7 +235,7 @@ class OevGueteklasseTool(PTToolBase):
                 FROM stations_in_area s JOIN stop_places g USING (stop_id)
             )
         """)
-        # The trips and lines calling in the window at the area's stops
+        # The trips and lines calling on the day at the area's stops
         self.con.execute(f"""
             CREATE OR REPLACE TABLE window_trips AS
             SELECT trip_id, route_id,
@@ -240,17 +245,18 @@ class OevGueteklasseTool(PTToolBase):
                 SELECT DISTINCT t.trip_id, t.route_id
                 FROM area_stops s
                 JOIN gtfs_stop_times t ON s.stop_id = t.stop_id AND s.h3_3 = t.h3_3
-                WHERE {in_window}
+                WHERE {on_day}
             )
         """)
-        # Their calls there
+        # Their calls there, and which of them fall in the window
         self.con.execute(f"""
             CREATE OR REPLACE TABLE window_calls AS
-            SELECT s.station, t.route_type, w.line, w.trip, s.stop, t.call_order AS o
+            SELECT s.station, t.route_type, w.line, w.trip, s.stop, t.call_order AS o,
+                   ({in_window}) AS in_window
             FROM area_stops s
             JOIN gtfs_stop_times t ON s.stop_id = t.stop_id AND s.h3_3 = t.h3_3
             JOIN window_trips w ON w.trip_id = t.trip_id AND w.route_id = t.route_id
-            WHERE {in_window}
+            WHERE {on_day}
         """)
         # And all calls of the trips the tables hold (the default network's
         # cut holds each call in the area and the calls around it): the stop
@@ -330,15 +336,18 @@ class OevGueteklasseTool(PTToolBase):
             WINDOW w AS (PARTITION BY pattern ORDER BY seq)
         """)
         self.con.execute("DROP TABLE trip_calls")
-        # The ways each line passes each station: its stops before and after
+        # The ways each line passes each station: its stops before and after,
+        # and whether a call in the window passes that way
         self.con.execute("""
             CREATE OR REPLACE TABLE line_passes AS
-            SELECT DISTINCT c.station, c.route_type, c.line, n.x, n.y,
-                   n.before_x, n.before_y, n.after_x, n.after_y
+            SELECT c.station, c.route_type, c.line, n.x, n.y,
+                   n.before_x, n.before_y, n.after_x, n.after_y,
+                   bool_or(c.in_window) AS in_window
             FROM window_calls c
             JOIN trip_patterns p USING (trip)
             JOIN pattern_neighbours n
               ON n.pattern = p.pattern AND n.stop = c.stop AND n.o = c.o - p.first_o
+            GROUP BY ALL
         """)
         self.con.execute(f"""
             CREATE OR REPLACE TABLE station_line_calls AS
@@ -362,22 +371,33 @@ class OevGueteklasseTool(PTToolBase):
             -- into the stop when the trip ends there, out of it when it starts
             headings AS (
                 SELECT DISTINCT station, line,
+                       before_x, before_y, after_x, after_y,
                        (coalesce(after_x, x) - coalesce(before_x, x)) * cos(radians(y)) AS dx,
                        coalesce(after_y, y) - coalesce(before_y, y) AS dy
                 FROM line_passes
             ),
+            -- A trip ending at the stop runs the same way as one coming from
+            -- the same stop and going on, and a trip starting there the same
+            -- way as one passing on to the same stop, whatever their headings:
+            -- a short run ending where the line then doubles back
             opposed AS (
                 SELECT DISTINCT a.station, a.line
                 FROM headings a JOIN headings b USING (station, line)
                 WHERE a.dx * b.dx + a.dy * b.dy
                       < {OPPOSITE_HEADING_COS} * sqrt(a.dx * a.dx + a.dy * a.dy)
                                                * sqrt(b.dx * b.dx + b.dy * b.dy)
+                  AND NOT coalesce(a.before_x = b.before_x AND a.before_y = b.before_y
+                                   AND (a.after_x IS NULL OR b.after_x IS NULL), false)
+                  AND NOT coalesce(a.after_x = b.after_x AND a.after_y = b.after_y
+                                   AND (a.before_x IS NULL OR b.before_x IS NULL), false)
             ),
             line_ways AS (
-                SELECT c.station, c.route_type, c.line, c.calls,
+                SELECT c.station, c.route_type, c.line, c.calls, c.day_calls,
                        (x.line IS NOT NULL OR e.line IS NOT NULL
                         OR h.line IS NOT NULL) AS both_ways
-                FROM (SELECT station, route_type, line, COUNT(*) AS calls
+                FROM (SELECT station, route_type, line,
+                             COUNT(*) FILTER (WHERE in_window) AS calls,
+                             COUNT(*) AS day_calls
                       FROM window_calls GROUP BY station, route_type, line) c
                 LEFT JOIN crossing x USING (station, line)
                 LEFT JOIN ending e USING (station, line)
@@ -386,7 +406,7 @@ class OevGueteklasseTool(PTToolBase):
             -- Lines running one way through the station, and the pairs of
             -- them that are each other's way back
             one_way AS (
-                SELECT DISTINCT b.station, b.route_type, b.line, l.calls,
+                SELECT DISTINCT b.station, b.route_type, b.line, l.day_calls AS calls,
                        b.before_x, b.before_y, b.after_x, b.after_y
                 FROM line_passes b
                 JOIN line_ways l USING (station, route_type, line)
@@ -405,14 +425,65 @@ class OevGueteklasseTool(PTToolBase):
                           <= {OPPOSITE_STOP_M}
                   AND {_metres("p.after_x", "p.after_y", "q.before_x", "q.before_y")}
                           <= {OPPOSITE_STOP_M}
+            ),
+            -- The passes with a call in the window, under their transport
+            -- group: a bus is a bus under route type 3 or 700
+            window_passes AS (
+                SELECT DISTINCT p.station, g.transport_group AS kind, p.x, p.y,
+                       p.before_x, p.before_y, p.after_x, p.after_y
+                FROM line_passes p
+                JOIN route_type_groups g ON CAST(p.route_type AS VARCHAR) = g.route_type
+                WHERE p.in_window
+            ),
+            window_headings AS (
+                SELECT DISTINCT station, kind,
+                       before_x, before_y, after_x, after_y,
+                       (coalesce(after_x, x) - coalesce(before_x, x)) * cos(radians(y)) AS dx,
+                       coalesce(after_y, y) - coalesce(before_y, y) AS dy
+                FROM window_passes
+            ),
+            -- Whether the station is served both ways in the window, by all
+            -- its lines of a kind together: the same three signs, read from
+            -- the calls in the window
+            served_both_ways AS (
+                SELECT p.station, p.kind
+                FROM (SELECT DISTINCT station, kind, before_x AS x, before_y AS y
+                      FROM window_passes WHERE before_x IS NOT NULL) p
+                JOIN (SELECT DISTINCT station, kind, after_x AS x, after_y AS y
+                      FROM window_passes WHERE after_x IS NOT NULL) q
+                    USING (station, kind)
+                WHERE {_metres("p.x", "p.y", "q.x", "q.y")} <= {OPPOSITE_STOP_M}
+                UNION
+                SELECT station, kind
+                FROM window_passes
+                GROUP BY station, kind
+                HAVING bool_or(before_x IS NOT NULL AND after_x IS NULL)
+                   AND bool_or(before_x IS NULL AND after_x IS NOT NULL)
+                UNION
+                SELECT a.station, a.kind
+                FROM window_headings a JOIN window_headings b USING (station, kind)
+                WHERE a.dx * b.dx + a.dy * b.dy
+                      < {OPPOSITE_HEADING_COS} * sqrt(a.dx * a.dx + a.dy * a.dy)
+                                               * sqrt(b.dx * b.dx + b.dy * b.dy)
+                  AND NOT coalesce(a.before_x = b.before_x AND a.before_y = b.before_y
+                                   AND (a.after_x IS NULL OR b.after_x IS NULL), false)
+                  AND NOT coalesce(a.after_x = b.after_x AND a.after_y = b.after_y
+                                   AND (a.before_x IS NULL OR b.before_x IS NULL), false)
+            ),
+            station_ways AS (
+                SELECT DISTINCT b.station, TRY_CAST(g.route_type AS INTEGER) AS route_type
+                FROM served_both_ways b
+                JOIN route_type_groups g ON g.transport_group = b.kind
             )
             SELECT g.group_id, l.route_type, r.route_id, l.calls,
-                   CASE WHEN l.both_ways OR m.line IS NOT NULL THEN 2 ELSE 1 END
-                       AS directions
+                   CASE WHEN (l.both_ways OR m.line IS NOT NULL) AND s.station IS NOT NULL
+                        THEN 2 ELSE 1 END AS directions
             FROM line_ways l
             LEFT JOIN mirrored m USING (station, route_type, line)
+            LEFT JOIN station_ways s USING (station, route_type)
             JOIN (SELECT DISTINCT station, group_id FROM area_stops) g USING (station)
             JOIN (SELECT DISTINCT line, route_id FROM window_trips) r USING (line)
+            WHERE l.calls > 0
         """)
         for table in (
             "stop_places",
