@@ -358,16 +358,15 @@ def _clock(seconds: int) -> str:
     return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
 
 
-def _feed(tool: OevGueteklasseTool, calls: list[tuple], tie: bool = False) -> None:
-    """The tables a station count reads, from ``calls``: (stop, its parent
-    station, line, which way the trip goes, "east" or "west", route type,
-    seconds into the day, and whether it passes the stop, "through", or
-    "ends" or "starts" there). Each call is a trip of its own, with stops
-    either side of this one as it goes (outside the area): what its direction
-    is read from. An eighth value puts those stops that many degrees north,
-    on another street. ``tie``: the stop before shares the stop's call_order
-    (a stop_sequence, here the call's seconds into the day), and the stop
-    before that has a call_order before theirs."""
+def _load(
+    tool: OevGueteklasseTool,
+    rows: list[tuple],
+    places: dict[str, tuple[float, float]],
+    stops: dict[str, str | None],
+) -> None:
+    """Fill the tables a station count reads: ``rows`` of calls (stop, trip,
+    line, call order, route type, time), every stop's place (lon, lat), and
+    the counted stops with their parent station."""
     tool.con.execute("""
         CREATE OR REPLACE TABLE gtfs_stop_times (
             stop_id VARCHAR, trip_id VARCHAR, route_id VARCHAR, call_order INTEGER,
@@ -380,6 +379,54 @@ def _feed(tool: OevGueteklasseTool, calls: list[tuple], tie: bool = False) -> No
             location_type VARCHAR, parent_station VARCHAR, h3_3 INTEGER,
             geom GEOMETRY)
     """)
+    tool.con.executemany(
+        "INSERT INTO gtfs_stop_times VALUES (?, ?, ?, ?, ?, ?, true, true, true, 1)",
+        rows,
+    )
+    tool.con.executemany(
+        "INSERT INTO gtfs_stops VALUES (?, ?, ?, ?, '0', NULL, 1, ST_Point(?, ?))",
+        [(sid, sid, lat, lon, lon, lat) for sid, (lon, lat) in places.items()],
+    )
+    tool.con.execute("""
+        CREATE OR REPLACE TABLE stations_in_area (
+            stop_id VARCHAR, stop_name VARCHAR, parent_station VARCHAR,
+            h3_3 INTEGER, geom GEOMETRY)
+    """)
+    tool.con.executemany(
+        "INSERT INTO stations_in_area VALUES (?, ?, ?, 1, ST_Point(11.5, 48.1))",
+        [(stop, stop, parent) for stop, parent in stops.items()],
+    )
+    tool.con.execute(
+        "CREATE OR REPLACE TABLE gtfs_stations "
+        "(stop_id VARCHAR, stop_name VARCHAR, geom GEOMETRY)"
+    )
+
+
+def _feed_trips(
+    tool: OevGueteklasseTool, trips: list[tuple], counted: list[str]
+) -> None:
+    """The same tables from whole trips: (line, the stops in order, each a
+    (stop, lon, lat), and the seconds into the day of the first call; the
+    next stops follow a minute apart). All are buses. ``counted``: the
+    stops in the area."""
+    rows, places = [], {}
+    for k, (line, path, start) in enumerate(trips):
+        for order, (sid, lon, lat) in enumerate(path):
+            rows.append((sid, f"t{k}", line, order, 3, _clock(start + order * 60)))
+            places[sid] = (lon, lat)
+    _load(tool, rows, places, {stop: None for stop in counted})
+
+
+def _feed(tool: OevGueteklasseTool, calls: list[tuple], tie: bool = False) -> None:
+    """The tables a station count reads, from ``calls``: (stop, its parent
+    station, line, which way the trip goes, "east" or "west", route type,
+    seconds into the day, and whether it passes the stop, "through", or
+    "ends" or "starts" there). Each call is a trip of its own, with stops
+    either side of this one as it goes (outside the area): what its direction
+    is read from. An eighth value puts those stops that many degrees north,
+    on another street. ``tie``: the stop before shares the stop's call_order
+    (a stop_sequence, here the call's seconds into the day), and the stop
+    before that has a call_order before theirs."""
     rows, stops, places = [], {}, {}
     for k, (stop, parent, line, way, route_type, at, kind, *rest) in enumerate(calls):
         trip = f"t{k}"
@@ -405,27 +452,7 @@ def _feed(tool: OevGueteklasseTool, calls: list[tuple], tie: bool = False) -> No
             rows.append((sid, trip, line, order, route_type, _clock(t)))
             places[sid] = (lon, 48.1 if sid == stop else 48.1 + aside)
         stops[stop] = parent
-    tool.con.executemany(
-        "INSERT INTO gtfs_stop_times VALUES (?, ?, ?, ?, ?, ?, true, true, true, 1)",
-        rows,
-    )
-    tool.con.executemany(
-        "INSERT INTO gtfs_stops VALUES (?, ?, ?, ?, '0', NULL, 1, ST_Point(?, ?))",
-        [(sid, sid, lat, lon, lon, lat) for sid, (lon, lat) in places.items()],
-    )
-    tool.con.execute("""
-        CREATE OR REPLACE TABLE stations_in_area (
-            stop_id VARCHAR, stop_name VARCHAR, parent_station VARCHAR,
-            h3_3 INTEGER, geom GEOMETRY)
-    """)
-    tool.con.executemany(
-        "INSERT INTO stations_in_area VALUES (?, ?, ?, 1, ST_Point(11.5, 48.1))",
-        [(stop, stop, parent) for stop, parent in stops.items()],
-    )
-    tool.con.execute(
-        "CREATE OR REPLACE TABLE gtfs_stations "
-        "(stop_id VARCHAR, stop_name VARCHAR, geom GEOMETRY)"
-    )
+    _load(tool, rows, places, stops)
 
 
 class TestOevGueteklasseDirections:
@@ -625,6 +652,102 @@ class TestOevGueteklasseDirections:
         finally:
             tool.cleanup()
         assert station == [(48, pytest.approx(5.0))]
+
+    def test_a_line_running_back_after_the_window(self) -> None:
+        """A line running one way in the window and back later that day, at a
+        stop nothing else calls at in the window: the stop is served one way
+        in the window, every 10 minutes."""
+        f = self.frequencies(
+            self.every_10("mid", None, "L1", "east")
+            + self.every_10("mid", None, "L1", "west", offset=6 * 3600)
+        )
+        assert f["mid"] == pytest.approx(10.0)
+
+    def test_a_line_running_back_later_at_a_stop_served_both_ways(self) -> None:
+        """The same line at a stop another line serves both ways in the
+        window: the stop has both directions, so the line running back later
+        counts over two, like the line that runs both ways now. 24 calls of
+        one and 12 of the other, over two: every 6.67 minutes."""
+        f = self.frequencies(
+            self.every_10("mid", None, "L1", "east")
+            + self.every_10("mid", None, "L1", "west")
+            + self.every_10("mid", None, "L2", "east")
+            + self.every_10("mid", None, "L2", "west", offset=6 * 3600)
+        )
+        assert f["mid"] == pytest.approx(120 / 18)
+
+    def test_bus_lines_of_two_route_types_serve_a_stop_both_ways_together(
+        self,
+    ) -> None:
+        """Two bus lines under two route types (3 and 700), each running both
+        ways over the day, one calling east and the other west in the window:
+        buses serve the stop both ways in the window, so each line counts
+        over two. 24 calls over two: every 10 minutes."""
+        later = 6 * 3600
+        other_type = [
+            (stop, parent, line, way, 700, at, kind, aside)
+            for stop, parent, line, way, _, at, kind, aside in (
+                self.every_10("mid", None, "L2", "west")
+                + self.every_10("mid", None, "L2", "east", offset=later)
+            )
+        ]
+        f = self.frequencies(
+            self.every_10("mid", None, "L1", "east")
+            + self.every_10("mid", None, "L1", "west", offset=later)
+            + other_type
+        )
+        assert f["mid"] == pytest.approx(10.0)
+
+    def test_a_short_run_ending_where_the_line_doubles_back(self) -> None:
+        """A line calls at a stop and doubles back past the stop before it;
+        two short runs end at the stop. They all come the same way, though a
+        run ending there heads against the ones going on: one direction, and
+        every call counts, 14 in two hours (Neckarweihingen Hohenrainstr.)."""
+        path = [("before", 11.49, 48.1), ("stop", 11.5, 48.1), ("back", 11.47, 48.1)]
+        trips = [("L1", path, k * 600) for k in range(12)]
+        trips += [("L1", path[:2], at) for at in (3000, 6600)]
+        tool = OevGueteklasseTool()
+        try:
+            _feed_trips(tool, trips, ["stop"])
+            tool._count_pt_services(self.WINDOW)
+            tool._calculate_station_categories(self.CONFIG, self.WINDOW)
+            station = tool.con.execute(
+                "SELECT total_trips, frequency_minutes FROM station_frequencies"
+            ).fetchall()
+        finally:
+            tool.cleanup()
+        assert station == [(14, pytest.approx(120 / 14))]
+
+    def test_a_line_only_running_after_the_window_is_not_counted(self) -> None:
+        """A tram running only after the window adds nothing to it: the stop
+        is a bus stop in the window, every 10 minutes."""
+        config = OevGueteklasseStationConfig(
+            groups={"0": "B", "3": "C"},
+            time_frequency=[5, 10, 20],
+            categories=[{"B": 1, "C": 1}, {"B": 2, "C": 2}, {"B": 3, "C": 3}],
+            classification={"1": {300: "1"}, "2": {300: "2"}, "3": {300: "3"}},
+        )
+        calls = (
+            self.every_10("mid", None, "BUS", "east")
+            + self.every_10("mid", None, "BUS", "west")
+            + [
+                ("mid", None, "TRAM", way, 0, 6 * 3600 + k * 600, "through")
+                for way in ("east", "west")
+                for k in range(12)
+            ]
+        )
+        tool = OevGueteklasseTool()
+        try:
+            _feed(tool, calls)
+            tool._count_pt_services(self.WINDOW)
+            tool._calculate_station_categories(config, self.WINDOW)
+            station = tool.con.execute(
+                "SELECT transport_group, total_trips, frequency_minutes "
+                "FROM station_frequencies"
+            ).fetchall()
+        finally:
+            tool.cleanup()
+        assert station == [("C", 24, pytest.approx(10.0))]
 
     def test_calls_sharing_a_stop_sequence(self) -> None:
         """Calls sharing a call_order, the stop before with the stop's own:
