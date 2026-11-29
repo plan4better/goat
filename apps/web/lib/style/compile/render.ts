@@ -17,6 +17,7 @@ import {
   makeLayer,
   put,
   ruleInputs,
+  volumeLook,
   withLayerOpacity,
 } from "@/lib/style/compile/parts";
 import { pointLayers } from "@/lib/style/compile/points";
@@ -702,21 +703,22 @@ function columnShare(render: JsonObject, extrude: JsonObject): Expr {
   return ["match", ["get", "resolution"], ...branches.flat(), 0.5];
 }
 
-/** The hexagons as columns: the fill colour, base plus the column's share of the tallest, one opacity. */
+/** The hexagons as columns: the fill colour drawn opaque, base plus the column's share of the tallest, each column at
+ * the opacity times its color's alpha. */
 function h3ColumnPaint(ctx: PartContext, render: JsonObject, extrude: JsonObject): Record<string, unknown> {
   const tallest = fromForm(extrude.tallest, "number", DEFAULTS["h3.extrude.tallest"]);
   const base = fromForm(extrude.base, "number", DEFAULTS["h3.extrude.base"]);
   const share = columnShare(render, extrude);
   const height = combine([base, tallest], ([b, t]) => ["+", b, ["*", share, t]], { kind: "number" });
+  const opacity = fromForm(render.opacity, "number", DEFAULTS["h3.opacity"]);
+  const look = volumeLook(ctx, opacity, { expr: h3Color(render) });
   const paint: Record<string, unknown> = {
-    "fill-extrusion-color": h3Color(render),
+    "fill-extrusion-color": toProperty(look.color),
     "fill-extrusion-height": toProperty(height),
   };
   const baseProperty = toProperty(base);
   if (baseProperty !== 0) paint["fill-extrusion-base"] = baseProperty;
-  paint["fill-extrusion-opacity"] = toProperty(
-    withLayerOpacity(ctx, fromForm(render.opacity, "number", DEFAULTS["h3.opacity"]))
-  );
+  paint["fill-extrusion-opacity"] = toProperty(look.opacity);
   return paint;
 }
 
