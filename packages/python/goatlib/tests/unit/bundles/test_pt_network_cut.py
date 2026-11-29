@@ -510,6 +510,28 @@ def test_an_area_without_stops_is_refused(tables: Path, tmp_path: Path) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "shapeless",
+    [
+        {"type": "Polygon", "coordinates": []},
+        {"type": "MultiPolygon", "coordinates": []},
+        {"type": "MultiPolygon", "coordinates": [[]]},
+    ],
+    ids=["polygon", "multipolygon", "multipolygon of an empty polygon"],
+)
+def test_an_area_without_a_shape_is_refused_as_one_without_stops(
+    tables: Path, tmp_path: Path, shapeless: dict
+) -> None:
+    """A run that crashes here ends the whole test session."""
+    with pytest.raises(ValueError, match="no stops in this area"):
+        pt_network.export_pt_network(
+            duckdb.connect(),
+            area=shapeless,
+            store_dir=str(tables),
+            workdir=str(tmp_path),
+        )
+
+
 def test_a_large_area_is_refused_before_anything_is_read(tmp_path: Path) -> None:
     big = {
         "type": "Polygon",

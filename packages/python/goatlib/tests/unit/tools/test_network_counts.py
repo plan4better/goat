@@ -23,6 +23,7 @@ from goatlib.analysis.accessibility.trip_count import TripCountStationTool
 from goatlib.analysis.schemas.base import PTTimeWindow
 from goatlib.analysis.schemas.trip_count import TripCountStationParams
 from goatlib.bundles.importers.pt_network import store
+from goatlib.io.config import parquet_copy_options
 from goatlib.tools import pt_network
 from goatlib.tools.pt_network import cut_network_tables, gtfs_tables_for_count
 
@@ -519,3 +520,38 @@ def test_the_cut_counts_directions_at_the_areas_edge_as_the_whole_feed(
     assert _count(cut, area, TUESDAY, "weekday", tmp_path / "tc_cut.parquet") == (
         _count(whole, area, TUESDAY, "weekday", tmp_path / "tc_whole.parquet")
     )
+
+
+@pytest.fixture(scope="module")
+def shapeless_areas(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
+    """Reference areas whose geometries are all empty or missing."""
+    folder = tmp_path_factory.mktemp("shapeless_areas")
+    con = duckdb.connect()
+    try:
+        con.execute("INSTALL spatial; LOAD spatial;")
+        areas = {}
+        for name, query in {
+            "empty": "SELECT ST_GeomFromText('POLYGON EMPTY') AS geometry",
+            "missing": "SELECT NULL::GEOMETRY AS geometry",
+            "empty and missing": "SELECT * FROM (VALUES "
+            "(ST_GeomFromText('MULTIPOLYGON EMPTY')), (NULL::GEOMETRY)) t(geometry)",
+        }.items():
+            path = folder / f"{name.replace(' ', '_')}.parquet"
+            con.execute(f"COPY ({query}) TO '{path}' {parquet_copy_options()}")
+            areas[name] = path
+        return areas
+    finally:
+        con.close()
+
+
+@pytest.mark.parametrize("shapeless", ["empty", "missing", "empty and missing"])
+def test_an_area_without_a_shape_holds_no_station(
+    tables: Path, shapeless_areas: dict[str, Path], tmp_path: Path, shapeless: str
+) -> None:
+    """As an area without stops: trip count and ÖV-Güteklassen find no
+    station in it. A run that crashes here ends the whole test session."""
+    whole = {role: str(tables / f"{role}.parquet") for role in TABLES}
+    area = shapeless_areas[shapeless]
+    assert _count(whole, area, TUESDAY, "weekday", tmp_path / "count.parquet") == {}
+    (tmp_path / "classes").mkdir()
+    assert _classes(whole, area, tmp_path / "classes") == {}

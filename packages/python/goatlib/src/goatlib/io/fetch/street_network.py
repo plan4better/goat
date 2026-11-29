@@ -25,6 +25,7 @@ MIN_COMPONENT_SHARE = 0.01
 # Measured, not 44 x 36 km²: the cells an area only touches at its edge count too,
 # so a compact area reaches 44 cells at 940-1,120 km² in Germany.
 TOO_LARGE = "This area is too large for a street network (max. about 1,000 km²)."
+NO_STREETS = "The GOAT routing network has no streets in this area."
 
 
 def _quote(value: str) -> str:
@@ -127,7 +128,10 @@ def export_network(
     con.execute("INSTALL spatial; LOAD spatial;")
     check_area(con, area)
     # Part by part: two towns far apart are two small reads, not the box between them.
-    boxes = area_boxes(con, area_table(con, area))
+    # A part without a shape has no box, and an area of only such parts holds no street.
+    boxes = [b for b in area_boxes(con, area_table(con, area)) if None not in b]
+    if not boxes:
+        raise ValueError(NO_STREETS)
     # One ring around the area's cells: an edge is filed under one cell but can
     # reach into the next, and so can the node at its far end.
     cells = set().union(*(h3_3_cells_for_bbox(list(box), ring=1) for box in boxes))
@@ -145,7 +149,8 @@ def export_network(
             """SELECT ST_XMin(e), ST_YMin(e), ST_XMax(e), ST_YMax(e) FROM (
                  SELECT ST_Extent(ST_Transform(part, 'EPSG:4326', 'EPSG:3857',
                                                always_xy := true)) AS e
-                 FROM (SELECT unnest(ST_Dump(geom)).geom AS part FROM fetch_area))"""
+                 FROM (SELECT unnest(ST_Dump(geom)).geom AS part FROM fetch_area)
+                 WHERE NOT ST_IsEmpty(part))"""
         ).fetchall()
     )
     edge_list = ", ".join(f"'{_quote(f)}'" for f in edge_files)
@@ -198,7 +203,7 @@ def export_network(
             CAST(NULL AS VARCHAR) AS other,
             CAST(NULL AS VARCHAR) AS original_id,
             l.geometry
-        FROM lines l, fetch_area a
+        FROM lines l, (SELECT geom FROM fetch_area WHERE NOT ST_IsEmpty(geom)) a
         WHERE ST_Intersects(l.geometry, a.geom)
         -- An edge in a newer and an older partition keeps the copy with slope.
         QUALIFY row_number() OVER (
@@ -206,7 +211,7 @@ def export_network(
     """)
     count = con.execute("SELECT count(*) FROM network_edges").fetchone()[0]
     if not count:
-        raise ValueError("The GOAT routing network has no streets in this area.")
+        raise ValueError(NO_STREETS)
 
     _drop_islands(con)
 
