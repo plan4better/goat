@@ -64,7 +64,8 @@ export interface SyncOptions {
   /** The tone of the basemap the layers draw on (`basemapTone`), for their automatic colors; light by default. */
   tone?: Tone;
   /** The scene draws terrain: the ground parts of the highest layer on top with a blend and of every layer on top
-   * below it go where those of a layer below the labels go (`drapedBlend`). */
+   * below it go where those of a layer below the labels go (`drapedBlend`), and the basemap's layers that would split
+   * a blended layer's run of draped layers from the basemap's ground below it move up (`raisedFor`). */
   terrain?: boolean;
 }
 
@@ -94,6 +95,8 @@ export interface MapLayersState {
   underBuildings?: boolean;
   /** The basemap's tone the layers were compiled for. */
   tone?: Tone;
+  /** A new style is on the map since (`afterNewStyle`): the next sync places every layer again. */
+  newStyle?: boolean;
 }
 
 export type RendererMap = PreviewMap & {
@@ -220,16 +223,156 @@ export function basemapAnchorsOf(map: StyledMap): Anchors {
 
 interface StyledMap {
   getStyle(): { layers?: BasemapLayer[]; sources?: Record<string, { type?: string }> } | undefined;
+  getLayer?(id: string): unknown;
 }
 
 const onGeojson = (style: ReturnType<StyledMap["getStyle"]>, source: unknown) =>
   typeof source === "string" && style?.sources?.[source]?.type === "geojson";
 
-/** The basemap's layers on a map, bottom to top: those `basemapAnchorsOf` reads. */
-function basemapLayersOf(map: object, style: ReturnType<StyledMap["getStyle"]>) {
+/** The basemap's layers on a map as they are drawn now, bottom to top. */
+function liveBasemapLayers(map: object, style: ReturnType<StyledMap["getStyle"]>) {
   return (style?.layers ?? []).filter(
     (l) => !projectLayerOf(map, l.id) && !l.id.startsWith("goat-") && !onGeojson(style, l.source)
   );
+}
+
+/** The basemap's layers on a map in its style's order, bottom to top: those `basemapAnchorsOf` reads. */
+function basemapLayersOf(map: object, style: ReturnType<StyledMap["getStyle"]>) {
+  return inBasemapOrder(map, liveBasemapLayers(map, style));
+}
+
+/**
+ * A basemap layer moved up for the blended layers (`raisedFor`): the basemap layer below which it goes back (the next
+ * one in the basemap's order that was not moved), the layer right below it where that is one of the scene's (a
+ * footprint's copy placed right above the basemap layer it copies), and the map's layer object.
+ */
+interface Raised {
+  id: string;
+  above: string;
+  under?: string;
+  layer: unknown;
+}
+
+/** Per map: the place its moved basemap layers went below and those layers, in the basemap's order. */
+const raisedOn = new WeakMap<object, { target: string; layers: Raised[] }>();
+
+/** The map's moved basemap layers, none where a new style replaced one of them or the layer it goes back below (the
+ * map then shows that style's own order). */
+function raisedOf(map: object) {
+  const record = raisedOn.get(map);
+  const getLayer = (map as Partial<StyledMap>).getLayer?.bind(map);
+  if (!record || !getLayer) return undefined;
+  if (record.layers.every((r) => getLayer(r.id) === r.layer && getLayer(r.above))) return record;
+  raisedOn.delete(map);
+  return undefined;
+}
+
+/** Forgets the map's moved basemap layers: a new style is on the map in its own order. A diffed style keeps the layer
+ * objects of the ids it shares, so the renderer's owner calls this on every new style (`style.load`). */
+export function forgetRaised(map: object): void {
+  raisedOn.delete(map);
+}
+
+/**
+ * Layers of a map, bottom to top, with the basemap layers moved up for the blended layers back where the basemap
+ * has them, each right below the basemap layer it goes back above: what reads the basemap's order (its anchors, the
+ * building layer the ground parts go below, the custom basemap's own layer settings) reads it as the style has it.
+ */
+export function inBasemapOrder<T extends { id: string }>(map: object, layers: T[]): T[] {
+  const record = raisedOf(map);
+  if (!record) return layers;
+  const moved = new Set(record.layers.map((r) => r.id));
+  const out = layers.filter((l) => !moved.has(l.id));
+  for (const { id, above } of record.layers) {
+    const layer = layers.find((l) => l.id === id);
+    const at = out.findIndex((l) => l.id === above);
+    if (layer && at >= 0) out.splice(at, 0, layer);
+  }
+  return out;
+}
+
+/** The map's layer ids, bottom to top: MapLibre's order alone where the map has it, not its whole style. */
+const idsOf = (map: object): string[] => {
+  const ordered = map as { getLayersOrder?: () => string[] };
+  if (ordered.getLayersOrder) return ordered.getLayersOrder();
+  return ((map as Partial<StyledMap>).getStyle?.()?.layers ?? []).map((l) => l.id);
+};
+
+/**
+ * The basemap layers that would split the draped run of the ground parts placed below `target` with terrain: those of
+ * the basemap that MapLibre does not drape (symbols, circles, heatmaps, extrusions), between the lowest draped layer
+ * of the map and `target`, in the basemap's order, each with the basemap layer it goes back above. With terrain
+ * MapLibre draws the draped layers into one texture per run of them that no other layer splits, and a blend mixes
+ * only with what is in its own texture. A layer hidden at the camera's zoom splits no run, but each counts whatever
+ * its zoom range and visibility, so that the camera and the basemap's layer settings need no placement again.
+ */
+function raisedFor(map: object, target: string): Raised[] {
+  const style = (map as StyledMap).getStyle();
+  const all = inBasemapOrder(map, style?.layers ?? []);
+  const basemap = basemapLayersOf(map, style).map((l) => l.id);
+  const own = new Set(basemap);
+  const at = all.findIndex((l) => l.id === target);
+  let first = all.findIndex((l) => GROUND.has(l.type));
+  if (at < 0 || first < 0) return [];
+  // In a basemap of two blocks the lower one, with its own buildings, lies under the upper one's land
+  // (`basemapAnchors`): nothing moves up from below the highest covering area above a shown building layer.
+  const lowestBuildings = all.findIndex(
+    (l) => own.has(l.id) && l.type === "fill-extrusion" && visible(l as BasemapLayer)
+  );
+  if (lowestBuildings >= 0)
+    for (let i = at - 1; i > Math.max(first, lowestBuildings); i--)
+      if (own.has(all[i].id) && covers(all[i] as BasemapLayer)) {
+        first = i;
+        break;
+      }
+  const ids = all
+    .slice(first + 1, at)
+    .filter((l) => own.has(l.id) && !GROUND.has(l.type))
+    .map((l) => l.id);
+  const moved = new Set(ids);
+  const getLayer = (map as Partial<StyledMap>).getLayer?.bind(map);
+  return ids.flatMap((id) => {
+    let i = basemap.indexOf(id) + 1;
+    while (moved.has(basemap[i])) i++;
+    const below = all[all.findIndex((l) => l.id === id) - 1]?.id;
+    const under = below && !own.has(below) && !projectLayerOf(map, below) ? below : undefined;
+    return i < basemap.length ? [{ id, above: basemap[i], under, layer: getLayer?.(id) }] : [];
+  });
+}
+
+/**
+ * Puts moved basemap layers back where the basemap has them, top first: those that go back below the same layer in
+ * their order, the highest of them below every layer placed right under that one that is not the basemap's (the
+ * project layers and the scene's layers placed before it), down to the scene's layer right below the lowest of them.
+ */
+function restoreRaised(map: RendererMap, layers: Raised[]): void {
+  const own = new Set(liveBasemapLayers(map, (map as unknown as StyledMap).getStyle()).map((l) => l.id));
+  let now = idsOf(map);
+  for (let k = layers.length - 1; k >= 0; k--) {
+    const { id, above } = layers[k];
+    const pending = new Set(layers.slice(0, k + 1).map((r) => r.id));
+    const ids = now.filter((other) => !pending.has(other));
+    let slot: string | undefined = layers[k + 1]?.above === above ? layers[k + 1].id : undefined;
+    if (slot === undefined) {
+      let low = k;
+      while (low > 0 && layers[low - 1].above === above) low--;
+      const under = layers[low].under;
+      let at = ids.indexOf(above);
+      while (at > 0 && !own.has(ids[at - 1]) && ids[at - 1] !== under) at--;
+      slot = ids[at];
+    }
+    if (slot === undefined || now[now.indexOf(slot) - 1] === id) continue;
+    map.moveLayer(id, slot);
+    now = idsOf(map);
+  }
+}
+
+/** Moves basemap layers up to right below `target`, in their order, where they are not there yet. */
+function raise(map: RendererMap, target: string, layers: Raised[]): void {
+  const ids = idsOf(map);
+  const at = ids.indexOf(target);
+  if (layers.every((r, k) => ids[at - layers.length + k] === r.id)) return;
+  for (const { id } of layers) map.moveLayer(id, target);
 }
 
 /**
@@ -237,12 +380,12 @@ function basemapLayersOf(map: object, style: ReturnType<StyledMap["getStyle"]>) 
  * (`covers`) is drawn above it, else the lowest shown building layer above it with none drawn above it, else none, so
  * that the ground parts go where they go without buildings. The invariant: an anchor never puts the ground parts
  * under a visible area of the map's style, wherever in the style that area is; the one exception is a fill of a
- * pattern. It reads only the layers' order, types, visibility and whether a fill draws a pattern; every layer counts
- * but the renderer's own (its registry), those on a GeoJSON source (the mask, the drawing and measuring tools, the
- * popup highlight, drawn on top) and the scene's translucent terrain shading. The scene's other layers need no
- * exception: its building layer covers no area, and a footprint's copy sits right above the basemap footprint it
- * copies, which counts in its place. `from` is the lowest camera zoom from which a shown building layer among those
- * draws (`drawnFrom`), 0 where the style cannot be read.
+ * pattern. It reads only the layers' order (the basemap's own, `inBasemapOrder`), types, visibility and whether a
+ * fill draws a pattern; every layer counts but the renderer's own (its registry), those on a GeoJSON source (the mask,
+ * the drawing and measuring tools, the popup highlight, drawn on top) and the scene's translucent terrain shading. The
+ * scene's other layers need no exception: its building layer covers no area, and a footprint's copy sits right above
+ * the basemap footprint it copies, which counts in its place. `from` is the lowest camera zoom from which a shown
+ * building layer among those draws (`drawnFrom`), 0 where the style cannot be read.
  */
 function groundAnchor(
   map: Partial<StyledMap>,
@@ -251,8 +394,11 @@ function groundAnchor(
   if (ground === undefined) return undefined;
   const style = map.getStyle?.();
   if (!style?.layers) return { anchor: ground, from: 0 };
-  const list = style.layers.filter(
-    (l) => !projectLayerOf(map, l.id) && !onGeojson(style, l.source) && l.id !== TERRAIN_HILLSHADE_LAYER
+  const list = inBasemapOrder(
+    map,
+    style.layers.filter(
+      (l) => !projectLayerOf(map, l.id) && !onGeojson(style, l.source) && l.id !== TERRAIN_HILLSHADE_LAYER
+    )
   );
   const shown = list.filter((l) => l.type === "fill-extrusion" && visible(l));
   const from = shown.length ? Math.min(...shown.map(drawnFrom)) : 0;
@@ -406,7 +552,7 @@ export function syncMapLayers(
   const below = (a: string, b: string) => {
     if (!mapOrder) {
       const style = (map as { getStyle?: () => { layers?: Array<{ id: string }> } | undefined }).getStyle?.();
-      mapOrder = new Map((style?.layers ?? []).map((l, i) => [l.id, i]));
+      mapOrder = new Map(inBasemapOrder(map, style?.layers ?? []).map((l, i) => [l.id, i]));
     }
     return (mapOrder.get(a) ?? -1) < (mapOrder.get(b) ?? Infinity);
   };
@@ -442,12 +588,40 @@ export function syncMapLayers(
   const highest = sinks ? next.findIndex((_, i) => lanes[i] === "top" && drapedBlend(compiledNext[i])) : -1;
   if (highest >= 0)
     for (let i = highest; i < next.length; i++) if (lanes[i] === "top") lanes[i] = "top_blended";
+  // With terrain the basemap's layers that are not draped move up to right below the highest basemap layer a blended
+  // layer's ground parts go below, so that those mix with all of the basemap's ground below them (`raisedFor`); they
+  // go back where the basemap has them before the layers are placed when that place or those layers change.
+  let target: string | undefined;
+  if (opts.terrain)
+    next.forEach((_, i) => {
+      if (!drapedBlend(compiledNext[i])) return;
+      const anchor = groundAnchorFor(lanes[i]);
+      if (anchor === undefined || anchor === opts.overlay || !map.getLayer(anchor)) return;
+      if (target === undefined || below(target, anchor)) target = anchor;
+    });
+  const raised = raisedOf(map);
+  let raising = target !== undefined ? raisedFor(map, target) : [];
+  if (
+    raised &&
+    (raised.target !== target ||
+      !deepEqual(
+        raised.layers.map((r) => r.id),
+        raising.map((r) => r.id)
+      ))
+  ) {
+    restoreRaised(map, raised.layers);
+    raisedOn.delete(map);
+    // Read again in the basemap's own order, now on the map: which layer is right below each.
+    if (target !== undefined) raising = raisedFor(map, target);
+  }
   // A camera crossing that zoom places every layer again, so that the stacks below the buildings keep the order a
   // fresh placement gives them; so does a layer in another position or lane (terrain on or off, a blend set or
-  // taken away), and a new layer, which a layer below it in the map document can have to stay above (a higher
-  // position at the same anchor). The layers already placed move; none is compiled again.
+  // taken away), a new layer, which a layer below it in the map document can have to stay above (a higher
+  // position at the same anchor), and a new style (`afterNewStyle`). The layers already placed move; none is compiled
+  // again.
   const reorder =
     !prev ||
+    prev.newStyle === true ||
     next.some((layer) => !prev.placed.has(layer.key)) ||
     !deepEqual(
       prev.order.filter((k) => nextKeys.includes(k)),
@@ -525,6 +699,12 @@ export function syncMapLayers(
   }
   registries.set(map, registry);
 
+  // Last, above the project layers placed right below that place: those mix with the basemap's ground below them.
+  if (target !== undefined && raising.length) {
+    raise(map, target, raising);
+    if (raisedOn.get(map)?.target !== target) raisedOn.set(map, { target, layers: raising });
+  }
+
   return {
     placed,
     order: nextKeys,
@@ -536,6 +716,12 @@ export function syncMapLayers(
     underBuildings,
     tone,
   };
+}
+
+/** The state after a new style replaced the map's (`style.load`): `setStyle` carries the project layers over on top of
+ * it (`carryProjectLayers`), so the next sync places every layer again, also where the anchors keep their ids. */
+export function afterNewStyle(state: MapLayersState | null): MapLayersState | null {
+  return state && { ...state, newStyle: true };
 }
 
 /** Sets the global state again (the locale, every time slider's value) after a new style replaced it. */

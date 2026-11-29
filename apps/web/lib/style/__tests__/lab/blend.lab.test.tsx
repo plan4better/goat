@@ -556,8 +556,9 @@ describe("blend over the basemap (spec 4.7)", () => {
   // the renderer with terrain on.
   const LAND = "#c8e0b0";
   /** The scene's map with that basemap in place of the scene's layer, and the renderer's placement of `layers` on it
-   * at a zoom, tilted over terrain. */
-  async function placedOnTerrain(s: Scene, buildings: boolean) {
+   * at a zoom, tilted over terrain. With `names`, the basemap draws names among its areas and lines: a symbol layer
+   * right above the land, two road layers above it. */
+  async function placedOnTerrain(s: Scene, buildings: boolean, names = false) {
     removeCompiled(s.map, s.compiled!);
     s.map.addSource("base-land", {
       type: "geojson",
@@ -570,6 +571,17 @@ describe("blend over the basemap (spec 4.7)", () => {
     s.map.addLayer({ id: "base-land", type: "fill", source: "base-land", paint: { "fill-color": LAND } });
     // Vector tiles without features: a symbol layer splits the terrain's drape whether it draws text or not.
     s.map.addSource("base-tiles", { type: "vector", tiles: [`${location.origin}/lab-h3/{z}/{x}/{y}.pbf`] });
+    if (names) {
+      s.map.addLayer({
+        id: "base-names",
+        type: "symbol",
+        source: "base-tiles",
+        "source-layer": "default",
+        layout: { "text-field": "Lindenallee", "text-font": ["Noto Sans Regular"] },
+      });
+      for (const id of ["base-road", "base-road-2"])
+        s.map.addLayer({ id, type: "line", source: "base-tiles", "source-layer": "default" });
+    }
     if (buildings) s.map.addLayer(buildingsLayer("base-tiles", "#dddddd", 0.9));
     s.map.addLayer({
       id: "base-label",
@@ -639,6 +651,40 @@ describe("blend over the basemap (spec 4.7)", () => {
         );
       }
     });
+
+  // Names among the basemap's areas and lines split the terrain's drape: they move up to right below the place the
+  // blended area goes below, so that it mixes with the land below them.
+  for (const position of [undefined, "below_labels"] as const)
+    it(`with terrain a multiplied area ${position ? "below the labels" : "on top"} mixes with the land under names drawn among the basemap's areas and lines`, async () => {
+      const s = await scene(vector(`blend-terrain-names-${position ?? "top"}`, area("multiply")), streets);
+      const place = await placedOnTerrain(s, true, true);
+      const center: [number, number] = [MAP.width / 2, MAP.height / 2];
+      const product = multiply(rgbOf(FILL), rgbOf(LAND));
+      const layer = { ...onTop(s, "blended", FILL, 2000, "multiply"), entry: position ? { position } : {} };
+      for (const zoom of [12, 15]) {
+        const ids = await place([layer], zoom);
+        expectNear(pixel(s, center), product, `zoom ${zoom}: the center`);
+        expectNear(pixel(s, [center[0], 420]), product, `zoom ${zoom}: the near ground`);
+        expect(ids.indexOf("base-names"), `zoom ${zoom}: ${ids.join(" ")}`).toBeGreaterThan(
+          ids.indexOf("blended-fill")
+        );
+      }
+    });
+
+  // The same layer moved from below the labels to on top is placed again without a new compile of its data: made
+  // once, before the camera tilts, its square covers the map's center in both places.
+  it("with terrain a multiplied area moved from below the labels to on top keeps mixing with the land", async () => {
+    const s = await scene(vector("blend-terrain-position", area("multiply")), streets);
+    const place = await placedOnTerrain(s, true);
+    const center: [number, number] = [MAP.width / 2, MAP.height / 2];
+    const product = multiply(rgbOf(FILL), rgbOf(LAND));
+    const area2 = onTop(s, "blended", FILL, 2000, "multiply");
+    for (const entry of [{ position: "below_labels" as const }, {}])
+      for (const zoom of [12, 15]) {
+        await place([{ ...area2, entry }], zoom);
+        expectNear(pixel(s, center), product, `${entry.position ?? "top"}, zoom ${zoom}: the center`);
+      }
+  });
 
   it("with terrain a multiplied area on top over markers, a plain area and another blended area, all on top, mixes with them and the land at zoom 12 and 15", async () => {
     const s = await scene(vector("blend-terrain-stack", area("multiply")), streets);
