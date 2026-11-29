@@ -57,6 +57,9 @@ class ClipTool(AnalysisTool):
             params.accepted_overlay_geometry_types,
             "overlay",
         )
+        # A collection overlays as its parts of the kind it was accepted as.
+        input_view = self.collection_parts(input_view, input_geom)
+        overlay_view = self.collection_parts(overlay_view, overlay_geom)
 
         # Get CRS from input metadata, fallback to output_crs or EPSG:4326
         crs = input_meta.crs

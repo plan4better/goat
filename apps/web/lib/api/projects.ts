@@ -157,7 +157,7 @@ export const useProjectLayerAggregationStats = (
       // Transform response to match expected format
       return {
         items:
-          result.items?.map((item: { grouped_value: string; operation_value: number }) => ({
+          result.items?.map((item: { grouped_value: string; operation_value: number | string | null }) => ({
             grouped_value: item.grouped_value,
             operation_value: item.operation_value,
           })) || [],

@@ -537,7 +537,8 @@ export const aggregationStatsResponseSchema = z.object({
   items: z.array(
     z.object({
       grouped_value: z.string().nullable(),
-      operation_value: z.union([z.number(), z.string()]),
+      // null for a group without a value (every value of the column empty)
+      operation_value: z.union([z.number(), z.string()]).nullable(),
     })
   ),
   total_items: z.number(),

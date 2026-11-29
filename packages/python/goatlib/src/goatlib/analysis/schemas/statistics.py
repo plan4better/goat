@@ -232,8 +232,12 @@ class AggregationStatsItem(BaseModel):
         None,
         description="The secondary grouped value (null if no secondary grouping)",
     )
-    operation_value: float | str = Field(
-        ..., description="Result of the statistical operation"
+    operation_value: float | str | None = Field(
+        ...,
+        description=(
+            "Result of the statistical operation; null for a group without "
+            "a value (every value of the operation column null)"
+        ),
     )
 
 
