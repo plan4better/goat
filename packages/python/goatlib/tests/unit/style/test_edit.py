@@ -854,19 +854,19 @@ def test_edit_error_counts_from_one_and_keeps_the_index() -> None:
 def test_the_spec_names_the_seven_operations_and_no_example_moved() -> None:
     lines = SPEC.read_text().split("\n")
     # The examples above section 20 keep their line numbers: that heading stays on
-    # line 3993 and the paragraph on the AI in 13.1 keeps its three lines.
-    assert lines.index("## 20. For AI authors") + 1 == 3993
-    assert lines[3275].startswith("**The AI**")
-    assert lines[3278] == "" and lines[3279].startswith("**Not used:**")
-    assert all(len(line) <= 120 for line in lines[3275:3278])
+    # line 4000 and the paragraph on the AI in 13.1 keeps its three lines.
+    assert lines.index("## 20. For AI authors") + 1 == 4000
+    assert lines[3282].startswith("**The AI**")
+    assert lines[3285] == "" and lines[3286].startswith("**Not used:**")
+    assert all(len(line) <= 120 for line in lines[3282:3285])
     starts = [
         n + 1
         for n, line in enumerate(lines)
         if line.startswith("```") and re.match(r"<!-- (check|expect):", lines[n - 1])
     ]
     assert len(starts) == len(load_examples())
-    assert max(starts) < 3993
-    section = "\n".join(lines[3943 : lines.index("## 21. Changelog")])
+    assert max(starts) < 4000
+    section = "\n".join(lines[3950 : lines.index("## 21. Changelog")])
     assert "**Edit operations.**" in section
     for op in ("set", "remove", "add", "move", "retarget", "use_field", "round"):
         assert f"| `{op}` |" in section, op

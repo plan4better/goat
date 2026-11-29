@@ -35,8 +35,10 @@ export const NumbersDataWidget = ({ config: rawConfig }: NumbersDataProps) => {
     queryParams as AggregationStatsQueryParams
   );
 
+  // No value (null: every value of the column is empty) reads "No data".
   const displayValue = useMemo(() => {
     const val = aggregationStats?.items?.[0]?.operation_value;
+    if (val === null) return null;
     return typeof val === "number" ? val : Number(val) || 0;
   }, [aggregationStats]);
 
@@ -94,7 +96,9 @@ export const NumbersDataWidget = ({ config: rawConfig }: NumbersDataProps) => {
         <Stack direction="row" spacing={4} alignItems="center">
           {renderIcon}
           <Typography variant="h4" fontWeight="bold">
-            {formatNumber(displayValue, config.options?.format, i18n.language)}
+            {displayValue === null
+              ? t("no_data")
+              : formatNumber(displayValue, config.options?.format, i18n.language)}
           </Typography>
         </Stack>
       )}

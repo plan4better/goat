@@ -110,6 +110,17 @@ class AggregatePolygonTool(AnalysisTool):
             )
         output_path = Path(params.output_path)
 
+        # A polygon without a shape (empty or NULL) shares area with no area
+        # and has no H3 cell. It is left out before the spatial join, which
+        # crashes the process when the smaller of its inputs holds no shape.
+        source_g = quote_identifier(source_geom)
+        self.con.execute(f"""
+            CREATE OR REPLACE TEMP VIEW source_shapes AS
+            SELECT * FROM {source_view}
+            WHERE {source_g} IS NOT NULL AND NOT ST_IsEmpty({source_g})
+        """)
+        source_view = "source_shapes"
+
         # Execute aggregation based on area type
         if params.area_type == AggregationAreaType.polygon:
             self._aggregate_to_polygon(params, source_view, source_geom)
@@ -206,6 +217,14 @@ class AggregatePolygonTool(AnalysisTool):
                 *
             FROM {area_view}
         """)
+        # An area without a shape (empty or NULL) holds no polygon: the
+        # spatial join reads only the areas with one, and every area stays in
+        # the result through the join of area_with_id below.
+        self.con.execute(f"""
+            CREATE OR REPLACE TEMP VIEW area_shapes AS
+            SELECT * FROM area_with_id
+            WHERE {area_g} IS NOT NULL AND NOT ST_IsEmpty({area_g})
+        """)
 
         if params.group_by_field:
             group_cols = ", ".join(
@@ -224,7 +243,7 @@ class AggregatePolygonTool(AnalysisTool):
                     a.area_id,
                     {group_col_concat} AS group_name,
                     {total_select}
-                FROM area_with_id a
+                FROM area_shapes a
                 JOIN {source_view} s
                 ON {shares_area}
                 GROUP BY a.area_id, {group_cols}
@@ -244,7 +263,7 @@ class AggregatePolygonTool(AnalysisTool):
             self.con.execute(f"""
                 CREATE OR REPLACE TEMP TABLE total_stats AS
                 SELECT a.area_id, {total_select}
-                FROM area_with_id a
+                FROM area_shapes a
                 JOIN {source_view} s
                 ON {shares_area}
                 GROUP BY a.area_id
@@ -270,7 +289,7 @@ class AggregatePolygonTool(AnalysisTool):
             self.con.execute(f"""
                 CREATE OR REPLACE TEMP TABLE total_stats AS
                 SELECT a.area_id, {total_select}
-                FROM area_with_id a
+                FROM area_shapes a
                 JOIN {source_view} s
                 ON {shares_area}
                 GROUP BY a.area_id

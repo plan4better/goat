@@ -47,7 +47,25 @@ const NOTES = [
   "style_editor.blend_light_basemap",
 ];
 /** The modes in the order the row lists them. */
-const BLENDS = ["normal", "multiply", "screen", "overlay", "color", "luminosity", "plus-lighter"];
+const BLENDS = [
+  "normal",
+  "darken",
+  "multiply",
+  "color-burn",
+  "lighten",
+  "screen",
+  "color-dodge",
+  "plus-lighter",
+  "overlay",
+  "soft-light",
+  "hard-light",
+  "difference",
+  "exclusion",
+  "hue",
+  "saturation",
+  "color",
+  "luminosity",
+];
 /** The blend a test's document holds, if any. */
 const storedBlend = (doc: object): string | undefined => ("blend" in doc ? String(doc.blend) : undefined);
 /** The notes under the row that show: none, or the one named. */
@@ -161,7 +179,7 @@ describe("the Blend row of a vector layer", () => {
     expect(store.canUndo).toBe(false);
   });
 
-  it("lists the seven modes in order, each with its name and sub-line from the locale's texts", async () => {
+  it("lists the seventeen modes in order, each with its name and sub-line from the locale's texts", async () => {
     const texts = en.style_editor as Record<string, string>;
     i18n.addResourceBundle("en", "common", en);
     try {
@@ -177,10 +195,35 @@ describe("the Blend row of a vector layer", () => {
           expect(within(options[i]).getByText(texts[key]), key).toBeTruthy();
         }
       });
-      expect(options.slice(-2).map((option) => within(option).getAllByText(/\S/)[0].textContent)).toEqual([
-        "Luminosity",
+      expect(options.map((option) => within(option).getAllByText(/\S/)[0].textContent)).toEqual([
+        "Normal",
+        "Darken",
+        "Multiply",
+        "Color burn",
+        "Lighten",
+        "Screen",
+        "Color dodge",
         "Plus lighter",
+        "Overlay",
+        "Soft light",
+        "Hard light",
+        "Difference",
+        "Exclusion",
+        "Hue",
+        "Saturation",
+        "Color",
+        "Luminosity",
       ]);
+      // A plain divider heads each of the W3C's groups after Normal: the option after each divider.
+      const rows = Array.from(
+        screen.getByRole("listbox").querySelectorAll<HTMLElement>(".MuiDivider-root, [role='option']")
+      );
+      const heads = rows.flatMap((el, i) =>
+        el.classList.contains("MuiDivider-root")
+          ? [within(rows[i + 1]).getAllByText(/\S/)[0].textContent]
+          : []
+      );
+      expect(heads).toEqual(["Darken", "Lighten", "Overlay", "Difference", "Hue"]);
     } finally {
       i18n.removeResourceBundle("en", "common");
     }
@@ -206,6 +249,8 @@ describe("the Blend row of a vector layer", () => {
       ["screen", "dark", []],
       ["overlay", "dark", []],
       ["plus-lighter", "dark", []],
+      ["darken", "dark", []],
+      ["color-burn", "dark", []],
       [undefined, "dark", []],
     ] as const) {
       const { unmount } = vector("polygon", blend ? { blend } : {}, tone);
@@ -214,13 +259,16 @@ describe("the Blend row of a vector layer", () => {
     }
   });
 
-  it("the light-basemap note shows for Add on a light basemap only", () => {
+  it("the light-basemap note shows for Plus lighter and Color dodge on a light basemap only", () => {
     for (const [blend, tone, shown] of [
       ["plus-lighter", "light", ["style_editor.blend_light_basemap"]],
       ["plus-lighter", "dark", []],
       ["luminosity", "light", []],
       ["screen", "light", []],
       ["multiply", "light", []],
+      ["lighten", "light", []],
+      ["color-dodge", "light", ["style_editor.blend_light_basemap"]],
+      ["color-dodge", "dark", []],
       [undefined, "light", []],
     ] as const) {
       const { unmount } = vector("polygon", blend ? { blend } : {}, tone);

@@ -803,8 +803,8 @@ class TestAggregatePointsEmptyAreas:
             "count": "BIGINT",
             "value_sum": "DOUBLE",
             "value_mean": "DOUBLE",
-            "value_min": "DOUBLE",
-            "value_max": "DOUBLE",
+            "value_min": "INTEGER",
+            "value_max": "INTEGER",
             "value_standard_deviation": "DOUBLE",
         }
         assert set(written) - {"bbox"} == set(predicted)

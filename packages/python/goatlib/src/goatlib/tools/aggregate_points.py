@@ -5,6 +5,7 @@ computing statistics like count, sum, mean, min, or max.
 """
 
 import logging
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, List, Optional, Self
@@ -74,7 +75,13 @@ def predict_aggregation_columns(
     cell's id as ``h3_<resolution>``; one column per statistic; and with
     group fields one JSON column ``<statistic>_grouped`` per statistic. The
     group fields themselves are not written, and a count only when a count
-    statistic asks for one. A name already taken gets DuckDB's suffix."""
+    statistic asks for one. A name already taken gets DuckDB's suffix.
+
+    A count is a BIGINT and a minimum or maximum keeps the type of its field
+    in the source layer (a text, a date, a whole number). The sum of a
+    DECIMAL(p,s) field is a DECIMAL(38,s), as DuckDB's SUM gives it, unless
+    it is weighted by intersection area (onto polygons only). Every other
+    statistic, and one of a field of no known type, is a DOUBLE."""
     columns: dict[str, str] = {}
 
     def add(name: str, dtype: str) -> None:
@@ -92,6 +99,12 @@ def predict_aggregation_columns(
             if "GEOMETRY" not in dtype.upper() and col not in ("geometry", "bbox"):
                 add(col, dtype)
 
+    source_types = input_schemas.get("source_layer_id", {})
+    weighted = (
+        bool(params.get("weighted_by_intersecting_area"))
+        and params.get("area_type", AggregationAreaType.polygon)
+        != AggregationAreaType.h3_grid
+    )
     statistics = params.get("column_statistics") or []
     if isinstance(statistics, dict):
         statistics = [statistics]
@@ -102,8 +115,19 @@ def predict_aggregation_columns(
             continue
         names.append(name)
         operation = stat.get("operation") or "count"
-        counted = str(getattr(operation, "value", operation)) == "count"
-        add(name, "BIGINT" if counted else "DOUBLE")
+        operation = str(getattr(operation, "value", operation))
+        if operation == "count":
+            add(name, "BIGINT")
+        elif operation in ("min", "max"):
+            add(name, source_types.get(stat.get("field") or "", "DOUBLE"))
+        elif operation == "sum" and not weighted:
+            decimal = re.fullmatch(
+                r"DECIMAL\(\d+,\s*(\d+)\)",
+                source_types.get(stat.get("field") or "", "").upper(),
+            )
+            add(name, f"DECIMAL(38,{decimal.group(1)})" if decimal else "DOUBLE")
+        else:
+            add(name, "DOUBLE")
     if params.get("group_by_field"):
         for name in names:
             add(f"{name}_grouped", "JSON")

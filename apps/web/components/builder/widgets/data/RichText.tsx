@@ -534,7 +534,7 @@ const VariableResolver: React.FC<{
   crossFilter?: boolean;
   onResolved: (name: string, value: string | number) => void;
 }> = ({ variable, projectLayers, filterByViewport, crossFilter = true, onResolved }) => {
-  const { i18n } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const { map } = useMap();
 
   // Resolve layer_project_id (numeric) to layer_id (UUID) and get layer object
@@ -611,10 +611,16 @@ const VariableResolver: React.FC<{
   useEffect(() => {
     if (aggregationStats?.items?.[0]) {
       const raw = aggregationStats.items[0].operation_value;
-      const formatted = typeof raw === "string" ? raw : formatNumber(raw, variable.format, i18n.language);
+      // No value (null: every value of the column is empty) reads "No data".
+      const formatted =
+        raw === null
+          ? t("no_data")
+          : typeof raw === "string"
+            ? raw
+            : formatNumber(raw, variable.format, i18n.language);
       onResolved(variable.name, formatted);
     }
-  }, [aggregationStats, variable.format, variable.name, i18n.language, onResolved]);
+  }, [aggregationStats, variable.format, variable.name, i18n.language, onResolved, t]);
 
   return null;
 };

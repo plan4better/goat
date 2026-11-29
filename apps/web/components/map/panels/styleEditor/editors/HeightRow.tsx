@@ -14,14 +14,7 @@ import { useTranslation } from "react-i18next";
 import { partUsed } from "@/lib/style/compile/cascade";
 import { addClassification, classifyShape, recordPathOf, scopedView } from "@/lib/style/editor/classify";
 import { SLIDERS } from "@/lib/style/editor/defaults";
-import {
-  type Mode,
-  classificationFor,
-  modeOf,
-  oneFillOpacity,
-  switchMode,
-  switchScopedMode,
-} from "@/lib/style/editor/forms";
+import { type Mode, classificationFor, modeOf, switchMode, switchScopedMode } from "@/lib/style/editor/forms";
 import { partSetter, partState, perLayerPath, setterKey } from "@/lib/style/editor/sources";
 import { type Path, getIn, setIn } from "@/lib/style/editor/store";
 import { setterSummary, summarize, summaryNumber } from "@/lib/style/editor/summaries";
@@ -171,15 +164,13 @@ function ExtrudeValueRow({ prop }: { prop: "height" | "base" }) {
           unitPath(next),
           STOREY_FIELDS.includes(name.toLowerCase()) ? "storeys" : undefined
         );
-      return oneFillOpacity(next, ctx);
+      return next;
     });
   };
   const pickClassesField = (name: string, anchor: HTMLElement) => {
     const field = data.fields.find((f) => f.name === name);
     if (!field) return;
-    store.update((doc) =>
-      oneFillOpacity(addClassification(switchMode(doc, path, "fixed", ctx), key, field, data.geometry), ctx)
-    );
+    store.update((doc) => addClassification(switchMode(doc, path, "fixed", ctx), key, field, data.geometry));
     const count = (store.get("classify") as unknown[] | undefined)?.length ?? 0;
     openClassification(count - 1, anchorTopOf(anchor));
   };
@@ -202,8 +193,7 @@ function ExtrudeValueRow({ prop }: { prop: "height" | "base" }) {
       return;
     }
     if (to === "raw" || to === "classes") return setMenu({ purpose: to, anchor });
-    // Heights take one fill opacity, in the same edit.
-    store.update((doc) => oneFillOpacity(switchHeight(doc, to), ctx));
+    store.update((doc) => switchHeight(doc, to));
     if (to === "zoom") openZoom(anchorTopOf(anchor));
     if (to === "attribute") openAttribute(anchorTopOf(anchor));
   };
@@ -346,8 +336,7 @@ export function HeightSwitch() {
   const { t } = useTranslation("common");
   const store = useEditor();
   const scope = useScope();
-  const { layerId, sample, geometry } = useStyleData();
-  const mapZoom = useMapZoom();
+  const { layerId } = useStyleData();
   const { tilt } = useAutoTilt(layerId);
   const { on } = useHeightPart();
   // Heights the layer switches off stay off in every class: they come back with the layer's switch, as other parts.
@@ -358,10 +347,7 @@ export function HeightSwitch() {
       on={on}
       disabled={offForLayer}
       onToggle={() => {
-        // Heights take one fill opacity, in the same edit.
-        togglePart(store, scope ? `${recordPathOf(scope)}.extrude` : PART, !on, (doc) =>
-          oneFillOpacity(doc, { mapZoom, sample, geometry })
-        );
+        togglePart(store, scope ? `${recordPathOf(scope)}.extrude` : PART, !on);
         tilt(!on);
       }}
     />

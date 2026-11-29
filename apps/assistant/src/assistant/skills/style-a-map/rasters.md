@@ -36,12 +36,15 @@ adjustments `brightness`, `contrast` and `saturation` (-1 to 1) and `hue`
 (degrees) sit beside `render` and work with `image` only (`unknown_key` with
 any other type).
 `blend` beside `render` mixes an image or a map service with the map below
-(`normal`, `multiply`, `screen`, `overlay`, `color`, `luminosity`,
-`plus-lighter`): `multiply` lets the map show through its white,
-`luminosity` gives the colored areas below the image's light and shade, and
-`plus-lighter` adds its light, a glow on a dark basemap. A color range,
-classes, categories, an image in its file's color table and a hillshade draw
-without it.
+(`normal`, `darken`, `multiply`, `color-burn`, `lighten`, `screen`,
+`color-dodge`, `plus-lighter`, `overlay`, `soft-light`, `hard-light`,
+`difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity`):
+`multiply` lets the map show through its white; `luminosity` gives the
+colored areas below the image's light and shade; `plus-lighter` adds its
+light, a glow on a dark basemap; `soft-light` or `hard-light` lays a grey
+relief over an aerial image below; and `difference` shows what changed
+between two images of one place. A color range, classes, categories, an
+image in its file's color table and a hillshade draw without it.
 
 <!-- layer: raster -->
 ```json

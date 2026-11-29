@@ -516,8 +516,8 @@ class TestAggregatePolygonEmptyAreas:
             "count": "BIGINT",
             "sum_value": "DOUBLE",
             "mean_value": "DOUBLE",
-            "min_value": "DOUBLE",
-            "max_value": "DOUBLE",
+            "min_value": "INTEGER",
+            "max_value": "INTEGER",
             "standard_deviation_value": "DOUBLE",
         }
         assert set(written) - {"bbox"} == set(predicted)

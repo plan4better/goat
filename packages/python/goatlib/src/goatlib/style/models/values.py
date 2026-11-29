@@ -163,7 +163,23 @@ class Computed(StyleModel):
 Scale = Literal["linear", "sqrt", "log"]
 #: How a layer's colors mix with what is drawn under it (spec 4.7): one fixed value per layer.
 Blend = Literal[
-    "normal", "multiply", "screen", "overlay", "color", "luminosity", "plus-lighter"
+    "normal",
+    "darken",
+    "multiply",
+    "color-burn",
+    "lighten",
+    "screen",
+    "color-dodge",
+    "plus-lighter",
+    "overlay",
+    "soft-light",
+    "hard-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
 ]
 
 

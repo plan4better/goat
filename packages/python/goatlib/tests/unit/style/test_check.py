@@ -502,7 +502,9 @@ def test_extrude_drops_pattern() -> None:
     assert check(flat, "polygon") == []
 
 
-def test_extrude_opacity_per_layer() -> None:
+def test_extrude_opacity_per_feature() -> None:
+    """Volumes draw each feature at its own fill opacity: fixed, by zoom, by attribute, in a class or rule, or as a
+    classification target."""
     base = {
         **POLY,
         "symbol": {
@@ -518,9 +520,7 @@ def test_extrude_opacity_per_layer() -> None:
             "extrude": {"height": 10},
         },
     }
-    assert [(i.code, i.path) for i in check(by_attr, "polygon")] == [
-        ("override_not_per_feature", "/symbol/fill/opacity")
-    ]
+    assert check(by_attr, "polygon") == []
     in_class = {
         **POLY,
         "symbol": {"extrude": {"height": 10}},
@@ -532,9 +532,7 @@ def test_extrude_opacity_per_layer() -> None:
             }
         ],
     }
-    assert [(i.code, i.path) for i in check(in_class, "polygon")] == [
-        ("override_not_per_feature", "/classify/0/classes/0/fill/opacity")
-    ]
+    assert check(in_class, "polygon") == []
     in_rule = {
         **POLY,
         "symbol": {"extrude": {"height": 10}},
@@ -545,9 +543,20 @@ def test_extrude_opacity_per_layer() -> None:
             }
         ],
     }
-    assert [i.code for i in check(in_rule, "polygon")] == ["override_not_per_feature"]
-    flat = {**by_attr, "symbol": {**by_attr["symbol"], "extrude": False}}
-    assert check(flat, "polygon") == []
+    assert check(in_rule, "polygon") == []
+    target = {
+        **POLY,
+        "symbol": {"extrude": {"height": 10}},
+        "classify": [
+            {
+                "field": "use",
+                "method": "categories",
+                "target": "fill.opacity",
+                "classes": [{"values": ["a"], "fill": {"opacity": 0.5}}],
+            }
+        ],
+    }
+    assert check(target, "polygon") == []
 
 
 def test_classification_can_target_height() -> None:
@@ -593,6 +602,25 @@ CATEGORICAL = {
     "type": "categorical",
     "classes": [{"value": 1, "color": "#1b9e77"}],
 }
+#: Every blend but `normal` follows the same rules (spec 4.7).
+NOT_NORMAL = [
+    "darken",
+    "multiply",
+    "color-burn",
+    "lighten",
+    "screen",
+    "color-dodge",
+    "plus-lighter",
+    "overlay",
+    "soft-light",
+    "hard-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+]
 
 
 @pytest.mark.parametrize(
@@ -615,7 +643,7 @@ CATEGORICAL = {
         ({**RASTER, "render": CATEGORICAL}, None, "color_scale"),
     ],
 )
-@pytest.mark.parametrize("blend", ["multiply", "luminosity", "plus-lighter"])
+@pytest.mark.parametrize("blend", NOT_NORMAL)
 def test_a_blend_on_a_layer_that_draws_nothing_that_mixes(
     doc: dict, geometry: str | None, reason: str, blend: str
 ) -> None:
@@ -647,7 +675,7 @@ def test_a_blend_on_a_layer_that_draws_nothing_that_mixes(
         ({**RASTER, "render": {"type": "image", "bands": [1, 2, 3]}}, None),
     ],
 )
-@pytest.mark.parametrize("blend", ["multiply", "luminosity", "plus-lighter"])
+@pytest.mark.parametrize("blend", NOT_NORMAL)
 def test_a_blend_on_a_layer_that_mixes_is_not_reported(
     doc: dict, geometry: str | None, blend: str
 ) -> None:
