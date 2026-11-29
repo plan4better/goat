@@ -29,9 +29,16 @@ DUCKDB_MEMORY_LIMIT = "1GB"
 
 def bound_duckdb(con: Any, spill_dir: str) -> Any:
     """Bound ``con`` to ``DUCKDB_MEMORY_LIMIT``, spilling into ``spill_dir``.
-    Returns the connection, so a fresh one can be bounded where it is made."""
+    Returns the connection, so a fresh one can be bounded where it is made.
+
+    May be called again on a connection already spilling into ``spill_dir``,
+    as an import does before every layer: DuckDB refuses to set the directory
+    once it has spilled, even to the one in use, so it is set only when it
+    differs."""
     con.execute(f"SET memory_limit='{DUCKDB_MEMORY_LIMIT}'")
-    con.execute("SET temp_directory='" + spill_dir.replace("'", "''") + "'")
+    current = con.execute("SELECT current_setting('temp_directory')").fetchone()[0]
+    if current != spill_dir:
+        con.execute("SET temp_directory='" + spill_dir.replace("'", "''") + "'")
     return con
 
 

@@ -279,7 +279,8 @@ class BundleImportRunner(BundleArtifactBuildMixin, BaseToolRunner):
             stages.done("Extract", f"{len(layers)} layer(s)")
             try:
                 for i, extracted in enumerate(layers):
-                    # Recycled after every layer, so bounded again each time.
+                    # Before every layer, since the connection is recycled
+                    # every few of them and a fresh one is unbounded.
                     bound_duckdb(self.duckdb_con, workdir)
                     layer_id = str(uuid4())
                     # Tracked before ingest so a table created by a failing step
