@@ -342,6 +342,18 @@ describe("StyledLayers", () => {
     expect((syncMock.mock.calls.at(-1) as unknown[])[2]).toEqual((syncMock.mock.calls[0] as unknown[])[2]);
   });
 
+  it("draws for the applied scene's terrain: on with it, off without it", async () => {
+    const layers = [layer("1", "#aaaaaa")];
+    const flat = { layers: [], terrain: null } as unknown as CompiledScene;
+    const { rerender } = render(<StyledLayers layers={layers} locale="en" tone="light" scene={flat} />);
+    await waitFor(() => expect(syncMock).toHaveBeenCalledTimes(1));
+    expect((syncMock.mock.calls.at(-1) as unknown[])[3]).toMatchObject({ terrain: false });
+    const hilly = { layers: [], terrain: { source: "terrain", exaggeration: 1 } } as unknown as CompiledScene;
+    rerender(<StyledLayers layers={layers} locale="en" tone="light" scene={hilly} />);
+    await waitFor(() => expect(syncMock).toHaveBeenCalledTimes(2));
+    expect((syncMock.mock.calls.at(-1) as unknown[])[3]).toMatchObject({ terrain: true });
+  });
+
   it("a map without buildings does not place the layers again on a move", async () => {
     let zoom = 12;
     const listeners = new Map<string, () => void>();

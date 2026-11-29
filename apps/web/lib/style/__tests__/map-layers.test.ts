@@ -946,7 +946,7 @@ describe("syncMapLayers", () => {
         expect(moves).toEqual([]);
 
         // Across it every layer is placed again, as a reorder places them: the layers on top go below the buildings
-        // under the ground parts of the layers below the labels, as a fresh placement at that zoom stacks them.
+        // above the ground parts of the layers below the labels, as a fresh placement at that zoom stacks them.
         map.zoomTo(14.2);
         state = sync(state);
         expect(vi.mocked(compileModule.compileLayer).mock.calls.length).toBe(compiles);
@@ -957,12 +957,12 @@ describe("syncMapLayers", () => {
           "4-fill",
           "4-outline",
           "base-road",
+          "3-fill",
+          "3-outline",
           "2-fill",
           "2-outline",
           "1-fill",
           "1-outline",
-          "3-fill",
-          "3-outline",
           "goat-buildings",
           "base-label",
           "2-label",
@@ -1014,6 +1014,19 @@ describe("syncMapLayers", () => {
           state = syncMapLayers(map, state, layers, { locale: "en", anchors, ground: "goat-buildings" });
           expect([zoom, map.order]).toEqual([zoom, freshAt(streets, zoom, layers)]);
         }
+      });
+
+      it("a layer added where positions share an anchor lands as a fresh placement places it; the others move, none compiles again", () => {
+        const belowLabels = polygon("3", { entry: { position: "below_labels" } });
+        const map = atZoom(streets, 16);
+        const opts = { locale: "en", anchors, ground: "goat-buildings" };
+        const state = syncMapLayers(map, null, [labelled], opts);
+        const compiles = vi.mocked(compileModule.compileLayer).mock.calls.length;
+        // Listed above the layer on top, below it by position.
+        syncMapLayers(map, state, [belowLabels, labelled], opts);
+        expect(vi.mocked(compileModule.compileLayer).mock.calls.length).toBe(compiles + 1);
+        expect(map.order).toEqual(freshAt(streets, 16, [belowLabels, labelled]));
+        expect(map.order.indexOf("3-outline")).toBeLessThan(map.order.indexOf("2-fill"));
       });
 
       it("a sync with the same layers reads the building layer again: another zoom range places them again, compiles nothing", () => {
@@ -1127,6 +1140,199 @@ describe("syncMapLayers", () => {
           "high-label",
           "2-label",
         ]);
+      });
+
+      describe("with terrain a layer on top with a blend keeps its ground parts below the basemap's labels", () => {
+        const blendedStyle = (blend: string) => ({ ...labelled.style, blend }) as unknown as LayerStyle;
+        const blended = polygon("5", { style: blendedStyle("multiply") });
+        const plain = polygon("5", { style: labelled.style });
+        const place = (
+          basemap: Layer[],
+          zoom: number,
+          opts: { terrain?: boolean; ground?: string },
+          layers: RenderLayer[] = [labelled, blended, point]
+        ) => {
+          const map = atZoom(basemap, zoom);
+          syncMapLayers(map, null, layers, { locale: "en", anchors: basemapAnchors(basemap), ...opts });
+          return map.order;
+        };
+
+        it("below the buildings' zoom its fill and outline go below the buildings; its label, the points and the layers above it stay on top", () => {
+          expect(place(streets, 12, { terrain: true, ground: "goat-buildings" })).toEqual([
+            "base-bg",
+            "base-road",
+            "5-fill",
+            "5-outline",
+            "goat-buildings",
+            "base-label",
+            "1-marker",
+            "5-label",
+            "2-fill",
+            "2-outline",
+            "2-label",
+          ]);
+        });
+
+        it("layers with a blend on top of each other keep their order below the labels", () => {
+          const second = polygon("6", { style: blendedStyle("screen") });
+          expect(
+            place(streets, 12, { terrain: true, ground: "goat-buildings" }, [blended, second, point])
+          ).toEqual([
+            "base-bg",
+            "base-road",
+            "6-fill",
+            "6-outline",
+            "5-fill",
+            "5-outline",
+            "goat-buildings",
+            "base-label",
+            "1-marker",
+            "6-label",
+            "5-label",
+          ]);
+        });
+
+        it("the layers on top below it go below the labels with it in the map document's order; their labels and markers stay on top", () => {
+          // A multiplied area over markers, a plain area with labels and another blended area, all on top.
+          const lowest = polygon("6", { style: blendedStyle("screen") });
+          expect(
+            place(streets, 12, { terrain: true, ground: "goat-buildings" }, [
+              blended,
+              point,
+              labelled,
+              lowest,
+            ])
+          ).toEqual([
+            "base-bg",
+            "base-road",
+            "6-fill",
+            "6-outline",
+            "2-fill",
+            "2-outline",
+            "5-fill",
+            "5-outline",
+            "goat-buildings",
+            "base-label",
+            "6-label",
+            "2-label",
+            "1-marker",
+            "5-label",
+          ]);
+          const flat = streets.filter((l) => l.id !== "goat-buildings");
+          expect(place(flat, 12, { terrain: true }, [blended, point, labelled, lowest])).toEqual([
+            "base-bg",
+            "base-road",
+            "6-fill",
+            "6-outline",
+            "2-fill",
+            "2-outline",
+            "5-fill",
+            "5-outline",
+            "base-label",
+            "6-label",
+            "2-label",
+            "1-marker",
+            "5-label",
+          ]);
+        });
+
+        it("with terrain and no blend the layers are placed as without terrain", () => {
+          for (const zoom of [12, 15])
+            expect(
+              place(streets, zoom, { terrain: true, ground: "goat-buildings" }, [labelled, plain, point])
+            ).toEqual(place(streets, zoom, { ground: "goat-buildings" }, [labelled, plain, point]));
+        });
+
+        it("a layer on top stays above the layers below the labels that share its place, whatever the document's order", () => {
+          const belowLabels = polygon("3", { entry: { position: "below_labels" } });
+          const under = ["3-fill", "3-outline", "5-fill", "5-outline"];
+          for (const layers of [
+            [blended, belowLabels],
+            [belowLabels, blended],
+          ]) {
+            expect(place(streets, 12, { terrain: true, ground: "goat-buildings" }, layers)).toEqual([
+              "base-bg",
+              "base-road",
+              ...under,
+              "goat-buildings",
+              "base-label",
+              "5-label",
+            ]);
+            const flat = streets.filter((l) => l.id !== "goat-buildings");
+            expect(place(flat, 12, { terrain: true }, layers)).toEqual([
+              "base-bg",
+              "base-road",
+              ...under,
+              "base-label",
+              "5-label",
+            ]);
+          }
+        });
+
+        it("from the buildings' zoom on it is placed as without a blend", () => {
+          for (const zoom of [14, 16])
+            expect(place(streets, zoom, { terrain: true, ground: "goat-buildings" })).toEqual(
+              place(streets, zoom, { terrain: true, ground: "goat-buildings" }, [labelled, plain, point])
+            );
+        });
+
+        it("without buildings its fill and outline go below the labels", () => {
+          const flat = streets.filter((l) => l.id !== "goat-buildings");
+          expect(place(flat, 12, { terrain: true })).toEqual([
+            "base-bg",
+            "base-road",
+            "5-fill",
+            "5-outline",
+            "base-label",
+            "1-marker",
+            "5-label",
+            "2-fill",
+            "2-outline",
+            "2-label",
+          ]);
+        });
+
+        it("without terrain it is placed as a layer without a blend", () => {
+          for (const ground of ["goat-buildings", undefined])
+            expect(place(streets, 12, { ground })).toEqual(
+              place(streets, 12, { ground }, [labelled, plain, point])
+            );
+        });
+
+        it("terrain switched on and off and a blend set and taken away place it again; a sync without a change moves nothing", () => {
+          const map = atZoom(streets, 12);
+          const moves: string[] = [];
+          const move = map.moveLayer;
+          map.moveLayer = (id: string, before?: string) => {
+            moves.push(id);
+            move(id, before);
+          };
+          const sync = (prev: ReturnType<typeof syncMapLayers> | null, top: RenderLayer, terrain: boolean) =>
+            syncMapLayers(map, prev, [labelled, top, point], {
+              locale: "en",
+              anchors,
+              ground: "goat-buildings",
+              terrain,
+            });
+          const draped = place(streets, 12, { terrain: true, ground: "goat-buildings" });
+          const flat = place(streets, 12, { ground: "goat-buildings" }, [labelled, plain, point]);
+          const screen = polygon("5", { style: blendedStyle("screen") });
+          expect(draped).not.toEqual(flat);
+
+          let state = sync(null, blended, false);
+          expect(map.order).toEqual(flat);
+          state = sync(state, blended, true);
+          expect(map.order).toEqual(draped);
+          moves.length = 0;
+          state = sync(state, blended, true);
+          expect(moves).toEqual([]);
+          state = sync(state, plain, true);
+          expect(map.order).toEqual(flat);
+          state = sync(state, screen, true);
+          expect(map.order).toEqual(draped);
+          sync(state, screen, false);
+          expect(map.order).toEqual(flat);
+        });
       });
     });
 

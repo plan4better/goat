@@ -63,12 +63,21 @@ export interface SyncOptions {
   ground?: string;
   /** The tone of the basemap the layers draw on (`basemapTone`), for their automatic colors; light by default. */
   tone?: Tone;
+  /** The scene draws terrain: the ground parts of the highest layer on top with a blend and of every layer on top
+   * below it go where those of a layer below the labels go (`drapedBlend`). */
+  terrain?: boolean;
 }
 
 interface Placed {
   layer: RenderLayer;
   compiled: CompiledLayer;
+  /** The stack its ground parts were placed in. */
+  lane: Lane;
 }
+
+/** The stack a layer's ground parts are placed in: its position's, or, for the layers on top from the highest one
+ * with a blend down, one below the labels while those of the layers on top above them stay above. */
+type Lane = Position | "top_blended";
 
 export interface MapLayersState {
   placed: Map<string, Placed>;
@@ -108,6 +117,21 @@ const ROAD_SOURCE_LAYERS = new Set(["transportation", "Verkehrslinie", "Verkehrs
 
 /** Whether MapLibre draws a layer of this type on the ground (`GROUND`). */
 export const drawnOnGround = (type: string): boolean => GROUND.has(type);
+
+/**
+ * Whether a compiled layer has a ground part with a blend other than normal. With terrain MapLibre draws the ground
+ * layers into one texture per run of them that no other layer type interrupts, each run on a cleared texture, and a
+ * blend mixes only with what is in its own texture: a blended layer above the basemap's labels mixes only with the
+ * project layers drawn between them and it, and over the basemap draws as with normal. Below the labels it is in the
+ * run of the basemap's ground and mixes with it.
+ */
+function drapedBlend(compiled: CompiledLayer): boolean {
+  return compiled.layers.some((l) => {
+    if (!GROUND.has(l.type)) return false;
+    const blend = (l.paint as Record<string, unknown> | undefined)?.[`${l.type}-layer-blend`];
+    return blend !== undefined && blend !== "normal";
+  });
+}
 
 /**
  * Where a vector basemap's block of labels starts: the lowest point with the fewest symbol layers below it and ground
@@ -313,6 +337,9 @@ function sameInput(a: RenderLayer, b: RenderLayer): boolean {
 
 const positionOf = (layer: RenderLayer): Position => layer.entry.position ?? "top";
 
+/** The positions from the lowest to the highest. */
+const RANK: Record<Position, number> = { below_roads: 0, below_labels: 1, top: 2 };
+
 interface Registry {
   byMapLayer: Map<string, string>;
   byKey: Map<string, string[]>;
@@ -367,22 +394,6 @@ export function syncMapLayers(
   const zoom = map.getZoom?.();
   const buildingsFrom = ground !== undefined ? (found?.from ?? 0) : undefined;
   const underBuildings = buildingsFrom !== undefined && !(zoom !== undefined && zoom < buildingsFrom);
-  // A camera crossing that zoom places every layer again, so that the stacks below the buildings keep the order a
-  // fresh placement gives them.
-  const reorder =
-    !prev ||
-    !deepEqual(
-      prev.order.filter((k) => nextKeys.includes(k)),
-      nextKeys.filter((k) => prev.placed.has(k))
-    ) ||
-    !deepEqual(prev.anchors ?? {}, anchors) ||
-    prev.overlay !== opts.overlay ||
-    prev.ground !== ground ||
-    (prev.underBuildings ?? false) !== underBuildings ||
-    next.some((layer) => {
-      const old = prev.placed.get(layer.key);
-      return old !== undefined && positionOf(old.layer) !== positionOf(layer);
-    });
   const anchorFor = (position: Position) =>
     (position === "below_labels"
       ? anchors.labels
@@ -399,34 +410,86 @@ export function syncMapLayers(
     }
     return (mapOrder.get(a) ?? -1) < (mapOrder.get(b) ?? Infinity);
   };
-  const groundAnchorFor = (position: Position) => {
+  const groundAnchorOf = (position: Position) => {
     const anchor = anchorFor(position);
     if (position === "top") return underBuildings ? ground : anchor;
     if (!ground || anchor === undefined) return ground ?? anchor;
     return below(ground, anchor) ? ground : anchor;
   };
-  const splits = (position: Position) => groundAnchorFor(position) !== anchorFor(position);
-  const onGround = (position: Position, l: LayerSpecification) => splits(position) && GROUND.has(l.type);
-  const lowestOnMap = (compiled: CompiledLayer, position: Position, low: boolean) =>
-    compiled.layers.find((l) => onGround(position, l) === low && map.getLayer(l.id))?.id;
+  // With terrain the ground parts of a layer on top with a blend go where those below the labels go (`drapedBlend`).
+  const groundAnchorFor = (lane: Lane) => groundAnchorOf(lane === "top_blended" ? "below_labels" : lane);
+  const positionOfLane = (lane: Lane): Position => (lane === "top_blended" ? "top" : lane);
+  const splits = (lane: Lane) => groundAnchorFor(lane) !== anchorFor(positionOfLane(lane));
+  const onGround = (lane: Lane, l: LayerSpecification) => splits(lane) && GROUND.has(l.type);
+  const lowestOnMap = (compiled: CompiledLayer, lane: Lane, low: boolean) =>
+    compiled.layers.find((l) => onGround(lane, l) === low && map.getLayer(l.id))?.id;
+  /** A placed layer's lowest part on the map among those placed below `anchor`. */
+  const lowestAt = ({ compiled, lane }: Placed, anchor: string | undefined) =>
+    compiled.layers.find(
+      (l) =>
+        map.getLayer(l.id) &&
+        (onGround(lane, l) ? groundAnchorFor(lane) : anchorFor(positionOfLane(lane))) === anchor
+    )?.id;
+
+  const compiledNext = next.map((layer) => {
+    const old = prev?.placed.get(layer.key);
+    return old && sameInput(old.layer, layer) && !retoned(layer) ? old.compiled : compile(layer, tone);
+  });
+  // The highest layer on top with a blend and every layer on top below it in the map document go below the labels,
+  // so that it mixes with the basemap and with them; the layers on top above it stay where they are.
+  const lanes: Lane[] = next.map(positionOf);
+  const sinks = opts.terrain && groundAnchorFor("top_blended") !== groundAnchorFor("top");
+  const highest = sinks ? next.findIndex((_, i) => lanes[i] === "top" && drapedBlend(compiledNext[i])) : -1;
+  if (highest >= 0)
+    for (let i = highest; i < next.length; i++) if (lanes[i] === "top") lanes[i] = "top_blended";
+  // A camera crossing that zoom places every layer again, so that the stacks below the buildings keep the order a
+  // fresh placement gives them; so does a layer in another position or lane (terrain on or off, a blend set or
+  // taken away), and a new layer, which a layer below it in the map document can have to stay above (a higher
+  // position at the same anchor). The layers already placed move; none is compiled again.
+  const reorder =
+    !prev ||
+    next.some((layer) => !prev.placed.has(layer.key)) ||
+    !deepEqual(
+      prev.order.filter((k) => nextKeys.includes(k)),
+      nextKeys.filter((k) => prev.placed.has(k))
+    ) ||
+    !deepEqual(prev.anchors ?? {}, anchors) ||
+    prev.overlay !== opts.overlay ||
+    prev.ground !== ground ||
+    (prev.underBuildings ?? false) !== underBuildings ||
+    next.some((layer, index) => {
+      const old = prev.placed.get(layer.key);
+      return old !== undefined && (positionOf(old.layer) !== positionOf(layer) || old.lane !== lanes[index]);
+    });
 
   const placed = new Map<string, Placed>();
   next.forEach((layer, index) => {
     const position = positionOf(layer);
+    const lane = lanes[index];
+    // The raised parts stack with the other layers of the position, the ground parts with those of the lane, each
+    // below the nearest of them above it in the map document. Parts of a higher position placed at the same anchor
+    // count as above it too, the lowest position first: the positions keep their order where they share an anchor.
     const stackBefore = (low: boolean) => {
-      let id: string | undefined;
-      for (let i = index - 1; i >= 0 && id === undefined; i--) {
+      const anchor = low ? groundAnchorFor(lane) : anchorFor(position);
+      let found: { rank: number; id: string } | undefined;
+      for (let i = index - 1; i >= 0; i--) {
         const above = placed.get(next[i].key);
-        if (above && positionOf(next[i]) === position) id = lowestOnMap(above.compiled, position, low);
+        if (!above) continue;
+        const own = low ? above.lane === lane : positionOf(next[i]) === position;
+        const rank = RANK[positionOf(next[i])];
+        if (!own && rank <= RANK[position]) continue;
+        const id = own ? lowestOnMap(above.compiled, above.lane, low) : lowestAt(above, anchor);
+        if (id === undefined) continue;
+        if (own) return id;
+        if (!found || rank < found.rank) found = { rank, id };
       }
-      return id ?? (low ? groundAnchorFor(position) : anchorFor(position));
+      return found?.id ?? anchor;
     };
     const raised = stackBefore(false);
-    const low = splits(position) ? stackBefore(true) : raised;
-    const beforeId = (l: LayerSpecification) => (onGround(position, l) ? low : raised);
+    const low = splits(lane) ? stackBefore(true) : raised;
+    const beforeId = (l: LayerSpecification) => (onGround(lane, l) ? low : raised);
     const old = prev?.placed.get(layer.key);
-    let compiled =
-      old && sameInput(old.layer, layer) && !retoned(layer) ? old.compiled : compile(layer, tone);
+    let compiled = compiledNext[index];
     if (compiled !== old?.compiled) applyCompiled(map, old?.compiled ?? null, compiled, { beforeId });
     else if (timeOf(old.layer) !== timeOf(layer)) {
       // A moved time slider sets its global state; the default keeps the value for restoreGlobalState.
@@ -437,7 +500,7 @@ export function syncMapLayers(
       }
     }
     if (old && reorder) moveCompiled(map, compiled, beforeId);
-    placed.set(layer.key, { layer, compiled });
+    placed.set(layer.key, { layer, compiled, lane });
   });
 
   if (prev?.locale !== opts.locale) map.setGlobalStateProperty("locale", opts.locale);

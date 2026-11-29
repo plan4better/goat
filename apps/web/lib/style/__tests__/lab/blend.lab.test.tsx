@@ -5,11 +5,18 @@
 import type { GeoJSONSource } from "maplibre-gl";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { BUILDINGS_LAYER, buildingsLayer } from "@/lib/scene/buildings";
 import { compileLayer } from "@/lib/style/compile";
 import type { CompileInput } from "@/lib/style/compile/types";
 import type { LayerStyle } from "@/lib/style/generated/types";
 import type { JsonObject } from "@/lib/style/json";
-import { applyCompiled } from "@/lib/style/render/apply";
+import { applyCompiled, removeCompiled } from "@/lib/style/render/apply";
+import {
+  type MapLayersState,
+  type RenderLayer,
+  basemapAnchorsOf,
+  syncMapLayers,
+} from "@/lib/style/render/mapLayers";
 
 import { type Rgb, WHITE, distance, readRect } from "./checks";
 import tiles from "./fixtures/raster/tiles.json";
@@ -544,6 +551,145 @@ describe("blend over the basemap (spec 4.7)", () => {
       }
       await matchesScreenshot(s, TERRAIN_CASES[order].screenshot);
     });
+
+  // A basemap's land, the scene's buildings (drawn from zoom 14) and a block of labels, under project layers placed by
+  // the renderer with terrain on.
+  const LAND = "#c8e0b0";
+  /** The scene's map with that basemap in place of the scene's layer, and the renderer's placement of `layers` on it
+   * at a zoom, tilted over terrain. */
+  async function placedOnTerrain(s: Scene, buildings: boolean) {
+    removeCompiled(s.map, s.compiled!);
+    s.map.addSource("base-land", {
+      type: "geojson",
+      data: {
+        type: "Feature",
+        properties: {},
+        geometry: { type: "Polygon", coordinates: [square(s, [320, 240], 4000)] },
+      },
+    });
+    s.map.addLayer({ id: "base-land", type: "fill", source: "base-land", paint: { "fill-color": LAND } });
+    // Vector tiles without features: a symbol layer splits the terrain's drape whether it draws text or not.
+    s.map.addSource("base-tiles", { type: "vector", tiles: [`${location.origin}/lab-h3/{z}/{x}/{y}.pbf`] });
+    if (buildings) s.map.addLayer(buildingsLayer("base-tiles", "#dddddd", 0.9));
+    s.map.addLayer({
+      id: "base-label",
+      type: "symbol",
+      source: "base-tiles",
+      "source-layer": "default",
+      layout: { "text-field": "Lindenallee", "text-font": ["Noto Sans Regular"] },
+    });
+    s.map.addSource("terrain", {
+      type: "raster-dem",
+      tiles: [`${location.origin}/lab-raster/cone/{z}/{x}/{y}.webp`],
+      tileSize: tiles.cone.size,
+      encoding: "custom",
+      ...tiles.cone.encoding,
+    });
+    const anchors = basemapAnchorsOf(s.map);
+    expect(anchors.labels).toBe("base-label");
+    let state: MapLayersState | null = null;
+    return async (layers: RenderLayer[], zoom: number) => {
+      const idle = s.map.once("idle");
+      s.map.setTerrain({ source: "terrain" });
+      s.map.jumpTo({ zoom, pitch: 55 });
+      state = syncMapLayers(s.map, state, layers, {
+        locale: "en",
+        anchors,
+        ...(buildings ? { ground: BUILDINGS_LAYER } : {}),
+        terrain: true,
+      });
+      await idle;
+      expect(s.errors).toEqual([]);
+      return (s.map.getStyle().layers ?? []).map((l) => l.id);
+    };
+  }
+
+  /** A project layer on top: an area of `color` over the square of `side` at the map's center. */
+  const onTop = (s: Scene, key: string, color: string, side: number, blend?: string): RenderLayer => ({
+    key,
+    style: {
+      version: "1.0.0",
+      kind: "vector",
+      ...(blend ? { blend } : {}),
+      symbol: { fill: { color }, outline: false },
+    } as LayerStyle,
+    geometry: "polygon",
+    entry: {},
+    source: {
+      type: "points",
+      id: key,
+      data: { type: "FeatureCollection", features: polygons(s, [{ at: [320, 240], side }]) },
+    },
+  });
+
+  // With terrain the multiplied area's fill stays below the labels, so it mixes with the land at every zoom.
+  for (const buildings of [true, false])
+    it(`with terrain a multiplied area on top mixes with the land below and above zoom 14 (buildings ${buildings ? "on" : "off"})`, async () => {
+      const s = await scene(vector("blend-terrain-on-top", area("multiply")), streets);
+      const place = await placedOnTerrain(s, buildings);
+      const layer = onTop(s, "on-top", FILL, 2000, "multiply");
+      const center: [number, number] = [MAP.width / 2, MAP.height / 2];
+      const product = multiply(rgbOf(FILL), rgbOf(LAND));
+      for (const zoom of [12, 15, 13]) {
+        const ids = await place([layer], zoom);
+        expectNear(pixel(s, center), product, `zoom ${zoom}: the center`);
+        expectNear(pixel(s, [center[0], 420]), product, `zoom ${zoom}: the near ground`);
+        expect(ids.indexOf("on-top-fill"), `zoom ${zoom}: the fill below the labels`).toBeLessThan(
+          ids.indexOf("base-label")
+        );
+      }
+    });
+
+  it("with terrain a multiplied area on top over markers, a plain area and another blended area, all on top, mixes with them and the land at zoom 12 and 15", async () => {
+    const s = await scene(vector("blend-terrain-stack", area("multiply")), streets);
+    const place = await placedOnTerrain(s, true);
+    const BELOW = "#9ecae1";
+    // Measured at the zoom 12 they are first drawn at: the plain area covers the center, the other blended area lies
+    // right of it, the markers left of it, and the multiplied area reaches beyond them all.
+    s.map.jumpTo({ zoom: 12 });
+    const at = (x: number) => s.map.unproject([x, MAP.height / 2]).toArray();
+    const markers: RenderLayer = {
+      key: "markers",
+      style: {
+        version: "1.0.0",
+        kind: "vector",
+        symbol: { marker: { color: "#2166ac", size: 20 }, outline: false },
+      } as LayerStyle,
+      geometry: "point",
+      entry: {},
+      source: {
+        type: "points",
+        id: "markers",
+        data: {
+          type: "FeatureCollection",
+          features: [
+            { type: "Feature", id: 1, properties: {}, geometry: { type: "Point", coordinates: at(200) } },
+          ],
+        },
+      },
+    };
+    const other = onTop(s, "other", "#fdd0a2", 80, "multiply");
+    other.source = {
+      type: "points",
+      id: "other",
+      data: { type: "FeatureCollection", features: polygons(s, [{ at: [480, 240], side: 80 }]) },
+    };
+    const layers = [onTop(s, "over", FILL, 2000, "multiply"), markers, onTop(s, "under", BELOW, 40), other];
+    const center: [number, number] = [MAP.width / 2, MAP.height / 2];
+    for (const zoom of [12, 15]) {
+      const ids = await place(layers, zoom);
+      expectNear(
+        pixel(s, [40, center[1]]),
+        multiply(rgbOf(FILL), rgbOf(LAND)),
+        `zoom ${zoom}: over the land`
+      );
+      expectNear(pixel(s, center), multiply(rgbOf(FILL), rgbOf(BELOW)), `zoom ${zoom}: over the plain area`);
+      const order = ["other-fill", "under-fill", "over-fill", "base-label", "markers-marker"].map((id) =>
+        ids.indexOf(id)
+      );
+      expect(order, `zoom ${zoom}: ${ids.join(" ")}`).toEqual([...order].sort((a, b) => a - b));
+    }
+  });
 });
 
 describe("a raster image blended over a polygon (spec 4.7)", () => {
