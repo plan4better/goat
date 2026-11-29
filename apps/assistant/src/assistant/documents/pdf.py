@@ -5,7 +5,11 @@ Text can hide in images two ways. A scanned page holds one image and no text.
 A plan sheet holds text, the drawing's labels, and may hold its textual
 clauses pasted in as scans of a few text columns: those images are found by
 their size and their look, mostly white with dark text and little colour,
-which tells them from a logo, a photo or a map.
+which tells them from a logo, a photo or a map. Such an image whose text the
+page already holds is not listed: a searchable PDF lays the text OCR read
+over each scan (usually invisible), so the text lying within the image's
+bounds, as much of it as a page of text has, is the image's text. A short
+line over a scan (a footer or a stamp added later) is not.
 
 PDFium reads it, through pypdfium2 (the PDF engine of Chrome; Apache-2.0 and
 BSD): pypdf, which goatlib has, gives up on the plan sheets of a Bebauungsplan,
@@ -47,6 +51,11 @@ TEXT_IMAGE_MIN_PIXELS = 100
 TEXT_IMAGE_MIN_LIGHT = 0.6
 TEXT_IMAGE_MIN_DARK = 0.01
 TEXT_IMAGE_MAX_COLOUR = 0.1
+#: An image of scanned text is the page's own text, read before, when the
+#: page's text within its bounds holds at least this many characters (not
+#: counting spaces) per cm² of the image: a page of text has several, a
+#: footer over a whole-page scan a fraction of one.
+TEXT_OVER_IMAGE_MIN_PER_CM2 = 0.5
 #: Images of a file checked that way, each decoded for it (0.1 s for a
 #: 2000 x 3000 scan): a report full of photos is not decoded whole.
 MAX_IMAGE_CHECKS = 200
@@ -138,6 +147,15 @@ def _is_text_image(image: pdfium.PdfImage) -> bool:
         bitmap.close()
 
 
+def _text_over(textpage: pdfium.PdfTextPage, image: pdfium.PdfImage) -> bool:
+    """Whether the page's text within the image's bounds is the image's text
+    (``TEXT_OVER_IMAGE_MIN_PER_CM2``), as on a scan with its OCR text laid over."""
+    left, bottom, right, top = image.get_pos()
+    area_cm2: float = (right - left) * (top - bottom) * _MM_PER_POINT**2 / 100
+    over: str = textpage.get_text_bounded(left, bottom, right, top)
+    return len("".join(over.split())) >= TEXT_OVER_IMAGE_MIN_PER_CM2 * area_cm2
+
+
 def _reading_order(images: list[tuple[int, pdfium.PdfImage]]) -> tuple[int, ...]:
     def key(item: tuple[int, pdfium.PdfImage]) -> tuple[int, float]:
         left, _, _, top = item[1].get_pos()
@@ -179,12 +197,21 @@ def read_pages(data: bytes, max_pages: int | None = None) -> list[PdfPage]:
                 scan = bool(images) and len("".join(text.split())) < SCAN_MAX_CHARS
                 text_images: list[tuple[int, pdfium.PdfImage]] = []
                 if not scan:
-                    for position, image in enumerate(images):
-                        if checks <= 0:
-                            break
-                        checks -= 1
-                        if _is_text_image(image):
-                            text_images.append((position, image))
+                    textpage: pdfium.PdfTextPage | None = None
+                    try:
+                        for position, image in enumerate(images):
+                            if checks <= 0:
+                                break
+                            checks -= 1
+                            if not _is_text_image(image):
+                                continue
+                            if textpage is None:
+                                textpage = page.get_textpage()
+                            if not _text_over(textpage, image):
+                                text_images.append((position, image))
+                    finally:
+                        if textpage is not None:
+                            textpage.close()
                 pages.append(
                     PdfPage(
                         number=index + 1,

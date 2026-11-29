@@ -122,6 +122,24 @@ def _report(enforced: Any) -> None:
         )
 
 
+def _inactive_file(used: int) -> int:
+    """``inactive_file`` of the container's ``memory.stat``, in bytes; 0 where
+    it cannot be read or is more than ``used``."""
+    try:
+        stat = (CGROUP / "memory.stat").read_text()
+    except OSError:
+        return 0
+    for line in stat.splitlines():
+        key, _, value = line.partition(" ")
+        if key == "inactive_file":
+            try:
+                inactive = int(value)
+            except ValueError:
+                return 0
+            return inactive if 0 <= inactive <= used else 0
+    return 0
+
+
 def _memory_mb() -> int:
     """``MEMORY_MB``, or less where the service's container has not that much
     left for every child at once: a file that needs more than is left fails
@@ -133,6 +151,10 @@ def _memory_mb() -> int:
     except (OSError, ValueError):
         # No limit ("max"), no container, or cgroup v1.
         return MEMORY_MB
+    # memory.current counts the page cache too; its inactive file pages are
+    # dropped by the kernel when memory runs short, so they count as left, as
+    # container tooling counts a working set.
+    used -= _inactive_file(used)
     share = ((limit - used) // (1024 * 1024) - RESERVE_MB) // CONCURRENCY
     return max(MIN_MEMORY_MB, min(MEMORY_MB, share))
 

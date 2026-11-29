@@ -65,7 +65,10 @@ class Services:
         job: list[dict[str, Any]] | None = None,
         execute: httpx.Response | None = None,
         geocoder: bool = True,
+        refused: dict[str, int] | None = None,
+        geocoder_kind: str = "pelias",
     ) -> None:
+        self.geocoder_kind = geocoder_kind
         self.core = Recorder(
             {
                 ("POST", "/api/v2/datasets/request-upload"): {
@@ -100,7 +103,15 @@ class Services:
                 ("DELETE", "/jobs/job-1"): {"jobID": "job-1", "status": "dismissed"},
             }
         )
-        self.geocoder = Recorder({("GET", "/v1/search"): _pelias}) if geocoder else None
+
+        def search(request: httpx.Request) -> httpx.Response:
+            # A query the geocoder answers with an error status.
+            status = (refused or {}).get(request.url.params["text"])
+            if status is not None:
+                return httpx.Response(status, json={"error": "refused"})
+            return _pelias(request)
+
+        self.geocoder = Recorder({("GET", "/v1/search"): search}) if geocoder else None
 
     def env(self, surface: str = "project.map", locale: str = "de") -> Any:
         return tool_env(
@@ -109,6 +120,7 @@ class Services:
                 processes=self.processes,
                 storage=self.storage,
                 geocoder=self.geocoder,
+                geocoder_kind=self.geocoder_kind,
             ),
             login=StaticLogin("user-token"),
             page=parse_context(
@@ -428,11 +440,49 @@ async def test_addresses_need_a_geocoder() -> None:
     assert services.core.requests == []
 
 
+@pytest.mark.parametrize("status", [400, 414, 422])
+async def test_a_query_the_geocoder_refuses_is_an_address_not_found(
+    status: int,
+) -> None:
+    services = Services(refused={"Hauptstraße 1; Hinterhaus": status})
+    args = {
+        **SITES,
+        "rows": [*SITES["rows"], {"address": "Hauptstraße 1; Hinterhaus"}],
+    }
+    result = await execute(CREATE_LAYER, services.env(), args)
+    assert (result["status"], result["rows"]) == ("created", 3)
+    assert result["not_found"] == ["Nirgendwo 1", "Hauptstraße 1; Hinterhaus"]
+
+
+@pytest.mark.parametrize("status", [500, 503, 401, 403, 404, 429])
+async def test_a_geocoder_failing_on_one_query_creates_nothing(status: int) -> None:
+    # A wrong key, a rate limit or an outage is no address not found.
+    services = Services(refused={"Giselherstraße, Bonn": status})
+    with pytest.raises(ToolFailed):
+        await execute(CREATE_LAYER, services.env(), SITES)
+    assert services.core.requests == services.storage.requests == []
+    assert services.processes.requests == []
+
+
 POINT = {
     "name": "x",
     "geometry_type": "point",
     "rows": [{"position": [7, 50]}],
 }
+
+
+async def test_rows_are_placed_by_address_only_through_pelias() -> None:
+    # Mapbox's search results may be shown but not kept, and a layer keeps them.
+    services = Services(geocoder_kind="mapbox")
+    with pytest.raises(ToolFailed, match="needs a Pelias geocoder"):
+        await execute(CREATE_LAYER, services.env(), SITES)
+    assert services.geocoder is not None and services.geocoder.requests == []
+    assert services.core.requests == services.storage.requests == []
+    assert services.processes.requests == []
+    # Rows by position and tables are made as with Pelias.
+    result = await execute(CREATE_LAYER, services.env(), POINT)
+    assert result["status"] == "created"
+    assert services.geocoder.requests == []
 
 
 async def test_a_viewer_is_told_and_a_failed_import_says_why() -> None:

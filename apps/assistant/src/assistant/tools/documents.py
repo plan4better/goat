@@ -5,7 +5,8 @@ One tool for the three ways in, since a model reading a document goes from
 one to the next: the outline (each page's first line) to see what is where,
 the pages that hold some words (``query``), and pages by number to read them.
 A read of pages is capped, so a 300-page report is read where it matters and
-not resent whole with every later call of the answer. Earlier answers' reads
+not resent whole with every later call of the answer; a read cut inside a page
+says how to read on from there (``offset``). Earlier answers' reads
 go to the model shortened (``assistant.history``); a later question reads again.
 
 Scanned text is read here, by OCR with the answer's model, when a read of
@@ -65,6 +66,11 @@ class DocumentReadInput(BaseModel):
             f"{MAX_PAGES_PER_READ} per call. Leave out with query."
         ),
     )
+    offset: int | None = Field(
+        default=None,
+        ge=0,
+        description="Characters of the first page in pages to skip, as a cut note says.",
+    )
     query: str | None = Field(
         default=None,
         max_length=200,
@@ -118,8 +124,9 @@ def page_numbers(spec: str, page_count: int) -> list[int]:
         last = int(match.group(2) or first)
         if last < first:
             first, last = last, first
-        numbers.extend(range(first, last + 1))
-    wanted = [n for n in dict.fromkeys(numbers) if 1 <= n <= page_count]
+        # Cut to the document's pages before the range is expanded.
+        numbers.extend(range(max(first, 1), min(last, page_count) + 1))
+    wanted = list(dict.fromkeys(numbers))
     if not wanted:
         raise InputInvalid(f"The document has pages 1 to {page_count}.")
     return wanted
@@ -192,12 +199,21 @@ async def _read(env: ToolEnv, args: DocumentReadInput) -> DocumentReadResult:
                 notes.append(NO_OCR_HERE)
             by_number.update(read)
             pages = [by_number[p["page"]] for p in pages]
+        offset = args.offset or 0
+        first_text = by_number[wanted[0]]["text"]
+        if offset and offset >= len(first_text):
+            raise InputInvalid(
+                f"Page {wanted[0]} has {len(first_text)} characters; the offset is "
+                "past its end."
+            )
         chosen: list[DocumentPage] = []
         size = 0
         cut = False
-        for number in wanted[:MAX_PAGES_PER_READ]:
+        for index, number in enumerate(wanted[:MAX_PAGES_PER_READ]):
             page = by_number[number]
-            text = page["text"]
+            # The first page read from ``offset`` on, as a cut note says.
+            skipped = offset if index == 0 else 0
+            text = page["text"][skipped:]
             if size + len(text) > MAX_READ_CHARS:
                 room = max(0, MAX_READ_CHARS - size)
                 if room:
@@ -206,9 +222,16 @@ async def _read(env: ToolEnv, args: DocumentReadInput) -> DocumentReadResult:
                             page=number, text=text[:room] + "…", ocr=page["ocr"]
                         )
                     )
+                # The pages asked for from the cut on: a range where they are one.
+                rest = wanted[index:]
+                if rest == list(range(number, rest[-1] + 1)):
+                    spec = f"{number}-{rest[-1]}" if len(rest) > 1 else str(number)
+                    then = ""
+                else:
+                    spec, then = str(number), ", then the other pages asked for"
                 notes.append(
                     f"Cut at {MAX_READ_CHARS} characters from page {number} on; read "
-                    "the rest in a further call."
+                    f"on with pages='{spec}' and offset={skipped + room}{then}."
                 )
                 cut = True
                 break

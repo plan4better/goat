@@ -450,11 +450,19 @@ An attached file is a scratch file of its conversation, kept in the assistant's 
 bytes and page texts) and not in My Content: a PDF someone asked one question about should not fill a shared folder,
 and a Bauantrag should not land in one by accident. A file meant to stay goes into a folder's Documents in core. The
 file is deleted with its conversation and by the run sweeper after 30 days unread (`documents.attach.RETENTION`).
+The route reads the upload's body itself rather than letting FastAPI parse it first, which would write a body of any
+size to disk before anything is checked: the caller, the conversation and its count of files come first, then one of
+a few slots (`routers.documents.UPLOAD_SLOTS`, so uploads waiting for one hold none of their file), and the body is
+read only up to 50 MiB and its multipart framing, refused as `document_too_large` once it grows past that whatever
+its Content-Length says.
 
 A PDF's text is read when it is attached, page by page, with PDFium (`pypdfium2`: pypdf gives up on the CAD plan
 sheets of a Bebauungsplan, PyMuPDF is AGPL), and each page lists what of it is scanned: a page that is a scan (little
 text, an image), and on a page with text the images that look like scanned text (large, mostly white, dark letters,
-little colour). A plan sheet often has its textual clauses pasted in that way next to the drawing's own text. The
+little colour). A plan sheet often has its textual clauses pasted in that way next to the drawing's own text. An
+image is not listed when the page's text already lies over it, as much as a page of text holds for its size
+(`documents.pdf.TEXT_OVER_IMAGE_MIN_PER_CM2`): a searchable PDF lays the text OCR read over each scan, which would
+otherwise be read again; a footer added over a scan is too little to count. The
 scans are read by OCR only when an answer opens the page with `document_read` (`documents.attach.read_scans_of`), as
 Claude reads a PDF with the message rather than at upload: attaching takes a second or two, a scan nobody reads costs
 nothing, and reading is part of an answer, so it is charged with the answer's steps and its tokens are a usage row of
@@ -469,7 +477,9 @@ its text, and the tool names the pages with scanned text not read yet. Without a
 (`RunMessage.documents`, shown as `data-documents` chips under it); the run's note lists every file of the
 conversation with its id, pages and pages with scanned text, and `document_read` reads them: the outline (each
 page's first line), the pages holding some words (`documents.search`, matched inside words, since German joins them,
-without embeddings), or pages by number, at most 10 pages and 40,000 characters a call. The tool is offered only in
+without embeddings), or pages by number, at most 10 pages and 40,000 characters a call. A read cut inside a page says which pages and
+which `offset` (characters of the first page to skip) read on from there, so a page longer than one read is read to
+its end. The tool is offered only in
 a conversation with files (`ToolSpec.only_with_documents`), so it costs the others nothing and does not count toward
 the cap of tools a page. Document text is data like any tool result; an earlier answer's reads go to the model
 shortened (`history`).
@@ -508,7 +518,9 @@ normalize, starts a fresh child process (`documents.sandbox`, `documents.sandbox
 
 At most two children run at once. A child's memory is the one limit the container has to have room for: where its
 memory limit (cgroup v2) leaves less than two children's worth, a child gets its share of what is left, so a file
-that needs more fails to be read instead of the container being killed with every answer running in it. The limits
+that needs more fails to be read instead of the container being killed with every answer running in it. What is
+left counts the inactive file cache (`inactive_file` in `memory.stat`) as free, as container tooling counts a working
+set: the kernel drops it when memory runs short, and a long-running container would otherwise seem full of it. The limits
 of the Helm chart and the Compose bundle leave the room. Measured on the largest files taken: 480 MB for a 49 MB
 planning report, 700 MB for an image of 64 million pixels with transparency, 140 MB for a plan sheet. The child costs
 its start and the file's way through a pipe: about 0.2 s for a small file, 0.3 s on a 4.5 MB plan sheet (1.35 s read
@@ -533,7 +545,9 @@ the geocoding step of workflows already uses, read from the same two settings (`
 own key (Pelias' Authorization header, Mapbox's `access_token`) and never the user's token. With neither the tool is
 not offered (`ToolSpec.only_with_geocoder`), and where it is, it counts toward the cap of tools a page (43 on the map, with creating layers).
 On the map the view's centre ranks the hits. The tool only finds: showing a hit is `map.update`'s job (a `set_view`), so a
-place found by address is shown like any other view.
+place found by address is shown like any other view. The Mapbox token the service sends must not be restricted to
+the web app's URLs, since a request from the service carries no Referer; `ASSISTANT_MAPBOX_TOKEN` can hold one of its
+own (`config.py`, `mapbox_token`).
 
 **Creating layers.** `project.create_layer` makes a new layer in the open project from rows the model gives, as the
 user asked: "put the five sites from the PDF on the map as points", or a table from a document's table. It is a write
@@ -544,7 +558,10 @@ fields and their types, exactly one position each) and nothing is created when o
 is an address, geocoded by the tool (`tools.address.geocode`), or coordinates a tool returned; a line or polygon is a
 GeoJSON geometry a tool returned. The model never types coordinates it guessed: a row whose address is not found is
 left out and named in the result, and one found only as a street or town is named as approximate, with what the
-geocoder found in two columns of its own. The rows are written as Parquet with the declared column types by DuckDB,
+geocoder found in two columns of its own. A query the geocoder refuses as a bad request (`layers.REFUSED_QUERY`)
+counts as not found; any other error (a wrong key, a rate limit, an outage) fails the tool, so an outage never reads
+as addresses not found. Rows are placed by address only through Pelias: results of Mapbox's search may be shown but
+not stored, and a layer stores them, so with Mapbox alone such rows are refused and nothing is created. The rows are written as Parquet with the declared column types by DuckDB,
 in memory and without any extension (the same version that reads them in the import; pyarrow would add about
 150 MB to the image, DuckDB 60 MB), the geometry as WKT text in a `geometry` column, which the import reads as WGS84
 (it does not take GeoParquet's binary geometry). The file goes to storage through the URL core signs for an upload

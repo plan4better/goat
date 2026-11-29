@@ -319,6 +319,35 @@ def test_a_child_gets_no_more_memory_than_the_container_has_left(
     assert left(str(1024 * 1024 * 1024), 1000) == sandbox.MIN_MEMORY_MB
 
 
+def test_file_cache_the_kernel_can_drop_counts_as_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sandbox, "CGROUP", tmp_path)
+    mb = 1024 * 1024
+    (tmp_path / "memory.max").write_text(str(1024 * mb))
+    # Nearly all of it in use, most of that inactive file cache (spooled
+    # uploads, files read): what is in use is the rest.
+    (tmp_path / "memory.current").write_text(str(1000 * mb))
+
+    def left(stat: str | None) -> int:
+        path = tmp_path / "memory.stat"
+        path.unlink(missing_ok=True)
+        if stat is not None:
+            path.write_text(stat)
+        return sandbox._memory_mb()
+
+    stat = f"anon {200 * mb}\nfile {750 * mb}\nactive_file {50 * mb}\n"
+    assert (
+        left(stat + f"inactive_file {700 * mb}\nslab 0\n")
+        == (1024 - 300 - sandbox.RESERVE_MB) // 2
+    )
+    # Without memory.stat, or with one that makes no sense, as before.
+    assert left(None) == sandbox.MIN_MEMORY_MB
+    assert left(stat) == sandbox.MIN_MEMORY_MB
+    assert left("inactive_file lots\n") == sandbox.MIN_MEMORY_MB
+    assert left(f"inactive_file {2000 * mb}\n") == sandbox.MIN_MEMORY_MB
+
+
 async def test_a_pdf_is_read_in_the_child() -> None:
     pages = await sandbox.read_pages(make_pdf([PLAN_TEXT, None]), 10)
     assert [(p.number, p.needs_ocr) for p in pages] == [(1, False), (2, True)]

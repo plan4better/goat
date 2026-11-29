@@ -7,7 +7,8 @@ The rows take the way of a user's upload, so the layer is made by the code
 that makes every uploaded one:
 
 1. checked here (declared fields and their types, one position per row), and
-   addresses geocoded here (``tools.address.geocode``), never by the model: a
+   addresses geocoded here through Pelias alone (``tools.address.geocode``;
+   Mapbox's results may be shown but not stored), never by the model: a
    row's position is a geocoder's hit or coordinates a tool returned, and a
    row whose address is not found is left out and named in the result;
 2. written as a Parquet file with the declared column types by DuckDB, in
@@ -56,6 +57,10 @@ MAX_ROWS = 200
 MAX_FIELDS = 30
 #: Addresses geocoded at once.
 GEOCODE_CONCURRENCY = 5
+#: The geocoder's answers that refuse the one query (a 400 for a query it
+#: cannot parse, a 414 for one too long): that address is not found. Any
+#: other error (a wrong key, a rate limit, an outage) fails the tool.
+REFUSED_QUERY = frozenset({400, 414, 422})
 #: How often the import is asked about, and how long it is waited for: one
 #: still running after that is reported as running, and appears when it ends.
 POLL_SECONDS = 2.0
@@ -112,6 +117,13 @@ VIEWER = "You can view this project but not add layers to it."
 NO_GEOCODER = (
     "Address search is not set up on this GOAT, so no row can be placed by its "
     "address: give coordinates a tool returned instead."
+)
+#: Mapbox's search results may be shown but not stored, and a layer stores them.
+ADDRESS_NEEDS_PELIAS = (
+    "Rows cannot be placed by their address on this GOAT (that needs a Pelias "
+    "geocoder, GEOCODING_URL): tell the user so, and do not place them with "
+    "coordinates from map_find_address instead. Rows with coordinates from a "
+    "layer still work."
 )
 CREATED_NOTE = (
     "Created and added to the project. Tell the user which addresses were not "
@@ -428,11 +440,18 @@ def _checked(args: CreateLayerInput) -> _Rows:
 async def _found(env: ToolEnv, queries: set[str]) -> dict[str, AddressHit | None]:
     if env.services.geocoder is None:
         raise ToolFailed(NO_GEOCODER)
+    if env.services.geocoder_kind != "pelias":
+        raise ToolFailed(ADDRESS_NEEDS_PELIAS)
     limit = asyncio.Semaphore(GEOCODE_CONCURRENCY)
 
     async def one(query: str) -> tuple[str, AddressHit | None]:
         async with limit:
-            hits = await geocode(env, query, 1)
+            try:
+                hits = await geocode(env, query, 1)
+            except ServiceError as exc:
+                if exc.status not in REFUSED_QUERY:
+                    raise
+                hits = []
         hit = hits[0] if hits else None
         if hit is not None and hit.kind in _AREA_KINDS and re.search(r"\d", query):
             return query, None

@@ -13,7 +13,7 @@ from assistant.documents import attach
 from assistant.documents.attach import MAX_DOCUMENTS_PER_CONVERSATION, OCR_BLOCK_LABEL
 from assistant.repo import Repository
 from assistant.runs.manager import RunManager
-from assistant.tools.documents import DOCUMENT_READ, page_numbers
+from assistant.tools.documents import DOCUMENT_READ, MAX_READ_CHARS, page_numbers
 from assistant.tools.runtime import InputInvalid, execute
 from assistant.tools.testing import fake_clients, tool_env
 from tests.conftest import ApiFactory
@@ -264,6 +264,149 @@ async def test_a_too_large_file_is_refused(
     assert response.json()["detail"]["code"] == "document_too_large"
 
 
+class Body:
+    """A multipart upload of ``size`` bytes, sent in chunks as it is read:
+    ``sent`` counts the bytes the route has taken of it."""
+
+    BOUNDARY = "goat-upload"
+
+    def __init__(self, size: int, data: bytes = b"", chunk: int = 1024) -> None:
+        self.data = data or b"%PDF-1.7\n" + b"0" * (size - 9)
+        self.chunk = chunk
+        self.sent = 0
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"content-type": f"multipart/form-data; boundary={self.BOUNDARY}"}
+
+    async def __aiter__(self) -> Any:
+        head = (
+            f'--{self.BOUNDARY}\r\nContent-Disposition: form-data; name="file"; '
+            'filename="plan.pdf"\r\nContent-Type: application/pdf\r\n\r\n'
+        ).encode()
+        tail = f"\r\n--{self.BOUNDARY}--\r\n".encode()
+        whole = head + self.data + tail
+        for start in range(0, len(whole), self.chunk):
+            part = whole[start : start + self.chunk]
+            self.sent += len(part)
+            yield part
+
+
+async def test_a_body_over_the_limit_is_refused_before_it_is_stored(
+    api: ApiFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from assistant.routers import documents
+
+    monkeypatch.setattr(documents, "MAX_DOCUMENT_BYTES", 4096)
+    monkeypatch.setattr(documents, "MULTIPART_ALLOWANCE", 1024, raising=False)
+    async with api() as client:
+        conversation_id = await _conversation(client)
+        # Sent chunked (no Content-Length), and with one that is not true.
+        for extra in ({}, {"content-length": "1000"}):
+            body = Body(300 * 1024)
+            response = await client.post(
+                f"/conversations/{conversation_id}/documents",
+                content=body,
+                headers={**body.headers, **extra},
+            )
+            assert response.status_code == 413, response.text
+            assert response.json()["detail"]["code"] == "document_too_large"
+            # Read up to the limit and its allowance, and not further.
+            assert body.sent <= 4096 + 1024 + body.chunk
+        # A Content-Length over the limit is refused before anything is read.
+        body = Body(300 * 1024)
+        response = await client.post(
+            f"/conversations/{conversation_id}/documents",
+            content=body,
+            headers={**body.headers, "content-length": str(300 * 1024 + 200)},
+        )
+        assert response.status_code == 413 and body.sent == 0
+        assert (
+            await client.get(f"/conversations/{conversation_id}/documents")
+        ).json() == []
+
+
+async def test_a_body_is_read_only_after_the_conversation_is_checked(
+    api: ApiFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from assistant.routers import documents
+
+    monkeypatch.setattr(documents, "MAX_DOCUMENTS_PER_CONVERSATION", 1)
+    async with api() as client:
+        conversation_id = await _conversation(client)
+        url = f"/conversations/{conversation_id}/documents"
+        first = Body(0, make_pdf(["eins"]))
+        response = await client.post(url, content=first, headers=first.headers)
+        assert response.status_code == 201, response.text
+        # The conversation holds as many files as it may.
+        full = Body(0, make_pdf(["zwei"]))
+        response = await client.post(url, content=full, headers=full.headers)
+        assert response.status_code == 409 and full.sent == 0
+        assert response.json()["detail"]["code"] == "too_many_documents"
+    async with api(user=OTHER) as other:
+        body = Body(0, make_pdf(["x"]))
+        response = await other.post(url, content=body, headers=body.headers)
+        assert response.status_code == 404 and body.sent == 0
+
+
+async def test_an_upload_the_client_drops_is_a_bad_request() -> None:
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    from assistant.routers.documents import _form
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.disconnect"}
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "headers": [(b"content-type", Body(0).headers["content-type"].encode())],
+        },
+        receive,
+    )
+    with pytest.raises(HTTPException) as caught:
+        await _form(request)
+    assert caught.value.status_code == 400
+
+
+async def test_uploads_wait_for_a_slot_before_their_bodies_are_read(
+    api: ApiFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+
+    from assistant.routers import documents
+
+    monkeypatch.setattr(documents, "UPLOAD_SLOTS", 1, raising=False)
+    entered, release = asyncio.Event(), asyncio.Event()
+    real_attach = documents.attach
+
+    async def slow_attach(data: bytes) -> Any:
+        entered.set()
+        await release.wait()
+        return await real_attach(data)
+
+    monkeypatch.setattr(documents, "attach", slow_attach)
+    async with api() as client:
+        conversation_id = await _conversation(client)
+        url = f"/conversations/{conversation_id}/documents"
+        first, second = Body(0, make_pdf(["eins"])), Body(0, make_pdf(["zwei"]))
+        one = asyncio.create_task(
+            client.post(url, content=first, headers=first.headers)
+        )
+        await asyncio.wait_for(entered.wait(), 10)
+        two = asyncio.create_task(
+            client.post(url, content=second, headers=second.headers)
+        )
+        await asyncio.sleep(0.2)
+        # The second upload waits for the slot without its file in memory.
+        assert second.sent == 0 and not two.done()
+        release.set()
+        responses = await asyncio.wait_for(asyncio.gather(one, two), 30)
+    assert [r.status_code for r in responses] == [201, 201]
+
+
 async def test_a_conversation_holds_a_limited_number_of_files(api: ApiFactory) -> None:
     data = make_pdf(["eins"])
     async with api() as client:
@@ -388,6 +531,22 @@ def test_page_numbers() -> None:
         page_numbers("drei", 10)
 
 
+def test_a_range_past_the_last_page_is_cut_to_the_documents_pages() -> None:
+    import tracemalloc
+
+    tracemalloc.start()
+    try:
+        assert page_numbers("1-1000000", 5) == [1, 2, 3, 4, 5]
+        assert page_numbers("4-1000000, 2", 5) == [4, 5, 2]
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    # The range is cut before it is expanded: no list of a million numbers.
+    assert peak < 100_000
+    with pytest.raises(InputInvalid, match="pages 1 to 5"):
+        page_numbers("6-1000000", 5)
+
+
 async def _env_with(repo: Repository, pages: list[str | None]) -> tuple[Any, str]:
     conversation = await repo.create_conversation(USER, "catalog", None, None)
     data = make_pdf(pages)
@@ -490,6 +649,45 @@ async def test_document_read_caps_the_characters_of_a_read(
     assert [p["page"] for p in read["pages"]] == [1, 2]
     assert read["pages"][1]["text"] == "B" * 10 + "…"
     assert "Cut at 60 characters from page 2" in read["note"]
+
+
+async def test_a_long_page_is_read_to_its_end_by_following_the_cut_note(
+    repo: Repository,
+) -> None:
+    import re
+
+    # A plan sheet's page of 90,000 characters, each line numbered.
+    whole = "\n".join(f"Zeile {n:05d}: Festsetzung." for n in range(3_600))[:90_000]
+    assert len(whole) == 90_000 > 2 * MAX_READ_CHARS
+    pages = [
+        {"page": n, "text": text, "ocr": False, "unread": False, "scans": []}
+        for n, text in ((1, whole), (2, "Seite zwei"))
+    ]
+    env, document = await _env_with(repo, ["x"])
+    row = await repo.insert_document(
+        env.conversation_id, USER, "Plan.pdf", "application/pdf", b"%PDF", "y", pages
+    )
+    document = str(row["id"])
+    parts: list[str] = []
+    args: dict[str, Any] = {"document": document, "pages": "1-2"}
+    for _ in range(5):
+        read = await execute(DOCUMENT_READ, env, args)
+        assert read["pages"][0]["page"] == 1
+        text = read["pages"][0]["text"]
+        follow = re.search(r"pages='([\d-]+)' and offset=(\d+)", read.get("note") or "")
+        if follow is None:
+            parts.append(text)
+            assert [p["page"] for p in read["pages"]] == [1, 2]
+            break
+        assert [p["page"] for p in read["pages"]] == [1]
+        parts.append(text.removesuffix("…"))
+        args = {**args, "pages": follow[1], "offset": int(follow[2])}
+    # No overlap, no gap.
+    assert "".join(parts) == whole and len(parts) == 3
+    with pytest.raises(InputInvalid, match="characters"):
+        await execute(
+            DOCUMENT_READ, env, {"document": document, "pages": "2", "offset": 100}
+        )
 
 
 async def test_document_read_refuses_a_document_of_another_conversation(

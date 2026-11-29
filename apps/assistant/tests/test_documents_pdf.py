@@ -36,10 +36,11 @@ def _image(width: int, height: int, colour_space: bytes, pixels: bytes) -> bytes
     )
 
 
-def make_pdf(pages: list[Page]) -> bytes:
+def make_pdf(pages: list[Page], invisible_text: bool = False) -> bytes:
     """A PDF with one A4 page per entry: the text in Helvetica (WinAnsi, so
     umlauts work); for None a page that is only an image, as a scan is; for
-    (text, blocks) the text with image blocks drawn on it."""
+    (text, blocks) the text with image blocks drawn on it. ``invisible_text``
+    draws the text in render mode 3, as OCR software lays it over a scan."""
     objects: list[bytes] = []
 
     def add(body: bytes) -> int:
@@ -78,7 +79,9 @@ def make_pdf(pages: list[Page]) -> bytes:
             content = b"q 500 0 0 700 50 70 cm /Im1 Do Q"
         else:
             lines = entry.encode("cp1252").split(b"\n")
-            ops = [b"BT /F1 11 Tf 50 780 Td 14 TL"]
+            ops = [
+                b"BT /F1 11 Tf 50 780 Td 14 TL" + (b" 3 Tr" if invisible_text else b"")
+            ]
             for line in lines:
                 escaped = (
                     line.replace(b"\\", b"\\\\")
@@ -211,6 +214,30 @@ def test_scanned_text_on_a_page_with_text() -> None:
     assert pages[0].text_images == (3, 0)
     assert pages[1].text_images == ()  # no images
     assert pages[2].needs_ocr and pages[2].text_images == ()
+
+
+#: A scanned page of text: one image over the whole page.
+WHOLE_PAGE: Block = ("text", 0, 0, 595, 842)
+
+
+def test_a_scan_with_its_text_laid_over_it_needs_no_ocr() -> None:
+    # A searchable PDF: the scan's text, read by OCR before, lies over it.
+    ocr_text = "\n".join(
+        f"§ {n} Die Grundflächenzahl im Gebiet MU{n} beträgt höchstens 0,6."
+        for n in range(1, 31)
+    )
+    (page,) = read_pages(make_pdf([(ocr_text, [WHOLE_PAGE])], invisible_text=True))
+    assert "Grundflächenzahl" in page.text and not page.needs_ocr
+    assert page.text_images == ()
+
+
+def test_a_short_line_over_a_scan_is_not_its_text() -> None:
+    # A footer added to a scanned page lies over the scan but is not its text.
+    footer = "Bebauungsplan Nr. 12, Satzungsbeschluss vom 04.05.2023, Seite 3 von 9"
+    assert 60 <= len(footer) <= 100
+    for invisible in (False, True):
+        (page,) = read_pages(make_pdf([(footer, [WHOLE_PAGE])], invisible))
+        assert not page.needs_ocr and page.text_images == (0,)
 
 
 def test_looks_like_text() -> None:
