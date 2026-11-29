@@ -99,7 +99,13 @@ describe("ConversationHistory", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "assistant_search_conversations" }), {
       target: { value: "rad" },
     });
-    await waitFor(() => expect(useConversationsMock).toHaveBeenLastCalledWith({ projectId: null, q: "rad" }));
+    // The search waits SEARCH_DELAY_MS; a busy runner can take longer than waitFor's default second.
+    await waitFor(
+      () => expect(useConversationsMock).toHaveBeenLastCalledWith({ projectId: null, q: "rad" }),
+      {
+        timeout: 3000,
+      }
+    );
   });
 
   it("draws a conversation's menu with the app's menu rows", () => {
