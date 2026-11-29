@@ -1,5 +1,5 @@
 ---
-description: "Fassen Sie Polygonattribute auf Polygonen oder einem H3-Gitter zusammen, etwa als Anzahl, Summe oder Mittelwert, optional nach Verschneidungsfläche gewichtet."
+description: "Fassen Sie Polygonattribute auf Polygonen oder einem H3-Gitter zusammen, als Anzahl, Summe, Mittelwert, Minimum, Maximum oder Standardabweichung, optional nach Verschneidungsfläche gewichtet."
 sidebar_position: 3
 ---
 
@@ -79,23 +79,23 @@ Um mehr über das H3-Gitter zu erfahren, können Sie das [Glossar](https://www.p
 
 <div class="step">
   <div class="step-number">5</div>
-  <div class="content">Wählen Sie unter <code>Statistik-Konfiguration</code> die <code>Operation</code>. Wählen Sie für alle Operationen außer <b>Count</b> zusätzlich unter <code>Field</code> das Feld des Polygon-Layers, für das die Statistik berechnet wird. Es können nur numerische Felder ausgewählt werden.</div>
+  <div class="content">Wählen Sie unter <code>Statistik-Konfiguration</code> die <code>Operation</code>. Wählen Sie für alle Operationen außer <b>Anzahl</b> zusätzlich unter <code>Feld</code> das Feld des Polygon-Layers, für das die Statistik berechnet wird. Es können nur numerische Felder ausgewählt werden.</div>
 </div>
 
 Die folgenden **Operationen** stehen zur Verfügung:
 
 | Operation          | Feld     | Beschreibung                                                   |
 | ------------------ | -------- | -------------------------------------------------------------- |
-| Count              | –        | Zählt die Polygone in jeder Fläche                             |
-| Sum                | `number` | Berechnet die Summe der Werte des ausgewählten Felds           |
-| Min                | `number` | Liefert den Mindestwert des ausgewählten Felds                 |
-| Max                | `number` | Liefert den Höchstwert des ausgewählten Felds                  |
-| Mean               | `number` | Berechnet den Durchschnittswert (Mittelwert) des ausgewählten Felds |
-| Standard Deviation | `number` | Berechnet die Standardabweichung des ausgewählten Felds        |
+| Anzahl             | –        | Zählt die Polygone in jeder Fläche                             |
+| Summe              | `number` | Berechnet die Summe der Werte des ausgewählten Felds           |
+| Minimum            | `number` | Liefert den Mindestwert des ausgewählten Felds                 |
+| Maximum            | `number` | Liefert den Höchstwert des ausgewählten Felds                  |
+| Mittelwert         | `number` | Berechnet den Durchschnittswert (Mittelwert) des ausgewählten Felds |
+| Standardabweichung | `number` | Berechnet die Standardabweichung des ausgewählten Felds        |
 
 <div class="step">
   <div class="step-number">6</div>
-  <div class="content">Geben Sie optional unter <code>Result Name</code> einen Namen für die Ergebnisspalte ein. Wenn Sie das Feld leer lassen, heißt die Spalte bei Count <code>count</code> und sonst <code>&lt;Operation&gt;_&lt;Feld&gt;</code> (z.B. <code>sum_population</code>).</div>
+  <div class="content">Geben Sie optional unter <code>Name der Ergebnisspalte</code> einen Namen für die Ergebnisspalte ein. Wenn Sie das Feld leer lassen, heißt die Spalte bei Anzahl <code>count</code> und sonst <code>&lt;Operation&gt;_&lt;Feld&gt;</code> (z.B. <code>sum_population</code>).</div>
 </div>
 
 <div class="step">
@@ -105,7 +105,7 @@ Die folgenden **Operationen** stehen zur Verfügung:
 
 <div class="step">
   <div class="step-number">8</div>
-  <div class="content">Falls gewünscht, aktivieren Sie <code>Nach Schnittfläche gewichten</code>. Dadurch werden die <b>Werte nach dem Anteil jedes Eingabe-Polygons gewichtet, der innerhalb der Aggregierungsfläche liegt</b>. Die Gewichtung gilt für <b>Sum</b> und <b>Mean</b> beim Flächentyp <b>Polygon</b>; Count, Min, Max, Standard Deviation sowie der Flächentyp H3 Grid werden nicht gewichtet. Ein Polygon ohne Wert im ausgewählten Feld zählt beim gewichteten <b>Mean</b> nicht mit.</div>
+  <div class="content">Falls gewünscht, aktivieren Sie <code>Nach Schnittfläche gewichten</code>. Dadurch werden die <b>Werte nach dem Anteil jedes Eingabe-Polygons gewichtet, der innerhalb der Aggregierungsfläche liegt</b>. Die Gewichtung gilt für <b>Summe</b> und <b>Mittelwert</b> beim Flächentyp <b>Polygon</b>; Anzahl, Minimum, Maximum, Standardabweichung sowie der Flächentyp H3 Grid werden nicht gewichtet. Ein Polygon ohne Wert im ausgewählten Feld zählt beim gewichteten <b>Mittelwert</b> nicht mit.</div>
 </div>
 
 <div class="step">

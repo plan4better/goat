@@ -6,16 +6,17 @@ whose value is a number per feature (`numeric_default`), fixed categories
 (`categories`), bands of a distance or travel cost (`bands`), and the few
 looks tools and bundles always use. Classes of a `classified` style are
 filled from the result data by the tool runner
-(`BaseToolRunner.computed_style`), like any style the server computes, once
-`fit_classes` has fitted the count it asks for to the result; `with_decimals`
-then gives the tool's own classes the decimals they need.
+(`BaseToolRunner.computed_style`), like any style the server computes; a
+numeric default asks for classes fitted to the data (`fit`), which every
+compute fits again with the decimals their labels need (`computed.decimals`);
+`with_decimals` gives the tool's other numeric classes a number format in the
+run. `fit_classes` fits the count of a numeric classification without `fit`
+once, in the run.
 """
 
 import copy
 import logging
-import math
-from decimal import ROUND_HALF_UP, Context, Decimal
-from typing import Any, Collection, Iterable
+from typing import Any, Collection
 
 import duckdb
 
@@ -25,9 +26,10 @@ from goatlib.analysis.statistics.columns import quote_identifier
 from goatlib.i18n import DEFAULT_LANGUAGE, get_translator, supported_language
 from goatlib.style.check import MAIN_COLOR
 from goatlib.style.colors import sample_colors
-from goatlib.style.compute import Breaks
+from goatlib.style.compute import Breaks, class_decimals, records_decimals
+from goatlib.style.compute import decimals_for as decimals_for
 from goatlib.style.context import DataContext
-from goatlib.style.data import compute_stats
+from goatlib.style.data import centred, compute_stats, signed_rows
 from goatlib.style.defaults import default_style
 from goatlib.style.ids import assign_ids
 from goatlib.style.models.classify import NUMERIC_METHODS
@@ -46,9 +48,6 @@ CLASS_COUNT = 7
 #: Features without a value: the grey the style panel gives a new color
 #: classification.
 NO_DATA_GREY = "#cccccc"
-
-#: The most decimals a number format takes.
-MAX_DECIMALS = 10
 
 
 def _part(geometry: str | None) -> str:
@@ -178,10 +177,12 @@ def numeric_default(
     symbol: dict[str, Any] | None = None,
     outline_areas: bool = False,
 ) -> dict[str, Any]:
-    """The default of a result whose value is a number per feature: quantile
-    classes of `field` (`classified`), the ramp turned around with `reverse`,
-    the legend's title and unit, and grey for features without a value. The
-    number format follows from the computed classes (`with_decimals`)."""
+    """The default of a result whose value is a number per feature: at most
+    `count` quantile classes of `field` (`classified`), fitted to the data on
+    every compute (`fit`), the ramp turned around with `reverse`, the legend's
+    title and unit, and grey for features without a value. The decimals of
+    its labels follow the data: every compute records them
+    (`computed.decimals`)."""
     doc = classified(
         field,
         palette,
@@ -191,6 +192,7 @@ def numeric_default(
         outline_areas=outline_areas,
     )
     c = doc["classify"][0]
+    c["fit"] = True
     if reverse:
         c["reverse"] = True
     c["title"] = title
@@ -223,26 +225,41 @@ def result_columns(runner: Any, relation: str) -> dict[str, str] | None:
         return None
 
 
-def only_negative(
+def read_range(
     runner: Any, relation: str, field: str, columns: Collection[str] | None = None
-) -> bool:
-    """Whether `field` holds a value below 0 and none above, read with the
-    runner's connection (and the result's `columns`, read too when not
-    given); False where the result cannot be read, and without a warning
-    where it has no such column (the run's style check reports that)."""
+) -> tuple[Any, Any]:
+    """The lowest and highest value of `field`, read with the runner's
+    connection (and the result's `columns`, read too when not given); (None,
+    None) where the result cannot be read, and without a warning where it has
+    no such column (the run's style check reports that)."""
     column = quote_identifier(field)
     try:
         if columns is None:
             columns = column_types(runner.duckdb_con, relation)
         if field not in columns:
-            return False
+            return None, None
         low, high = runner.duckdb_con.execute(
             f"SELECT min({column}), max({column}) FROM {relation}"
         ).fetchone()
-        return low is not None and low < 0 and high <= 0
+        return low, high
     except Exception:  # the ramp as it is
         logger.warning("Reading the result's value range failed", exc_info=True)
-        return False
+        return None, None
+
+
+def read_signed_rows(runner: Any, relation: str, field: str) -> tuple[int, int]:
+    """How many rows of `field` lie below 0 and above 0 (`signed_rows`), read
+    with the runner's connection; (0, 0) where the result cannot be read."""
+    try:
+        return signed_rows(runner.duckdb_con, relation, field)
+    except Exception:  # the ramp as it is
+        logger.warning("Reading the result's signed rows failed", exc_info=True)
+        return 0, 0
+
+
+#: The palette of a statistic whose values lie on both sides of 0: red below,
+#: blue above, its middle at 0 (`fit` centres classes on a diverging palette).
+SIGNED_PALETTE = "colorbrewer:RdBu"
 
 
 def statistic_default(
@@ -254,32 +271,42 @@ def statistic_default(
     relation: str,
     *,
     area_weighted: bool = False,
-    negative: bool | None = None,
+    value_range: tuple[Any, Any] | None = None,
     outline_areas: bool = False,
     columns: Collection[str] | None = None,
     language: str | None = None,
 ) -> dict[str, Any]:
     """The default of a statistics tool: its first statistic's column `field`
     (`numeric_default`) in the tool's sequential palette, turned around where
-    the column holds only negative values (`negative`, read from `relation`
-    when not given), so the value farthest from 0 is the darkest. Polygons
-    with `outline_areas` take no outline where the result's `columns` show H3
+    the column holds only negative values, so the value farthest from 0 is the
+    darkest, and in `SIGNED_PALETTE` where both sides of 0 hold a real share
+    of its rows (`centred`; a count never does); with values on both sides but
+    no such share, as the side that holds most rows. The column's lowest and highest value are
+    `value_range`, read from `relation` when not given. Polygons with
+    `outline_areas` take no outline where the result's `columns` show H3
     cells (`on_h3_cells`). The columns are read from `relation` once, where
     either needs them and they are not given. The title is in the run's
     `language`."""
-    signed = stat.operation != StatisticOperation.count and negative is None
-    if columns is None and (signed or (outline_areas and geometry == "polygon")):
+    signed = stat.operation != StatisticOperation.count
+    read = signed and value_range is None
+    if columns is None and (read or (outline_areas and geometry == "polygon")):
         columns = result_columns(runner, relation)
-    reverse = stat.operation != StatisticOperation.count and (
-        only_negative(runner, relation, field, columns)
-        if negative is None
-        else negative
-    )
+    if read:
+        value_range = read_range(runner, relation, field, columns)
+    low, high = value_range if signed and value_range else (None, None)
+    reverse = low is not None and low < 0 and high <= 0
+    crosses = low is not None and low < 0 < high
+    if crosses:
+        # Centred only with a real share on both sides; else as the side that
+        # holds most rows.
+        below, above = read_signed_rows(runner, relation, field)
+        reverse = below > above and not centred(below, above)
+        crosses = centred(below, above)
     if columns is not None and on_h3_cells(columns=columns):
         outline_areas = False
     return numeric_default(
         field,
-        palette,
+        SIGNED_PALETTE if crosses else palette,
         geometry,
         statistic_title(stat, area_weighted=area_weighted, language=language),
         reverse=reverse,
@@ -287,101 +314,43 @@ def statistic_default(
     )
 
 
-#: Enough digits to round any float to `MAX_DECIMALS` decimals.
-_ROUNDING = Context(prec=400)
-
-
-def _rounded(value: float, decimals: int) -> Decimal:
-    """`value` rounded half away from 0, as the legend prints it."""
-    return Decimal(value).quantize(
-        Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP, context=_ROUNDING
-    )
-
-
-def _finite(values: Iterable[Any]) -> set[float]:
-    return {
-        float(v)
-        for v in values
-        if isinstance(v, (int, float)) and not isinstance(v, bool)
-        if math.isfinite(v)
-    }
-
-
-def decimals_for(breaks: Iterable[Any], domain: Iterable[Any] = ()) -> int:
-    """The fewest decimals, at most `MAX_DECIMALS`, at which the distinct finite
-    class `breaks` and the `domain`'s ends together still read in increasing
-    order and no break other than 0 reads 0. An end of the domain at or above 0
-    may read 0, so a minimum next to 0 does not ask for decimals of its own; a
-    negative end never reads 0 (it would print as "-0")."""
-    cuts = _finite(breaks)
-    values = sorted(cuts | _finite(domain))
-    for decimals in range(MAX_DECIMALS + 1):
-        shown = [_rounded(v, decimals) for v in values]
-        if all(a < b for a, b in zip(shown, shown[1:])) and all(
-            s != 0 for v, s in zip(values, shown) if v < 0 or (v > 0 and v in cuts)
-        ):
-            return decimals
-    return MAX_DECIMALS
-
-
-#: The most decimals a single class shows of its value for the value's sake.
-SINGLE_VALUE_DECIMALS = 2
-
-
-def _single_value_decimals(value: float) -> int:
-    """The decimals the label of a class holding the one value `value` shows:
-    the fewest, at most `SINGLE_VALUE_DECIMALS`, that read it as that many
-    would, and more where fewer would read a value other than 0 as 0."""
-    exact = _rounded(value, SINGLE_VALUE_DECIMALS)
-    own = next(
-        d for d in range(SINGLE_VALUE_DECIMALS + 1) if _rounded(value, d) == exact
-    )
-    return max(own, decimals_for([value], [value, value]))
-
-
 def with_decimals(document: dict[str, Any]) -> dict[str, Any]:
     """A computed style with a number format on each numeric classification
-    that has classes and no format of its own: the decimals its class breaks
-    and its domain's ends need (`decimals_for`); a single class over one value
-    has no break and takes the decimals of that value
-    (`_single_value_decimals`)."""
+    that has classes and no format of its own, and whose decimals the server
+    does not record (`records_decimals`: those with `fit` read
+    `computed.decimals`, which follows the data): the decimals its classes
+    need (`class_decimals`)."""
     classify = document.get("classify")
     if not isinstance(classify, list):
         return document
     out, changed = [], False
     for c in classify:
-        domain = (
-            (c.get("computed") or {}).get("domain") if isinstance(c, dict) else None
-        )
         if (
-            domain
+            isinstance(c, dict)
             and c.get("method") in NUMERIC_METHODS
-            and c.get("classes")
             and "format" not in c
+            and not records_decimals(c)
         ):
-            breaks = [k.get("from") for k in c["classes"] if isinstance(k, dict)]
-            one = _finite(domain)
-            decimals = (
-                _single_value_decimals(next(iter(one)))
-                if len(c["classes"]) == 1 and len(one) == 1
-                else decimals_for(breaks, domain)
-            )
-            c = {**c, "format": {"decimals": decimals}}
-            changed = True
+            decimals = class_decimals(c)
+            if decimals is not None:
+                c = {**c, "format": {"decimals": decimals}}
+                changed = True
         out.append(c)
     return _with_classify(document, out) if changed else document
 
 
 def _asks_for_classes(c: Any) -> bool:
-    """A numeric classification with a count: what `classified` asks for. Only
-    the style a tool builds in its run is fitted (`BaseToolRunner.computed_style`
-    with `fit`), so this does not tell a tool's style from anyone else's."""
+    """A numeric classification with a count and without `fit` (whose classes
+    every compute fits to the data). Only the style a tool builds in its run is
+    fitted (`BaseToolRunner.computed_style` with `fit`), so this does not tell a
+    tool's style from anyone else's."""
     return (
         isinstance(c, dict)
         and c.get("method") in NUMERIC_METHODS
         and isinstance(c.get("field"), str)
         and isinstance(c.get("count"), int)
         and not isinstance(c.get("count"), bool)
+        and c.get("fit") is not True
     )
 
 

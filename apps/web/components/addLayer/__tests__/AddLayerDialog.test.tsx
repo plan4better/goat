@@ -167,8 +167,14 @@ vi.mock("@/components/addLayer/CatalogPickerCard", () => ({
 }));
 vi.mock("@/components/dashboard/catalog/CatalogFilterPanel", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/catalog/CatalogActiveFilters", () => ({ default: () => null }));
+const facets = vi.hoisted(() => ({ isError: undefined as unknown }));
 vi.mock("@/hooks/catalog/useCatalogFacetSections", () => ({
-  useCatalogFacetSections: () => ({ sections: [], facetLabel: vi.fn(), optionLabel: vi.fn() }),
+  useCatalogFacetSections: () => ({
+    sections: [],
+    facetLabel: vi.fn(),
+    optionLabel: vi.fn(),
+    isError: facets.isError,
+  }),
 }));
 vi.mock("@/components/addLayer/CreateBody", () => ({ default: () => <div /> }));
 vi.mock("@/components/addLayer/ConnectBody", () => ({ default: () => <div /> }));
@@ -238,7 +244,8 @@ vi.mock("@/hooks/catalog/useCatalogNutsGeometries", () => ({
 }));
 
 /** The region search, answering with Bayern. */
-vi.mock("@/lib/api/catalog", () => ({
+vi.mock("@/lib/api/catalog", async (importOriginal) => ({
+  catalogErrorMessage: (await importOriginal<typeof import("@/lib/api/catalog")>()).catalogErrorMessage,
   useCatalogNutsRegions: (query?: string) => ({
     regions: query && query.length >= 2 ? [{ nuts_id: "DE2", nuts_name: "Bayern", level: 1 }] : [],
     isLoading: false,
@@ -283,22 +290,30 @@ describe("AddLayerDialog — My datasets", () => {
 });
 
 describe("AddLayerDialog — Catalog", () => {
-  const renderList = async (inArea: number | undefined) => {
+  beforeEach(() => {
+    facets.isError = undefined;
+  });
+
+  /** What the search hook hands the body: its rows (this search's pages only) and its error. */
+  type Answer = { ids?: string[]; error?: unknown };
+
+  const renderBody = async (inArea: number | undefined, first: Answer = {}) => {
     const { default: CatalogBody } = await vi.importActual<
       typeof import("@/components/addLayer/CatalogBody")
     >("@/components/addLayer/CatalogBody");
-    const catalog = {
+    const catalogOf = ({ ids = ["a", "b", "c"], error }: Answer) => ({
       aggregations: [],
       facetQueryParams: {},
       facetSelections: {},
       favouritesOnly: false,
       q: "",
       spatial: null,
-      datasets: ["a", "b", "c"].map((id) => ({ id })),
-      total: 3,
+      datasets: ids.map((id) => ({ id })),
+      total: ids.length,
       inArea,
       elsewhere: inArea === undefined ? undefined : 3 - inArea,
       isLoading: false,
+      error,
       hasMore: false,
       isLoadingMore: false,
       loadMore: vi.fn(),
@@ -306,11 +321,64 @@ describe("AddLayerDialog — Catalog", () => {
       selection: { ids: [], toggle: vi.fn(), setMany: vi.fn(), clear: vi.fn() },
       starred: {},
       toggleStar: vi.fn(),
-    };
+    });
     Element.prototype.scrollTo = vi.fn();
-    render(<CatalogBody controller={{ ...controller, catalog } as never} />);
-    return screen.getAllByText(/^(In this area|Elsewhere|card)/).map((el) => el.textContent);
+    const view = render(<CatalogBody controller={{ ...controller, catalog: catalogOf(first) } as never} />);
+    return {
+      listed: () => screen.queryAllByText(/^(In this area|Elsewhere|card)/).map((el) => el.textContent),
+      /** The body after the search answers again. */
+      rerender: (next: Answer) =>
+        view.rerender(<CatalogBody controller={{ ...controller, catalog: catalogOf(next) } as never} />),
+    };
   };
+  const renderList = async (inArea: number | undefined) => (await renderBody(inArea)).listed();
+
+  /** The fetcher's error for a refused request, with the catalog's `{code, description}` body. */
+  const refused = (description?: string) =>
+    Object.assign(new Error("x"), {
+      status: 400,
+      info: description ? { code: 400, description } : undefined,
+    });
+  const TOO_MANY = "A search takes at most 100 NUTS regions; this one has 101.";
+
+  it("shows the server's message in place of the results when the search fails, and the rows once it answers", async () => {
+    const body = await renderBody(undefined, { ids: [], error: refused(TOO_MANY) });
+    expect(screen.getByText(TOO_MANY)).toBeInTheDocument();
+    expect(body.listed()).toEqual([]);
+    expect(screen.queryByText("n_datasets")).not.toBeInTheDocument();
+
+    body.rerender({});
+    expect(screen.queryByText(TOO_MANY)).not.toBeInTheDocument();
+    expect(body.listed()).toEqual(["card a", "card b", "card c"]);
+  });
+
+  it("keeps the rows already on screen when a further page fails, with the message under them", async () => {
+    const body = await renderBody(undefined, { error: refused(TOO_MANY) });
+    expect(body.listed()).toEqual(["card a", "card b", "card c"]);
+    const message = screen.getByText(TOO_MANY);
+    const lastCard = screen.getByText("card c");
+    expect(lastCard.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("n_datasets")).toBeInTheDocument();
+  });
+
+  it("shows a generic line when the server gave no message", async () => {
+    await renderBody(undefined, { ids: [], error: refused() });
+    expect(screen.getByText("catalog_search_failed")).toBeInTheDocument();
+  });
+
+  it("keeps the results when only the facet counts fail, with their message above them", async () => {
+    facets.isError = refused(TOO_MANY);
+    expect(await renderList(undefined)).toEqual(["card a", "card b", "card c"]);
+    const message = screen.getByText(TOO_MANY);
+    expect(
+      message.compareDocumentPosition(screen.getByText("card a")) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    cleanup();
+
+    facets.isError = refused();
+    await renderList(undefined);
+    expect(screen.getByText("catalog_counts_failed")).toBeInTheDocument();
+  });
 
   it("heads the datasets touching the map view, then the rest", async () => {
     expect(await renderList(2)).toEqual(["In this area (2)", "card a", "card b", "Elsewhere (1)", "card c"]);

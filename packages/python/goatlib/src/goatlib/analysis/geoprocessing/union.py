@@ -56,6 +56,10 @@ class UnionTool(AnalysisTool):
                 params.accepted_overlay_geometry_types,
                 "overlay",
             )
+        # A collection overlays as its parts of the kind it was accepted as.
+        input_table = self.collection_parts(input_table, input_geom)
+        if overlay_table and overlay_geom:
+            overlay_table = self.collection_parts(overlay_table, overlay_geom)
 
         # Get CRS from input metadata, fallback to output_crs or EPSG:4326
         input_crs = input_meta.crs

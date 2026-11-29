@@ -161,12 +161,13 @@ describe("a fill that is partly transparent", () => {
     expect(layer(layers, "1-fill").paint["fill-color"]).toBe("#ff000080");
   });
 
-  it("raised: its alpha goes into the volumes' opacity, which MapLibre's extrusion color has none of", () => {
+  it("raised: its alpha goes into the volumes' opacity, their color drawn opaque", () => {
     const { layers } = compile(
       { symbol: { fill: { color: "#ff000080", opacity: 0.5 }, extrude: { height: 20 } } },
       "polygon"
     );
     expect(layer(layers, "1-fill").paint["fill-extrusion-opacity"]).toBeCloseTo(0.5 * (128 / 255), 6);
+    expect(JSON.stringify(layer(layers, "1-fill").paint["fill-extrusion-color"])).not.toContain("#ff000080");
   });
 
   it("a pattern whose color is not set draws in the fill's hue, opaque", () => {

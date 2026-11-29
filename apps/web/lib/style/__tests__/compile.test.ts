@@ -41,7 +41,24 @@ describe("compileLayer", () => {
 
 describe("blend (spec 4.7)", () => {
   const POINTS: CompileInput["source"] = { type: "points", id: "s7", data: "https://geoapi.example/items" };
-  const BLENDS = ["multiply", "screen", "overlay", "color", "luminosity", "plus-lighter"] as const;
+  const BLENDS = [
+    "darken",
+    "multiply",
+    "color-burn",
+    "lighten",
+    "screen",
+    "color-dodge",
+    "plus-lighter",
+    "overlay",
+    "soft-light",
+    "hard-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+  ] as const;
 
   const compile = (
     style: object,
@@ -179,12 +196,13 @@ describe("blend (spec 4.7)", () => {
       expect(blends(out)).toEqual({});
   });
 
-  it("normal writes nothing: the output is the one without the key", () => {
+  it("normal and a value MapLibre does not name write nothing: the output is the one without the key", () => {
     for (const [style, geometry] of [
       [POLYGON, "polygon"],
       [{ symbol: { line: { color: "#2166ac" }, casing: { width: 1 } } }, "line"],
       [{ render: { type: "h3", outline: { width: 1 } } }, "point"],
     ] as const)
-      expect(compile(style, geometry, TILES, "normal")).toEqual(compile(style, geometry));
+      for (const blend of ["normal", "plus-darker", "soft_light"])
+        expect(compile(style, geometry, TILES, blend)).toEqual(compile(style, geometry));
   });
 });

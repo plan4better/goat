@@ -42,6 +42,7 @@
      "#074050"
     ],
     "id": "total_accessibility",
+    "fit": true,
     "title": "Accessibility (gravity)",
     "no_data": {
      "fill": {
@@ -106,9 +107,7 @@
        "c5": "#074050"
       }
      },
-     "no_data": false
-    },
-    "format": {
+     "no_data": false,
      "decimals": 1
     }
    }

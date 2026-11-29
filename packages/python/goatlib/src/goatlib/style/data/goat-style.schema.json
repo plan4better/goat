@@ -1204,6 +1204,11 @@
      "default": null,
      "title": "Count"
     },
+    "fit": {
+     "default": false,
+     "title": "Fit",
+     "type": "boolean"
+    },
     "target": {
      "anyOf": [
       {
@@ -1971,6 +1976,20 @@
      ],
      "default": null,
      "title": "Other"
+    },
+    "decimals": {
+     "anyOf": [
+      {
+       "maximum": 10,
+       "minimum": 0,
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Decimals"
     }
    },
    "required": [
@@ -6043,12 +6062,22 @@
       {
        "enum": [
         "normal",
+        "darken",
         "multiply",
+        "color-burn",
+        "lighten",
         "screen",
+        "color-dodge",
+        "plus-lighter",
         "overlay",
+        "soft-light",
+        "hard-light",
+        "difference",
+        "exclusion",
+        "hue",
+        "saturation",
         "color",
-        "luminosity",
-        "plus-lighter"
+        "luminosity"
        ],
        "type": "string"
       },
@@ -7266,12 +7295,22 @@
       {
        "enum": [
         "normal",
+        "darken",
         "multiply",
+        "color-burn",
+        "lighten",
         "screen",
+        "color-dodge",
+        "plus-lighter",
         "overlay",
+        "soft-light",
+        "hard-light",
+        "difference",
+        "exclusion",
+        "hue",
+        "saturation",
         "color",
-        "luminosity",
-        "plus-lighter"
+        "luminosity"
        ],
        "type": "string"
       },

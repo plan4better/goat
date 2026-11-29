@@ -1447,13 +1447,19 @@ def _process(
                 feature.get(group) if group else None,
                 feature.get(then) if then else None,
             )
-            buckets.setdefault(key, []).append(
-                float(feature.get(column) or 0) if column else 1.0
-            )
+            numbers = buckets.setdefault(key, [])
+            # As SQL: an empty value takes no part, and a group without
+            # one has no value (None) but a count of 0.
+            if not column:
+                numbers.append(1.0)
+            elif feature.get(column) is not None:
+                numbers.append(float(feature[column]))
 
-        def value(numbers: list[float]) -> float:
+        def value(numbers: list[float]) -> float | None:
             if operation == "count":
                 return float(len(numbers))
+            if not numbers:
+                return None
             if operation == "sum":
                 return sum(numbers)
             if operation == "mean":
@@ -1468,11 +1474,12 @@ def _process(
             }
             for key, numbers in buckets.items()
         ]
+        # Groups without a value come last in either order.
         items = sorted(
-            rows,
+            (row for row in rows if row["operation_value"] is not None),
             key=lambda item: item["operation_value"],
             reverse=inputs.get("order", "descendent") == "descendent",
-        )
+        ) + [row for row in rows if row["operation_value"] is None]
         return {
             "items": items[: int(inputs.get("limit", 100))],
             "total_items": len(items),

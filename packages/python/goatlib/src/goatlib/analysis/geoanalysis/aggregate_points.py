@@ -103,6 +103,17 @@ class AggregatePointsTool(AnalysisTool):
             )
         output_path = Path(params.output_path)
 
+        # A point without a shape (empty or NULL) lies in no area and has no
+        # H3 cell. It is left out before the spatial join, which crashes the
+        # process when the smaller of its inputs holds no shape.
+        source_g = quote_identifier(source_geom)
+        self.con.execute(f"""
+            CREATE OR REPLACE TEMP VIEW source_shapes AS
+            SELECT * FROM {source_view}
+            WHERE {source_g} IS NOT NULL AND NOT ST_IsEmpty({source_g})
+        """)
+        source_view = "source_shapes"
+
         # Execute aggregation based on area type
         if params.area_type == AggregationAreaType.polygon:
             self._aggregate_to_polygon(params, source_view, source_geom)
@@ -210,10 +221,15 @@ class AggregatePointsTool(AnalysisTool):
         # A cut adds a vertex where it crosses an edge, and on a slanted edge
         # that vertex can be off by the last digit; a point there finds no
         # boundary and counts in each area it meets.
+        #
+        # An area without a shape (empty or NULL) holds no point: it has no
+        # parts, so the spatial join never sees it, and it stays in the result
+        # through the join of area_with_id below.
         self.con.execute(f"""
             CREATE OR REPLACE TEMP TABLE area_parts AS
             SELECT area_id, UNNEST(ST_Dump({area_g})).geom AS part
             FROM area_with_id
+            WHERE {area_g} IS NOT NULL AND NOT ST_IsEmpty({area_g})
         """)
         self.subdivide_polygons("area_parts", "part")
         self.con.execute(f"""

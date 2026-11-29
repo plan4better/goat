@@ -91,16 +91,26 @@ def test_schema_carries_the_raster_renders_whose_popup_is_on() -> None:
     assert RASTER_POPUP_ON_BY_DEFAULT == ("continuous", "categorical", "hillshade")
 
 
-def test_schema_takes_the_seven_blends_on_both_layer_kinds() -> None:
+def test_schema_takes_the_seventeen_blends_on_both_layer_kinds() -> None:
     defs = json_schema()["$defs"]
     blends = [
         "normal",
+        "darken",
         "multiply",
+        "color-burn",
+        "lighten",
         "screen",
+        "color-dodge",
+        "plus-lighter",
         "overlay",
+        "soft-light",
+        "hard-light",
+        "difference",
+        "exclusion",
+        "hue",
+        "saturation",
         "color",
         "luminosity",
-        "plus-lighter",
     ]
     for model in ("VectorStyle", "RasterStyle"):
         node = defs[model]["properties"]["blend"]

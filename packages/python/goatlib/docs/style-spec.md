@@ -876,9 +876,9 @@ it "Height". Like every part it is off while absent and `false` switches it off.
 - A class or rule with `extrude: false` draws its features flat (height 0) in the same layer. A classification can
   target `extrude.height` or `extrude.base`; generated classes take their numbers from `range` (default 0 to 50 m for
   the height, 0 to 10 m for the base).
-- MapLibre draws a volume with one opacity for the whole layer, so while `extrude` is on `fill.opacity` is fixed or by
-  zoom: in a class, in a rule, by attribute or as a classification target it is `override_not_per_feature`. A fill
-  pattern is not drawn on volumes (`extrude_drops_pattern`).
+- Volumes draw each feature at its own opacity, as a flat fill (4.6): `fill.opacity` in any form and record; a record
+  whose fill is off or at a fixed opacity of 0 leaves the volumes as a fixed None does. Where the alpha changes with the
+  zoom, the opacity is the product at every stop, linear between. No fill pattern on volumes (`extrude_drops_pattern`).
 - The outline stays a line on the ground. Polygon labels (placed at an anchor point inside each polygon) sit on the
   roof; there is no key for it.
 - Volumes are drawn whatever the view: at pitch 0 they read as flat roofs. Tilting the map is the map document's
@@ -1114,8 +1114,8 @@ class, rule or zoom stop at None keeps its features on the layer (clicks, highli
 - Fills and lines take the layer opacity as `fill-layer-opacity` and `line-layer-opacity` (MapLibre 6): overlaps of one
   layer do not darken, a polygon's fill and outline stay two surfaces; circles, icons and labels multiply it in.
 - An icon's outline is MapLibre's icon halo, without opacity: an outline at opacity 0 draws no halo, any other fully.
-- Hillshade: the layer opacity multiplies its colors' alpha. Extrusion: MapLibre drops the color's alpha: a fixed fill's
-  goes into the volumes' opacity, a varying one is lost; a None class or rule is not drawn and takes no clicks.
+- Hillshade: the layer opacity multiplies its colors' alpha. Extrusion: MapLibre premultiplies a color by its alpha, so
+  a color below alpha 1 is written opaque, its alpha in the opacity (16); a None record is not drawn, takes no clicks.
 
 ### 4.7 Blend
 
@@ -1134,8 +1134,15 @@ nothing); `overlay` multiplies where the ground is dark and screens where it is 
 `color` takes the layer's hue and saturation and keeps the lightness of what is below; `luminosity` is its counterpart
 and takes the layer's lightness, keeping the hue and saturation below (an aerial image or a grey relief above colored
 areas gives the light and shade, the areas keep their colors); `plus-lighter` adds the colors, so light in the layer
-glows on a dark basemap or a darkened image and light colors add up to white (black changes nothing). One value for
-the layer, fixed.
+glows on a dark basemap or a darkened image and light colors add up to white (black changes nothing). `darken` and
+`lighten` keep the darker or the lighter of the two colors, channel by channel; `color-burn` darkens the dark colors
+below strongly and hardly changes light ones, which raises their contrast (white in the layer changes nothing),
+`color-dodge` is its reverse and lightens the light colors below (black changes nothing); `hard-light` multiplies where
+the layer is dark and screens where it is light (`overlay` with the two swapped), `soft-light` does the same more gently
+(a grey relief above an aerial image gives the image light and shade); `difference` takes the darker color from the
+lighter, so where the two are the same it is black (two images of one place show what changed), and `exclusion` does the
+same with less contrast; `hue` takes only the layer's hue and `saturation` only its saturation, each keeping the rest of
+the color below. The formulas are those of CSS `mix-blend-mode`. One value for the layer, fixed.
 
 - Each drawn part is one surface before it mixes: features of the layer that overlap do not mix with each other, the
   outline mixes over the fill, the line over its casing.
@@ -1308,6 +1315,52 @@ What the server stores after computing the classes:
   each class are replaced by position. Everything else a class carries survives when `count` is unchanged: hand-picked
   colors, names, `visible`, zooms, part overrides. A new `count` rebuilds the classes from the palette.
 - **Moving a break by hand** turns the method into `manual`, which is never recomputed.
+
+**Fit to the data (`fit`).** Tools set `fit: true` on the quantile classes of their default styles; the panel and the
+AI never set it. `count` is then the most classes, not a fixed number:
+
+> "At most seven quantile classes of density, fitted to the data."
+
+<!-- check: districts -->
+```json
+{
+  "version": "1.0.0",
+  "kind": "vector",
+  "symbol": { "fill": { "color": "#cccccc" } },
+  "classify": [
+    {
+      "title": "Inhabitants per km²",
+      "field": "density",
+      "method": "quantile",
+      "count": 7,
+      "fit": true,
+      "palette": "colorbrewer:OrRd",
+      "no_data": { "fill": { "color": "#cccccc" } }
+    }
+  ]
+}
+```
+
+- **Classes:** every class holds a feature and each break lies on a value of the data (a quantile break moved up to the
+  next value); no break lies on the maximum: the last class ends at it and starts below it ("12 to 13"). A field with
+  at most `count` values gets a class per value, the highest in the class of the one below. A value on which quantile
+  classes would lose a class (two breaks on one value, or a break on the lowest or highest) gets a class from it to the
+  next (the maximum none). Where quantile loses none, the classes are its. Values alike to 12 digits are one value.
+- **Centre at 0:** with a diverging palette (catalogue kind `diverging`) and at least 5% of the rows other than 0 on
+  each side of 0, the values below 0 and from 0 up are fitted apart into at most half of `count` each, 0 is a break,
+  and classes take the colors before the middle (below 0), after it (above 0) or the middle (0 alone). Otherwise they
+  take the half on the side with most rows, the middle only for 0 alone. Switching the palette turns this on or off.
+- **Every compute fits again,** also the labels' decimals (`computed.decimals`, where `format` sets no `decimals`), so a
+  result that gains values gets its classes back; `count` stays as written. Fewer classes than `count` are by design and
+  give no `classes_merged` note. `fit` acts on `quantile` only and is ignored on other methods.
+- **Legend:** every class reads as a range with the bounds the classes share (7.2), the last one up to the maximum, a
+  class of one value too; a single class over one value reads it to 3 significant digits. The bounds read as they are:
+  rounding moves none by more than a quarter of the narrowest class, never beyond their decimals. `single` is ignored.
+- **Edits:** a field, count or method other than `manual` removes `fit` and writes no decimals (a `format` stays as
+  it is); the classes compute as asked. A change to one class (color, name, visibility, zooms, a part) keeps
+  the classes as they are: the method becomes `manual`, `count` and `computed.generated` go, `fit` stays and changes
+  nothing in how manual classes compute. Moving a break or choosing `manual` does the same. A palette, `reverse`,
+  `range`, `target`, title, `unit`, `format`, `no_data`, `other` or `legend` keeps `fit`, as does a key a class loses.
 
 > "Fill by density around its mean (standard deviations, on a diverging palette); outline width by population in
 > natural breaks."
@@ -1817,8 +1870,8 @@ rasters and map services do not change.
 | raster `hillshade` | none, or the ramp when it has a palette |
 | map service | the service's legend image for the chosen `service_style`, when it has one |
 
-- **Range text** uses the classification's `format` and `unit`: "under 2,800", "2,800 to 3,600", "6,300 and more";
-  the unit goes with the last number: "under 49.4 m", "49.4 to 101.6 m", "101.6 m and more".
+- **Range text** uses the classification's `format` (with `fit` and no `format.decimals`, `computed.decimals`) and `unit`:
+  "under 2,800", "2,800 to 3,600", "6,300 and more"; the unit goes with the last number: "under 49.4 m", "49.4 to 101.6 m", "101.6 m and more". Without `format.decimals` (and, with `fit`, without `computed.decimals`), where a class would read the same number on both ends with the default format ("0 to 0"), the rows of that classification, of a raster's classes (9.4) and of H3 classes read the fewest fixed decimals from 4 to 10 at which all class bounds read in order and none but 0 reads 0; where even 10 do not, they keep the default format.
 - **Only what a swatch draws:** a classification shows in the legend when it sets what a swatch draws: the color,
   size, opacity, width, dash, shape, icon, icon color, hollow fill or pattern of a part, the arrows' color or the
   height. One that sets only a label's text, color or font, a marker's rotation, offset or anchor, a line's offset,
@@ -2258,7 +2311,7 @@ and there is no feature limit.
   maximum of that resolution (section 12) to 0 to `tallest`, on top of `base`. Without computed values (or where the
   minimum equals the maximum) every column stands at half of `tallest`. With manual classes the server still computes
   the range for the heights.
-- While extruded the outline is not drawn; `opacity` stays one value for the layer.
+- While extruded the outline is not drawn; a column draws at `opacity` x its color's alpha, as a flat hexagon.
 - `extrude` absent: flat hexagons. `extrude` on any other `render` is `unknown_key`.
 
 ## 9. Raster styles
@@ -3090,14 +3143,15 @@ to the intent, with the data it came from.
 
 | Intent | Computed | Stored in |
 |---|---|---|
-| numeric classification with a method (`quantile`, `equal_interval`, `natural_breaks`, `std_dev`, `heads_and_tails`, `geometric_interval`) and `count` | class `from` and `to`, colors from the palette, sizes from the range | the classification's `classes` + `computed` |
+| numeric classification with a method (`quantile`, `equal_interval`, `natural_breaks`, `std_dev`, `heads_and_tails`, `geometric_interval`) and `count` | class `from` and `to`, colors from the palette, sizes from the range, and for `fit` the value of each class that holds one | the classification's `classes` + `computed` |
 | categories with `count` (top N) | the N most frequent values as classes, the rest in `other` | `classes` + `computed` |
 | value form without `domain` | the field's minimum and maximum (over the values a `sqrt` scale can map, from 0, or a `log` scale, above 0) | `computed.domain` on the value form |
 | H3 `classify` or continuous H3 colors | breaks or domain per resolution | `render.computed`, keyed by resolution |
 | raster `continuous` or `hillshade` palette without `domain`; raster classes with a method | the minimum and maximum, and class breaks, of the band or band formula, from a sample of its values (the file's overviews) | `render.computed`; `render.classify.classes` + `computed` |
 
 - **`computed`** holds `at`, `data` (the data fingerprint) and `scope`, on every classification of a field `no_data` and `other` (whether the data has features without a value in the field and, for categories, values no class lists: the legend lists "No data" and "Other" when it has, 7.2; a classification whose classes are the author's is held against the data for these alone; a style that lacks them, one computed before they were recorded or converted from the old format, is not stale for that and gets them with its next computation or when its panel opens, its classes untouched; `no_data: null` says the server looked and could not tell), and on a classification `generated`: the
-  target and the value the server wrote per class id.
+  target and the value the server wrote per class id; with `fit` (5.2), also on `manual` classes, `decimals`: the
+  decimals its labels need.
 - **Fingerprint:** an opaque string the server writes, telling which data the values were computed from:
   - a DuckLake layer: the snapshot of the layer's last data change (`ducklake:455812`). core tracks it per layer from
     DuckLake's change log (inserts and deletes, also inlined ones, and schema changes; not compaction), so every
@@ -3124,7 +3178,8 @@ to the intent, with the data it came from.
   - `from` and `to` are replaced position by position.
   - Everything else a class carries stays when `count` is unchanged: colors and names picked by hand, `visible`,
     zooms, part overrides.
-  - A new `count` rebuilds numeric classes from the palette.
+  - A new `count` rebuilds numeric classes from the palette. With `fit` (5.2) the number of classes follows the data,
+    and a change of the number rebuilds the classes from the palette.
   - A class value still equal to what the server wrote (`computed.generated`) follows the palette, `reverse` and
     `range`, so changing them recolors the classes; a value changed by hand stays. A new `target` removes what the
     server wrote for the old one.
@@ -3346,7 +3401,7 @@ are part of the format: an output that breaks one of them draws something else t
 | heatmap | `heatmap` layer; `heatmap-color` over `heatmap-density`, transparent at 0; `points_from_zoom` = the heatmap's `maxzoom` and the point layers' `minzoom` |
 | cluster | GeoJSON source with `cluster`, `clusterRadius`, `clusterMinPoints`, `clusterMaxZoom` = `cluster_until_zoom` - 1 (MapLibre's is inclusive); cluster layers filter on `["has", "point_count"]`; `count` = `point_count`; `look: points` compiles the base marker for the clusters, with `clusterProperties` counting the points of each category and a `let`/`max`/`case` choosing the icon and color; `count: badge` is one symbol layer: a circle marker image per number of digits and the count, moved to the marker box's upper right corner by `icon-offset` (px) and `text-offset` (ems of its fixed size), per feature and zoom; a `value` from a field adds `clusterProperties` accumulating the field (`+` for the sum and the mean, a `min` or `max` reduce over `accumulated`) and counting the points with a value, the mean dividing the two |
 | H3 | vector source of geoapi's H3 tiles; a `fill` layer over the cell value, and a `line` layer while `outline` is present (an `outline.color` of `"auto"` is the `fill-color` expression with each color in it darkened, 18.10); with `extrude`, one `fill-extrusion` layer instead (no outline), height `base` + scaled value x `tallest`, one expression per computed resolution chosen with `match` on the tile's resolution |
-| polygon `extrude` | the fill becomes one `fill-extrusion` layer with the fill layer's id: color from the fill cascade, `fill-extrusion-height` from the `extrude.height` cascade (raw storeys x 3, `false` and missing values 0), `fill-extrusion-base` = `["min", base, height]`, `fill-extrusion-opacity` = fill opacity x layer opacity x the alpha of a fixed fill color (MapLibre ignores `fill-extrusion-color`'s alpha, so a fill color that varies draws its volumes without it, and a class or rule whose fill is a fixed None leaves the layer through its filter, 4.6); no pattern layer, no sort key; point-placed labels get `symbol-height-offset` = the height |
+| polygon `extrude` | the fill becomes one `fill-extrusion` layer with the fill layer's id: color from the fill cascade, `fill-extrusion-height` from the `extrude.height` cascade (raw storeys x 3, `false` and missing values 0), `fill-extrusion-base` = `["min", base, height]`, `fill-extrusion-opacity` = per feature the fill opacity cascade x layer opacity x the alpha of the fill color (MapLibre premultiplies `fill-extrusion-color` by its alpha and draws it without the alpha, so where some alpha is below 1 the color is written opaque and its alpha moves into the opacity; a color read from a field always goes through `to-rgba`; one number where every feature's is the same; where the alpha changes with the zoom, the product at the union of the stops, linear between; a class or rule whose fill is a fixed None, off or at a fixed opacity of 0 leaves the layer through its filter, and a fill off or at opacity 0 for all draws no layer, 4.6); no pattern layer, no sort key; point-placed labels get `symbol-height-offset` = the height |
 | map document `scene` and `view` | not layers: root `projection` (`globe` as a zoom expression from `vertical-perspective` at 8 to `mercator` at 9), `terrain` (a `raster-dem` source of the deployment's Terrarium tiles), `sky` and `light` (a set light's position from `global-state`; a missing one is a `viewport` light), a terrain hillshade layer and the building layer `goat-buildings` (`buildings.opacity` is its `fill-extrusion-opacity` and that of the basemap's own 3D building layers); every hillshade's illumination reads the light from `global-state`. `maxPitch` 85 in 3D, 0 in 2D |
 | raster | `continuous`, `categorical` with classes and `hillshade`: a `raster-dem` source of the raster service's value tiles, `encoding: "custom"` with the factors of their description; the colors a `color-relief` layer (`color-relief-color` is an `interpolate` over `["elevation"]` with the coloring's stops, transparent at no data; `color-relief-opacity`; `resampling`); a hillshade a `hillshade` layer on the same source, above the colors, the layer opacity multiplied into the alpha of its colors. A hillshade's source raises a low relief: its four factors times k, the largest power of two that keeps the band's range (the description's `range`, its minimum to maximum) within 1000, at most 16, and 1 for an unknown range; the colors' stop values on that source times k too. MapLibre keeps the slopes in 8 bits before `hillshade-exaggeration` acts, so without it the slopes of flat terrain are lost; a power of two keeps every decoded value exact, the tile addresses and the values read for popups keep the file's encoding. An image drawn with its file's color table (9.1): the value tiles of the table's band read `nearest` under a `color-relief` layer whose stops are the table's colors with the adjustments applied, `resampling: nearest`, the layer opacity as `color-relief-opacity`; it waits for the colored tiles' description, whose band facts give the table, then for the values'. Other images, colors over float cells of an unknown range (the codes cannot place them), and colors needing more than 4096 stops whose token fits in a URL (longer ones are reported as not supported): a `raster` source of the service's colored tiles with the coloring as a token in the URL, and a `raster` layer (adjustments as in 9.1) |
 | map service | `raster` source with the service's tile URL (WMS `GetMap` with `{bbox-epsg-3857}` and `STYLES` = `service_style`; WMTS with `Style`; XYZ as given) and a `raster` layer with `raster-opacity`, the adjustments as in 9.1 and `raster-resampling` |
@@ -3618,7 +3673,7 @@ gets the same color; a point as a circle marker of size 10, a line 2 px wide, a 
 | `kind` | `vector`, `raster` | yes | |
 | `geometry` | `point`, `line`, `polygon` | no | the dataset's |
 | `opacity` | number 0 to 1 (F, Z) | no | 1 |
-| `blend` | `normal`, `multiply`, `screen`, `overlay`, `color`, `luminosity`, `plus-lighter` (F) | no | `normal` |
+| `blend` | `normal`, `darken`, `multiply`, `color-burn`, `lighten`, `screen`, `color-dodge`, `plus-lighter`, `overlay`, `soft-light`, `hard-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity` (F) | no | `normal` |
 | `min_zoom`, `max_zoom` | number 0 to 24 | no | 0, 24 |
 | `symbol` | object of parts (18.2) | no | the main part with defaults |
 | `classify` | list of classifications (18.4) | no | none |
@@ -3717,6 +3772,7 @@ gets the same color; a point as a circle marker of size 10, a line 2 px wide, a 
 | `field` | field name | yes (vectors) | |
 | `method` | `categories`, `quantile`, `equal_interval`, `natural_breaks`, `std_dev`, `heads_and_tails`, `geometric_interval`, `manual` | yes | |
 | `count` | integer 1 to 256 (top N for categories, classes otherwise) | no | categories: the classes as written; 5 |
+| `fit` | boolean: quantile classes fitted to the data, `count` the most (5.2); set by tools | no | `false` |
 | `target` | property path, for example `outline.width` | no | the main color |
 | `palette`, `reverse` | palette, boolean | no | `goat:green` for numeric, `colorbrewer:Set2` for categories |
 | `range` | `[min, max]` for number targets | no | the target's default range |
@@ -3724,7 +3780,7 @@ gets the same color; a point as a circle marker of size 10, a line 2 px wide, a 
 | `legend` | `false` | no | shown |
 | `classes` | list of class records (18.5) | no | computed |
 | `other`, `no_data` | class record | no | none |
-| `computed` | `{ at, data, scope, no_data, other, generated }` | server | |
+| `computed` | `{ at, data, scope, no_data, other, generated, decimals }` | server | |
 
 ### 18.5 Class record
 
@@ -3936,7 +3992,7 @@ ships them).
   and Bold;
 - dash patterns as lists, line patterns, double lines, line gradients;
 - bivariate classifications (two fields into one color);
-- blend modes other than the seven of 4.7, a blend by zoom or per feature, and a blend on markers, labels, heatmaps,
+- blend modes other than the seventeen of 4.7, a blend by zoom or per feature, and a blend on markers, labels, heatmaps,
   clusters, volumes and hillshade;
 - the time dimension of WMS layers;
 - non-spatial tables (no layer style).
@@ -3989,6 +4045,10 @@ lowercase letter followed by up to 31 lowercase letters, digits or `_`. A later 
 new item by its id. `version` and `kind` are not edited. Computed values are never written: an operation on a path under
 `computed`, with a value that contains `computed`, or whose path ends on a class bound or value the server computes
 (5.2) is refused. Bounds written inside a whole class or class list of such a classification are replaced by the server.
+`fit` (5.2) is set by tools for their default styles and never written by hand: an operation that sets it, or adds a
+classification carrying it, is refused; removing it is allowed. After the operations, a classification with `fit` is
+settled as the panel settles it: a new field, count or method removes `fit`, a change to one of its classes keeps the
+classes as they are, `manual`.
 `use_field` replaces a field reference that is there; a key that is not there is refused.
 
 ## 21. Changelog

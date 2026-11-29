@@ -443,6 +443,19 @@ class HeatmapToolBase(AnalysisTool):
         geom_type = (meta.geometry_type or "").lower()
         geom_col = meta.geometry_column or "geom"
 
+        # A layer whose geometries are all missing has no geometry type to
+        # read; it covers no cell, as a layer of empty polygons.
+        if not geom_type:
+            (has_shape,) = self.con.execute(
+                f'SELECT EXISTS (SELECT 1 FROM {input_table} WHERE "{geom_col}" IS NOT NULL)'
+            ).fetchone()
+            if not has_shape:
+                self.con.execute(
+                    f"CREATE OR REPLACE TEMP TABLE {output_table} AS "
+                    f"SELECT NULL::UBIGINT AS {h3_column} WHERE false"
+                )
+                return output_table
+
         if "polygon" not in geom_type:
             raise ValueError(
                 f"Unsupported geometry type '{geom_type}'. Only Polygon/MultiPolygon supported."
@@ -644,6 +657,10 @@ class PTToolBase(AnalysisTool):
 
         Either calendar file may be absent; which services run is
         ``active_services_sql``'s answer.
+
+        ``call_order`` is the call's ``stop_sequence``, which places it on its
+        trip: ÖV-Güteklassen reads the way a line serves a stop from the
+        trip's calls just before and just after.
         """
         active = active_services_sql(service_date, calendar_path, calendar_dates_path)
 
@@ -652,6 +669,9 @@ class PTToolBase(AnalysisTool):
             WITH active_services AS ({active})
             SELECT
                 st.stop_id,
+                st.trip_id,
+                t.route_id,
+                CAST(st.stop_sequence AS INTEGER) AS call_order,
                 r.route_type,
                 st.arrival_time,
                 true AS is_weekday,
@@ -678,7 +698,12 @@ class PTToolBase(AnalysisTool):
         Requires:
             - 'gtfs_stops' view must exist
             - 'reference_area' view must exist
+
+        An area without a shape (empty or NULL) holds no stop. It is left out
+        before the spatial join, which crashes the process when one of its
+        inputs holds rows but no shape.
         """
+        g = f'"{ref_geom_col}"'
         self.con.execute(f"""
             CREATE OR REPLACE TABLE stations_in_area AS
             SELECT DISTINCT
@@ -687,8 +712,11 @@ class PTToolBase(AnalysisTool):
                 s.parent_station,
                 s.h3_3,
                 s.geom
-            FROM gtfs_stops s, reference_area r
-            WHERE ST_Intersects(s.geom, r.{ref_geom_col})
+            FROM gtfs_stops s, (
+                SELECT {g} FROM reference_area
+                WHERE {g} IS NOT NULL AND NOT ST_IsEmpty({g})
+            ) r
+            WHERE ST_Intersects(s.geom, r.{g})
         """)
 
     def _count_pt_services(self: Self, time_window: PTTimeWindow) -> None:

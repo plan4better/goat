@@ -57,6 +57,8 @@ const openStylePanel = async (page: Page, project = projectId, layerName = "E2E 
 };
 
 test("a colour changed in the style panel is saved, and is there after a reload", async ({ page }) => {
+  // The map loads twice, before and after the reload, which takes its time on a small machine.
+  test.slow();
   const panel = await openStylePanel(page);
   // Points: the Fill row (the first with a colour value) holds the marker's colour.
   await panel

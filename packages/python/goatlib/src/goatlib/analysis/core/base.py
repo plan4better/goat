@@ -240,6 +240,13 @@ class AnalysisTool:
         """
         Validates that all geometries in the view match one of the accepted types.
 
+        Every geometry type the view holds is checked, each as
+        ST_GeometryType names it (POLYGON and MULTIPOLYGON are two types).
+        A GEOMETRYCOLLECTION is checked as the multi type of its highest
+        dimension non-empty parts (polygons, else lines, else points), as
+        ST_MakeValid leaves a polygon with a spike: the polygon and the line.
+        Empty and NULL geometries hold no type.
+
         Args:
             view_name: Name of the DuckDB view/table to validate
             geom_column: Name of the geometry column
@@ -247,18 +254,31 @@ class AnalysisTool:
             layer_name: Descriptive name for the layer (for error messages)
 
         Raises:
-            ValueError: If geometries don't match accepted types
+            ValueError: If geometries don't match accepted types. The message
+                names a collection as GEOMETRYCOLLECTION with the type it was
+                checked as, e.g. "GEOMETRYCOLLECTION (MULTILINESTRING)".
         """
         if not accepted_types:
             return  # No validation needed if no types specified
 
-        # Get unique geometry types from the dataset
+        # Each distinct type with the type it is checked as; only a
+        # collection's parts are read, and only for its rows.
         geom = quote_identifier(geom_column)
         actual_types = self.con.execute(f"""
-            SELECT DISTINCT ST_GeometryType({geom}) as geom_type
-            FROM {view_name}
-            WHERE {geom} IS NOT NULL
-            LIMIT 1
+            SELECT DISTINCT geom_type, CASE
+                WHEN geom_type <> 'GEOMETRYCOLLECTION' THEN geom_type
+                WHEN NOT ST_IsEmpty(ST_CollectionExtract({geom}, 3))
+                    THEN 'MULTIPOLYGON'
+                WHEN NOT ST_IsEmpty(ST_CollectionExtract({geom}, 2))
+                    THEN 'MULTILINESTRING'
+                ELSE 'MULTIPOINT'
+            END AS checked_type
+            FROM (
+                SELECT {geom}, CAST(ST_GeometryType({geom}) AS VARCHAR) AS geom_type
+                FROM {view_name}
+                WHERE {geom} IS NOT NULL AND NOT ST_IsEmpty({geom})
+            )
+            ORDER BY geom_type, checked_type
         """).fetchall()
 
         if not actual_types:
@@ -268,13 +288,17 @@ class AnalysisTool:
         # Convert accepted types to uppercase strings for comparison
         accepted_type_names = [t.value.upper() for t in accepted_types]
 
-        # Check each actual type
-        invalid_types = []
-        for (geom_type,) in actual_types:
-            # ST_GeometryType returns format like "POLYGON", "MULTIPOLYGON", etc.
-            geom_type_upper = geom_type.upper()
-            if geom_type_upper not in accepted_type_names:
-                invalid_types.append(geom_type)
+        def label(geom_type: str, checked_type: str) -> str:
+            if geom_type == checked_type:
+                return geom_type
+            return f"{geom_type} ({checked_type})"
+
+        found = [label(*row) for row in actual_types]
+        invalid_types = [
+            label(geom_type, checked_type)
+            for geom_type, checked_type in actual_types
+            if checked_type.upper() not in accepted_type_names
+        ]
 
         if invalid_types:
             raise ValueError(
@@ -284,9 +308,40 @@ class AnalysisTool:
             )
 
         logger.info(
-            f"Geometry type validation passed for {layer_name}: "
-            f"{', '.join(t[0] for t in actual_types)}"
+            f"Geometry type validation passed for {layer_name}: {', '.join(found)}"
         )
+
+    def collection_parts(self: Self, view_name: str, geom_column: str) -> str:
+        """A view of `view_name`, named `<view_name>_parts`, in which each
+        GEOMETRYCOLLECTION is reduced to its parts of the kind
+        `validate_geometry_types` checks it as: its polygons, else its lines,
+        else its points, as one multi geometry. Every other row is as it is.
+
+        An overlay takes the view, so no collection reaches it: ST_MakeValid
+        leaves a polygon with a spike as a collection of the polygon and the
+        line, and an overlay would keep or drop that row whole, and write a
+        collection.
+        """
+        g = quote_identifier(geom_column)
+        parts = f"{view_name}_parts"
+        self.con.execute(f"""
+            CREATE OR REPLACE TEMP VIEW {parts} AS
+            SELECT * REPLACE (
+                CASE
+                    WHEN {g} IS NULL
+                        OR CAST(ST_GeometryType({g}) AS VARCHAR)
+                            <> 'GEOMETRYCOLLECTION'
+                        THEN {g}
+                    WHEN NOT ST_IsEmpty(ST_CollectionExtract({g}, 3))
+                        THEN ST_CollectionExtract({g}, 3)
+                    WHEN NOT ST_IsEmpty(ST_CollectionExtract({g}, 2))
+                        THEN ST_CollectionExtract({g}, 2)
+                    ELSE ST_CollectionExtract({g}, 1)
+                END AS {g}
+            )
+            FROM {view_name}
+        """)
+        return parts
 
     def get_allowed_output_geometry_types(
         self: Self,
@@ -294,28 +349,35 @@ class AnalysisTool:
         geom_column: str,
     ) -> str | None:
         """The geometry types an overlay keeps, as a SQL list: the single and
-        multi type of the family of the input's first geometry.
+        multi type of every family (polygons, lines, points) the input holds,
+        read from all its non-empty geometries.
 
         An overlay can leave degenerate pieces of a lower dimension (the line
-        where two polygons touch); keeping the input's family drops them.
+        where two polygons touch); keeping the input's families drops them.
         None keeps every type, also for an input without geometries, which
-        gives no pieces to drop.
+        gives no pieces to drop, or one that holds a collection (an input
+        taken through `collection_parts` holds none).
         """
         geom = quote_identifier(geom_column)
-        row = self.con.execute(f"""
-            SELECT ST_GeometryType({geom})
-            FROM {view_name}
-            WHERE {geom} IS NOT NULL
-            LIMIT 1
-        """).fetchone()
-        input_geom_upper = str(row[0]).upper() if row else ""
-        if "POLYGON" in input_geom_upper:  # Matches POLYGON or MULTIPOLYGON
-            return "('POLYGON', 'MULTIPOLYGON')"
-        if "LINESTRING" in input_geom_upper:  # Matches LINESTRING or MULTILINESTRING
-            return "('LINESTRING', 'MULTILINESTRING')"
-        if "POINT" in input_geom_upper:  # Matches POINT or MULTIPOINT
-            return "('POINT', 'MULTIPOINT')"
-        return None
+        types = {
+            str(row[0]).upper()
+            for row in self.con.execute(f"""
+                SELECT DISTINCT CAST(ST_GeometryType({geom}) AS VARCHAR)
+                FROM {view_name}
+                WHERE {geom} IS NOT NULL AND NOT ST_IsEmpty({geom})
+            """).fetchall()
+        }
+        # A collection, or any type outside the three families, keeps all.
+        families = {t.removeprefix("MULTI") for t in types}
+        if not families or not families <= {"POLYGON", "LINESTRING", "POINT"}:
+            return None
+        listed = [
+            f"'{name}'"
+            for family in ("POLYGON", "LINESTRING", "POINT")
+            if family in families
+            for name in (family, f"MULTI{family}")
+        ]
+        return f"({', '.join(listed)})"
 
     def subdivide_polygons(
         self: Self,

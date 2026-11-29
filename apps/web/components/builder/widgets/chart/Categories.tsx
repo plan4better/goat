@@ -83,6 +83,20 @@ const getHeadsAndTailsThresholds = (values: number[], bins: number): number[] =>
   return [...new Set(thresholds)].sort((a, b) => a - b);
 };
 
+/** The grey of a bar without data, as in the chart's "No data" state. */
+const NO_VALUE_COLOR = "#e0e0e0";
+
+/** A statistic as the chart reads it: a number, or null for a group without
+ * a value. A value that is no number reads 0. */
+const toChartValue = (value: number | string | null | undefined): number | null => {
+  if (value === null || value === undefined) return null;
+  return typeof value === "number" ? value : Number(value) || 0;
+};
+
+/** The values of the groups that have one. */
+const valuesOf = (items: Array<{ operation_value: number | null }>): number[] =>
+  items.flatMap((item) => (item.operation_value === null ? [] : [item.operation_value]));
+
 const getClassIndex = (value: number, thresholds: number[]): number => {
   for (let index = 0; index < thresholds.length; index += 1) {
     if (value <= thresholds[index]) {
@@ -119,12 +133,13 @@ export const CategoriesChartWidget = ({ config: rawConfig }: { config: Categorie
     queryParams as AggregationStatsQueryParams
   );
 
-  // Data handling
+  // Data handling. A group without a value (null) keeps null: its row reads
+  // "No data" and draws no bar.
   const originalData = useMemo(
     () =>
       (aggregationStats?.items || []).map((item) => ({
         ...item,
-        operation_value: typeof item.operation_value === "number" ? item.operation_value : Number(item.operation_value) || 0,
+        operation_value: toChartValue(item.operation_value),
       })),
     [aggregationStats]
   );
@@ -133,15 +148,20 @@ export const CategoriesChartWidget = ({ config: rawConfig }: { config: Categorie
   const showHighlight = useMemo(() => {
     if (!isHighlightMode || !selectedStats || !aggregationStats) return false;
     // Calculate total counts to check if there's any filtering
-    const totalMain = originalData.reduce((sum, item) => sum + item.operation_value, 0);
-    const totalSelected = (selectedStats.items || []).reduce((sum, item) => sum + Number(item.operation_value), 0);
+    const totalMain = originalData.reduce((sum, item) => sum + (item.operation_value ?? 0), 0);
+    const totalSelected = (selectedStats.items || []).reduce(
+      (sum, item) => sum + (toChartValue(item.operation_value) ?? 0),
+      0
+    );
     return totalSelected < totalMain;
   }, [isHighlightMode, selectedStats, aggregationStats, originalData]);
 
   // Create a map of selected counts by category
   const selectedCountMap = useMemo(() => {
     if (!showHighlight || !selectedStats?.items) return new Map<string, number>();
-    return new Map(selectedStats.items.map((item) => [item.grouped_value, Number(item.operation_value)]));
+    return new Map(
+      selectedStats.items.map((item) => [item.grouped_value, toChartValue(item.operation_value) ?? 0])
+    );
   }, [showHighlight, selectedStats]);
 
   // Apply custom order if defined
@@ -173,12 +193,14 @@ export const CategoriesChartWidget = ({ config: rawConfig }: { config: Categorie
 
   const displayData = useMemo(() => {
     if (orderedData.length > 0) return orderedData;
-    return [{ grouped_value: t("no_data"), operation_value: 0 }];
+    return [{ grouped_value: t("no_data"), operation_value: 0 as number | null }];
   }, [orderedData, t]);
 
-  // Calculate max value for progress scaling
+  // Calculate max value for progress scaling; 1 when no group has a value
+  // above 0, so no bar divides by 0.
   const maxValue = useMemo(() => {
-    return orderedData.length > 0 ? Math.max(...orderedData.map((item) => item.operation_value)) : 1; // For "No data" state
+    const values = valuesOf(orderedData);
+    return values.length > 0 ? Math.max(...values) || 1 : 1;
   }, [orderedData]);
 
   const [activeCategory, setActiveCategory] = useState<string | undefined>();
@@ -247,14 +269,14 @@ export const CategoriesChartWidget = ({ config: rawConfig }: { config: Categorie
 
     const palette = (config?.options?.color_range as ColorRange | undefined)?.colors || FALLBACK_COLORS;
     if (orderedData.length === 0) {
-      return ["#e0e0e0"];
+      return [NO_VALUE_COLOR];
     }
 
     if (palette.length === 1) {
       return displayData.map(() => palette[0]);
     }
 
-    const values = orderedData.map((item) => item.operation_value);
+    const values = valuesOf(orderedData);
     let thresholds: number[] = [];
 
     if (colorScaleMethod === "equal_interval") {
@@ -273,6 +295,7 @@ export const CategoriesChartWidget = ({ config: rawConfig }: { config: Categorie
         return mappedColor;
       }
 
+      if (item.operation_value === null) return NO_VALUE_COLOR;
       const classIndex = getClassIndex(item.operation_value, thresholds);
       return palette[Math.min(classIndex, palette.length - 1)];
     });
@@ -295,7 +318,7 @@ export const CategoriesChartWidget = ({ config: rawConfig }: { config: Categorie
     const hasData = orderedData.length > 0;
     const baseColor = baseColors[index % baseColors.length];
 
-    if (!hasData) return "#e0e0e0";
+    if (!hasData) return NO_VALUE_COLOR;
 
     // In highlight mode with selections shown
     if (showHighlight && isSelected) {
@@ -349,13 +372,12 @@ export const CategoriesChartWidget = ({ config: rawConfig }: { config: Categorie
           {displayData.map((category, index) => {
             const totalValue = category.operation_value;
             const selectedValue = showHighlight ? selectedCountMap.get(category.grouped_value) || 0 : 0;
-            const percentage = (totalValue / maxValue) * 100;
+            const percentage = totalValue === null ? 0 : (totalValue / maxValue) * 100;
             const selectedPercentage = showHighlight ? (selectedValue / maxValue) * 100 : 0;
-            const displayValue = formatNumber(
-              category.operation_value,
-              config.options?.format,
-              i18n.language
-            );
+            const displayValue =
+              totalValue === null
+                ? t("no_data")
+                : formatNumber(totalValue, config.options?.format, i18n.language);
 
             return (
               <Box

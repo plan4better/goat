@@ -20,7 +20,27 @@ export interface VectorStyle {
   kind: "vector";
   geometry?: ("point" | "line" | "polygon") | null;
   opacity?: (number | ZoomLayerOpacity) | null;
-  blend?: ("normal" | "multiply" | "screen" | "overlay" | "color" | "luminosity" | "plus-lighter") | null;
+  blend?:
+    | (
+        | "normal"
+        | "darken"
+        | "multiply"
+        | "color-burn"
+        | "lighten"
+        | "screen"
+        | "color-dodge"
+        | "plus-lighter"
+        | "overlay"
+        | "soft-light"
+        | "hard-light"
+        | "difference"
+        | "exclusion"
+        | "hue"
+        | "saturation"
+        | "color"
+        | "luminosity"
+      )
+    | null;
   min_zoom?: number | null;
   max_zoom?: number | null;
   symbol?: Symbol | null;
@@ -114,6 +134,7 @@ export interface Computed {
   generated?: Generated | null;
   no_data?: boolean | null;
   other?: boolean | null;
+  decimals?: number | null;
 }
 /**
  * What the server wrote into a classification's classes: the target and the
@@ -622,6 +643,7 @@ export interface Classification {
     | "geometric_interval"
     | "manual";
   count?: number | null;
+  fit?: boolean;
   target?:
     | (
         | "arrows.color"
@@ -1174,7 +1196,27 @@ export interface RasterStyle {
   version: string;
   kind: "raster";
   opacity?: (number | ZoomLayerOpacity) | null;
-  blend?: ("normal" | "multiply" | "screen" | "overlay" | "color" | "luminosity" | "plus-lighter") | null;
+  blend?:
+    | (
+        | "normal"
+        | "darken"
+        | "multiply"
+        | "color-burn"
+        | "lighten"
+        | "screen"
+        | "color-dodge"
+        | "plus-lighter"
+        | "overlay"
+        | "soft-light"
+        | "hard-light"
+        | "difference"
+        | "exclusion"
+        | "hue"
+        | "saturation"
+        | "color"
+        | "luminosity"
+      )
+    | null;
   min_zoom?: number | null;
   max_zoom?: number | null;
   resampling?: ("linear" | "nearest") | null;

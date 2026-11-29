@@ -42,6 +42,7 @@
      "#074050"
     ],
     "id": "total_accessibility",
+    "fit": true,
     "reverse": true,
     "title": "Average travel time to the closest destinations",
     "unit": "min",
@@ -126,10 +127,8 @@
        "c7": "#d3f2a3"
       }
      },
-     "no_data": true
-    },
-    "format": {
-     "decimals": 0
+     "no_data": true,
+     "decimals": 1
     }
    }
   ]

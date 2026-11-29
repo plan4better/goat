@@ -1,5 +1,5 @@
 ---
-description: "Aggregate polygon attributes onto polygons or an H3 grid with count, sum, mean, min, max or standard deviation, optionally weighted by intersection area."
+description: "Aggregate polygon attributes onto polygons or an H3 grid with count, sum, mean, minimum, maximum or standard deviation, optionally weighted by intersection area."
 sidebar_position: 3
 ---
 
@@ -87,14 +87,14 @@ The following **operations** are available:
 | ------------------ | -------- | -------------------------------------------------------------- |
 | Count              | –        | Counts the polygons in each area                               |
 | Sum                | `number` | Calculates the sum of the values of the selected field         |
-| Min                | `number` | Yields the minimum value of the selected field                 |
-| Max                | `number` | Yields the maximum value of the selected field                 |
+| Minimum            | `number` | Yields the minimum value of the selected field                 |
+| Maximum            | `number` | Yields the maximum value of the selected field                 |
 | Mean               | `number` | Calculates the average (mean) value of the selected field      |
-| Standard Deviation | `number` | Calculates the standard deviation of the selected field        |
+| Standard deviation | `number` | Calculates the standard deviation of the selected field        |
 
 <div class="step">
   <div class="step-number">6</div>
-  <div class="content">Optionally, enter a <code>Result Name</code> for the result column. If you leave it empty, the column is called <code>count</code> for Count and <code>&lt;operation&gt;_&lt;field&gt;</code> otherwise (e.g. <code>sum_population</code>).</div>
+  <div class="content">Optionally, enter a <code>Result column name</code>. If you leave it empty, the column is called <code>count</code> for Count and <code>&lt;operation&gt;_&lt;field&gt;</code> otherwise (e.g. <code>sum_population</code>).</div>
 </div>
 
 <div class="step">
@@ -104,7 +104,7 @@ The following **operations** are available:
 
 <div class="step">
   <div class="step-number">8</div>
-  <div class="content">If you want, enable <code>Weight by Intersection Area</code>. Therewith, <b>values are weighted by the share of each input polygon that lies inside the summary area</b>. The weighting applies to <b>Sum</b> and <b>Mean</b> with the area type <b>Polygon</b>; Count, Min, Max, Standard Deviation and the area type H3 Grid are not weighted. A polygon without a value in the selected field takes no part in the weighted <b>Mean</b>.</div>
+  <div class="content">If you want, enable <code>Weight by Intersection Area</code>. Therewith, <b>values are weighted by the share of each input polygon that lies inside the summary area</b>. The weighting applies to <b>Sum</b> and <b>Mean</b> with the area type <b>Polygon</b>; Count, Minimum, Maximum, Standard deviation and the area type H3 Grid are not weighted. A polygon without a value in the selected field takes no part in the weighted <b>Mean</b>.</div>
 </div>
 
 <div class="step">

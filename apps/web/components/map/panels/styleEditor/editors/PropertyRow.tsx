@@ -22,7 +22,6 @@ import {
   compoundKeys,
   compoundModeOf,
   compoundStops,
-  drawsHeights,
   keyOf,
   modeOf,
   modesFor,
@@ -131,8 +130,6 @@ export const PropertyRow = memo(function PropertyRow({ row, base }: { row: PartR
   // So does a class or rule record that sets the key, or a value it holds there (the summary reads it).
   useRecordValuesAt(compound ? compound.keys.map((k) => `${base}.${k}`) : path);
   useStyleValue(path);
-  // Heights draw with one fill opacity for the whole layer.
-  const extruded = useStyleSelector((doc) => drawsHeights(doc));
   const label = t(row.label);
   // The scope's view, built once per render for the reads below.
   let scopedCache: ScopedView | undefined;
@@ -163,7 +160,6 @@ export const PropertyRow = memo(function PropertyRow({ row, base }: { row: PartR
     scoped,
     hasNumberField: data.fields.some((f) => isNumberField(f.type)),
     hasColorField: withColors.length > 0 || mode === "raw",
-    extruded,
     // A compound's choice always has a value; another value needs one for its stops (a marker without an icon has none).
     zoom:
       !!compound ||
@@ -311,8 +307,6 @@ export const PropertyRow = memo(function PropertyRow({ row, base }: { row: PartR
     ) : undefined;
   // A key the layer sets once (arrows placement, label priority, …) cannot differ per class.
   if (scoped && CAPABILITIES[key]?.perFeature === false) return null;
-  // Nor can the fill opacity of a layer with heights.
-  if (scoped && extruded && key === "fill.opacity") return null;
 
   if (mode !== "fixed") {
     const fieldLabel = (name: unknown) => data.fields.find((f) => f.name === name)?.label ?? String(name);

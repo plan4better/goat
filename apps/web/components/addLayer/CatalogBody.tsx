@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
+import { catalogErrorText } from "@/lib/catalog/errors";
+
 import type { CatalogFlow } from "@/hooks/addLayer/useCatalogFlow";
 import { useCatalogFacetSections } from "@/hooks/catalog/useCatalogFacetSections";
 
@@ -23,10 +25,15 @@ import CatalogSpatialSection from "@/components/dashboard/catalog/CatalogSpatial
  * in both places.
  */
 const CatalogBody = ({ controller }: { controller: CatalogFlow }) => {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const theme = useTheme();
   const { catalog } = controller;
-  const { sections, facetLabel, optionLabel } = useCatalogFacetSections({
+  const {
+    sections,
+    facetLabel,
+    optionLabel,
+    isError: facetsError,
+  } = useCatalogFacetSections({
     aggregations: catalog.aggregations,
     facetQueryParams: catalog.facetQueryParams,
   });
@@ -67,6 +74,18 @@ const CatalogBody = ({ controller }: { controller: CatalogFlow }) => {
   // Favourites are filtered by the API (`ids` on the search), so what arrives
   // is already the right list.
   const shown = catalog.datasets;
+  // A failed search: its message stands in place of the results when the first page
+  // failed (the hook shows nothing as its answer), or under the pages already on
+  // screen when a further page did.
+  const searchMessage = catalog.error
+    ? catalogErrorText(t, catalog.error, i18n.language, "catalog_search_failed")
+    : undefined;
+  const searchFailed = !!searchMessage && shown.length === 0;
+  // Only the facet counts failed: the results stay, with the message on one line above them.
+  const countsMessage =
+    facetsError && !catalog.error
+      ? catalogErrorText(t, facetsError, i18n.language, "catalog_counts_failed")
+      : undefined;
   // The server lists the datasets touching the map view first; one group needs no header.
   const inArea = catalog.inArea ?? 0;
   const grouped = inArea > 0 && inArea < catalog.total;
@@ -152,11 +171,13 @@ const CatalogBody = ({ controller }: { controller: CatalogFlow }) => {
 
           <Stack direction="row" alignItems="center" justifyContent="space-between">
             <Typography variant="caption" color="text.secondary">
-              {catalog.favouritesOnly
-                ? t("catalog_n_favourites", { count: catalog.total })
-                : t("n_datasets", { count: catalog.total })}
+              {searchFailed
+                ? null
+                : catalog.favouritesOnly
+                  ? t("catalog_n_favourites", { count: catalog.total })
+                  : t("n_datasets", { count: catalog.total })}
               {catalog.selection.ids.length > 0 &&
-                ` · ${t("catalog_n_selected", { count: catalog.selection.ids.length })}`}
+                `${searchFailed ? "" : " · "}${t("catalog_n_selected", { count: catalog.selection.ids.length })}`}
             </Typography>
             {catalog.selection.ids.length > 0 && (
               <Typography
@@ -186,6 +207,11 @@ const CatalogBody = ({ controller }: { controller: CatalogFlow }) => {
               onRemove={catalog.toggleFacet}
             />
           </Box>
+          {countsMessage && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 2.5 }}>
+              {countsMessage}
+            </Typography>
+          )}
         </Box>
 
         {/* The catalog page's grid, tracks and gap included, so a dataset is met as
@@ -221,7 +247,7 @@ const CatalogBody = ({ controller }: { controller: CatalogFlow }) => {
             // rule, so it reads as continuing behind it rather than stopping short.
             pb: 1,
           }}>
-          {catalog.isLoading && !catalog.datasets.length
+          {catalog.isLoading && !shown.length && !catalog.error
             ? [0, 1, 2, 3].map((key) => <Skeleton key={key} variant="rectangular" height={320} />)
             : shown.map((dataset, index) => (
                 <Fragment key={dataset.id}>
@@ -243,6 +269,14 @@ const CatalogBody = ({ controller }: { controller: CatalogFlow }) => {
           {/* What the observer watches: it sits after the results, inside the same
               scroller, and spans the grid so it cannot be missed between columns. */}
           <Box ref={sentinelRef} sx={{ gridColumn: "1 / -1", height: 1 }} />
+          {searchMessage && shown.length > 0 && (
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{ gridColumn: "1 / -1", textAlign: "center", py: 6 }}>
+              {searchMessage}
+            </Typography>
+          )}
           {!catalog.isLoading && shown.length === 0 && (
             <Typography
               variant="body2"
@@ -250,7 +284,7 @@ const CatalogBody = ({ controller }: { controller: CatalogFlow }) => {
               // Spans the grid, so "nothing found" is centred on the results area
               // rather than sitting in the first cell.
               sx={{ gridColumn: "1 / -1", textAlign: "center", py: 12 }}>
-              {catalog.favouritesOnly ? t("catalog_no_favourites") : t("no_results")}
+              {searchMessage ?? (catalog.favouritesOnly ? t("catalog_no_favourites") : t("no_results"))}
             </Typography>
           )}
         </Box>
