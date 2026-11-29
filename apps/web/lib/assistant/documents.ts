@@ -43,6 +43,10 @@ export async function attachDocument(conversationId: string, file: File): Promis
   return (await response.json()) as ConversationDocument;
 }
 
+/** Every file of the conversation, sent with a message or not, oldest first. */
+export const listDocuments = (conversationId: string): Promise<ConversationDocument[]> =>
+  assistantFetch<ConversationDocument[]>(`/conversations/${conversationId}/documents`);
+
 export const removeDocument = (conversationId: string, documentId: string): Promise<void> =>
   assistantFetch<void>(`/conversations/${conversationId}/documents/${documentId}`, { method: "DELETE" });
 
