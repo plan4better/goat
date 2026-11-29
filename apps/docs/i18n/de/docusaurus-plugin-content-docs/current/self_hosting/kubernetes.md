@@ -12,13 +12,13 @@ Für Kubernetes-Cluster gibt es ein Helm-Chart für GOAT, veröffentlicht unter 
 Für einen einzelnen Server ist das [Docker-Compose-Paket](./docker_compose/installation.md) der empfohlene Weg. Es enthält den Anmeldeserver, den Objektspeicher und HTTPS, die das Helm-Chart Ihnen überlässt.
 :::
 
-Diese Seite beschreibt die Chart-Version **0.8.0**, die standardmäßig GOAT **v3.1.0** installiert.
+Diese Seite beschreibt die Chart-Version **0.9.0**, die standardmäßig GOAT **v3.2.0** installiert.
 
 ## Installation {#install}
 
 ```bash
 helm install goat oci://ghcr.io/plan4better/charts/goat \
-  --version 0.8.0 \
+  --version 0.9.0 \
   --namespace goat --create-namespace \
   --values your-values.yaml \
   --wait --timeout 25m
