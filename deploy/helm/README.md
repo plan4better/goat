@@ -65,9 +65,19 @@ in the [chart README](goat/README.md) until the next chart release.
 A failed run publishes nothing, and the version stays unpublished until a run
 passes: re-run it, or merge a fix into `main`. A chart merged before the GOAT
 release's images are pushed fails at the image check: re-run the workflow once
-[`release.yml`](../../.github/workflows/release.yml) has pushed them. When a
-GOAT release (`v*` tag) differs from the chart's `appVersion` at its commit,
-`release.yml` opens an issue "Release the Helm chart for <tag>" as a reminder.
+[`release.yml`](../../.github/workflows/release.yml) has pushed them.
+
+A GOAT release (`v*` tag) that differs from the chart's `appVersion` at its
+commit starts the chart's release by itself, in `release.yml`:
+
+- With the repository secret `RELEASE_BOT_TOKEN` set and the tag on `main`, it
+  runs `bump.sh` for the tag and opens the pull request of steps 1 and 2
+  (branch `chore/helm-chart-<version>`); review, extend and merge it. The
+  secret is a token that may write contents and pull requests of this
+  repository (a GitHub App's or a fine-grained personal one): a pull request
+  opened with the workflow's own token would get no checks.
+- Without the secret, for a tag on a side branch, or when that step fails, it
+  opens an issue "Release the Helm chart for <tag>" as a reminder.
 
 A chart from a commit that is not on `main` (e.g. a hotfix branch) is
 published by pushing its tag by hand, e.g.
