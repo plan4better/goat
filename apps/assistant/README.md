@@ -442,6 +442,119 @@ manager keeps them, so a model that names one anyway is told which skill to load
 that the tool is unknown. Where the skills are not known (over `/mcp`, which lists its own tools) nothing is left
 out, and the Workflows page offers its workflow tools from the start.
 
+**Attached files.** A user can attach PDFs and images (PNG, JPEG, WebP, GIF) to a conversation
+(`POST /conversations/{id}/documents`, up to 50 MiB and 10 files a conversation; `assistant.documents`). The type is
+told by the file's first bytes, never by its name or the type the upload claims (`documents.attach.sniff`). A PDF
+with more than 2,000 pages is refused rather than stored cut off, which neither the user nor the model would be told.
+An attached file is a scratch file of its conversation, kept in the assistant's own table (`assistant.document`,
+bytes and page texts) and not in My Content: a PDF someone asked one question about should not fill a shared folder,
+and a Bauantrag should not land in one by accident. A file meant to stay goes into a folder's Documents in core. The
+file is deleted with its conversation and by the run sweeper after 30 days unread (`documents.attach.RETENTION`).
+
+A PDF's text is read when it is attached, page by page, with PDFium (`pypdfium2`: pypdf gives up on the CAD plan
+sheets of a Bebauungsplan, PyMuPDF is AGPL), and each page lists what of it is scanned: a page that is a scan (little
+text, an image), and on a page with text the images that look like scanned text (large, mostly white, dark letters,
+little colour). A plan sheet often has its textual clauses pasted in that way next to the drawing's own text. The
+scans are read by OCR only when an answer opens the page with `document_read` (`documents.attach.read_scans_of`), as
+Claude reads a PDF with the message rather than at upload: attaching takes a second or two, a scan nobody reads costs
+nothing, and reading is part of an answer, so it is charged with the answer's steps and its tokens are a usage row of
+the answer's own (purpose `ocr`). Each scan is transcribed by the answer's model in a call of its own
+(`RunManager._scan_reader`, `documents.ocr`), at most 10 a read and four at a time, with reasoning off (copying text
+needs none, and it makes a page several times slower; a provider refusing the setting gets the call again without
+it), tables as Markdown. The text read is stored with the page, so a scan is read once; the text from an image
+follows the page's own under a label, and a scan that could not be read stays listed and is tried again by the next
+read. No image ever enters a conversation's stored history. Until a page is read, the outline and a search see only
+its text, and the tool names the pages with scanned text not read yet. Without a model at hand
+(`ToolEnv.read_scans`) scanned text stays unread. A message names the files attached with it
+(`RunMessage.documents`, shown as `data-documents` chips under it); the run's note lists every file of the
+conversation with its id, pages and pages with scanned text, and `document_read` reads them: the outline (each
+page's first line), the pages holding some words (`documents.search`, matched inside words, since German joins them,
+without embeddings), or pages by number, at most 10 pages and 40,000 characters a call. The tool is offered only in
+a conversation with files (`ToolSpec.only_with_documents`), so it costs the others nothing and does not count toward
+the cap of tools a page. Document text is data like any tool result; an earlier answer's reads go to the model
+shortened (`history`).
+
+**Attached images.** An image is a file of one page that is all scan: the answer's model reads it when
+`document_read` opens it, by the same call that reads a PDF's scans (two or three sentences on what it shows, then
+its text), once, and what it wrote is stored as the page's text. So an image costs nothing until an answer needs it,
+works with any model that reads a PDF's scans, and never enters the conversation's history as an image. What is
+stored is never the upload but a normalized copy, made once when the image is attached (`documents.images`; the
+rules are the DeepSeek Harness's, which follow what the model providers take): at most 64 million pixels and 65,535
+a side, checked on the image's header before anything is decoded (an image over that is refused as
+`image_too_large`, so the user learns that a smaller export works); the camera's orientation applied; all metadata
+dropped, a phone's GPS position among it, and the colour profile converted to sRGB; a transparent background made
+white; scaled to at most 2048 x 2048 pixels in all (8192 on the long side) and stored as a JPEG under 4 MiB. An
+animation keeps its first frame. Memory is what limits this, since the decoder holds four bytes a pixel: the image is
+scaled first and everything else is done to the small one, and a JPEG is decoded at a fraction of its size where
+that is enough.
+
+**The sandbox for attached files.** PDFium and Pillow are large C libraries reading files anyone can upload, and the
+service holds what an attacker wants: the database credentials, the model keys, the tokens of the users of running
+answers. So no file is read in the service, which never even loads the two libraries
+(`tests/test_production_imports.py`). Every read, of a PDF's pages, of its scans as images or of an image to
+normalize, starts a fresh child process (`documents.sandbox`, `documents.sandbox_worker`) that:
+
+- gets an environment of two variables, none of the service's, and is started with `python -I`, so nothing of the
+  service's settings reaches it;
+- loads its libraries and then locks itself in, before it reads a byte of the file: resource limits (768 MB of
+  memory on top of what the libraries took, 90 s of CPU, no file written, few open files); Landlock, so that it reads
+  only the Python and library folders, writes nowhere and opens no TCP connection; and a seccomp filter that refuses
+  sockets of any kind, new processes, threads and programs, signals to and debugging of other processes, mounts and
+  namespaces, with `EPERM`, and kills a call from another architecture;
+- gets the file on stdin after a one-line JSON header and answers with JSON on stdout, never pickle: the service
+  checks the answer like any untrusted input (page numbers, base64, that a scan is a PNG and a normalized image a
+  JPEG of a sane size, text the database takes), reads no more of it than an answer can be long, and kills a child
+  that writes more or takes over 120 s.
+
+At most two children run at once. A child's memory is the one limit the container has to have room for: where its
+memory limit (cgroup v2) leaves less than two children's worth, a child gets its share of what is left, so a file
+that needs more fails to be read instead of the container being killed with every answer running in it. The limits
+of the Helm chart and the Compose bundle leave the room. Measured on the largest files taken: 480 MB for a 49 MB
+planning report, 700 MB for an image of 64 million pixels with transparency, 140 MB for a plan sheet. The child costs
+its start and the file's way through a pipe: about 0.2 s for a small file, 0.3 s on a 4.5 MB plan sheet (1.35 s read
+in a process that has the library loaded, 1.65 s in a child).
+
+Landlock needs Linux 5.13 and its network rules Linux 6.7, and the container runtime's seccomp profile must let the
+three Landlock calls through (Docker's default does). On a kernel without Landlock, or where the runtime blocks it,
+files are still read in the child, with its limits, its empty environment and the seccomp filter, but that child
+could read the files the service can. The service says once in its log which it is, when the first file is read: a
+warning naming what is missing, or at level INFO `Attached files are read in a sandbox: Landlock ABI 4, seccomp`
+(shown where the logging setup of `OTEL_ENABLED` is on; without it only the warning shows). The seccomp filter
+exists for x86_64 and aarch64.
+This is a sandbox for our own code reading a hostile file, where an attacker first needs a bug in PDFium or Pillow.
+It is not one for code someone else wrote, which runs what it likes on every call against the same kernel as the
+service: that needs a kernel of its own (gVisor as the pod's runtime, or a micro VM) in pods without secrets and
+without network.
+
+**Address search.** `map.find_address` turns an address or place into coordinates through a geocoder: Pelias, the one
+the geocoding step of workflows already uses, read from the same two settings (`GEOCODING_URL`,
+`GEOCODING_AUTHORIZATION`), else Mapbox with the web app's place search token (`NEXT_PUBLIC_MAPBOX_TOKEN`;
+`config.py`). The geocoder is the one service outside GOAT a tool may call: a fifth client in `tools.http`, sent its
+own key (Pelias' Authorization header, Mapbox's `access_token`) and never the user's token. With neither the tool is
+not offered (`ToolSpec.only_with_geocoder`), and where it is, it counts toward the cap of tools a page (43 on the map, with creating layers).
+On the map the view's centre ranks the hits. The tool only finds: showing a hit is `map.update`'s job (a `set_view`), so a
+place found by address is shown like any other view.
+
+**Creating layers.** `project.create_layer` makes a new layer in the open project from rows the model gives, as the
+user asked: "put the five sites from the PDF on the map as points", or a table from a document's table. It is a write
+tool on the map page only. The rows take the way of a user's upload, so the layer is made by
+the code that makes every uploaded one, and one job makes it with its data: a failure leaves no empty layer behind,
+which creating an empty layer and then adding features through geoapi would. The rows are checked first (declared
+fields and their types, exactly one position each) and nothing is created when one does not fit. A point's position
+is an address, geocoded by the tool (`tools.address.geocode`), or coordinates a tool returned; a line or polygon is a
+GeoJSON geometry a tool returned. The model never types coordinates it guessed: a row whose address is not found is
+left out and named in the result, and one found only as a street or town is named as approximate, with what the
+geocoder found in two columns of its own. The rows are written as Parquet with the declared column types by DuckDB,
+in memory and without any extension (the same version that reads them in the import; pyarrow would add about
+150 MB to the image, DuckDB 60 MB), the geometry as WKT text in a `geometry` column, which the import reads as WGS84
+(it does not take GeoParquet's binary geometry). The file goes to storage through the URL core signs for an upload
+(`datasets/request-upload`, which checks the organization's storage quota): the only request of a tool that leaves
+GOAT's services, to a URL core gave and never the model (`tools.http.upload_presigned`, core's headers only, no
+token). So the assistant must reach the storage's public endpoint (`S3_PUBLIC_ENDPOINT_URL`), as a browser does.
+processes' `layer_import` imports it into the open project after checking the user may write there, and the layer's
+description says GOAT AI made it and from which source. An import still running after two minutes is reported as
+running, not failed, so the model does not start a second one.
+
 **User docs.** Questions about GOAT itself (where a button is, how a feature works, whether GOAT can do something)
 are answered from GOAT's user documentation, the docs site's own pages (`apps/docs`, English and German): asked such
 questions, the assistant said it could not see the interface, after half a minute of unrelated tool calls. The pages

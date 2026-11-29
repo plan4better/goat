@@ -22,6 +22,7 @@ from assistant.observability import AuthContextMiddleware
 from assistant.repo import Repository
 from assistant.routers.ai_settings import router as ai_settings_router
 from assistant.routers.conversations import router as conversations_router
+from assistant.routers.documents import router as documents_router
 from assistant.routers.health import router as health_router
 from assistant.runs.manager import RunManager
 from assistant.services import AppServices
@@ -190,6 +191,7 @@ def create_app(
     )
     app.include_router(health_router)
     app.include_router(conversations_router)
+    app.include_router(documents_router)
     app.include_router(ai_settings_router)
     if settings.enable_mcp:
         # A route at exactly /mcp, not a mount: a mount answers POST /mcp with a

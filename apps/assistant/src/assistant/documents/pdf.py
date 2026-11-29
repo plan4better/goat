@@ -1,0 +1,319 @@
+"""Reading a PDF for the assistant: the text of each page, what of it is only
+in images (scans, which need OCR), and a page or such an image as a PNG.
+
+Text can hide in images two ways. A scanned page holds one image and no text.
+A plan sheet holds text, the drawing's labels, and may hold its textual
+clauses pasted in as scans of a few text columns: those images are found by
+their size and their look, mostly white with dark text and little colour,
+which tells them from a logo, a photo or a map.
+
+PDFium reads it, through pypdfium2 (the PDF engine of Chrome; Apache-2.0 and
+BSD): pypdf, which goatlib has, gives up on the plan sheets of a Bebauungsplan,
+whose CAD drawings exceed its token limit per content stream, and is slow on a
+300-page planning report; PyMuPDF is AGPL. PDFium hands over raw pixels, which
+`png` packs with zlib, so rendering a page needs no imaging library either.
+
+Nothing here runs in the service: a PDF is a file anyone can upload, read by
+a large C library, so it is read in the sandboxed child process
+(`documents.sandbox`), one file per process. PDFium is not thread-safe, which
+does not matter there: the child has a single thread.
+"""
+
+import struct
+import zlib
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+import pypdfium2 as pdfium
+import pypdfium2.raw as pdfium_c
+
+from assistant.documents.errors import PdfUnreadable
+
+#: A page with fewer characters than this that holds an image is a scan: its
+#: text is in the image, for OCR. A page of a plan sheet has thousands.
+SCAN_MAX_CHARS = 40
+#: The longest side of a rendered page, in pixels: enough for a model to read
+#: the text of an A4 scan, and well inside what vision models accept.
+RENDER_MAX_PIXELS = 2000
+_MM_PER_POINT = 25.4 / 72
+#: An image on a page with text is read as scanned text when it is at least
+#: this large on the page (a logo or a stamp is not) and in pixels (a strip of
+#: two lines at 300 dpi is 200 high) ...
+TEXT_IMAGE_MIN_CM2 = 20
+TEXT_IMAGE_MIN_PIXELS = 100
+#: ... and its pixels look like text: this share light, this share dark (the
+#: letters), at most this share coloured. Columns of a scanned clause measure
+#: 0.88 to 0.91 light, 0.08 to 0.16 dark and under 0.03 coloured.
+TEXT_IMAGE_MIN_LIGHT = 0.6
+TEXT_IMAGE_MIN_DARK = 0.01
+TEXT_IMAGE_MAX_COLOUR = 0.1
+#: Images of a file checked that way, each decoded for it (0.1 s for a
+#: 2000 x 3000 scan): a report full of photos is not decoded whole.
+MAX_IMAGE_CHECKS = 200
+#: Images side by side by more than this are in different columns, read left
+#: to right, each top down.
+_COLUMN_MM = 20
+_CHANNELS = {"L": 1, "BGR": 3, "BGRA": 4, "BGRX": 4}
+
+
+@dataclass(frozen=True)
+class PdfPage:
+    #: 1-based, as people and citations count pages.
+    number: int
+    text: str
+    width_mm: int
+    height_mm: int
+    #: No text worth the name but an image: a scanned page.
+    needs_ocr: bool
+    #: On a page with text, its images that look like scanned text, by their
+    #: position among the page's images, in reading order (`image_png`).
+    text_images: tuple[int, ...] = ()
+
+
+def _open(data: bytes) -> pdfium.PdfDocument:
+    try:
+        return pdfium.PdfDocument(data)
+    except pdfium.PdfiumError as e:
+        raise PdfUnreadable(f"The file cannot be read as a PDF: {e}") from e
+
+
+def _images(page: pdfium.PdfPage) -> list[pdfium.PdfImage]:
+    return list(page.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE]))
+
+
+def _rgb_rows(bitmap: pdfium.PdfBitmap, step: int = 1) -> list[bytes]:
+    """The bitmap's rows as RGB, every `step`th pixel of every `step`th row."""
+    channels = _CHANNELS[bitmap.mode]
+    buffer = bytes(bitmap.buffer)
+    rows = []
+    for y in range(0, bitmap.height, step):
+        line = buffer[y * bitmap.stride : y * bitmap.stride + bitmap.width * channels]
+        stride = channels * step
+        if channels == 1:
+            red = green = blue = line[::step]
+        else:  # BGR in memory
+            blue, green, red = line[0::stride], line[1::stride], line[2::stride]
+        row = bytearray(3 * len(red))
+        row[0::3], row[1::3], row[2::3] = red, green, blue
+        rows.append(bytes(row))
+    return rows
+
+
+def looks_like_text(rows: list[bytes]) -> bool:
+    """Whether RGB rows look like scanned text: mostly light, some dark, little colour."""
+    light = dark = colour = total = 0
+    for row in rows:
+        for x in range(0, len(row), 3):
+            red, green, blue = row[x], row[x + 1], row[x + 2]
+            luminance = (299 * red + 587 * green + 114 * blue) // 1000
+            light += luminance > 200
+            dark += luminance < 110
+            colour += max(red, green, blue) - min(red, green, blue) > 40
+            total += 1
+    return bool(total) and (
+        light >= TEXT_IMAGE_MIN_LIGHT * total
+        and dark >= TEXT_IMAGE_MIN_DARK * total
+        and colour <= TEXT_IMAGE_MAX_COLOUR * total
+    )
+
+
+def _is_text_image(image: pdfium.PdfImage) -> bool:
+    left, bottom, right, top = image.get_pos()
+    area_cm2 = (right - left) * (top - bottom) * _MM_PER_POINT**2 / 100
+    if area_cm2 < TEXT_IMAGE_MIN_CM2:
+        return False
+    try:
+        bitmap = image.get_bitmap(render=False)
+    except pdfium.PdfiumError:
+        return False
+    try:
+        if bitmap.mode not in _CHANNELS or min(bitmap.width, bitmap.height) < (
+            TEXT_IMAGE_MIN_PIXELS
+        ):
+            return False
+        # About 40,000 pixels are enough to tell.
+        step = max(1, int((bitmap.width * bitmap.height / 40_000) ** 0.5))
+        return looks_like_text(_rgb_rows(bitmap, step))
+    finally:
+        bitmap.close()
+
+
+def _reading_order(images: list[tuple[int, pdfium.PdfImage]]) -> tuple[int, ...]:
+    def key(item: tuple[int, pdfium.PdfImage]) -> tuple[int, float]:
+        left, _, _, top = item[1].get_pos()
+        return round(left * _MM_PER_POINT / _COLUMN_MM), -top
+
+    return tuple(index for index, _ in sorted(images, key=key))
+
+
+def _text(page: pdfium.PdfPage) -> str:
+    textpage = page.get_textpage()
+    try:
+        # PDFium ends lines with CRLF.
+        text: str = textpage.get_text_bounded()
+        return text.replace("\r\n", "\n").strip()
+    finally:
+        textpage.close()
+
+
+def page_count(data: bytes) -> int:
+    pdf = _open(data)
+    try:
+        return len(pdf)
+    finally:
+        pdf.close()
+
+
+def read_pages(data: bytes, max_pages: int | None = None) -> list[PdfPage]:
+    """Every page's text, up to `max_pages` pages, and what of it needs OCR."""
+    pdf = _open(data)
+    try:
+        pages = []
+        checks = MAX_IMAGE_CHECKS
+        for index in range(min(len(pdf), max_pages or len(pdf))):
+            page = pdf[index]
+            try:
+                text = _text(page)
+                width, height = page.get_size()
+                images = _images(page)
+                scan = bool(images) and len("".join(text.split())) < SCAN_MAX_CHARS
+                text_images: list[tuple[int, pdfium.PdfImage]] = []
+                if not scan:
+                    for position, image in enumerate(images):
+                        if checks <= 0:
+                            break
+                        checks -= 1
+                        if _is_text_image(image):
+                            text_images.append((position, image))
+                pages.append(
+                    PdfPage(
+                        number=index + 1,
+                        text=text,
+                        width_mm=round(width * _MM_PER_POINT),
+                        height_mm=round(height * _MM_PER_POINT),
+                        needs_ocr=scan,
+                        text_images=_reading_order(text_images),
+                    )
+                )
+            finally:
+                page.close()
+        return pages
+    finally:
+        pdf.close()
+
+
+def png(width: int, height: int, rows: list[bytes]) -> bytes:
+    """An 8-bit RGB PNG from its rows of pixels."""
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(body))
+            + kind
+            + body
+            + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+        )
+
+    raw = b"".join(b"\x00" + row for row in rows)
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(raw, 6))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _render_page(
+    pdf: pdfium.PdfDocument, number: int, max_pixels: int = RENDER_MAX_PIXELS
+) -> bytes:
+    if not 1 <= number <= len(pdf):
+        raise ValueError(f"The PDF has no page {number}; it has {len(pdf)}.")
+    page = pdf[number - 1]
+    try:
+        width, height = page.get_size()
+        scale = max_pixels / max(width, height)
+        # Three bytes a pixel, in RGB order as PNG stores them: PDFium's BGR
+        # with the byte order reversed.
+        bitmap = page.render(
+            scale=scale,
+            force_bitmap_format=pdfium_c.FPDFBitmap_BGR,
+            rev_byteorder=True,
+        )
+        try:
+            buffer = bytes(bitmap.buffer)
+            w, h, stride = bitmap.width, bitmap.height, bitmap.stride
+            rows = [buffer[y * stride : y * stride + w * 3] for y in range(h)]
+            return png(w, h, rows)
+        finally:
+            bitmap.close()
+    finally:
+        page.close()
+
+
+def _page_image(
+    pdf: pdfium.PdfDocument,
+    number: int,
+    position: int,
+    max_pixels: int = RENDER_MAX_PIXELS,
+) -> bytes:
+    if not 1 <= number <= len(pdf):
+        raise ValueError(f"The PDF has no page {number}; it has {len(pdf)}.")
+    page = pdf[number - 1]
+    try:
+        images = _images(page)
+        if not 0 <= position < len(images):
+            raise ValueError(f"Page {number} has no image {position}.")
+        bitmap = images[position].get_bitmap(render=False)
+        try:
+            step = -(-max(bitmap.width, bitmap.height) // max_pixels)
+            rows = _rgb_rows(bitmap, step)
+            return png(len(rows[0]) // 3, len(rows), rows)
+        finally:
+            bitmap.close()
+    finally:
+        page.close()
+
+
+def render_png(data: bytes, number: int, max_pixels: int = RENDER_MAX_PIXELS) -> bytes:
+    """Page `number` (1-based) as a PNG whose longest side is `max_pixels`."""
+    pdf = _open(data)
+    try:
+        return _render_page(pdf, number, max_pixels)
+    finally:
+        pdf.close()
+
+
+def image_png(
+    data: bytes, number: int, position: int, max_pixels: int = RENDER_MAX_PIXELS
+) -> bytes:
+    """Image `position` of page `number` (as `PdfPage.text_images` counts
+    them) as a PNG, its pixels as stored, every n-th one so that the longest
+    side is at most `max_pixels`."""
+    pdf = _open(data)
+    try:
+        return _page_image(pdf, number, position, max_pixels)
+    finally:
+        pdf.close()
+
+
+def scan_pngs(
+    data: bytes, scans: Sequence[tuple[int, int | None]]
+) -> list[bytes | None]:
+    """Each scan, (page number, image position or None for the whole page),
+    as a PNG, the file opened once for all; None for one PDFium cannot
+    render, which stays unread rather than failing the others."""
+    pdf = _open(data)
+    try:
+        out: list[bytes | None] = []
+        for number, position in scans:
+            try:
+                out.append(
+                    _render_page(pdf, number)
+                    if position is None
+                    else _page_image(pdf, number, position)
+                )
+            except (pdfium.PdfiumError, ValueError, MemoryError):
+                out.append(None)
+        return out
+    finally:
+        pdf.close()

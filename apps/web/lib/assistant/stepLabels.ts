@@ -304,6 +304,12 @@ function labelKey(step: DynamicToolUIPart, names: StepNames, t: Translate): Labe
       }
       break;
     }
+    // The new layer by the name the call gives it, while it runs and after.
+    case "project_create_layer": {
+      const name = text(input.name);
+      if (name) return { key: "assistant_tool_project_create_layer_name", values: { name: clip(name) } };
+      break;
+    }
     default:
       break;
   }
@@ -515,6 +521,7 @@ const STEP_KINDS: Record<string, string> = {
   catalog_describe: "catalog_filters",
   catalog_propose_filters: "proposed_filters",
   map_propose_view: "map_view",
+  map_find_address: "address",
   catalog_show_records: "shown",
   core_show_items: "shown",
   core_find: "content_search",
@@ -533,6 +540,7 @@ const STEP_KINDS: Record<string, string> = {
   ask_user: "ask",
   skills_load: "instructions",
   docs_read: "docs",
+  document_read: "documents",
   workflow_tools: "tools",
   workflow_describe_tool: "tools",
   workflow_find_templates: "templates",

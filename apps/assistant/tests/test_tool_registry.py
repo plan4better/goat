@@ -40,7 +40,7 @@ def test_names_are_unique_namespaced_and_sorted() -> None:
     assert names == sorted(names) and len(set(names)) == len(names)
     for spec in ALL_TOOLS:
         assert re.fullmatch(
-            r"(core|catalog|project|map|style|ask|skills|docs|workflow|undo)\.[a-z_]+",
+            r"(core|catalog|project|map|style|ask|skills|docs|document|workflow|undo)\.[a-z_]+",
             spec.name,
         )
         assert re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", spec.wire_name)
@@ -66,6 +66,7 @@ def test_packs_per_surface_follow_the_spec() -> None:
         "core_show_items",
         "core_whoami",
         "docs_read",
+        "document_read",
         "skills_load",
     }
     catalog_read = {
@@ -109,19 +110,24 @@ def test_packs_per_surface_follow_the_spec() -> None:
     # back on a typed request too.
     undo = {"undo_changes"}
     # Decision T16: Home reads other projects (with an explicit project_id).
-    # Only the map page changes the map and reads, looks up and changes styles.
+    # Only the map page changes the map and reads, looks up and changes styles,
+    # and creates layers from rows. The address search (where a geocoder is set
+    # up) is on Home and the project pages.
+    address = {"map_find_address"}
     expected = {
         "catalog": core | catalog,
-        "none": core | catalog | project_read,
+        "none": core | catalog | project_read | address,
         "project.map": core
         | catalog
         | project_read
         | {"map_update", "style_catalog", "style_get", "style_update"}
+        | {"project_create_layer"}
         | workflows
-        | undo,
-        "project.workflows": core | catalog | project_read | workflows | undo,
-        "project.layouts": core | catalog | project_read,
-        "project.dashboard": core | catalog | project_read,
+        | undo
+        | address,
+        "project.workflows": core | catalog | project_read | workflows | undo | address,
+        "project.layouts": core | catalog | project_read | address,
+        "project.dashboard": core | catalog | project_read | address,
     }
     assert set(expected) == set(SURFACES)
     for surface, wire_names in expected.items():
@@ -130,10 +136,14 @@ def test_packs_per_surface_follow_the_spec() -> None:
         # The spec's target is 10-20 per page (§7.3); the map and Workflows pages
         # carry the workflows pack (with runs, edits and both add tools), the
         # card, the skills and the user docs, and the map its style and map
-        # tools, at most 41 on the map, counted with the tools a skill brings
-        # (``SKILL_TOOLS``), and 40 elsewhere. Raising this again is a
-        # decision, not a fix.
-        assert len(tools_for(surface)) <= (41 if surface == "project.map" else 40)
+        # tools, counted with the tools a skill brings (``SKILL_TOOLS``): 40
+        # elsewhere, and 43 on the map with the address search (asked for by
+        # Elias for Bonn, 19.11.2026) and creating a layer from rows (asked for
+        # by Elias, 19.11.2026). Raising this again is a decision, not a fix.
+        # A tool offered only in a conversation with attached files
+        # (document_read) costs the others nothing.
+        offered = [s for s in tools_for(surface) if not s.only_with_documents]
+        assert len(offered) <= (43 if surface == "project.map" else 40)
         assert [s.wire_name for s in tools_for(surface)] == sorted(
             s.wire_name for s in tools_for(surface)
         )
@@ -159,6 +169,7 @@ WRITE_TOOLS = {
     "map_update",
     "project_add_catalog_layer",
     "project_add_dataset",
+    "project_create_layer",
     "style_update",
     "undo_changes",
     "workflow_create",
@@ -286,7 +297,10 @@ async def test_the_model_sees_fixed_instructions_the_tools_in_order_and_the_note
     await agent.run(with_note(deps.prompt_note, "hi again"), deps=deps)
     first, second = script.infos
     names = [tool.name for tool in first.function_tools]
-    assert names == [spec.wire_name for spec in tools_for("catalog")]
+    # Without attached files, document_read is not offered (only_with_documents).
+    assert names == [
+        spec.wire_name for spec in tools_for("catalog") if not spec.only_with_documents
+    ]
     assert names == [tool.name for tool in second.function_tools]
     # Only the fixed instructions, identical in every request: the cached prefix.
     for info in (first, second):

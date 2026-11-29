@@ -108,11 +108,14 @@ def _not_stopping() -> bool:
 
 
 def client_secrets(settings: AssistantSettings) -> list[str]:
-    """The Keycloak client secrets a token request carries, for masking in
-    logs and audit rows next to the run's tokens (``Login.secrets``)."""
+    """The Keycloak client secrets a token request carries and the geocoder's
+    key, for masking in logs and audit rows next to the run's tokens
+    (``Login.secrets``)."""
     values = (
         settings.web_client_secret.get_secret_value(),
         settings.keycloak_client_secret.get_secret_value(),
+        settings.geocoding_authorization.get_secret_value(),
+        settings.mapbox_token.get_secret_value(),
     )
     return [value for value in values if value]
 
@@ -128,6 +131,18 @@ class ToolEnv:
     page: PageContext
     locale: Locale = "en"
     run_id: UUID | None = None
+    #: The conversation of the run; None over MCP.
+    conversation_id: UUID | None = None
+    #: The files attached to the conversation (``Repository.list_documents``,
+    #: without bytes or texts): ``document.read`` is offered only when there
+    #: are some.
+    documents: Sequence[Mapping[str, Any]] = ()
+    #: Reads scans of those files by OCR with the answer's model, counted with
+    #: the answer (``RunManager``): (key, PNG) to text by key, a scan not read
+    #: left out. None over MCP and where no model is at hand.
+    read_scans: (
+        Callable[[list[tuple[int, bytes]]], Awaitable[dict[int, str]]] | None
+    ) = None
     #: Emits a data part (a proposal) into the run; None over MCP.
     emit_data: EmitData | None = None
     #: Where the audit rows go; None writes none (unit tests).
@@ -290,6 +305,11 @@ class ToolSpec(Generic[In, Out]):
     #: answer until a later response of the model holds text
     #: (``assistant.tools.toolset``). Over MCP there is no card.
     report_first: Callable[[dict[str, Any]], bool] | None = None
+    #: Offered only in a conversation with attached files (``ToolEnv.documents``):
+    #: a tool for them costs every other conversation nothing.
+    only_with_documents: bool = False
+    #: Offered only where a geocoder is set up (``ServiceClients.geocoder``).
+    only_with_geocoder: bool = False
 
     @property
     def wire_name(self) -> str:

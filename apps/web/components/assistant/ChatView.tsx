@@ -15,7 +15,17 @@ import { announceRunEnd, lastAnswer, runEndOf } from "@/lib/assistant/announce";
 import { type AskCardState, answersCard, askCardOf, askCardState, openAskCard } from "@/lib/assistant/ask";
 import { type Translate, fitContext, plain, plainTranslate, stripContext } from "@/lib/assistant/chips";
 import { refreshConversationLists } from "@/lib/assistant/conversations";
-import { assistantErrorKey, toRequestError } from "@/lib/assistant/errors";
+import {
+  MAX_DOCUMENTS_PER_CONVERSATION,
+  MAX_DOCUMENT_MIB,
+  MAX_DOCUMENT_PAGES,
+  MAX_IMAGE_MEGAPIXELS,
+  attachDocument,
+  attachErrorKey,
+  isAttachable,
+  removeDocument,
+} from "@/lib/assistant/documents";
+import { AssistantApiError, assistantErrorKey, toRequestError } from "@/lib/assistant/errors";
 import { getMapBridge } from "@/lib/assistant/mapBridge";
 import {
   type AskInComposer,
@@ -25,15 +35,24 @@ import {
   clearFirstMessage,
   getAskInComposer,
   getDraft,
+  listenForDocumentDrops,
   removePendingRun,
   saveDraft,
   setAskInComposer,
   setDockState,
+  takeHandedOverFiles,
   useActiveSurface,
   useDockState,
 } from "@/lib/assistant/store";
 import { cancelAssistantRun, createAssistantTransport, fetchConversation } from "@/lib/assistant/transport";
-import type { AnswerFeedback, AskAnswer, AssistantMessage, Locale, PageContext } from "@/lib/assistant/types";
+import type {
+  AnswerFeedback,
+  AskAnswer,
+  AssistantMessage,
+  ConversationDocument,
+  Locale,
+  PageContext,
+} from "@/lib/assistant/types";
 
 import { useAiCredits } from "@/hooks/assistant/useAiCredits";
 
@@ -220,6 +239,60 @@ export default function ChatView(props: ChatViewProps) {
     setQueuedState(value);
     saveDraft(conversationId, { queued: value });
   };
+  // Files attached for the next message (uploaded already), kept with the draft.
+  const [documents, setDocumentsState] = useState<ConversationDocument[]>(
+    () => getDraft(conversationId)?.documents ?? []
+  );
+  const updateDocuments = (change: (current: ConversationDocument[]) => ConversationDocument[]) =>
+    setDocumentsState((current) => {
+      const next = change(current);
+      saveDraft(conversationId, { documents: next });
+      return next;
+    });
+  const [uploading, setUploading] = useState<{ key: string; name: string }[]>([]);
+  const attach = async (files: File[]) => {
+    for (const file of files) {
+      if (!isAttachable(file)) {
+        toast.error(t("assistant_document_unsupported"));
+        continue;
+      }
+      if (file.size > MAX_DOCUMENT_MIB * 1024 * 1024) {
+        toast.error(t("assistant_document_too_large", { mb: MAX_DOCUMENT_MIB }));
+        continue;
+      }
+      const key = `${file.name}:${file.size}:${Date.now()}:${Math.random()}`;
+      setUploading((current) => [...current, { key, name: file.name }]);
+      try {
+        const document = await attachDocument(conversationId, file);
+        updateDocuments((current) => [...current, document]);
+      } catch (error) {
+        const code = error instanceof AssistantApiError ? error.code : undefined;
+        toast.error(
+          t(attachErrorKey(code), {
+            mb: MAX_DOCUMENT_MIB,
+            pages: MAX_DOCUMENT_PAGES,
+            megapixels: MAX_IMAGE_MEGAPIXELS,
+            count: MAX_DOCUMENTS_PER_CONVERSATION,
+          })
+        );
+      } finally {
+        setUploading((current) => current.filter((upload) => upload.key !== key));
+      }
+    }
+  };
+  const detach = (documentId: string) => {
+    updateDocuments((current) => current.filter((document) => document.id !== documentId));
+    // A file not sent yet is only a scratch file: removing the chip deletes it.
+    void removeDocument(conversationId, documentId).catch(() => undefined);
+  };
+  const attachRef = useRef(attach);
+  attachRef.current = attach;
+  useEffect(() => {
+    // Files the new conversation's composer handed over, and files dropped on the dock.
+    const handedOver = takeHandedOverFiles(conversationId);
+    if (handedOver.length) void attachRef.current(handedOver);
+    return listenForDocumentDrops((files) => void attachRef.current(files));
+  }, [conversationId]);
   /** Adds `text` to the queued message (before or after its text), or queues it. */
   const queue = (
     text: string,
@@ -294,6 +367,8 @@ export default function ChatView(props: ChatViewProps) {
     if (resetOnAccept.current) {
       resetOnAccept.current = false;
       composer.reset();
+      // They went with the message; the next one starts without files.
+      updateDocuments(() => []);
     }
     if (passedCard.current) {
       clearAskChoices(passedCard.current);
@@ -476,8 +551,26 @@ export default function ChatView(props: ChatViewProps) {
     });
     const parts: AssistantMessage["parts"] = [{ type: "text", text: trimmed }];
     if (context) parts.push({ type: "data-context", data: context });
+    // Files attached for this message go with it; an answer to a card leaves them for the next.
+    const attached = answer ? [] : documents;
+    if (attached.length)
+      parts.push({
+        type: "data-documents",
+        data: attached.map((document) => ({
+          id: document.id,
+          name: document.name,
+          pages: document.page_count,
+          media_type: document.media_type,
+        })),
+      });
     // The answer rides on the message's metadata: its card reads itself answered at once.
-    await sendMessage(answer ? { parts, metadata: { answer } } : { parts }, { body: { context } });
+    const metadata = {
+      ...(answer ? { answer } : {}),
+      ...(attached.length ? { documents: attached.map((document) => document.id) } : {}),
+    };
+    await sendMessage(Object.keys(metadata).length ? { parts, metadata } : { parts }, {
+      body: { context },
+    });
   };
   // Read through a ref: `send` is new on every render, and the first-message
   // timer below must be armed once, not again on each render.
@@ -914,6 +1007,11 @@ export default function ChatView(props: ChatViewProps) {
                     onAddSource={composer.addSource}
                     sourcesFull={composer.sourcesFull}
                     excludeProjectId={composer.projectId}
+                    documents={documents}
+                    uploading={uploading}
+                    onAttach={readOnly ? undefined : (files) => void attach(files)}
+                    onRemoveDocument={detach}
+                    documentsFull={documents.length + uploading.length >= MAX_DOCUMENTS_PER_CONVERSATION}
                     big={props.big}
                     autoFocus={focusComposer}
                   />

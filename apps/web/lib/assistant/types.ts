@@ -217,6 +217,8 @@ export interface AssistantMetadata {
    * call a Stop or the time limit ended, which no finished step names. Absent: the finished steps decide.
    */
   undoable?: boolean;
+  /** On a user message being sent: the ids of the files attached with it. */
+  documents?: string[];
 }
 /** A workflow run the assistant started or waited for (`data-workflow-run`): one part per run, replaced as it goes. */
 export interface WorkflowRunData {
@@ -249,8 +251,33 @@ export type AssistantDataParts = {
   ask: AskCardData;
   "workflow-run": WorkflowRunData;
   "replaced-text": ReplacedTextData;
+  documents: MessageDocument[];
 };
 export type AssistantMessage = UIMessage<AssistantMetadata, AssistantDataParts>;
+
+/** A file attached to a conversation, as `POST /conversations/{id}/documents` answers. */
+export interface ConversationDocument {
+  id: string;
+  name: string;
+  media_type: string;
+  size_bytes: number;
+  page_count: number;
+  /** Pages with scanned text, read by OCR when an answer opens them. */
+  scanned_pages: number;
+  /** Pages with text read by OCR so far. */
+  ocr_pages: number;
+  /** Pages whose last read of scanned text failed. */
+  unread_pages: number;
+  created_at: string;
+}
+/** A file shown under the user message it was attached with (`data-documents`). */
+export interface MessageDocument {
+  id: string;
+  name: string;
+  pages: number;
+  /** Missing on messages stored before images could be attached: a PDF. */
+  media_type?: string;
+}
 
 /** One row of the history (`GET /conversations`). */
 export interface ConversationSummary {

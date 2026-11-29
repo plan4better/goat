@@ -721,6 +721,11 @@ services:
       ASSISTANT_RUN_WAIT_MAX_SECONDS: ${ASSISTANT_RUN_WAIT_MAX_SECONDS:-1800}
       ASSISTANT_USER_MAX_CONCURRENT_RUNS: ${ASSISTANT_USER_MAX_CONCURRENT_RUNS:-3}
       ASSISTANT_TOOL_TIMEOUT_SECONDS: ${ASSISTANT_TOOL_TIMEOUT_SECONDS:-30}
+      # GOAT AI's address search: the Pelias geocoder of the analysis tools,
+      # else the web app's Mapbox place search; with neither, it offers none.
+      GEOCODING_URL: ${GEOCODING_URL:-}
+      GEOCODING_AUTHORIZATION: ${GEOCODING_AUTHORIZATION:-}
+      NEXT_PUBLIC_MAPBOX_TOKEN: ${NEXT_PUBLIC_MAPBOX_TOKEN:-}
       ASSISTANT_DISABLED_SURFACES: ${ASSISTANT_DISABLED_SURFACES:-}
       ASSISTANT_ENABLE_MCP: ${ASSISTANT_ENABLE_MCP:-true}
       ASSISTANT_MCP_AUDIT_RETENTION_DAYS: ${ASSISTANT_MCP_AUDIT_RETENTION_DAYS:-30}
@@ -749,7 +754,9 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1g
+          # The service and up to two child processes that read attached PDFs
+          # and images, each held to 768 MB (assistant/documents/sandbox.py).
+          memory: 2g
 
   web:
     <<: *restart

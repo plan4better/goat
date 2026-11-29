@@ -244,6 +244,8 @@ With Keycloak 26.2 or later you can use token exchange instead (`ASSISTANT_TOKEN
 
 With token exchange, **Revoke Refresh Token** is not required, because the assistant gets a refresh token of its own. The bundled Keycloak is version 22 and does not support token exchange.
 
+**Attached files.** PDFs and images that users attach to a conversation are read in a locked-down child process in the assistant's container, never in the service itself, which holds the credentials. Nothing is to configure. Its full protection needs Linux 6.7 or later on the server (Landlock with network rules) and Docker's default seccomp profile. On an older kernel the files are still read in a separate process with memory and time limits, and a warning in `docker compose logs assistant` names what is missing, once, when the first file is attached. With full protection there is no such warning. The assistant's memory limit of 2 GB leaves room for two such readers.
+
 **Company CA.** The assistant trusts `GOAT_CA_BUNDLE` in addition to the public CAs, for model servers, GOAT's services and Keycloak, like the other services; see [Company CA](./https.md#company-ca). No further setting is needed.
 
 **Model servers in your own network.** An organization's connection may not reach private or internal addresses unless `ASSISTANT_ALLOW_PRIVATE_ENDPOINTS=true`. GOAT AI is configured by you and is not restricted.
@@ -275,9 +277,9 @@ GOAT works without any of these. Each one switches on a feature that needs an ou
 | Setting | What it enables | Without it |
 |---|---|---|
 | `NEXT_PUBLIC_MAPTILER_KEY` | The satellite/hybrid basemap from MapTiler | That basemap is hidden; the other basemaps work |
-| `NEXT_PUBLIC_MAPBOX_TOKEN` | Place search in the map's search box (Mapbox) | The search box finds no places |
+| `NEXT_PUBLIC_MAPBOX_TOKEN` | Place search in the map's search box (Mapbox), and the AI assistant's address search where no Pelias geocoder is set up | The search box finds no places; without Pelias either, the AI assistant cannot look up addresses |
 | `CATALOG_S3_BUCKET`, `CATALOG_S3_ENDPOINT_URL`, `CATALOG_S3_ACCESS_KEY_ID`, `CATALOG_S3_SECRET_ACCESS_KEY`, `CATALOG_S3_REGION` | The GOAT data catalog: a read-only bucket with the harmonised datasets, mirrored on a schedule. On the catalog page, signed-in users also see a dataset's own data before they add it, read from this bucket. It also holds the OpenStreetMap and Overture Maps mirror ([details](#open-data-mirror)) | The catalog stays empty, its sync is switched off, and the OpenStreetMap and Overture Maps panes find no data |
-| `GEOCODING_URL`, `GEOCODING_AUTHORIZATION` | The geocoding service used by analysis tools | Analysis steps that need geocoding cannot run |
+| `GEOCODING_URL`, `GEOCODING_AUTHORIZATION` | The geocoding service (Pelias) used by analysis tools and by the AI assistant's address search | Analysis steps that need geocoding cannot run; the AI assistant looks up addresses with Mapbox, if its token is set |
 | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | Export of traces, metrics and logs to your OpenTelemetry collector | Nothing is exported |
 
 The 3D view's terrain and building tiles are on by default; see [3D view sources](#map-3d).

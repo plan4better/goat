@@ -61,6 +61,22 @@ class ConversationBoundElsewhere(Exception):  # noqa: N818
         self.project_id = project_id
 
 
+#: A conversation file's columns without its bytes and page texts, with the
+#: number of its pages with scanned text not read yet, read by OCR, and whose
+#: last read of a scan failed (``assistant.documents.attach``).
+DOCUMENT_COLUMNS = (
+    "id, conversation_id, user_id, name, media_type, size_bytes, page_count, "
+    "created_at, last_used_at, "
+    "(SELECT count(*) FROM jsonb_array_elements(pages) p "
+    "WHERE jsonb_array_length(COALESCE(p->'scans', '[]'::jsonb)) > 0) "
+    "AS scanned_pages, "
+    "(SELECT count(*) FROM jsonb_array_elements(pages) p WHERE p->>'ocr' = 'true') "
+    "AS ocr_pages, "
+    "(SELECT count(*) FROM jsonb_array_elements(pages) p WHERE p->>'unread' = 'true') "
+    "AS unread_pages"
+)
+
+
 def _row(record: asyncpg.Record | None) -> dict[str, Any] | None:
     return dict(record) if record is not None else None
 
@@ -594,9 +610,112 @@ class Repository:
 
     # -- usage and identity --------------------------------------------------
 
+    # Files attached to a conversation (assistant.documents): scratch files that
+    # go with the conversation (ON DELETE CASCADE) or after RETENTION_DAYS unused.
+
+    async def insert_document(
+        self,
+        conversation_id: UUID,
+        user_id: UUID,
+        name: str,
+        media_type: str,
+        data: bytes,
+        sha256: str,
+        pages: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        record = await self.db.pool.fetchrow(
+            f"INSERT INTO {self.db.t('document')} (conversation_id, user_id, name, "
+            "media_type, size_bytes, sha256, data, page_count, pages) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) "
+            f"RETURNING {DOCUMENT_COLUMNS}",
+            conversation_id,
+            user_id,
+            name,
+            media_type,
+            len(data),
+            sha256,
+            data,
+            len(pages),
+            pages,
+        )
+        if record is None:  # an INSERT ... RETURNING always returns its row
+            raise RuntimeError("Storing the attached file returned no row")
+        return dict(record)
+
+    async def list_documents(self, conversation_id: UUID) -> list[dict[str, Any]]:
+        """The conversation's files without their bytes and texts, oldest first."""
+        records = await self.db.pool.fetch(
+            f"SELECT {DOCUMENT_COLUMNS} FROM {self.db.t('document')} "
+            "WHERE conversation_id = $1 ORDER BY created_at, id",
+            conversation_id,
+        )
+        return [dict(r) for r in records]
+
+    async def document_pages(
+        self, conversation_id: UUID, document_id: UUID
+    ) -> dict[str, Any] | None:
+        """One file of the conversation with its page texts (not its bytes); it
+        counts as used now, which keeps it from the retention sweep."""
+        return _row(
+            await self.db.pool.fetchrow(
+                f"UPDATE {self.db.t('document')} SET last_used_at = now() "
+                "WHERE id = $1 AND conversation_id = $2 "
+                f"RETURNING {DOCUMENT_COLUMNS}, pages",
+                document_id,
+                conversation_id,
+            )
+        )
+
+    async def document_data(
+        self, conversation_id: UUID, document_id: UUID
+    ) -> bytes | None:
+        """The file's bytes, to render its scans for OCR."""
+        data: bytes | None = await self.db.pool.fetchval(
+            f"SELECT data FROM {self.db.t('document')} "
+            "WHERE id = $1 AND conversation_id = $2",
+            document_id,
+            conversation_id,
+        )
+        return data
+
+    async def store_document_pages(
+        self, conversation_id: UUID, document_id: UUID, pages: list[dict[str, Any]]
+    ) -> None:
+        """Replaces these pages of the file, by their number, and keeps the
+        others: in one statement on the row as it is, so two answers reading
+        different pages of a file at once keep both."""
+        await self.db.pool.execute(
+            f"UPDATE {self.db.t('document')} SET pages = ("
+            "SELECT jsonb_agg(COALESCE(n.value, o.value) ORDER BY o.ordinality) "
+            "FROM jsonb_array_elements(pages) WITH ORDINALITY o "
+            "LEFT JOIN jsonb_array_elements($3::jsonb) n "
+            "ON (n.value->>'page')::int = (o.value->>'page')::int"
+            ") WHERE id = $1 AND conversation_id = $2",
+            document_id,
+            conversation_id,
+            pages,
+        )
+
+    async def delete_document(self, conversation_id: UUID, document_id: UUID) -> bool:
+        status = await self.db.pool.execute(
+            f"DELETE FROM {self.db.t('document')} WHERE id = $1 AND conversation_id = $2",
+            document_id,
+            conversation_id,
+        )
+        return bool(status == "DELETE 1")
+
+    async def delete_unused_documents(self, older_than: timedelta) -> int:
+        """Files not read for ``older_than``; the number deleted."""
+        status = await self.db.pool.execute(
+            f"DELETE FROM {self.db.t('document')} "
+            "WHERE last_used_at < now() - $1::interval",
+            older_than,
+        )
+        return int(status.split()[-1])
+
     async def insert_usage(
         self,
-        run_id: UUID,
+        run_id: UUID | None,
         user_id: UUID,
         organization_id: UUID | None,
         provider: str,
@@ -607,7 +726,8 @@ class Repository:
         connection_id: UUID | None = None,
     ) -> None:
         """One row per run and purpose (spec §11); ``connection_id`` None is GOAT
-        AI. Where GOAT AI's model is hosted comes from the report (``hosted_in``)."""
+        AI. Where GOAT AI's model is hosted comes from the report (``hosted_in``).
+        ``run_id`` None: use outside a run, as reading an attached scan (``ocr``)."""
         await self.db.pool.execute(
             f"INSERT INTO {self.db.t('usage')} (run_id, user_id, organization_id, "
             "connection_id, provider, model, purpose, input_tokens, output_tokens, "

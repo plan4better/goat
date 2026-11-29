@@ -217,7 +217,7 @@ async def db(settings: AssistantSettings, _schema: None) -> AsyncIterator[Databa
     await database.connect()
     async with database.pool.acquire() as conn:
         await conn.execute(
-            f'TRUNCATE "{TEST_SCHEMA}".feedback, "{TEST_SCHEMA}".tool_call, "{TEST_SCHEMA}".usage, "{TEST_SCHEMA}".run_event, "{TEST_SCHEMA}".run, '
+            f'TRUNCATE "{TEST_SCHEMA}".document, "{TEST_SCHEMA}".feedback, "{TEST_SCHEMA}".tool_call, "{TEST_SCHEMA}".usage, "{TEST_SCHEMA}".run_event, "{TEST_SCHEMA}".run, '
             f'"{TEST_SCHEMA}".message, "{TEST_SCHEMA}".conversation, '
             f'"{TEST_SCHEMA}".organization_settings, "{TEST_SCHEMA}".connection, '
             f'"{TEST_SCHEMA}"."user", "{TEST_SCHEMA}".role, "{TEST_SCHEMA}".user_role, '

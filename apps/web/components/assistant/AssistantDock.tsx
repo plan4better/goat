@@ -33,10 +33,12 @@ import {
   useConversations,
 } from "@/lib/assistant/conversations";
 import { openCreatedWorkflow, workflowHref } from "@/lib/assistant/createdWorkflows";
+import { isAttachable } from "@/lib/assistant/documents";
 import { assistantErrorKey } from "@/lib/assistant/errors";
 import { conversationTitle, provisionalTitle } from "@/lib/assistant/history";
 import { followMapChange, followStyleChanges } from "@/lib/assistant/mapBridge";
 import {
+  dropDocuments,
   getActiveSurface,
   getDockState,
   openConversation,
@@ -325,6 +327,11 @@ export default function AssistantDock({
     event.preventDefault();
     event.stopPropagation();
     const files = Array.from(event.dataTransfer.files ?? []);
+    // PDFs and images go to the open conversation as attachments, several at once.
+    if (files.length && files.every(isAttachable)) {
+      if (!dropDocuments(files)) toast.error(t("assistant_drop_not_data"));
+      return;
+    }
     if (files.length > 1) {
       toast.warning(t("drop_one_file_only"));
       return;

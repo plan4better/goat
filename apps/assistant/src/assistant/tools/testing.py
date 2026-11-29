@@ -99,8 +99,14 @@ def fake_clients(
     processes: Fake = None,
     catalog: Fake = None,
     keycloak: Fake = None,
+    geocoder: Fake = None,
+    geocoder_authorization: str = "",
+    geocoder_kind: str = "pelias",
+    geocoder_token: str = "",
+    storage: Fake = None,
 ) -> ServiceClients:
-    """Service clients on fakes; a service left out answers 599 to anything."""
+    """Service clients on fakes; a service left out answers 599 to anything,
+    except the geocoder and Keycloak, which are then not set up at all."""
 
     def client(name: str, fake: Fake) -> httpx.AsyncClient:
         if isinstance(fake, Recorder):
@@ -117,6 +123,11 @@ def fake_clients(
         processes=client("processes", processes),
         catalog=client("catalog", catalog),
         keycloak=client("keycloak", keycloak) if keycloak is not None else None,
+        geocoder=client("geocoder", geocoder) if geocoder is not None else None,
+        geocoder_kind=geocoder_kind if geocoder is not None else None,  # type: ignore[arg-type]
+        geocoder_authorization=geocoder_authorization,
+        geocoder_token=geocoder_token,
+        storage=client("storage", storage),
     )
 
 
