@@ -273,7 +273,8 @@ def test_pelias_wins_over_mapbox_and_mapbox_stands_in(
     monkeypatch.delenv("GEOCODING_URL", raising=False)
     clients = ServiceClients.from_settings(AssistantSettings())
     assert clients.geocoder_kind == "mapbox"
-    assert str(clients.geocoder.base_url).startswith("https://api.mapbox.com")  # type: ignore[union-attr]
+    base_url = clients.geocoder.base_url  # type: ignore[union-attr]
+    assert (base_url.scheme, base_url.host) == ("https", "api.mapbox.com")
     assert "pk.mapbox" not in repr(clients)
     assert "pk.mapbox" in client_secrets(AssistantSettings())
     monkeypatch.setenv("GEOCODING_URL", "https://geocoder.example.org")
