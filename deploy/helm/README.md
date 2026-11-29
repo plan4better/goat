@@ -72,7 +72,9 @@ commit starts the chart's release by itself, in `release.yml`:
 
 - With the release bot set up and the tag on `main`, it runs `bump.sh` for the
   tag and opens the pull request of steps 1 and 2 (branch
-  `chore/helm-chart-<version>`) as the bot; review, extend and merge it. The
+  `chore/helm-chart-<tag>`) as the bot and asks the person who pushed the tag
+  for the review; review, extend and merge it. A bump of an earlier release
+  that was never merged is closed in favour of the new one. The
   bot is a GitHub App installed on this repository with write access to
   contents and pull requests: its client ID is the variable
   `RELEASE_BOT_CLIENT_ID`, its private key the secret

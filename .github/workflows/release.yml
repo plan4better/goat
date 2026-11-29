@@ -503,7 +503,8 @@ jobs:
           GH_TOKEN: ${{ steps.bot-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-          BOT: ${{ steps.bot-token.outputs.app-slug }}[bot]
+          APP_SLUG: ${{ steps.bot-token.outputs.app-slug }}
+          ACTOR: ${{ github.triggering_actor }}
         run: |
           # The tag's commit is on main when main is at it or ahead of it.
           on_main=$(gh api "repos/$GH_REPO/compare/$TAG...main" --jq .status)
@@ -517,18 +518,20 @@ jobs:
             echo "opened=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          ./deploy/helm/bump.sh "$TAG"
-          version=$(field version)
-          branch="chore/helm-chart-$version"
+          # One branch per GOAT release: a run again for the same tag finds it.
+          branch="chore/helm-chart-$TAG"
           if [ -n "$(git ls-remote --heads origin "$branch")" ]; then
             echo "Branch $branch exists: its pull request is the bump"
             echo "opened=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          ./deploy/helm/bump.sh "$TAG"
+          version=$(field version)
           title="chore(helm): chart $version for GOAT $TAG"
+          bot="$APP_SLUG[bot]"
           git checkout -q -b "$branch"
           git add -A deploy/helm apps/docs
-          git -c user.name="$BOT" -c user.email="$BOT@users.noreply.github.com" \
+          git -c user.name="$bot" -c user.email="$bot@users.noreply.github.com" \
             commit -q -m "$title"
           git push -q origin "$branch"
           body=$(cat <<'EOF'
@@ -541,8 +544,22 @@ jobs:
           )
           body=${body//@TAG@/$TAG}
           body=${body//@VERSION@/$version}
-          gh pr create --base main --head "$branch" --title "$title" --body "$body"
+          url=$(gh pr create --base main --head "$branch" --title "$title" --body "$body")
+          echo "Opened $url"
           echo "opened=true" >> "$GITHUB_OUTPUT"
+          # The person who released gets the review request, and with it
+          # GitHub's notification. A request that cannot be made is no failure.
+          gh pr edit "$url" --add-reviewer "$ACTOR" \
+            || echo "::warning::Could not request a review from $ACTOR"
+          # An earlier bump of this bot that was never merged is for a GOAT
+          # release this one replaces: closed with a pointer, branch deleted.
+          gh pr list --state open --limit 100 --json number,headRefName,author \
+            --jq ".[] | select(.author.is_bot and (.author.login | endswith(\"$APP_SLUG\")) and (.headRefName | startswith(\"chore/helm-chart-\")) and .headRefName != \"$branch\") | .number" |
+            while read -r older; do
+              gh pr close "$older" --delete-branch \
+                --comment "GOAT $TAG is released since: $url replaces this pull request." \
+                || echo "::warning::Could not close the earlier bump #$older"
+            done
 
       - name: 🔔 Remind to release the Helm chart
         if: ${{ steps.plan.outputs.bump == 'true' && steps.bot.outputs.opened != 'true' }}
