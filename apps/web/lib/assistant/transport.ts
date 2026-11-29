@@ -31,6 +31,7 @@ export function lastUserMessage(messages: AssistantMessage[]): {
   id: string;
   text: string;
   answer?: AskAnswer;
+  documents?: string[];
 } {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
@@ -40,7 +41,13 @@ export function lastUserMessage(messages: AssistantMessage[]): {
       .map((part) => part.text)
       .join("");
     const answer = message.metadata?.answer;
-    return answer ? { id: message.id, text, answer } : { id: message.id, text };
+    const documents = message.metadata?.documents;
+    return {
+      id: message.id,
+      text,
+      ...(answer ? { answer } : {}),
+      ...(documents?.length ? { documents } : {}),
+    };
   }
   throw new Error("There is no message to send.");
 }

@@ -107,6 +107,10 @@ check_common() {
     and (($p.PROCESSES_DUCKDB_MEMORY_LIMIT // "1.2GB" | bytes) * 3
         < ($s.processes.deploy.resources.limits.memory | bytes) * 0.75)
   ' <<<"$json" >/dev/null || fail "geoapi or processes DuckDB budgets exceed 3/4 of their memory limits"
+  # The assistant reads attached PDFs and images in up to two child processes
+  # of 768 MB each (assistant/documents/sandbox.py: MEMORY_MB, CONCURRENCY),
+  # next to the service itself: its limit has to hold all three.
+  jq -e '.services.assistant.deploy.resources.limits.memory | tonumber >= 2 * 1024 * 1024 * 1024' <<<"$json" >/dev/null || fail "assistant memory limit below 2 GB: no room for two readers of attached files"
   # Windmill holds a bounded pool per container: unset, the server's grows to
   # 50; workers below 3 stop at start on Windmill 1.607.
   jq -e '.services["windmill-server"].environment.DATABASE_CONNECTIONS | tonumber | . >= 1 and . <= 20' <<<"$json" >/dev/null || fail "windmill-server without a bounded DATABASE_CONNECTIONS"

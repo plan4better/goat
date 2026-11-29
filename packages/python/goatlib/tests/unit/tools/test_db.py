@@ -74,6 +74,21 @@ class TestCreateLayerSpaceId:
         # The layer's default style is written in the same transaction.
         assert "layer_style" in style_insert.args[0]
 
+    async def test_insert_carries_the_description(self) -> None:
+        pool = make_pool()
+        db = ToolDatabaseService(pool, schema="customer")
+        await db.create_layer(
+            layer_id=str(uuid.uuid4()),
+            user_id=USER_ID,
+            folder_id=FOLDER_ID,
+            name="Standorte",
+            layer_type="table",
+            description="Created by GOAT AI. Source: [Plan.pdf, p. 4]",
+        )
+        layer_insert = pool.conn.execute.await_args_list[0]
+        assert "description" in layer_insert.args[0]
+        assert "Created by GOAT AI. Source: [Plan.pdf, p. 4]" in layer_insert.args[1:]
+
     async def test_orphan_folder_raises_clear_error(self) -> None:
         """A folder with no space must not produce an unreachable layer row."""
         pool = make_pool(space_id=None)

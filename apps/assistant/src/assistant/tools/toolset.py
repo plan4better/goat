@@ -1073,6 +1073,10 @@ async def _surface_tools(
         by_name[spec.wire_name]
         for spec in offered_tools(env.page.surface)
         if spec.wire_name in by_name
+        # A tool for attached files only where there are some, the address
+        # search only where a geocoder is set up.
+        and (env.documents or not spec.only_with_documents)
+        and (env.services.geocoder is not None or not spec.only_with_geocoder)
     ]
 
 

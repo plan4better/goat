@@ -931,6 +931,21 @@ assistant:
     # assistant's own (ASSISTANT_KEYCLOAK_CLIENT_ID in config, its secret as
     # ASSISTANT_KEYCLOAK_CLIENT_SECRET in extraEnv).
     ASSISTANT_TOKEN_EXCHANGE_ENABLED: "false"
+    #
+    # GOAT AI's address search, through the Pelias geocoder the geocoding
+    # step of workflows uses (windmill.workers.workflows.config); its
+    # Authorization header value goes in extraEnv as GEOCODING_AUTHORIZATION,
+    # from a Secret. Without Pelias it takes Mapbox, with the web app's token;
+    # with neither, it is not offered. With Mapbox it shows an address but
+    # does not place a new layer's rows by address (Mapbox's search results
+    # may not be stored), and the token must not be restricted to the web
+    # app's URLs: the assistant's requests come from the server.
+    # GEOCODING_URL: "https://geocoder.example.org"
+    # NEXT_PUBLIC_MAPBOX_TOKEN: ""
+    #
+    # A layer GOAT AI creates is uploaded like a user's file, through the URL
+    # core signs: the assistant must reach the storage's public endpoint
+    # (S3_PUBLIC_ENDPOINT_URL), as browsers do.
     # Never set OTEL_INSTRUMENTATION_HTTP_CAPTURE_HEADERS_SERVER_REQUEST to a
     # list with Authorization: bearer and MCP tokens would land in traces.
   mcp:
@@ -969,13 +984,16 @@ assistant:
   extraVolumes: []
   extraVolumeMounts: []
   # The limit the Docker Compose bundle sets too. See "Resource defaults" in
-  # the README.
+  # the README. It holds the service and up to two child processes that read
+  # attached PDFs and images, each held to 768 MB (the sandbox of
+  # assistant/documents/sandbox.py). With a lower limit a child gets its share
+  # of what is left, and a large file fails to be read.
   resources:
     requests:
       memory: 256Mi
       cpu: 100m
     limits:
-      memory: 1Gi
+      memory: 2Gi
   service:
     type: ClusterIP
     port: 80
@@ -988,6 +1006,10 @@ assistant:
   #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
   #   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
   # Traefik streams without buffering by default.
+  # PDFs and images attached to a conversation are uploaded in one request of up to 50 MiB
+  # (POST /conversations/{id}/documents): the ingress must accept bodies of at
+  # least 51 MB (ingress-nginx defaults to 1 MB), e.g.
+  #   nginx.ingress.kubernetes.io/proxy-body-size: "56m"
   ingress:
     enabled: false
     className: ""

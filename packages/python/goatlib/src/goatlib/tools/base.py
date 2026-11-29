@@ -2470,6 +2470,9 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
             tool_type=self.get_tool_type(),
             job_id=self.get_job_id(),
             data_snapshot=data_snapshot,
+            # Only the tools that take one (an import, a new empty layer) have
+            # it; the user typed it, or GOAT AI wrote where the data came from.
+            description=getattr(params, "description", None),
         )
 
         # Add to project if requested

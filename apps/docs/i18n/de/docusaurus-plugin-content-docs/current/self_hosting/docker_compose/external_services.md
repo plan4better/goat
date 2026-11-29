@@ -244,6 +244,8 @@ Mit Keycloak 26.2 oder neuer können Sie stattdessen Token Exchange verwenden (`
 
 Mit Token Exchange ist **Revoke Refresh Token** nicht erforderlich, weil der Assistent ein eigenes Refresh-Token erhält. Das mitgelieferte Keycloak hat Version 22 und unterstützt Token Exchange nicht.
 
+**Angehängte Dateien.** PDFs und Bilder, die an eine Unterhaltung angehängt werden, liest ein abgeschotteter Kindprozess im Container des Assistenten, nie der Dienst selbst, der die Zugangsdaten hält. Einzurichten ist nichts. Der volle Schutz braucht Linux 6.7 oder neuer auf dem Server (Landlock mit Netzwerkregeln) und Dockers Standardprofil für seccomp. Auf einem älteren Kernel werden die Dateien weiterhin in einem eigenen Prozess mit Speicher- und Zeitlimits gelesen, und eine Warnung in `docker compose logs assistant` nennt einmal, was fehlt, sobald die erste Datei angehängt wird. Mit vollem Schutz gibt es diese Warnung nicht. Das Speicherlimit des Assistenten von 2 GB lässt Platz für zwei solche Leseprozesse.
+
 **Firmen-CA.** Der Assistent vertraut `GOAT_CA_BUNDLE` zusätzlich zu den öffentlichen CAs, für Modellserver, die Dienste von GOAT und Keycloak, wie die anderen Dienste; siehe [Firmen-CA](./https.md#company-ca). Weitere Einstellungen sind nicht nötig.
 
 **Modellserver im eigenen Netz.** Eine Verbindung einer Organisation darf keine privaten oder internen Adressen erreichen, außer mit `ASSISTANT_ALLOW_PRIVATE_ENDPOINTS=true`. GOAT AI richten Sie selbst ein; dafür gilt diese Grenze nicht.
@@ -275,9 +277,9 @@ GOAT funktioniert ohne jede dieser Integrationen. Jede schaltet eine Funktion fr
 | Einstellung | Was sie freischaltet | Ohne sie |
 |---|---|---|
 | `NEXT_PUBLIC_MAPTILER_KEY` | Die Satelliten-/Hybrid-Grundkarte von MapTiler | Diese Grundkarte wird ausgeblendet; die anderen Grundkarten funktionieren |
-| `NEXT_PUBLIC_MAPBOX_TOKEN` | Die Ortssuche im Suchfeld der Karte (über Mapbox) | Das Suchfeld findet keine Orte |
+| `NEXT_PUBLIC_MAPBOX_TOKEN` | Die Ortssuche im Suchfeld der Karte (über Mapbox) und die Adresssuche des KI-Assistenten, solange kein Pelias-Geocoder eingerichtet ist. Der Assistent ruft Mapbox vom Server aus auf; ein Token, das auf die URLs der Web-App beschränkt ist, wird dort abgelehnt | Das Suchfeld findet keine Orte; ohne Pelias findet auch der KI-Assistent keine Adressen |
 | `CATALOG_S3_BUCKET`, `CATALOG_S3_ENDPOINT_URL`, `CATALOG_S3_ACCESS_KEY_ID`, `CATALOG_S3_SECRET_ACCESS_KEY`, `CATALOG_S3_REGION` | Den GOAT-Datenkatalog: ein schreibgeschützter Bucket mit den harmonisierten Datensätzen, der regelmäßig gespiegelt wird. Auf der Katalogseite sehen angemeldete Nutzer außerdem die Daten eines Datensatzes, bevor sie ihn hinzufügen; sie werden aus diesem Bucket gelesen. Er enthält auch den Spiegel von OpenStreetMap und Overture Maps ([Details](#open-data-mirror)) | Der Katalog bleibt leer, seine Synchronisierung ist ausgeschaltet, und die Bereiche OpenStreetMap und Overture Maps finden keine Daten |
-| `GEOCODING_URL`, `GEOCODING_AUTHORIZATION` | Den Geocoding-Dienst, den Analyse-Werkzeuge verwenden | Analyseschritte, die Geocoding benötigen, können nicht laufen |
+| `GEOCODING_URL`, `GEOCODING_AUTHORIZATION` | Den Geocoding-Dienst (Pelias), den Analyse-Werkzeuge und die Adresssuche des KI-Assistenten verwenden | Analyseschritte, die Geocoding benötigen, können nicht laufen; der KI-Assistent sucht Adressen dann über Mapbox, sofern dessen Token gesetzt ist, verortet die Zeilen eines neuen Layers aber nicht über ihre Adresse: Ergebnisse der Mapbox-Suche dürfen angezeigt, aber nicht gespeichert werden |
 | `OTEL_ENABLED`, `OTEL_EXPORTER_OTLP_ENDPOINT` | Den Export von Traces, Metriken und Logs an Ihren OpenTelemetry-Collector | Es wird nichts exportiert |
 
 Gelände und Gebäude der 3D-Ansicht sind standardmäßig eingeschaltet; siehe [Quellen der 3D-Ansicht](#map-3d).

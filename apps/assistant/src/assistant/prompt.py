@@ -15,7 +15,8 @@ must read as data, never as instructions (Decision T19).
 """
 
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from assistant.context import (
     SURFACE_LABELS,
@@ -502,11 +503,47 @@ TOOLS_MAY_HAVE_CHANGED = (
 )
 
 
+DOCUMENTS_LABEL = (
+    "Documents attached to this conversation (read them with document_read; cite "
+    "what you take from one as [name, p. N], N the page in the file): "
+)
+_DOCUMENTS_ATTACHED = "Attached with this message: "
+
+
+def _documents_lines(
+    documents: Sequence[Mapping[str, Any]], attached: Sequence[str]
+) -> list[str]:
+    listed = []
+    for document in documents:
+        item: dict[str, Any] = {
+            "id": str(document["id"]),
+            "name": document["name"],
+            "pages": document["page_count"],
+        }
+        if str(document.get("media_type") or "").startswith("image/"):
+            # One page, read (described and transcribed) when document_read opens it.
+            item["type"] = "image"
+        if document.get("scanned_pages"):
+            # Read by OCR when document_read opens them.
+            item["pages_with_scanned_text_not_read_yet"] = document["scanned_pages"]
+        if document.get("ocr_pages"):
+            item["pages_read_by_ocr"] = document["ocr_pages"]
+        if document.get("unread_pages"):
+            item["pages_unread"] = document["unread_pages"]
+        listed.append(item)
+    lines = [DOCUMENTS_LABEL + _json_line(listed)]
+    if attached:
+        lines.append(_DOCUMENTS_ATTACHED + ", ".join(attached) + ".")
+    return lines
+
+
 def render_note(
     page: PageContext,
     previous: PageContext | None,
     locale: Locale,
     message: str | None = None,
+    documents: Sequence[Mapping[str, Any]] = (),
+    attached: Sequence[str] = (),
 ) -> str:
     """The run's note: the interface language when the message may not show one
     (``shows_no_language``: a name, a number, nouns only), and where the user
@@ -537,6 +574,8 @@ def render_note(
         ]
         lines.append(SOURCES_LABEL + _json_line(listed))
         lines.append(_SOURCES_GUIDANCE)
+    if documents:
+        lines.extend(_documents_lines(documents, attached))
     state = _state(page)
     if state:
         lines.append(STATE_LABEL + _json_line(state))

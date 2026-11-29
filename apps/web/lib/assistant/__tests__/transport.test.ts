@@ -94,6 +94,18 @@ describe("assistant transport", () => {
     expect(lastUserMessage([user("u1", "a"), answer("a1")])).toEqual({ id: "u1", text: "a" });
   });
 
+  it("sends the ids of the files attached with the message", () => {
+    const message = { ...user("u1", "Ist Einzelhandel zulässig?"), metadata: { documents: ["d1", "d2"] } };
+    expect(lastUserMessage([message])).toEqual({
+      id: "u1",
+      text: "Ist Einzelhandel zulässig?",
+      documents: ["d1", "d2"],
+    });
+    // No files: no field, as before.
+    const without = { ...user("u2", "hi"), metadata: { documents: [] } };
+    expect(lastUserMessage([without])).toEqual({ id: "u2", text: "hi" });
+  });
+
   it("reads the active run id at reconnect time, not when the transport is built", async () => {
     let current: string | null = null;
     const transport = createAssistantTransport("c1", { getActiveRunId: () => current });

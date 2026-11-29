@@ -45,8 +45,12 @@ DEFERRED = {
     "workflow_update",
 }
 #: The bound on the definitions a map page request offers before the skill
-#: is loaded, in characters of name, description and JSON schema.
-REDUCED_CHARS = 78_000
+#: is loaded, in characters of name, description and JSON schema: 78,000,
+#: and 500 more for creating a layer from rows (asked for by Elias,
+#: 19.11.2026). The tools offered only with attached files or a geocoder
+#: (``ToolSpec.only_with_documents``, ``only_with_geocoder``) are not counted:
+#: the test pages have neither.
+REDUCED_CHARS = 78_500
 
 
 def _chars(names: list[str]) -> int:
@@ -65,13 +69,24 @@ def _chars(names: list[str]) -> int:
     )
 
 
+def _unconditional(specs: Any) -> list[str]:
+    """The tools a page offers whatever the conversation holds: not those
+    offered only with attached files or where a geocoder is set up, which the
+    tests' pages have neither of."""
+    return [
+        spec.wire_name
+        for spec in specs
+        if not spec.only_with_documents and not spec.only_with_geocoder
+    ]
+
+
 def _names(surface: Any, skills: set[str] | None) -> list[str]:
-    return [spec.wire_name for spec in offered_tools(surface, skills)]
+    return _unconditional(offered_tools(surface, skills))
 
 
 def test_the_map_page_offers_the_workflow_builders_only_with_the_skill() -> None:
     assert SKILL_TOOLS == {"project.map": {SKILL: frozenset(DEFERRED)}}
-    full = [spec.wire_name for spec in tools_for("project.map")]
+    full = _unconditional(tools_for("project.map"))
     reduced = _names("project.map", set())
     assert set(full) - set(reduced) == DEFERRED
     assert _chars(reduced) < REDUCED_CHARS < _chars(full)
@@ -97,13 +112,13 @@ def test_the_map_page_offers_the_workflow_builders_only_with_the_skill() -> None
 def test_unknown_skills_and_other_pages_offer_every_tool_of_the_page() -> None:
     """Over MCP and in a run whose conversation was not read the skills are
     not known (None): nothing is withheld. No other page withholds any."""
-    assert set(_names("project.map", None)) == {
-        spec.wire_name for spec in tools_for("project.map")
-    }
+    assert set(_names("project.map", None)) == set(
+        _unconditional(tools_for("project.map"))
+    )
     for surface in SURFACES:
         if surface == "project.map":
             continue
-        assert _names(surface, set()) == [s.wire_name for s in tools_for(surface)]
+        assert _names(surface, set()) == _unconditional(tools_for(surface))
     # The MCP endpoint lists its own fixed set.
     assert {spec.wire_name for spec in MCP_TOOLS} == {
         "catalog_search",
@@ -161,7 +176,7 @@ async def test_the_workflows_page_offers_its_tools_without_the_skill() -> None:
     script = ScriptedModel(answer="ok")
     deps = _deps(WORKFLOWS_PAGE, set())
     await build_agent(script.model).run(with_note(deps.prompt_note, "hi"), deps=deps)
-    assert _offered(script, 0) == [s.wire_name for s in tools_for("project.workflows")]
+    assert _offered(script, 0) == _unconditional(tools_for("project.workflows"))
 
 
 async def test_a_withheld_tool_named_anyway_is_refused_with_the_skill_to_load() -> None:
@@ -223,8 +238,10 @@ def test_the_step_that_answers_offers_only_the_changes_the_page_offers() -> None
         assert answer_writes(ctx) == expected
 
 
-def test_the_map_page_offers_at_most_forty_one_tools_in_all() -> None:
-    assert len(tools_for("project.map")) <= 41
+def test_the_map_page_offers_at_most_forty_three_tools_in_all() -> None:
+    # 41, and the address search and creating a layer (asked for by Elias,
+    # 19.11.2026); document_read only in a conversation with attached files.
+    assert len([s for s in tools_for("project.map") if not s.only_with_documents]) <= 43
     assert len(offered_tools("project.map", {SKILL})) == len(tools_for("project.map"))
 
 

@@ -23,7 +23,7 @@ import {
   useDockState,
 } from "@/lib/assistant/store";
 import type { Restored } from "@/lib/assistant/transport";
-import type { AnswerFeedback, AssistantMessage, PageContext } from "@/lib/assistant/types";
+import type { AnswerFeedback, AssistantMessage, MessageDocument, PageContext } from "@/lib/assistant/types";
 import { runsUndoneByWords, typedRestores } from "@/lib/assistant/undoReply";
 
 import AnswerDetails from "@/components/assistant/messages/AnswerDetails";
@@ -31,6 +31,7 @@ import AskCard from "@/components/assistant/messages/AskCard";
 import CaveatNote from "@/components/assistant/messages/CaveatNote";
 import ContextChips from "@/components/assistant/messages/ContextChips";
 import CopyAnswer from "@/components/assistant/messages/CopyAnswer";
+import DocumentChip from "@/components/assistant/messages/DocumentChip";
 import FeedbackButtons from "@/components/assistant/messages/FeedbackButtons";
 import MessageTime from "@/components/assistant/messages/MessageTime";
 import ProposalCard from "@/components/assistant/messages/ProposalCard";
@@ -107,6 +108,9 @@ function UserMessage({
     .join("");
   const context = message.parts.find((part) => part.type === "data-context")?.data as PageContext | undefined;
   const chips = contextChips(context ?? null, projectName ?? undefined, plainTranslate(t));
+  const documents =
+    (message.parts.find((part) => part.type === "data-documents")?.data as MessageDocument[] | undefined) ??
+    [];
   return (
     <Stack
       gap="6px"
@@ -134,8 +138,16 @@ function UserMessage({
           {text}
         </Typography>
       </Box>
-      {chips.length > 0 && (
-        <Stack direction="row" flexWrap="wrap" gap="6px">
+      {(chips.length > 0 || documents.length > 0) && (
+        <Stack direction="row" flexWrap="wrap" gap="6px" justifyContent="flex-end">
+          {documents.map((document) => (
+            <DocumentChip
+              key={document.id}
+              name={document.name}
+              pages={document.pages}
+              mediaType={document.media_type}
+            />
+          ))}
           <ContextChips chips={chips} />
         </Stack>
       )}

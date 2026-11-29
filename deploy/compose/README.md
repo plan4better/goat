@@ -103,8 +103,8 @@ More in the docs: [External services](https://goat.plan4better.de/docs/self_host
 ## Optional integrations
 
 In `.env`: `NEXT_PUBLIC_MAPTILER_KEY` (satellite basemap), `NEXT_PUBLIC_MAPBOX_TOKEN`
-(place search), `SMTP_*` (email, below), `CATALOG_S3_*` (GOAT data catalog with its previews for signed-in users, and the OpenStreetMap and Overture mirror for Add layer › Connect service),
-`GEOCODING_URL` / `GEOCODING_AUTHORIZATION`, `ODOO_*` (Odoo connection and support tickets, below),
+(place search, and the AI assistant's address search where no Pelias is set up), `SMTP_*` (email, below), `CATALOG_S3_*` (GOAT data catalog with its previews for signed-in users, and the OpenStreetMap and Overture mirror for Add layer › Connect service),
+`GEOCODING_URL` / `GEOCODING_AUTHORIZATION` (Pelias, for the geocoding step of workflows and the AI assistant's address search), `ODOO_*` (Odoo connection and support tickets, below),
 `NEXT_PUBLIC_SUPPORT_EMAIL` (address of "Report a problem" and the AI assistant's "Feedback" link without tickets, default `support@plan4better.de`),
 `OTEL_*` (telemetry export).
 Apply changes with `docker compose up -d`.
@@ -121,6 +121,15 @@ AI settings page show it. `setup.sh` creates
 keep it with your backups. Credentials for Amazon Bedrock or Google Vertex AI
 go into `./assistant.env` (see `.env.example`). External agents reach the MCP
 endpoint at `<GOAT_PUBLIC_URL>/assistant/mcp`.
+
+PDFs and images attached to a conversation are read in a locked-down child
+process in the assistant's container, never in the service itself. Nothing is
+to configure. Its full protection needs Linux 6.7 or later on the server
+(Landlock with network rules) and Docker's default seccomp profile; on an
+older kernel the files are still read in a separate process with memory and
+time limits, and a warning in the assistant's log names what is missing, once,
+when the first file is attached. The assistant's memory limit of 2 GB leaves
+room for two such readers.
 
 More in the docs: [External services → AI assistant](https://goat.plan4better.de/docs/self_hosting/docker_compose/external_services#assistant)
 
@@ -159,7 +168,11 @@ received one. `ODOO_SUPPORT_POST_ACTION` names the Odoo server action used to po
 message as the ticket participant (default `GOAT: post message as ticket participant`).
 Ticket messages can carry up to 55 MiB of attachments in one request: the bundled Caddy
 sets no request body limit, so keep it that way for `/api/v2/support` if you put another
-proxy in front.
+proxy in front. The same goes for the assistant's `/conversations/{id}/documents`, where a
+file attached to a conversation arrives in one request of up to 50 MiB.
+A layer the AI assistant creates is uploaded like a user's file, through the storage URL
+core signs, so the assistant container must reach `S3_PUBLIC_ENDPOINT_URL` (by default
+`GOAT_PUBLIC_URL`) as browsers do: on an install served only on `localhost`, it cannot.
 
 More in the docs: [External services → Optional integrations](https://goat.plan4better.de/docs/self_hosting/docker_compose/external_services#integrations)
 

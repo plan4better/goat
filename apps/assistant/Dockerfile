@@ -23,7 +23,8 @@ RUN apt-get update && apt-get upgrade -y \
 
 # ===== STAGE 2: Python environment ====
 # No GDAL, no DuckDB extensions, no build toolchain: the assistant talks to the
-# other services over HTTP and to Postgres and Redis.
+# other services over HTTP and to Postgres and Redis. DuckDB itself only writes
+# the Parquet file of a layer GOAT AI creates (assistant/tools/layers.py).
 FROM linux-base AS python-base
 COPY --from=ghcr.io/astral-sh/uv:0.9.2 /uv /usr/local/bin/uv
 WORKDIR /app

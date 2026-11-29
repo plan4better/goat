@@ -54,6 +54,14 @@ tests:
           path: spec.template.spec.containers[0].resources.limits.memory
       - notExists:
           path: spec.template.spec.containers[0].resources.limits.cpu
+  # The service and up to two child processes that read attached PDFs and
+  # images, each held to 768 MB (assistant/documents/sandbox.py).
+  - it: the assistant's memory limit holds the service and two readers of attached files
+    template: assistant/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 2Gi
   - it: geoapi's DuckDB budgets are set to fit its memory limit
     template: geoapi/configmap.yaml
     asserts:

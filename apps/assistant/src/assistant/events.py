@@ -354,6 +354,10 @@ def to_ui_message(
             # The user's answer to a card (assistant.asks): the dock shows the
             # card answered from it.
             metadata = {**(metadata or {}), "answer": part["answer"]}
+        elif part["type"] == "documents":
+            # Files attached with the message (assistant.documents): the dock
+            # shows them as chips under it.
+            ui_parts.append({"type": "data-documents", "data": part["documents"]})
     if created_at is not None:
         metadata = {
             **(metadata or {}),

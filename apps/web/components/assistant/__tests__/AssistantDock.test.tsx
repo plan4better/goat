@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearFirstMessage,
   getDockState,
+  listenForDocumentDrops,
   registerSurface,
   resetAssistantStore,
   setDockState,
@@ -146,6 +147,21 @@ describe("AssistantDock", () => {
     drop([new File(["x"], "plan.pdf")]);
     expect(toastMock.error).toHaveBeenCalledWith("assistant_drop_not_data");
     expect(screen.queryByTestId("add-layer")).toBeNull();
+  });
+
+  it("hands dropped PDFs and images to the open conversation, several at once", () => {
+    const taken = vi.fn();
+    const stop = listenForDocumentDrops(taken);
+    render(<AssistantDock variant="docked" />);
+    const files = [new File(["x"], "plan.pdf"), new File(["y"], "Baustelle.jpg", { type: "image/jpeg" })];
+    drop(files);
+    expect(taken).toHaveBeenCalledWith(files);
+    expect(toastMock.warning).not.toHaveBeenCalled();
+    // An image type GOAT does not read is no attachment, and no data file either.
+    drop([new File(["z"], "foto.heic", { type: "image/heic" })]);
+    expect(taken).toHaveBeenCalledTimes(1);
+    expect(toastMock.error).toHaveBeenCalledWith("assistant_drop_not_data");
+    stop();
   });
 
   it("has a resize handle on the docked panel only, not in full screen", () => {

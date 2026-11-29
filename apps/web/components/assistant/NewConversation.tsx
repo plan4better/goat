@@ -2,19 +2,24 @@
 
 import { Alert, Box, CircularProgress, Stack } from "@mui/material";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { refreshConversationLists } from "@/lib/assistant/conversations";
 import { assistantErrorKey } from "@/lib/assistant/errors";
 import { startConversation } from "@/lib/assistant/startConversation";
 import {
   NEW_CONVERSATION_DRAFT,
   clearDraft,
   getDraft,
+  handOverFiles,
+  listenForDocumentDrops,
+  openConversation,
   saveDraft,
   useActiveSurface,
 } from "@/lib/assistant/store";
 import { pageOrigin, useProjectSurfaceWait } from "@/lib/assistant/surface";
+import { createConversation } from "@/lib/assistant/transport";
 
 import { useAiCredits } from "@/hooks/assistant/useAiCredits";
 
@@ -71,6 +76,28 @@ export default function NewConversation({ big }: { big?: boolean }) {
     }
   };
 
+  // A file needs a conversation to belong to: the first one creates it and opens it,
+  // with what was typed so far; its chat view attaches the files.
+  const attach = async (files: File[]) => {
+    if (creating || waiting || usedUp || !files.length) return;
+    setCreating(true);
+    setErrorKey(null);
+    try {
+      const created = await createConversation(surface?.surface ?? pageOrigin(pathname));
+      saveDraft(created.id, { text: draft });
+      clearDraft(NEW_CONVERSATION_DRAFT);
+      handOverFiles(created.id, files);
+      void refreshConversationLists();
+      openConversation(created.id);
+    } catch (error) {
+      setErrorKey(assistantErrorKey(error));
+      setCreating(false);
+    }
+  };
+  const attachRef = useRef(attach);
+  attachRef.current = attach;
+  useEffect(() => listenForDocumentDrops((files) => void attachRef.current(files)), []);
+
   return (
     <Stack sx={{ flex: 1, minHeight: 0 }}>
       <Box
@@ -117,6 +144,7 @@ export default function NewConversation({ big }: { big?: boolean }) {
             onAddSource={composer.addSource}
             sourcesFull={composer.sourcesFull}
             excludeProjectId={composer.projectId}
+            onAttach={(files) => void attach(files)}
             big={big}
             focusRequest={focusRequest}
           />
