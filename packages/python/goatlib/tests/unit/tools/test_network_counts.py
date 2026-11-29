@@ -217,7 +217,7 @@ def test_the_default_network_is_counted_on_the_anchor_of_the_kind_of_day(
         pt_network_base_path=str(timetable),
         workdir=tmp_path / "work",
     )
-    assert day == "2026-11-28"
+    assert day == "2026-06-20"
     assert _ids(paths["trips"], "trip_id") == {"T2"}
 
 
