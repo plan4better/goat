@@ -412,3 +412,60 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 \
             || gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes ""
           gh release upload "$TAG" "dist/goat-compose-${TAG}.tar.gz" --clobber
+
+  # The Helm chart (deploy/helm/goat) installs the GOAT release named by its
+  # appVersion. A GOAT release whose tag differs from it at the tagged commit
+  # gets an issue that says how to release the chart; one open issue per tag.
+  # Needs nothing from the jobs above and holds up none of them. Pre-release
+  # tags (v3.3.0-rc.1) get none: bump.sh takes vMAJOR.MINOR.PATCH only.
+  helm-chart-reminder:
+    name: helm-chart-reminder
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # read Chart.yaml at the tag
+      issues: write # open the reminder
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: deploy/helm/goat
+      - name: 🔔 Remind to release the Helm chart
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$TAG is not vMAJOR.MINOR.PATCH (a pre-release): no reminder"
+            exit 0
+          fi
+          app_version=$(awk '/^appVersion:/ {gsub(/"/, "", $2); print $2}' deploy/helm/goat/Chart.yaml)
+          if [ "$app_version" = "$TAG" ]; then
+            echo "The chart's appVersion is $TAG: nothing to do"
+            exit 0
+          fi
+          title="Release the Helm chart for $TAG"
+          open_titles=$(gh issue list --state open --search "\"$title\" in:title" --limit 100 --json title --jq '.[].title')
+          if grep -qxF "$title" <<< "$open_titles"; then
+            echo "An open issue \"$title\" exists"
+            exit 0
+          fi
+          body=$(cat <<'EOF'
+          GOAT @TAG@ is released, but the Helm chart at that commit still has `appVersion` @APP@ (`deploy/helm/goat/Chart.yaml`): the published chart still installs GOAT @APP@.
+
+          To release the chart:
+
+          1. On a branch, run `deploy/helm/bump.sh @TAG@`. It sets the chart's version and `appVersion` and updates the chart README, the unit tests and the Kubernetes docs pages.
+          2. Run `deploy/helm/check.sh`, then open a pull request.
+          3. Merging it into `main` publishes the chart (`.github/workflows/helm.yml`) once the GOAT @TAG@ images are on ghcr.io.
+
+          If @TAG@ was tagged on a commit that is not on `main` (a hotfix from a side branch), the bump goes on that branch, and pushing the tag `helm-<version>` on the bumped commit publishes the chart. Or the chart release is skipped on purpose: then close this issue.
+
+          The steps are in `deploy/helm/README.md` under "Releases".
+          EOF
+          )
+          body=${body//@TAG@/$TAG}
+          body=${body//@APP@/$app_version}
+          gh issue create --title "$title" --body "$body"

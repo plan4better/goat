@@ -20,36 +20,71 @@ of the documentation summarises what the chart includes and what you provide.
 ```
 
 `check.sh` needs Helm 3.20, the helm-unittest plugin 1.1 and kubeconform, the
-versions CI pins in [`.github/actions/helm-tools`](../../.github/actions/helm-tools/action.yml).
+versions CI pins in [`.github/actions/helm-tools`](../../.github/actions/helm-tools/action.yml),
+and python3.
 It runs on every pull request that touches `deploy/helm/` and on every push to
-`main`. The smoke test builds a cluster and pulls every GOAT image, so CI runs
-it for every chart release tag, before publishing, and when the
+`main`, and includes [`bump-check.sh`](bump-check.sh), the test of `bump.sh`.
+The smoke test builds a cluster and pulls every GOAT image, so CI runs it only
+before publishing a chart and when the
 [Helm chart workflow](../../.github/workflows/helm.yml) is started by hand
 (*Actions → Helm chart → Run workflow*, on any branch).
 
 ## Releases
 
 The chart has its own version (`version` in [`goat/Chart.yaml`](goat/Chart.yaml)),
-separate from the GOAT release it installs (`appVersion`).
+separate from the GOAT release it installs (`appVersion`, the default tag of
+every GOAT image). Changes collect in an "Unreleased" row of the version history
+in the [chart README](goat/README.md) until the next chart release.
 
-1. Raise `version` (and `appVersion` for a new GOAT release), add a row to the
-   version history in the chart README.
-2. Tag the commit `helm-<version>`, e.g. `git tag -s helm-0.5.2 -m "helm 0.5.2"`,
-   and push the tag.
+1. On a branch, run [`bump.sh`](bump.sh) with the GOAT release to install:
 
-The tag's workflow checks that it matches `Chart.yaml`, runs the checks and the
-smoke test, and only when both pass pushes the package to ghcr.io and signs it
-with cosign (keyless). A failed smoke test publishes nothing: fix it, and move
-the tag to the fixed commit. It creates no GitHub release: the
-repository's releases are GOAT releases, and the chart's changes are in the
-version history of its README. Every published version is listed on the
+   ```bash
+   ./deploy/helm/bump.sh v3.2.1          # chart version by rule
+   ./deploy/helm/bump.sh v3.2.1 1.0.0    # or a chart version of your choice
+   ./deploy/helm/bump.sh v3.2.0          # same GOAT release: the Unreleased row alone
+   ```
+
+   It sets `version` and `appVersion`, adds a block to `Chart.yaml`'s
+   description, turns the Unreleased row into the new version's row (or adds
+   one), and updates the README's install command, the unit tests' default
+   image tag and the [Kubernetes docs page](../../apps/docs/docs/self_hosting/kubernetes.md)
+   in English and German. Without a chart version, a GOAT release with the
+   same major.minor as the current `appVersion` raises the chart's patch
+   version (0.9.0 → 0.9.1), any other its minor version (0.9.3 → 0.10.0). It
+   refuses a tag lower than `appVersion`, and the current one when nothing is
+   unreleased, and fails without changing anything when a file lacks a line it
+   expects.
+2. Review the diff, add detail to the description block and the README row
+   where useful, run `./deploy/helm/check.sh` and open a pull request.
+3. Merge it. The push to `main` finds no tag `helm-<version>` for the new
+   version, so the workflow runs the checks, checks that the GOAT images of
+   `appVersion` are on ghcr.io and runs the smoke test; only when all pass it
+   pushes the package to ghcr.io, signs it with cosign (keyless) and tags the
+   commit `helm-<version>`.
+
+A failed run publishes nothing, and the version stays unpublished until a run
+passes: re-run it, or merge a fix into `main`. A chart merged before the GOAT
+release's images are pushed fails at the image check: re-run the workflow once
+[`release.yml`](../../.github/workflows/release.yml) has pushed them. When a
+GOAT release (`v*` tag) differs from the chart's `appVersion` at its commit,
+`release.yml` opens an issue "Release the Helm chart for <tag>" as a reminder.
+
+A chart from a commit that is not on `main` (e.g. a hotfix branch) is
+published by pushing its tag by hand, e.g.
+`git tag -s helm-0.9.2 -m "helm 0.9.2" && git push origin helm-0.9.2`: the
+workflow checks that the tag matches `Chart.yaml` and then runs the same steps.
+A chart release creates no GitHub release: the repository's releases are GOAT
+releases, and the chart's changes are in the version history of its README.
+Every published version is listed on the
 [package page](https://github.com/orgs/plan4better/packages/container/package/charts%2Fgoat).
 
-To verify a chart's signature:
+To verify a chart's signature (a chart published from `main` is signed by the
+workflow's run on `refs/heads/main`, one published from a tag by its run on
+`refs/tags/helm-<version>`):
 
 ```bash
 cosign verify ghcr.io/plan4better/charts/goat:<version> \
-  --certificate-identity-regexp '^https://github.com/plan4better/goat/.github/workflows/helm.yml@refs/tags/helm-' \
+  --certificate-identity-regexp '^https://github.com/plan4better/goat/.github/workflows/helm.yml@refs/(heads/main|tags/helm-)' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

@@ -29,7 +29,7 @@ Docs-writing rules and diagram exports live in `apps/docs/AGENTS.md`; adding or 
 ## Releases
 
 - `deploy/compose` — single-server Docker Compose bundle, released as `goat-compose-<tag>.tar.gz` on every `v*` tag; tests in `deploy/compose/tests/`
-- `deploy/helm/goat` — Helm chart, own version in `Chart.yaml`, released to `oci://ghcr.io/plan4better/charts/goat` on `helm-<version>` tags (`.github/workflows/helm.yml`, no GitHub release); `deploy/helm/check.sh` runs lint + unit tests + renders
+- `deploy/helm/goat` — Helm chart, own version in `Chart.yaml`. `deploy/helm/bump.sh <goat-tag>` makes a release's edits for a pull request; merging a new version into `main` publishes it to `oci://ghcr.io/plan4better/charts/goat` and tags it `helm-<version>` (`.github/workflows/helm.yml`, no GitHub release). A `v*` tag the chart does not track yet opens a reminder issue. `deploy/helm/check.sh` runs lint + unit tests + renders
 
 ## Deployment Targets Follow Every Change
 
