@@ -1134,8 +1134,15 @@ nothing); `overlay` multiplies where the ground is dark and screens where it is 
 `color` takes the layer's hue and saturation and keeps the lightness of what is below; `luminosity` is its counterpart
 and takes the layer's lightness, keeping the hue and saturation below (an aerial image or a grey relief above colored
 areas gives the light and shade, the areas keep their colors); `plus-lighter` adds the colors, so light in the layer
-glows on a dark basemap or a darkened image and light colors add up to white (black changes nothing). One value for
-the layer, fixed.
+glows on a dark basemap or a darkened image and light colors add up to white (black changes nothing). `darken` and
+`lighten` keep the darker or the lighter of the two colors, channel by channel; `color-burn` darkens the dark colors
+below strongly and hardly changes light ones, which raises their contrast (white in the layer changes nothing),
+`color-dodge` is its reverse and lightens the light colors below (black changes nothing); `hard-light` multiplies where
+the layer is dark and screens where it is light (`overlay` with the two swapped), `soft-light` does the same more gently
+(a grey relief above an aerial image gives the image light and shade); `difference` takes the darker color from the
+lighter, so where the two are the same it is black (two images of one place show what changed), and `exclusion` does the
+same with less contrast; `hue` takes only the layer's hue and `saturation` only its saturation, each keeping the rest of
+the color below. The formulas are those of CSS `mix-blend-mode`. One value for the layer, fixed.
 
 - Each drawn part is one surface before it mixes: features of the layer that overlap do not mix with each other, the
   outline mixes over the fill, the line over its casing.
@@ -3666,7 +3673,7 @@ gets the same color; a point as a circle marker of size 10, a line 2 px wide, a 
 | `kind` | `vector`, `raster` | yes | |
 | `geometry` | `point`, `line`, `polygon` | no | the dataset's |
 | `opacity` | number 0 to 1 (F, Z) | no | 1 |
-| `blend` | `normal`, `multiply`, `screen`, `overlay`, `color`, `luminosity`, `plus-lighter` (F) | no | `normal` |
+| `blend` | `normal`, `darken`, `multiply`, `color-burn`, `lighten`, `screen`, `color-dodge`, `plus-lighter`, `overlay`, `soft-light`, `hard-light`, `difference`, `exclusion`, `hue`, `saturation`, `color`, `luminosity` (F) | no | `normal` |
 | `min_zoom`, `max_zoom` | number 0 to 24 | no | 0, 24 |
 | `symbol` | object of parts (18.2) | no | the main part with defaults |
 | `classify` | list of classifications (18.4) | no | none |
@@ -3985,7 +3992,7 @@ ships them).
   and Bold;
 - dash patterns as lists, line patterns, double lines, line gradients;
 - bivariate classifications (two fields into one color);
-- blend modes other than the seven of 4.7, a blend by zoom or per feature, and a blend on markers, labels, heatmaps,
+- blend modes other than the seventeen of 4.7, a blend by zoom or per feature, and a blend on markers, labels, heatmaps,
   clusters, volumes and hillshade;
 - the time dimension of WMS layers;
 - non-spatial tables (no layer style).

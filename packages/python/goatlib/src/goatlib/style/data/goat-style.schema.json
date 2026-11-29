@@ -6062,12 +6062,22 @@
       {
        "enum": [
         "normal",
+        "darken",
         "multiply",
+        "color-burn",
+        "lighten",
         "screen",
+        "color-dodge",
+        "plus-lighter",
         "overlay",
+        "soft-light",
+        "hard-light",
+        "difference",
+        "exclusion",
+        "hue",
+        "saturation",
         "color",
-        "luminosity",
-        "plus-lighter"
+        "luminosity"
        ],
        "type": "string"
       },
@@ -7285,12 +7295,22 @@
       {
        "enum": [
         "normal",
+        "darken",
         "multiply",
+        "color-burn",
+        "lighten",
         "screen",
+        "color-dodge",
+        "plus-lighter",
         "overlay",
+        "soft-light",
+        "hard-light",
+        "difference",
+        "exclusion",
+        "hue",
+        "saturation",
         "color",
-        "luminosity",
-        "plus-lighter"
+        "luminosity"
        ],
        "type": "string"
       },

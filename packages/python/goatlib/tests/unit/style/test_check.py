@@ -593,6 +593,25 @@ CATEGORICAL = {
     "type": "categorical",
     "classes": [{"value": 1, "color": "#1b9e77"}],
 }
+#: Every blend but `normal` follows the same rules (spec 4.7).
+NOT_NORMAL = [
+    "darken",
+    "multiply",
+    "color-burn",
+    "lighten",
+    "screen",
+    "color-dodge",
+    "plus-lighter",
+    "overlay",
+    "soft-light",
+    "hard-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+]
 
 
 @pytest.mark.parametrize(
@@ -615,7 +634,7 @@ CATEGORICAL = {
         ({**RASTER, "render": CATEGORICAL}, None, "color_scale"),
     ],
 )
-@pytest.mark.parametrize("blend", ["multiply", "luminosity", "plus-lighter"])
+@pytest.mark.parametrize("blend", NOT_NORMAL)
 def test_a_blend_on_a_layer_that_draws_nothing_that_mixes(
     doc: dict, geometry: str | None, reason: str, blend: str
 ) -> None:
@@ -647,7 +666,7 @@ def test_a_blend_on_a_layer_that_draws_nothing_that_mixes(
         ({**RASTER, "render": {"type": "image", "bands": [1, 2, 3]}}, None),
     ],
 )
-@pytest.mark.parametrize("blend", ["multiply", "luminosity", "plus-lighter"])
+@pytest.mark.parametrize("blend", NOT_NORMAL)
 def test_a_blend_on_a_layer_that_mixes_is_not_reported(
     doc: dict, geometry: str | None, blend: str
 ) -> None:

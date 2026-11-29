@@ -910,7 +910,24 @@ describe("a full 8-bit band as categories", () => {
 });
 
 describe("blend (spec 4.7)", () => {
-  const BLENDS = ["multiply", "screen", "overlay", "color", "luminosity", "plus-lighter"];
+  const BLENDS = [
+    "darken",
+    "multiply",
+    "color-burn",
+    "lighten",
+    "screen",
+    "color-dodge",
+    "plus-lighter",
+    "overlay",
+    "soft-light",
+    "hard-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+  ];
   /** The raster layers' blend property, by layer id; layers without one are left out. */
   const blends = (out: ReturnType<typeof compileLayer>) =>
     Object.fromEntries(
