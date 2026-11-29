@@ -416,11 +416,13 @@ jobs:
   # The Helm chart (deploy/helm/goat) installs the GOAT release named by its
   # appVersion. For a GOAT release whose tag differs from it at the tagged
   # commit, this job gets the chart's release going:
-  #   - With the secret RELEASE_BOT_TOKEN (a token that may push branches and
-  #     open pull requests) and a tag on main, it runs deploy/helm/bump.sh and
-  #     opens the pull request. A pull request opened with the workflow's own
-  #     token would get no checks, hence the secret.
-  #   - Without the secret, for a tag on a side branch, or when that step
+  #   - With the release bot set up (a GitHub App that may write contents and
+  #     pull requests here: its client ID in the variable RELEASE_BOT_CLIENT_ID,
+  #     its private key in the secret RELEASE_BOT_PRIVATE_KEY) and a tag on
+  #     main, it runs deploy/helm/bump.sh and opens the pull request as that
+  #     app. A pull request opened with the workflow's own token would get no
+  #     checks, hence the app; its token is made for this run and ends with it.
+  #   - Without the bot, for a tag on a side branch, or when one of its steps
   #     fails, it opens an issue that says how to release the chart; one open
   #     issue per tag.
   # Needs nothing from the jobs above and holds up none of them. Pre-release
@@ -434,7 +436,7 @@ jobs:
       contents: read # read Chart.yaml at the tag
       issues: write # open the reminder
     env:
-      HAS_BOT_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN != '' }}
+      HAS_BOT: ${{ vars.RELEASE_BOT_CLIENT_ID != '' && secrets.RELEASE_BOT_PRIVATE_KEY != '' }}
     steps:
       - name: 📥 Checkout
         uses: actions/checkout@v7
@@ -460,30 +462,44 @@ jobs:
             echo "app_version=$app_version"
           } >> "$GITHUB_OUTPUT"
 
+      # A failure in the three bot steps (the app removed, a pull request that
+      # exists) is no failed release: the issue below then asks a person.
+      - name: 🔑 Token of the release bot
+        id: bot-token
+        if: ${{ steps.plan.outputs.bump == 'true' && env.HAS_BOT == 'true' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       # main, not the tag: the pull request is made from what main holds now.
       - name: 📥 Checkout main for the bump
-        if: ${{ steps.plan.outputs.bump == 'true' && env.HAS_BOT_TOKEN == 'true' }}
+        id: bot-checkout
+        if: ${{ steps.bot-token.outputs.token != '' }}
+        continue-on-error: true
         uses: actions/checkout@v7
         with:
           ref: main
           path: main
-          token: ${{ secrets.RELEASE_BOT_TOKEN || github.token }}
+          token: ${{ steps.bot-token.outputs.token }}
           sparse-checkout: |
             deploy/helm
             apps/docs/docs/self_hosting
             apps/docs/i18n/de/docusaurus-plugin-content-docs/current/self_hosting
 
-      # A failure here (an expired token, a pull request that exists) is no
-      # failed release: the issue below then asks a person.
       - name: 🤖 Bump the chart and open the pull request
         id: bot
-        if: ${{ steps.plan.outputs.bump == 'true' && env.HAS_BOT_TOKEN == 'true' }}
+        if: ${{ steps.bot-checkout.outcome == 'success' }}
         continue-on-error: true
         working-directory: main
         env:
-          GH_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN }}
+          GH_TOKEN: ${{ steps.bot-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          BOT: ${{ steps.bot-token.outputs.app-slug }}[bot]
         run: |
           # The tag's commit is on main when main is at it or ahead of it.
           on_main=$(gh api "repos/$GH_REPO/compare/$TAG...main" --jq .status)
@@ -508,8 +524,7 @@ jobs:
           title="chore(helm): chart $version for GOAT $TAG"
           git checkout -q -b "$branch"
           git add -A deploy/helm apps/docs
-          git -c user.name="github-actions[bot]" \
-            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+          git -c user.name="$BOT" -c user.email="$BOT@users.noreply.github.com" \
             commit -q -m "$title"
           git push -q origin "$branch"
           body=$(cat <<'EOF'

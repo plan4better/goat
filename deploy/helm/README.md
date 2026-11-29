@@ -70,14 +70,17 @@ release's images are pushed fails at the image check: re-run the workflow once
 A GOAT release (`v*` tag) that differs from the chart's `appVersion` at its
 commit starts the chart's release by itself, in `release.yml`:
 
-- With the repository secret `RELEASE_BOT_TOKEN` set and the tag on `main`, it
-  runs `bump.sh` for the tag and opens the pull request of steps 1 and 2
-  (branch `chore/helm-chart-<version>`); review, extend and merge it. The
-  secret is a token that may write contents and pull requests of this
-  repository (a GitHub App's or a fine-grained personal one): a pull request
-  opened with the workflow's own token would get no checks.
-- Without the secret, for a tag on a side branch, or when that step fails, it
-  opens an issue "Release the Helm chart for <tag>" as a reminder.
+- With the release bot set up and the tag on `main`, it runs `bump.sh` for the
+  tag and opens the pull request of steps 1 and 2 (branch
+  `chore/helm-chart-<version>`) as the bot; review, extend and merge it. The
+  bot is a GitHub App installed on this repository with write access to
+  contents and pull requests: its client ID is the repository variable
+  `RELEASE_BOT_CLIENT_ID`, its private key the secret
+  `RELEASE_BOT_PRIVATE_KEY`. The workflow makes a token from them for the one
+  run, so nothing expires. A pull request opened with the workflow's own token
+  would get no checks, hence the app.
+- Without the bot, for a tag on a side branch, or when one of its steps fails,
+  it opens an issue "Release the Helm chart for <tag>" as a reminder.
 
 A chart from a commit that is not on `main` (e.g. a hotfix branch) is
 published by pushing its tag by hand, e.g.
