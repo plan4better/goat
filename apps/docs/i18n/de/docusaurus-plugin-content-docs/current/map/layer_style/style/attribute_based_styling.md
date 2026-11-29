@@ -153,20 +153,20 @@ Eine Klasse kann mit denselben Einstellungen wie der ganze Layer eine eigene Fü
 
 <div class="step">
   <div class="step-number">1</div>
-  <div class="content">Klicken Sie auf die Schaltfläche neben einer Eigenschaft und wählen Sie <code>Nach Zoom</code>. Der Editor öffnet sich mit einem Diagramm: die Zoomstufen von links nach rechts, der Wert an jedem Stopp und eine Markierung beim aktuellen Zoom der Karte. Zoomstufen, bei denen der Layer ausgeblendet ist, sind schattiert.</div>
+  <div class="content">Klicken Sie auf die Schaltfläche neben einer Eigenschaft und wählen Sie <code>Nach Zoom</code>. Der Editor öffnet sich mit einem Diagramm: die Zoomstufen von links nach rechts, der Wert an jeder Stufe und eine Markierung beim aktuellen Zoom der Karte. Zoomstufen, bei denen der Layer ausgeblendet ist, sind schattiert.</div>
 </div>
 
 <div class="step">
   <div class="step-number">2</div>
-  <div class="content">Klicken Sie auf einen Stopp, um ihn auszuwählen, an eine andere Stelle im Diagramm, um einen hinzuzufügen, und ziehen Sie einen Stopp, um ihn zu verschieben. Für den ausgewählten Stopp legen Sie unter <code>Stopp</code> seinen Zoom und unter <code>Wert</code> seinen Wert fest; bei mehr als zwei Stopps entfernt ihn das Papierkorb-Symbol neben <code>Stopp</code>.</div>
+  <div class="content">Klicken Sie auf eine Stufe, um sie auszuwählen, an eine andere Stelle im Diagramm, um eine hinzuzufügen, und ziehen Sie eine Stufe, um sie zu verschieben. Für die ausgewählte Stufe legen Sie unter <code>Stufe</code> ihren Zoom und unter <code>Wert</code> ihren Wert fest; bei mehr als zwei Stufen entfernt sie das Papierkorb-Symbol neben <code>Stufe</code>.</div>
 </div>
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Wählen Sie unter <code>Übergang</code>, wie sich der Wert zwischen den Stopps ändert: <code>Linear</code>, <code>Weich</code> (erst langsam, zum nächsten Stopp hin schneller) oder <code>Stufen</code> (springt an jedem Stopp zum nächsten Wert). Werte wie eine Strichart oder ein Symbol wechseln immer an jedem Stopp. Auf einem Marker mit Form, einem Pin oder einem Symbol auf einem Kreis, auf dem Marker einer Fläche oder Linie und auf einem Muster ändert sich eine Farbe einmal je ganzer Zoomstufe: bei Zoom 12,5 hat sie ihren Wert von Zoom 12.</div>
+  <div class="content">Wählen Sie unter <code>Übergang</code>, wie sich der Wert zwischen den Stufen ändert: <code>Linear</code>, <code>Weich</code> (erst langsam, zur nächsten Stufe hin schneller) oder <code>Gestuft</code> (springt an jeder Stufe zum nächsten Wert). Werte wie eine Strichart oder ein Symbol wechseln immer an jeder Stufe. Auf einem Marker mit Form, einem Pin oder einem Symbol auf einem Kreis, auf dem Marker einer Fläche oder Linie und auf einem Muster ändert sich eine Farbe einmal je ganzer Zoomstufe: bei Zoom 12,5 hat sie ihren Wert von Zoom 12.</div>
 </div>
 
-**Größen, die einem Feld folgen und mit dem Zoom wachsen.** Legen Sie den Wert zuerst <code>Nach Attribut</code> fest und wählen Sie dann <code>Nach Zoom</code>: Jeder Stopp behält das Feld. Der <code>Wert</code> eines Stopps zeigt dann <code>Nach</code> und den Namen des Feldes; klicken Sie darauf, um für diesen Stopp <code>Kleinster Wert</code> und <code>Größter Wert</code> festzulegen, etwa größere Kreise bei einem höheren Zoom. Zwischen den Stopps gehen die Größen ineinander über, sodass die Kreise beim Wachsen ihre Verhältnisse behalten. Das gilt für jede Größe, Breite, Farbe, Deckkraft und Höhe, die sich <code>Nach Attribut</code> festlegen lässt.
+**Größen, die einem Feld folgen und mit dem Zoom wachsen.** Legen Sie den Wert zuerst <code>Nach Attribut</code> fest und wählen Sie dann <code>Nach Zoom</code>: Jede Stufe behält das Feld. Der <code>Wert</code> einer Stufe zeigt dann <code>Nach</code> und den Namen des Feldes; klicken Sie darauf, um für diese Stufe <code>Kleinster Wert</code> und <code>Größter Wert</code> festzulegen, etwa größere Kreise bei einem höheren Zoom. Zwischen den Stufen gehen die Größen ineinander über, sodass die Kreise beim Wachsen ihre Verhältnisse behalten. Das gilt für jede Größe, Breite, Farbe, Deckkraft und Höhe, die sich <code>Nach Attribut</code> festlegen lässt.
 
 ## Farbpaletten {#color-palettes}
 
@@ -201,7 +201,7 @@ Eine Regel ist eine Bedingung auf beliebigen Feldern und das, was sie für die p
 
 <div class="step">
   <div class="step-number">4</div>
-  <div class="content">Geben Sie unter <code>Name</code> einen Namen ein (ohne Eingabe gilt die Bedingung als Satz) und wählen Sie unter <code>Dann</code>, was sie bewirkt: <code>Zeigen</code> aus blendet die passenden Objekte aus, <code>Zoomstufen</code> zeigt sie bei weniger Zoomstufen, <code>In Legende</code> aus lässt die Regel in der Legende weg, und <code>Passende Objekte gestalten</code> öffnet die Regel im Symbol-Abschnitt, um ihnen eine eigene Füllung, einen Umriss, ein Symbol oder eine Beschriftung zu geben, wie bei <a href="#style-one-class">einer Klasse</a>.</div>
+  <div class="content">Geben Sie unter <code>Name</code> einen Namen ein (ohne Eingabe gilt die Bedingung als Satz) und wählen Sie unter <code>Dann</code>, was sie bewirkt: <code>Anzeigen</code> aus blendet die passenden Objekte aus, <code>Zoomstufen</code> zeigt sie bei weniger Zoomstufen, <code>In der Legende</code> aus lässt die Regel in der Legende weg, und <code>Passende Objekte gestalten</code> öffnet die Regel im Symbol-Abschnitt, um ihnen eine eigene Füllung, einen Umriss, ein Symbol oder eine Beschriftung zu geben, wie bei <a href="#style-one-class">einer Klasse</a>.</div>
 </div>
 
 Die Zeilen des Abschnitts <code>Regeln</code> zeigen den Namen jeder Regel und was sie ändert. Mit den Pfeilen verschieben Sie eine Regel nach oben oder unten; das Papierkorb-Symbol im Kopf des Regel-Editors (<code>Regel entfernen</code>) entfernt sie. Eine Bedingung, die die Zeilen nicht darstellen können, öffnet sich als CQL2-Text (<code>Als CQL2 bearbeiten</code>).
