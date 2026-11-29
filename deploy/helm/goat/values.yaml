@@ -936,7 +936,10 @@ assistant:
     # step of workflows uses (windmill.workers.workflows.config); its
     # Authorization header value goes in extraEnv as GEOCODING_AUTHORIZATION,
     # from a Secret. Without Pelias it takes Mapbox, with the web app's token;
-    # with neither, it is not offered.
+    # with neither, it is not offered. With Mapbox it shows an address but
+    # does not place a new layer's rows by address (Mapbox's search results
+    # may not be stored), and the token must not be restricted to the web
+    # app's URLs: the assistant's requests come from the server.
     # GEOCODING_URL: "https://geocoder.example.org"
     # NEXT_PUBLIC_MAPBOX_TOKEN: ""
     #
