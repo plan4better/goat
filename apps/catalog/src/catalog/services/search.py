@@ -819,6 +819,12 @@ def _fit_sql(box: Box, geom: str) -> str:
     )
 
 
+#: The unique key behind every order. DuckDB scans the mirror's row groups in
+#: parallel, so rows the other keys leave equal come back in any order without
+#: it, and offset paging serves one row on two pages and skips another.
+TIE_BREAK = "updated DESC, id"
+
+
 def _build_order_by(
     p: SearchParams,
     place: tuple[Box, bool] | None,
@@ -890,7 +896,7 @@ def _build_order_by(
         # without a unique key offset paging over the partial order serves one
         # row on two pages and skips another. A layer list, which carries no
         # score, starts here.
-        body = "updated DESC, id"
+        body = TIE_BREAK
     else:
         clauses: list[str] = []
         for field, direction in p.sortby:
@@ -902,7 +908,7 @@ def _build_order_by(
             if direction_sql not in ("ASC", "DESC"):
                 raise ApiError(400, f"invalid sort direction: {direction!r}")
             clauses.append(f"{column} {direction_sql}")
-        body = ", ".join(clauses)
+        body = ", ".join([*clauses, TIE_BREAK])
 
     return f"ORDER BY {prefix}{body}", order_params
 
