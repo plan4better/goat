@@ -946,6 +946,16 @@ user file's schema and CRS come from a `DESCRIBE` of its reader; only a
 GeoPackage's layers are listed with it, and only once the file has the SQLite
 header (`io/discover.py`).
 
+A GeoPackage is read through GDAL's generic Arrow stream: importing goatlib
+sets `OGR_GPKG_STREAM_BASE_IMPL` (`src/goatlib/__init__.py`) unless the
+environment names a value. The GeoPackage driver's own stream, in the GDAL
+DuckDB's spatial extension bundles, crashes the process now and then when
+several processes read GeoPackages at the same time
+(`tests/unit/io/test_gpkg_stream.py`). The generic stream reads the same
+columns, types and rows, somewhat slower on large files. The option is a GDAL
+testing switch: when the spatial extension updates its bundled GDAL, check
+that the option still exists and that the crash still needs it.
+
 GML has a reader of its own for that reason (`io/gml.py`), and no plain
 `ST_Read` is built for it (`allowed_drivers_sql` refuses the suffix):
 

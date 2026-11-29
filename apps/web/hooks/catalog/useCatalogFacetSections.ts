@@ -88,7 +88,13 @@ export const useCatalogFacetSections = ({
 }: {
   aggregations: CatalogAggregation[];
   facetQueryParams: CatalogSearchParams;
-}): { sections: CatalogFacetSection[]; facetLabel: (param: string) => string; optionLabel: (param: string, value: string) => string } => {
+}): {
+  sections: CatalogFacetSection[];
+  facetLabel: (param: string) => string;
+  optionLabel: (param: string, value: string) => string;
+  /** The facet counts failed: the screen says so where its results would be. */
+  isError?: unknown;
+} => {
   const { t } = useTranslation("common");
   const translateMetadataValue = useGetMetadataValueTranslation();
 
@@ -111,7 +117,7 @@ export const useCatalogFacetSections = ({
     return [...plan].sort((a, b) => rank(a.param) - rank(b.param));
   }, [aggregations]);
 
-  const { buckets } = useCatalogFacetBuckets({ facets: facetPlan, params: facetQueryParams });
+  const { buckets, isError } = useCatalogFacetBuckets({ facets: facetPlan, params: facetQueryParams });
 
   const facetLabel = useCallback(
     (param: string) =>
@@ -150,5 +156,5 @@ export const useCatalogFacetSections = ({
     [facetPlan, buckets, optionLabel, facetLabel]
   );
 
-  return { sections, facetLabel, optionLabel };
+  return { sections, facetLabel, optionLabel, isError };
 };

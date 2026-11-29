@@ -2,17 +2,28 @@
 
 
 class ApiError(Exception):
-    """An error that should be surfaced to API clients with a status code."""
+    """An error that should be surfaced to API clients with a status code.
+
+    The body's `code` is the status unless the error names itself with `code`
+    (snake_case, as goatlib's filter issues do) for a client that words it in
+    its own language; `values` are the numbers that wording needs, sent next to
+    it in the body.
+    """
 
     def __init__(
         self,
         status_code: int,
         detail: str,
         headers: dict[str, str] | None = None,
+        *,
+        code: str | None = None,
+        values: dict[str, int] | None = None,
     ) -> None:
         self.status_code = status_code
         self.detail = detail
         self.headers = headers
+        self.code = code
+        self.values = values or {}
         super().__init__(detail)
 
 

@@ -24,6 +24,7 @@ import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 import { useCatalogAggregations, useCatalogDatasets } from "@/lib/api/catalog";
 import { useFavoriteStars } from "@/lib/api/favorites";
 import { datasetCard } from "@/lib/catalog/card";
+import { catalogErrorText } from "@/lib/catalog/errors";
 import { DEFAULT_SORT } from "@/lib/catalog/searchQuery";
 import type { CatalogCollection } from "@/lib/validations/catalog";
 import type { TemplateRead, TemplateUseResult } from "@/lib/validations/template";
@@ -154,6 +155,7 @@ const CatalogPage = () => {
     sections: facetSections,
     facetLabel,
     optionLabel: facetOptionLabel,
+    isError: facetsError,
   } = useCatalogFacetSections({ aggregations, facetQueryParams });
 
   /**
@@ -180,14 +182,24 @@ const CatalogPage = () => {
     total,
     isLoading,
     isValidating,
+    isError: searchError,
   } = useCatalogDatasets(effectiveParams, !(favouritesOnly && starredIds.length === 0));
+  /** The search failed: its message replaces the results and their count. */
+  const searchMessage = searchError
+    ? catalogErrorText(t, searchError, i18n.language, "catalog_search_failed")
+    : undefined;
+  /** Only the facet counts failed: the results stay, with the message on one line above them. */
+  const countsMessage =
+    facetsError && !searchError
+      ? catalogErrorText(t, facetsError, i18n.language, "catalog_counts_failed")
+      : undefined;
 
-  const items = favouritesOnly && starredIds.length === 0 ? [] : fetchedDatasets;
+  const items = searchError || (favouritesOnly && starredIds.length === 0) ? [] : fetchedDatasets;
   const debouncedSetQ = useMemo(() => debounce((value: string) => setQ(value), 500), [setQ]);
 
-  const effectiveTotal = favouritesOnly && starredIds.length === 0 ? 0 : total;
+  const effectiveTotal = searchError ? undefined : favouritesOnly && starredIds.length === 0 ? 0 : total;
   const pageCount = effectiveTotal ? Math.ceil(effectiveTotal / CATALOG_PAGE_SIZE) : 0;
-  const showSkeletons = isLoading && !items.length;
+  const showSkeletons = isLoading && !items.length && !searchError;
   const totalActiveFilters = activeFilterCount + (favouritesOnly ? 1 : 0);
 
   const filterPanel = discoveryLoading ? (
@@ -288,17 +300,19 @@ const CatalogPage = () => {
                 gap={2}
                 sx={{ minHeight: 32 }}>
                 <Typography variant="body2" fontWeight="bold">
-                  {favouritesOnly
-                    ? t("catalog_n_favourites", { count: effectiveTotal ?? 0 })
-                    : total === undefined
-                      ? " "
-                      : total === 0
-                        ? t("n_datasets", { count: 0 })
-                        : t("catalog_result_range", {
-                            from: ((page - 1) * CATALOG_PAGE_SIZE + 1).toLocaleString(i18n.language),
-                            to: Math.min(page * CATALOG_PAGE_SIZE, total).toLocaleString(i18n.language),
-                            total: total.toLocaleString(i18n.language),
-                          })}
+                  {searchError
+                    ? " "
+                    : favouritesOnly
+                      ? t("catalog_n_favourites", { count: effectiveTotal ?? 0 })
+                      : total === undefined
+                        ? " "
+                        : total === 0
+                          ? t("n_datasets", { count: 0 })
+                          : t("catalog_result_range", {
+                              from: ((page - 1) * CATALOG_PAGE_SIZE + 1).toLocaleString(i18n.language),
+                              to: Math.min(page * CATALOG_PAGE_SIZE, total).toLocaleString(i18n.language),
+                              total: total.toLocaleString(i18n.language),
+                            })}
                 </Typography>
                 {isValidating && !showSkeletons && (
                   <Typography variant="caption" color="text.secondary">
@@ -313,6 +327,12 @@ const CatalogPage = () => {
                 />
               </Stack>
 
+              {countsMessage && (
+                <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
+                  {countsMessage}
+                </Typography>
+              )}
+
               {showSkeletons && (
                 <Stack spacing={4}>
                   {Array.from({ length: CATALOG_PAGE_SIZE }).map((_, index) => (
@@ -321,9 +341,19 @@ const CatalogPage = () => {
                 </Stack>
               )}
 
+              {/* A failed search says why, in place of the results; the previous
+                filters' results and count are not shown as its answer. */}
+              {searchMessage && (
+                <EmptyState
+                  icon={ICON_NAME.CIRCLEINFO}
+                  title={searchMessage}
+                  hint={t("try_different_filters")}
+                />
+              )}
+
               {/* "Nothing starred" is a different emptiness from "nothing
                 matched" — it gets its own message and skips the request. */}
-              {!showSkeletons && favouritesOnly && items.length === 0 && (
+              {!searchError && !showSkeletons && favouritesOnly && items.length === 0 && (
                 <EmptyState
                   icon={ICON_NAME.STAR}
                   title={t("catalog_no_favourites")}
@@ -331,7 +361,7 @@ const CatalogPage = () => {
                 />
               )}
 
-              {!showSkeletons && !favouritesOnly && total === 0 && (
+              {!searchError && !showSkeletons && !favouritesOnly && total === 0 && (
                 <EmptyState
                   icon={ICON_NAME.DATABASE}
                   title={t("no_catalog_dataset_found")}

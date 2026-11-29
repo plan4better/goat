@@ -847,9 +847,21 @@ def _merc(lon: float, lat: float) -> list[float]:
     ]
 
 
+#: The area the network fixture cuts by default.
+NETWORK_RING = [
+    [11.38, 47.25],
+    [11.42, 47.25],
+    [11.42, 47.28],
+    [11.38, 47.28],
+    [11.38, 47.25],
+]
+
+
 @pytest.fixture
-def network(tmp_path, monkeypatch):
-    """Two partitions: the first with slope columns, the second, older, without."""
+def network(tmp_path, monkeypatch, request):
+    """Two partitions: the first with slope columns, the second, older, without.
+    Cut by the area a test passes as the fixture's parameter, else by
+    NETWORK_RING."""
     import duckdb
     from goatlib.io.fetch import street_network
 
@@ -905,18 +917,7 @@ def network(tmp_path, monkeypatch):
         street_network, "h3_3_cells_for_bbox", lambda bbox, ring=1: {1, 2}
     )
     con.execute("INSTALL spatial; LOAD spatial;")
-    area = {
-        "type": "Polygon",
-        "coordinates": [
-            [
-                [11.38, 47.25],
-                [11.42, 47.25],
-                [11.42, 47.28],
-                [11.38, 47.28],
-                [11.38, 47.25],
-            ]
-        ],
-    }
+    area = getattr(request, "param", {"type": "Polygon", "coordinates": [NETWORK_RING]})
     paths = street_network.export_network(
         con,
         area=area,
@@ -953,6 +954,23 @@ def test_network_cut(network) -> None:
     assert slopes["1"] == (0.3, -0.3) and slopes["4"] == (0.0, 0.0)
     surface = dict(con.execute(f"SELECT id, impedance_surface FROM {edges}").fetchall())
     assert surface == {"1": 0.5, "2": 0.5, "4": 0.5}
+
+
+@pytest.mark.parametrize(
+    "network",
+    [{"type": "MultiPolygon", "coordinates": [[NETWORK_RING], []]}],
+    indirect=True,
+    ids=["with an empty part"],
+)
+def test_an_empty_part_of_an_area_holds_no_street(network) -> None:
+    """The area's other part is cut as on its own."""
+    con, paths = network
+    edges = f"read_parquet('{paths['edges']}')"
+    assert {r[0] for r in con.execute(f"SELECT id FROM {edges}").fetchall()} == {
+        "1",
+        "2",
+        "4",
+    }
 
 
 def test_network_size(tmp_path, monkeypatch) -> None:
@@ -1005,6 +1023,30 @@ def test_network_size(tmp_path, monkeypatch) -> None:
             workdir=str(tmp_path),
         )
     assert len(asked) == 2 and all(b[2] - b[0] < 0.1 for b in asked)
+
+
+@pytest.mark.parametrize(
+    "shapeless",
+    [
+        {"type": "Polygon", "coordinates": []},
+        {"type": "MultiPolygon", "coordinates": []},
+        {"type": "MultiPolygon", "coordinates": [[]]},
+    ],
+    ids=["polygon", "multipolygon", "multipolygon of an empty polygon"],
+)
+def test_an_area_without_a_shape_has_no_streets(tmp_path, shapeless: dict) -> None:
+    """Refused as an area without streets, before any file is looked up."""
+    import duckdb
+    from goatlib.io.fetch import street_network
+
+    with pytest.raises(ValueError, match="no streets in this area"):
+        street_network.export_network(
+            duckdb.connect(),
+            area=shapeless,
+            edges_base=str(tmp_path),
+            nodes_base=str(tmp_path),
+            workdir=str(tmp_path),
+        )
 
 
 def test_network_islands() -> None:

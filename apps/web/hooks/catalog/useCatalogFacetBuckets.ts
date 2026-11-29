@@ -5,6 +5,7 @@ import {
   type CatalogSearchParams,
   buildCatalogQuery,
 } from "@/lib/api/catalog";
+import { retryUnlessRefused } from "@/lib/api/apiError";
 import { fetcher } from "@/lib/api/fetcher";
 import type { CatalogAggregationBucket, CatalogAggregations } from "@/lib/validations/catalog";
 
@@ -34,7 +35,11 @@ export const useCatalogFacetBuckets = ({
       }
       return buckets;
     },
-    { revalidateOnFocus: false, dedupingInterval: 60 * 60 * 1000 }
+    {
+      revalidateOnFocus: false,
+      dedupingInterval: 60 * 60 * 1000,
+      shouldRetryOnError: retryUnlessRefused,
+    }
   );
 
   const isSelected = (param: string) => {
@@ -59,7 +64,11 @@ export const useCatalogFacetBuckets = ({
     })),
   ];
 
-  const { data, isLoading, error } = useSWR<Record<string, CatalogAggregationBucket[]>>(
+  const {
+    data: answer,
+    isLoading,
+    error,
+  } = useSWR<Record<string, CatalogAggregationBucket[]>>(
     plan.length && CATALOG_API_BASE_URL ? ["catalog-facets", JSON.stringify(plan)] : null,
     async () => {
       const results = await Promise.all(
@@ -79,9 +88,13 @@ export const useCatalogFacetBuckets = ({
       return buckets;
     },
     // Keep the previous counts on screen while the next ones load, so the sidebar
-    // does not blank out on every tick.
-    { keepPreviousData: true }
+    // does not blank out on every tick; a refused request is not asked again
+    // until the filters change.
+    { keepPreviousData: true, shouldRetryOnError: retryUnlessRefused }
   );
+  // On an error, `answer` can still be the previous filters' counts: the sidebar
+  // shows the unfiltered values and their counts instead.
+  const data = error ? undefined : answer;
 
   /** The value universe, carrying current counts — zero for a value the filters exclude. */
   const buckets: Record<string, CatalogAggregationBucket[]> = {};
@@ -90,6 +103,12 @@ export const useCatalogFacetBuckets = ({
       (data?.[facet.name] ?? []).map((bucket) => [bucket.key, bucket] as const)
     );
     const universe = baseline?.[facet.name];
+    if (error) {
+      // The counts failed: the values with their unfiltered counts, not the
+      // previous filters' counts and not zeros.
+      buckets[facet.name] = universe ?? [];
+      continue;
+    }
     if (!universe) {
       // Until the baseline lands, show what the filtered query returned rather
       // than nothing.

@@ -29,6 +29,17 @@ export const statusOf = (error: unknown): number | undefined => {
   return typeof status === "number" ? status : undefined;
 };
 
+/** For SWR's `shouldRetryOnError`: a request the server refused (4xx) is not
+ * asked again unchanged, while a server error or a dropped connection is.
+ * 408 and 429 are 4xx too and are not retried either, on purpose: SWR's
+ * retries come within seconds, which is what a rate limit asks a client not to
+ * do, and a timed-out request is asked again anyway on the next change, focus
+ * or reconnect. */
+export const retryUnlessRefused = (error: unknown): boolean => {
+  const status = statusOf(error);
+  return status === undefined || status < 400 || status >= 500;
+};
+
 /** Core's `detail` text of an ApiError, a fetcher error or a thrown JSON body. */
 export const detailOf = (error: unknown): string | undefined => {
   const loose = error as Loose | null;

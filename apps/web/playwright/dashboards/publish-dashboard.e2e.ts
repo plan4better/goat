@@ -51,6 +51,9 @@ const savedProject = (page: Page) =>
   );
 
 test("a Numbers widget counts the points", async ({ page }) => {
+  // The builder loads its map, and the drag moves the pointer in small steps, each of which draws the builder again;
+  // on a small machine that takes most of the default time.
+  test.slow();
   await page.goto(`/map/${projectId}?mode=builder`);
   const preview = page.locator(".goat-dashboard-preview");
   await expect(preview).toBeVisible({ timeout: 30000 });
