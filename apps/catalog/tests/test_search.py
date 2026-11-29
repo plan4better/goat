@@ -14,11 +14,13 @@ from typing import Any
 
 import duckdb
 import pytest
+from fastapi.testclient import TestClient
 from goatlib.filter.area import CROSSES_ITSELF
 from goatlib.filter.limits import REQUEST_MAX_POINTS
 
 from catalog.config import CatalogSettings
 from catalog.errors import ApiError
+from catalog.limits import MAX_NUTS_REGIONS
 from catalog.services.search import (
     SearchParams,
     build_filters,
@@ -855,6 +857,147 @@ class TestNutsSpatialFilter:
         _, n_first = search_items(store, SearchParams(nuts=[first], limit=10))
         _, n_both = search_items(store, SearchParams(nuts=[first, second], limit=10))
         assert n_both >= n_first
+
+    @pytest.mark.parametrize("relation", ["items", "collections"])
+    def test_several_regions_match_what_each_region_matches(
+        self, store: CatalogStore, relation: str
+    ) -> None:
+        """Three regions match exactly the union of what each matches alone,
+        on both searches."""
+        search = search_items if relation == "items" else search_collections
+        codes = ["DE", "DE2", "DE9"]
+
+        def matched(nuts: list[str]) -> set[str]:
+            rows, n = search(store, SearchParams(nuts=nuts, limit=10_000))
+            assert n == len(rows)
+            return {row["id"] for row in rows}
+
+        each = set().union(*(matched([code]) for code in codes))
+        assert each, "the fixture regions must match something"
+        assert matched(codes) == each
+
+    @pytest.mark.parametrize("relation", ["items", "collections"])
+    def test_several_regions_are_joined_only_to_a_one_row_list_of_the_regions(
+        self, store: CatalogStore, relation: str
+    ) -> None:
+        """The rows meet the regions in one nested loop against a single row,
+        the list of the regions, and each row is tested against that list in
+        place. A join of the rows to the region table instead groups every
+        distinct footprint and, depending on the estimates, copies a region's
+        geometry into every candidate pair, which runs out of memory for a
+        large region."""
+        snap = store.snapshot()
+        where, params = build_filters(
+            SearchParams(nuts=["DE", "DE2", "DE9"]),
+            registry=snap.registry if relation == "items" else snap.collection_registry,
+            relation=relation,  # type: ignore[arg-type]
+        )
+        query = f"SELECT count(*) FROM {relation} WHERE {where}"
+        plan = snap.con.execute(f"EXPLAIN {query}", params).fetchall()[0][1]
+        for operator in ("DELIM_JOIN", "HASH_JOIN", "PIECEWISE_MERGE_JOIN"):
+            assert operator not in plan, plan
+
+        tree = json.loads(
+            snap.con.execute(f"EXPLAIN (FORMAT JSON) {query}", params).fetchall()[0][1]
+        )
+        joins: list[dict[str, Any]] = []
+
+        def walk(node: dict[str, Any]) -> None:
+            if "JOIN" in node["name"] or node["name"] == "CROSS_PRODUCT":
+                joins.append(node)
+            for child in node.get("children", []):
+                walk(child)
+
+        for node in tree:
+            walk(node)
+        assert len(joins) == 1, plan
+        join = joins[0]
+        assert join["name"] in ("BLOCKWISE_NL_JOIN", "CROSS_PRODUCT"), plan
+        rows, regions = join["children"]
+        assert rows["name"] == "READ_PARQUET", plan
+        assert regions["extra_info"]["Estimated Cardinality"] == "1", plan
+
+    def test_region_ids_are_capped_after_dropping_duplicates(
+        self, store: CatalogStore
+    ) -> None:
+        """More distinct region ids than the ceiling is a 400 naming it; an id
+        sent twice counts once."""
+        codes = [f"XX{i}" for i in range(MAX_NUTS_REGIONS)]
+        _, n = search_items(store, SearchParams(nuts=[*codes, *codes, " XX0 "]))
+        assert n == 0
+
+        too_many = [*codes, "XX-ONE-MORE"]
+        for search in (search_items, search_collections):
+            with pytest.raises(ApiError) as excinfo:
+                search(store, SearchParams(nuts=too_many))
+            assert excinfo.value.status_code == 400
+            assert str(MAX_NUTS_REGIONS) in str(excinfo.value)
+
+    def test_region_size_is_capped_on_every_route(
+        self, store: CatalogStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Regions whose boundaries hold more points together than the ceiling
+        are a 400 naming it, whatever route and order the search uses; a
+        region sent twice counts once."""
+        from catalog.services import search as search_module
+        from catalog.services.aggregations import run_aggregations
+
+        codes = ["DE1", "DE2", "DE3"]
+        points = {
+            code: n
+            for code, n in store.query(
+                f"SELECT nuts_id, ST_NPoints(geometry) FROM {store.NUTS} "
+                "WHERE nuts_id IN (?, ?, ?)",
+                codes,
+            )
+        }
+        ceiling = points["DE1"] + points["DE2"]
+        monkeypatch.setattr(search_module, "MAX_NUTS_POINTS", ceiling)
+
+        search_items(store, SearchParams(nuts=["DE1", "DE2", "DE2", " DE1 "]))
+
+        over = SearchParams(nuts=codes)
+        calls = [
+            lambda: search_items(store, over),
+            lambda: search_collections(store, over),
+            lambda: search_items(
+                store, SearchParams(nuts=codes, sortby=[("id", "asc")])
+            ),
+            lambda: run_aggregations(store, over, None, "collections"),
+            lambda: run_aggregations(store, over, None, "items"),
+        ]
+        for call in calls:
+            with pytest.raises(ApiError) as excinfo:
+                call()
+            assert excinfo.value.status_code == 400
+            assert f"{ceiling:,}" in str(excinfo.value)
+
+    def test_ceiling_errors_carry_a_code_and_their_numbers(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A client can word the two region ceilings in its own language: the
+        400 names which one by `code` and carries the ceiling and the count."""
+        from catalog.services import search as search_module
+
+        too_many = ",".join(f"XX{i}" for i in range(MAX_NUTS_REGIONS + 1))
+        body = client.get("/stac/collections", params={"nuts": too_many}).json()
+        assert body["code"] == "too_many_regions"
+        assert (body["limit"], body["count"]) == (
+            MAX_NUTS_REGIONS,
+            MAX_NUTS_REGIONS + 1,
+        )
+        assert body["description"]
+
+        monkeypatch.setattr(search_module, "MAX_NUTS_POINTS", 1)
+        response = client.get("/stac/search", params={"nuts": "DE1,DE2"})
+        assert response.status_code == 400
+        body = response.json()
+        assert body["code"] == "regions_too_detailed"
+        assert body["limit"] == 1 and body["count"] > 1
+        assert body["description"]
+
+        # Every other error keeps the status as its code.
+        assert client.get("/stac/search", params={"bbox": "1,2"}).json()["code"] == 400
 
     def test_blank_values_are_ignored_not_matched(self, store: CatalogStore) -> None:
         """An empty `?nuts=` must not become a filter that excludes everything."""
