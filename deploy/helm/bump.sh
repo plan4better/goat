@@ -3,8 +3,8 @@
 #   goat/Chart.yaml       version, appVersion and a description block
 #   goat/README.md        scope heading, install command, version history row
 #   goat/tests/           the default image tag the unit tests expect
-#   apps/docs/.../self_hosting/kubernetes.md, English and German: the chart
-#                         and GOAT versions and the install command
+# Nothing outside deploy/helm/goat names a chart version: the documentation is
+# built at GOAT releases, so its Kubernetes page installs the newest chart.
 # It commits, pushes and tags nothing: review the diff, run check.sh and open
 # a pull request. Merging it into main publishes the chart (helm.yml).
 #   ./deploy/helm/bump.sh <goat-tag> [<chart-version>]
@@ -88,10 +88,6 @@ old_ver, new_ver = os.environ["OLD_VER"], os.environ["NEW_VER"]
 old_app, tag = os.environ["OLD_APP"], os.environ["TAG"]
 had_unreleased = os.environ["UNRELEASED"] == "1"
 chart = "deploy/helm/goat"
-docs = (
-    "apps/docs/docs/self_hosting/kubernetes.md",
-    "apps/docs/i18n/de/docusaurus-plugin-content-docs/current/self_hosting/kubernetes.md",
-)
 edits = {}
 
 
@@ -114,7 +110,6 @@ def sub_once(rel: str, text: str, pattern: str, repl, what: str) -> str:
 
 
 v_old, a_old = re.escape(old_ver), re.escape(old_app)
-install = (rf"^  --version {v_old} \\$", lambda m: f"  --version {new_ver} \\", f'"  --version {old_ver} \\" line')
 
 # Chart.yaml: version, appVersion (its comment stays), a description block
 # above the newest one.
@@ -136,7 +131,9 @@ edits[rel] = t[: newest.start()] + block + "\n" + t[newest.start() :]
 rel = f"{chart}/README.md"
 t = load(rel)
 t = sub_once(rel, t, rf"^## Scope \(v{v_old}\)$", lambda m: f"## Scope (v{new_ver})", f'"## Scope (v{old_ver})" heading')
-t = sub_once(rel, t, *install)
+t = sub_once(
+    rel, t, rf"^  --version {v_old} \\$", lambda m: f"  --version {new_ver} \\", f'"  --version {old_ver} \\" line'
+)
 head = re.search(r"^## Compatibility / version history$", t, re.M)
 if not head:
     fail(rel, 'no "## Compatibility / version history" section')
@@ -172,18 +169,6 @@ for path in sorted((root / chart / "tests").glob("*_test.yaml")):
     edits[rel] = t
 if images == 0:
     fail(f"{chart}/tests", f"no unit test expects a default image tag :{old_app}")
-
-# Kubernetes docs: the sentence naming both versions, the install command.
-for rel in docs:
-    t = load(rel)
-    t = sub_once(
-        rel,
-        t,
-        rf"^(.*)\*\*{v_old}\*\*(.*)\*\*{a_old}\*\*(.*)$",
-        lambda m: f"{m[1]}**{new_ver}**{m[2]}**{tag}**{m[3]}",
-        f"line naming **{old_ver}** and **{old_app}**",
-    )
-    edits[rel] = sub_once(rel, t, *install)
 
 for rel, text in edits.items():
     path = root / rel

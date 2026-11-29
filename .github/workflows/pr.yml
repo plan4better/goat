@@ -140,13 +140,9 @@ jobs:
       - name: 📥 Checkout
         uses: actions/checkout@v7
         with:
-          # The two docs folders hold the Kubernetes pages bump.sh edits, so
-          # its test runs on the real pages.
           sparse-checkout: |
             deploy/helm
             .github/actions/helm-tools
-            apps/docs/docs/self_hosting
-            apps/docs/i18n/de/docusaurus-plugin-content-docs/current/self_hosting
       - uses: ./.github/actions/helm-tools
       - name: 🧪 Lint, unit tests, render and schema-check every fixture
         run: ./deploy/helm/check.sh
