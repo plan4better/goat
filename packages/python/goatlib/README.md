@@ -907,6 +907,13 @@ does their work (it sorts each layer for manby, which starts only once the sort
 is written), and make its spill directory themselves, as DuckDB's default is
 `.tmp` in the working directory, which need not be writable.
 
+A spill directory must outlive every connection that spills into it: DuckDB
+keeps its temp file by path, and a spill after the directory is gone fails with
+"Cannot open file .../duckdb_temp_storage_...tmp". A tool runner's DuckLake
+connection lives for the whole job, so it keeps DuckDB's default, `.tmp` in the
+job's folder, and is never pointed at a temporary directory a step of the job
+removes (a bundle import's workdir, `bundles/runner.py`).
+
 Sessions carry an `application_name` (`goat-geoapi-ducklake`, `goat-tools`,
 …) so operators can tell them apart in `pg_stat_activity`.
 
