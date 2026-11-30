@@ -52,6 +52,7 @@ from assistant.runs.manager import (
     InvalidAnswer,
     ShuttingDown,
     SurfaceDisabled,
+    UnknownDocument,
 )
 from assistant.services import AppServices
 from assistant.surfaces import Locale
@@ -87,6 +88,7 @@ MAX_TITLE_CHARS = 200
 MAX_ORIGIN_SURFACE_CHARS = 200
 MAX_CONTEXT_BYTES = 16384
 MAX_SEARCH_CHARS = 200
+MAX_DOCUMENTS_PER_MESSAGE = 10
 
 
 def _refusal(status: int, code: str, message: str, **extra: Any) -> HTTPException:
@@ -115,6 +117,11 @@ class RunMessage(BaseModel):
     #: The answer to a card of this conversation (assistant.asks); the text
     #: lists the same answers for the transcript.
     answer: CardAnswer | None = None
+    #: Files of this conversation attached with this message (attached
+    #: beforehand through ``/conversations/{id}/documents``).
+    documents: list[UUID] = Field(
+        default_factory=list, max_length=MAX_DOCUMENTS_PER_MESSAGE
+    )
 
 
 class ConversationUpdate(BaseModel):
@@ -688,9 +695,14 @@ async def start_run(
             resolution=resolution,
             target=target,
             answer=body.message.answer,
+            documents=body.message.documents,
         )
     except InvalidAnswer as exc:
         raise _refusal(422, "invalid_answer", str(exc)) from exc
+    except UnknownDocument as exc:
+        raise _refusal(
+            422, "unknown_document", f"This conversation holds no file {exc}."
+        ) from exc
     except ConversationBoundElsewhere as exc:
         raise _bound_elsewhere(exc.project_id) from exc
     except SurfaceDisabled as exc:

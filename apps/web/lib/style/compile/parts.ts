@@ -2,7 +2,7 @@
 // layer opacity and blend.
 import type { LayerSpecification } from "maplibre-gl";
 
-import { isNone } from "@/lib/style/colors";
+import { alphaOf, isNone, opaque } from "@/lib/style/colors";
 import { featureFilter, isSet } from "@/lib/style/compile/cascade";
 import { HIGHLIGHT } from "@/lib/style/compile/constants";
 import type { RuleInputs } from "@/lib/style/compile/derived";
@@ -121,6 +121,107 @@ export function withLayerOpacity(ctx: PartContext, opacity: Value): Value {
   return layer ? combine([opacity, layer], ([a, b]) => ["*", a, b], { kind: "number" }) : opacity;
 }
 
+/** Whether the `i`th item of a match, case or step is one of its outputs. */
+export function isOutput(expr: Expr[], i: number): boolean {
+  const last = expr.length - 1;
+  if (expr[0] === "case") return i >= 2 && (i % 2 === 0 || i === last);
+  if (expr[0] === "match") return i >= 3 && (i % 2 === 1 || i === last);
+  if (expr[0] === "step") return i >= 2 && i % 2 === 0;
+  return false;
+}
+
+const INTERPOLATIONS = ["interpolate", "interpolate-lab", "interpolate-hcl"];
+
+/** The one number all `outputs` are (those at alpha 0 aside where `noneDropped`), else undefined. */
+function oneAlpha(outputs: Expr[], noneDropped: boolean): number | undefined {
+  const kept = noneDropped ? outputs.filter((o) => o !== 0) : outputs;
+  if (!kept.length) return noneDropped ? 0 : undefined;
+  return kept.every((o) => typeof o === "number" && o === kept[0]) ? (kept[0] as number) : undefined;
+}
+
+/**
+ * The alpha (0 to 1) of every color `color` gives: a fixed color's own, each output of a case, match or step, each stop
+ * of an interpolation (whose alpha MapLibre interpolates linearly in every color space), any other color (one read
+ * from a field) as MapLibre reads it. One number where all agree; with `noneDropped` the outputs at alpha 0 (fixed None
+ * colors, whose features a filter takes off the layer) do not count.
+ */
+function alphaExpr(color: Expr, noneDropped: boolean): Expr {
+  if (!Array.isArray(color)) {
+    const alpha = alphaOf(color);
+    return alpha === undefined ? 1 : alpha / 255;
+  }
+  const [op] = color;
+  if (op === "case" || op === "match" || op === "step") {
+    const mapped = color.map((e, i) => (isOutput(color, i) ? alphaExpr(e, noneDropped) : e));
+    return (
+      oneAlpha(
+        mapped.filter((_, i) => isOutput(color, i)),
+        noneDropped
+      ) ?? mapped
+    );
+  }
+  if (INTERPOLATIONS.includes(op as string)) {
+    const stops = color.slice(3).map((e, i) => (i % 2 === 1 ? alphaExpr(e, false) : e));
+    return (
+      oneAlpha(
+        stops.filter((_, i) => i % 2 === 1),
+        false
+      ) ?? ["interpolate", color[1], color[2], ...stops]
+    );
+  }
+  return ["at", 3, ["to-rgba", color]];
+}
+
+/** `color` with every color it gives opaque: a fixed color without its alpha, each output of a case, match or step and
+ * each stop of an interpolation likewise, any other color (one read from a field) rebuilt from its red, green and blue. */
+function opaqueExpr(color: Expr): Expr {
+  if (!Array.isArray(color)) {
+    const alpha = alphaOf(color);
+    return alpha !== undefined && alpha < 255 ? opaque(color as string) : color;
+  }
+  const [op] = color;
+  if (op === "case" || op === "match" || op === "step")
+    return color.map((e, i) => (isOutput(color, i) ? opaqueExpr(e) : e));
+  if (INTERPOLATIONS.includes(op as string))
+    return [...color.slice(0, 3), ...color.slice(3).map((e, i) => (i % 2 === 1 ? opaqueExpr(e) : e))];
+  const channel = (i: number): Expr => ["at", i, ["var", "rgba"]];
+  return ["let", "rgba", ["to-rgba", color], ["rgb", channel(0), channel(1), channel(2)]];
+}
+
+/**
+ * The color and opacity of volumes (fill-extrusion). MapLibre draws an extrusion's color without its alpha, and a color
+ * with an alpha darker (its red, green and blue premultiplied by it): the color is drawn opaque and its alpha goes into
+ * the opacity, per feature the layer opacity x `opacity` x the alpha of `color`, the transparency a flat fill of that
+ * color and opacity draws (3D spec 7.5). Where every feature's color is opaque both are as given (the opacity times the
+ * layer's). `noneDropped`: a filter takes the features whose color is a fixed None off the layer.
+ */
+export function volumeLook(
+  ctx: PartContext,
+  opacity: Value,
+  color: Value,
+  noneDropped = false
+): { color: Value; opacity: Value } {
+  const alpha = combine([color], ([c]) => alphaExpr(c, noneDropped), { kind: "number" });
+  const steady =
+    isZoomed(alpha) && alpha.stops.every(([, a]) => deepEqual(a, alpha.stops[0][1]))
+      ? { expr: alpha.stops[0][1] }
+      : alpha;
+  if (!isZoomed(steady) && steady.expr === 1) return { color, opacity: withLayerOpacity(ctx, opacity) };
+  const layer = layerOpacity(ctx);
+  // An alpha by zoom beside another factor by zoom: their product at every stop of any of them, linear between.
+  const factors = [opacity, steady, ...(layer ? [layer] : [])];
+  return {
+    color: combine([color], ([c]) => opaqueExpr(c), { kind: "color" }),
+    opacity:
+      isZoomed(steady) && factors.filter(isZoomed).length > 1
+        ? combine(factors, (f) => ["*", ...f], { kind: "number" })
+        : withLayerOpacity(
+            ctx,
+            combine([opacity, steady], ([o, a]) => ["*", o, a], { kind: "number" })
+          ),
+  };
+}
+
 /** The layer opacity when the style sets one other than 1 (spec 4.6). */
 export function layerOpacity(ctx: PartContext): Value | null {
   if (ctx.style.opacity === undefined || ctx.style.opacity === 1) return null;
@@ -128,7 +229,24 @@ export function layerOpacity(ctx: PartContext): Value | null {
 }
 
 /** The blends other than `normal`, which MapLibre's `*-layer-blend` takes as they are named (spec 4.7). */
-const BLENDS: readonly unknown[] = ["multiply", "screen", "overlay", "color", "luminosity", "plus-lighter"];
+const BLENDS: readonly unknown[] = [
+  "darken",
+  "multiply",
+  "color-burn",
+  "lighten",
+  "screen",
+  "color-dodge",
+  "plus-lighter",
+  "overlay",
+  "soft-light",
+  "hard-light",
+  "difference",
+  "exclusion",
+  "hue",
+  "saturation",
+  "color",
+  "luminosity",
+];
 
 /** The style's blend when it is one other than `normal` (spec 4.7): the `*-layer-blend` of its fill, line and raster
  * layers that draw its own look; null writes nothing. Takes the whole style, vector or raster. */

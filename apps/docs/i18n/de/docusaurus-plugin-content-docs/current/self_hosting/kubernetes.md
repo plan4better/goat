@@ -12,19 +12,18 @@ Für Kubernetes-Cluster gibt es ein Helm-Chart für GOAT, veröffentlicht unter 
 Für einen einzelnen Server ist das [Docker-Compose-Paket](./docker_compose/installation.md) der empfohlene Weg. Es enthält den Anmeldeserver, den Objektspeicher und HTTPS, die das Helm-Chart Ihnen überlässt.
 :::
 
-Diese Seite beschreibt die Chart-Version **0.8.0**, die standardmäßig GOAT **v3.1.0** installiert.
-
 ## Installation {#install}
 
 ```bash
 helm install goat oci://ghcr.io/plan4better/charts/goat \
-  --version 0.8.0 \
   --namespace goat --create-namespace \
   --values your-values.yaml \
   --wait --timeout 25m
 ```
 
 Eine erste Installation lädt mehrere große Images, daher der lange Timeout. Ein frischer Cluster benötigt nur diesen einen Befehl.
+
+Ohne `--version` installiert Helm das neueste veröffentlichte Chart und damit das GOAT-Release, für das dieses Chart erstellt wurde. Um bei einer Chart-Version zu bleiben, ergänzen Sie `--version <Chart-Version>`: Die [Paketseite](https://github.com/plan4better/goat/pkgs/container/charts%2Fgoat) führt die veröffentlichten Versionen auf, und der Versionsverlauf in der [README des Charts](https://github.com/plan4better/goat/tree/main/deploy/helm/goat) nennt das GOAT-Release, das jede davon installiert.
 
 ## Was das Chart enthält {#included}
 
@@ -121,7 +120,9 @@ geoapi, processes und die Windmill-Worker schreiben alle in dieses Volume, und e
 
 Der Assistent ist standardmäßig an und bleibt verborgen, bis ein Modell eingerichtet ist. Richten Sie GOAT AI, das eingebaute Modell, in `assistant.config` ein (`ASSISTANT_DEFAULT_PROVIDER`, `ASSISTANT_DEFAULT_MODEL` und was der Anbieter braucht), mit dem API-Schlüssel aus einem Secret (`assistant.defaultConnection.existingSecret`), oder lassen Sie Admins der Organisationen eine eigene Verbindung unter <code>Einstellungen</code> → <code>KI</code> anlegen. Dafür muss `assistant.secretsKey.existingSecret` ein Secret mit einem Schlüssel nennen, der deren Zugangsdaten verschlüsselt; das Chart erzeugt ihn nie, weil ein neuer Schlüssel gespeicherte Zugangsdaten unlesbar macht. `ASSISTANT_DEFAULT_HOSTED_IN` in `assistant.config` nennt, wo das Modell von GOAT AI gehostet wird (eine Region wie `EU`); die Details seiner Antworten und die Seite der KI-Einstellungen zeigen sie.
 
-Geben Sie dem Assistenten ein Ingress (`assistant.ingress`) oder setzen Sie `web.publicUrls.assistant`. Seine Antworten kommen als Server-Sent Events, das Ingress darf Antworten deshalb nicht puffern (ingress-nginx: `proxy-buffering: "off"`, ein langes `proxy-read-timeout`) und muss GET, POST, PUT, PATCH, DELETE und OPTIONS durchlassen.
+Geben Sie dem Assistenten ein Ingress (`assistant.ingress`) oder setzen Sie `web.publicUrls.assistant`. Seine Antworten kommen als Server-Sent Events, das Ingress darf Antworten deshalb nicht puffern (ingress-nginx: `proxy-buffering: "off"`, ein langes `proxy-read-timeout`) und muss GET, POST, PUT, PATCH, DELETE und OPTIONS durchlassen. PDFs und Bilder, die an eine Unterhaltung angehängt werden, kommen in einer Anfrage mit bis zu 50 MiB, das Ingress muss also Anfragen von mindestens 51 MB annehmen (ingress-nginx: `proxy-body-size: "56m"`).
+
+**Angehängte Dateien.** PDFs und Bilder, die an eine Unterhaltung angehängt werden, liest ein abgeschotteter Kindprozess im Pod des Assistenten, nie der Dienst selbst, der die Zugangsdaten hält. Einzurichten ist nichts. Der volle Schutz braucht Linux 6.7 oder neuer auf den Nodes (Landlock mit Netzwerkregeln) und ein seccomp-Profil für den Pod, das die drei Landlock-Systemaufrufe durchlässt, wie es Dockers Standardprofil tut. Auf einem älteren Kernel werden die Dateien weiterhin in einem eigenen Prozess mit Speicher- und Zeitlimits gelesen, und eine Warnung im Log des Assistenten nennt einmal, was fehlt, sobald die erste Datei angehängt wird. Mit vollem Schutz steht dort stattdessen auf Stufe INFO `Attached files are read in a sandbox: Landlock ABI 4, seccomp`. Das Speicherlimit des Assistenten (`assistant.resources`, 2Gi) lässt Platz für zwei solche Leseprozesse mit je bis zu 768 MB; mit einem niedrigeren Limit lassen sich große Dateien nicht lesen.
 
 **Anmeldung.** Der Assistent verwendet den Keycloak-Client der Web-App: Mit eingeschalteter Anmeldung erneuert er die Anmeldung langer Antworten mit diesem Client, weil nur der Client, der ein Refresh-Token ausgestellt hat, es erneuern kann. Er liest den Client aus `global.auth.existingSecret`; bei eingeschalteter Anmeldung ohne Secret nimmt er den Client aus derselben Quelle wie die Web-App. Hat die Web-App einen eigenen Client (`web.auth`), setzen Sie `assistant.auth` genauso. Im Realm muss **Revoke Refresh Token** in diesem Standardmodus ausgeschaltet sein. Mit Keycloak 26.2 oder neuer können Sie stattdessen Token Exchange verwenden (`ASSISTANT_TOKEN_EXCHANGE_ENABLED`), das diese Einstellung nicht voraussetzt: Schalten Sie am eigenen Client des Assistenten **Allow refresh token in Standard Token Exchange** ein und fügen Sie am Client der Web-App einen Audience-Mapper dafür hinzu.
 

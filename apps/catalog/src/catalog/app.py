@@ -88,7 +88,11 @@ def create_app(settings: CatalogSettings | None = None) -> FastAPI:
     async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
-            content={"code": exc.status_code, "description": exc.detail},
+            content={
+                **exc.values,
+                "code": exc.code or exc.status_code,
+                "description": exc.detail,
+            },
             headers=exc.headers,
         )
 

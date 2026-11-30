@@ -301,12 +301,22 @@ def test_a_cluster_value_defaults_to_the_count() -> None:
 
 BLENDS = [
     "normal",
+    "darken",
     "multiply",
+    "color-burn",
+    "lighten",
     "screen",
+    "color-dodge",
+    "plus-lighter",
     "overlay",
+    "soft-light",
+    "hard-light",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
     "color",
     "luminosity",
-    "plus-lighter",
 ]
 LAYERS = {
     "vector": {"version": "1.0.0", "kind": "vector"},
@@ -329,14 +339,15 @@ def test_a_layer_takes_each_blend(kind: str, blend: str) -> None:
 @pytest.mark.parametrize(
     "blend",
     [
-        "darken",
+        "plus-darker",
         "plus_lighter",
+        "soft_light",
         "Multiply",
         {"zoom": [[5, "normal"], [10, "multiply"]]},
         1,
     ],
 )
-def test_a_blend_is_one_of_seven_fixed_values(kind: str, blend: object) -> None:
+def test_a_blend_is_one_of_seventeen_fixed_values(kind: str, blend: object) -> None:
     [issue] = parse_for_write({**LAYERS[kind], "blend": blend})[1]
     assert (issue.code, issue.path) == ("invalid_value", "/blend")
     assert all(f"'{b}'" in issue.message for b in BLENDS), issue.message

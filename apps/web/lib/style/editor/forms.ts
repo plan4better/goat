@@ -108,8 +108,7 @@ export function modeOf(doc: LayerStyle, path: Path, geometry?: Geometry): Mode {
 }
 
 /** The modes a property offers. `zoom: false` leaves By zoom out: the value has nothing stops could start from
- * (offersZoom). On a layer with heights (`extruded`, drawsHeights) the fill opacity is one for the whole layer: fixed
- * or by zoom. */
+ * (offersZoom). */
 export function modesFor(
   key: string,
   ctx: {
@@ -117,14 +116,13 @@ export function modesFor(
     hasNumberField: boolean;
     hasColorField?: boolean;
     zoom?: boolean;
-    extruded?: boolean;
   }
 ): Mode[] {
   const cap = CAPABILITIES[key];
   if (!cap) return ["fixed"];
   const modes: Mode[] = ["fixed"];
   if (cap.zoom && ctx.zoom !== false) modes.push("zoom");
-  if (!ctx.scoped && cap.perFeature && !(ctx.extruded && key === FILL_OPACITY)) {
+  if (!ctx.scoped && cap.perFeature) {
     if (cap.attribute && ctx.hasNumberField) modes.push("attribute");
     // Field values as they are: a bearing for rotation, a hex text for colors.
     if (
@@ -136,42 +134,6 @@ export function modesFor(
     modes.push("classes");
   }
   return modes;
-}
-
-const FILL_OPACITY = "fill.opacity";
-
-/** Whether the layer draws heights as goatlib's checks read it: any record (the symbol, a class, `other`, `no_data`, a
- * rule) has an `extrude` part. Heights draw with one fill opacity for the whole layer. */
-export function drawsHeights(doc: LayerStyle): boolean {
-  const records = [
-    getIn(doc, "symbol"),
-    ...list(getIn(doc, "classify")).flatMap(classRecords),
-    ...list(getIn(doc, "rules")),
-  ];
-  return records.some((record) => isObject(record) && isObject(record.extrude));
-}
-
-/** Whether a value differs by feature: it reads a field, or zoom stops hold one that does. */
-function perFeature(value: unknown): boolean {
-  if (isObject(value) && Array.isArray(value.zoom))
-    return value.zoom.some((stop) => Array.isArray(stop) && stop.length === 2 && perFeature(stop[1]));
-  return isObject(value) && "field" in value;
-}
-
-/** `doc` with one fill opacity for the whole layer while it draws heights: a fill opacity by feature or by classes
- * becomes the fixed value it shows, and classes and rules keep no fill opacity of their own. Every edit that switches
- * heights on goes through it. */
-export function oneFillOpacity(doc: LayerStyle, ctx: SwitchContext): LayerStyle {
-  if (!drawsHeights(doc)) return doc;
-  const path = `symbol.${FILL_OPACITY}`;
-  let next =
-    modeOf(doc, path, ctx.geometry) === "classes" || perFeature(getIn(doc, path))
-      ? switchMode(doc, path, "fixed", ctx)
-      : doc;
-  list(getIn(next, "rules")).forEach((_, i) => {
-    next = dropKey(next, `rules.${i}`, FILL_OPACITY);
-  });
-  return next;
 }
 
 /** The text fields whose value in the sample feature is a color: the fields a color can be read from as it is. */

@@ -37,9 +37,10 @@
    {
     "field": "matched_points",
     "method": "quantile",
-    "count": 4,
+    "count": 7,
     "palette": "colorbrewer:Oranges",
     "id": "matched_points",
+    "fit": true,
     "title": "matched_points",
     "no_data": {
      "fill": {
@@ -49,32 +50,16 @@
     "classes": [
      {
       "id": "c1",
-      "to": 1.75,
+      "to": 2.0,
       "fill": {
-       "color": "#feedde"
+       "color": "#fff5eb"
       }
      },
      {
       "id": "c2",
-      "from": 1.75,
-      "to": 2.0,
-      "fill": {
-       "color": "#fdbe85"
-      }
-     },
-     {
-      "id": "c3",
       "from": 2.0,
-      "to": 2.25,
       "fill": {
-       "color": "#fd8d3c"
-      }
-     },
-     {
-      "id": "c4",
-      "from": 2.25,
-      "fill": {
-       "color": "#d94701"
+       "color": "#7f2704"
       }
      }
     ],
@@ -89,16 +74,12 @@
      "generated": {
       "target": "fill.color",
       "values": {
-       "c1": "#feedde",
-       "c2": "#fdbe85",
-       "c3": "#fd8d3c",
-       "c4": "#d94701"
+       "c1": "#fff5eb",
+       "c2": "#7f2704"
       }
      },
-     "no_data": false
-    },
-    "format": {
-     "decimals": 1
+     "no_data": false,
+     "decimals": 0
     }
    }
   ]

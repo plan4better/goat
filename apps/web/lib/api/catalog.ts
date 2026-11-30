@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import useSWR from "swr";
 import useSWRInfinite from "swr/infinite";
 
+import { detailOf, retryUnlessRefused } from "@/lib/api/apiError";
 import { fetcher } from "@/lib/api/fetcher";
 import type { CatalogStyle } from "@/lib/catalog/style";
 import { CATALOG_BASE_URL } from "@/lib/constants";
@@ -67,6 +68,25 @@ const catalogUrl = (path: string, params?: CatalogSearchParams) =>
   `${CATALOG_API_BASE_URL}${path}${params ? buildCatalogQuery(params) : ""}`;
 
 /**
+ * The catalog's own words for a failed request: its error body is
+ * `{code, description}` (the OGC API shape), so the fetcher error carries the
+ * text in `info.description`. Undefined when there is none (a proxy's page, a
+ * dropped connection), for the caller's generic line.
+ */
+export const catalogErrorMessage = (error: unknown): string | undefined => {
+  const description = (error as { info?: { description?: unknown } } | null)?.info?.description;
+  return typeof description === "string" && description ? description : detailOf(error);
+};
+
+/**
+ * The settings of a search a person narrows step by step: a refused search
+ * (a 400 over a ceiling) is not asked again until its filters change, and the
+ * results of the previous filters stay on screen only while the next ones load,
+ * never as the answer to a search that failed (the hooks drop them on an error).
+ */
+const SEARCH_SWR_OPTIONS = { keepPreviousData: true, shouldRetryOnError: retryUnlessRefused } as const;
+
+/**
  * The result list: **Collection Search** (`/stac/collections`), one row per
  * dataset.
  *
@@ -84,11 +104,19 @@ const catalogUrl = (path: string, params?: CatalogSearchParams) =>
  * is the only correct reading of "datasets with a polygon layer".
  */
 export const useCatalogDatasets = (params: CatalogSearchParams, enabled = true) => {
-  const { data, isLoading, error, isValidating, mutate } = useSWR<CatalogCollections>(
+  const {
+    data: answer,
+    isLoading,
+    error,
+    isValidating,
+    mutate,
+  } = useSWR<CatalogCollections>(
     enabled && CATALOG_API_BASE_URL ? catalogUrl("/collections", params) : null,
     fetcher,
-    { keepPreviousData: true }
+    SEARCH_SWR_OPTIONS
   );
+  // On an error, `answer` can still be the previous filters' results.
+  const data = error ? undefined : answer;
   return {
     datasets: data?.collections ?? [],
     total: data?.numberMatched ?? undefined,
@@ -114,7 +142,14 @@ export const useCatalogDatasetPages = (
   params: CatalogSearchParams,
   { pageSize, enabled = true }: { pageSize: number; enabled?: boolean }
 ) => {
-  const { data, size, setSize, isLoading, isValidating, error } = useSWRInfinite<CatalogCollections>(
+  const {
+    data: answer,
+    size,
+    setSize,
+    isLoading,
+    isValidating,
+    error,
+  } = useSWRInfinite<CatalogCollections>(
     (index, previous: CatalogCollections | null) => {
       if (!enabled || !CATALOG_API_BASE_URL) return null;
       // Nothing came back last time, so there is no page after it.
@@ -124,9 +159,16 @@ export const useCatalogDatasetPages = (
     fetcher,
     // The first page is not re-fetched on every `setSize`: pages already on screen
     // must not be reordered under a cursor that is picking things.
-    { revalidateFirstPage: false, keepPreviousData: true }
+    { ...SEARCH_SWR_OPTIONS, revalidateFirstPage: false }
   );
 
+  // On an error, `answer` can be the pages of this search already on screen (a
+  // further page failed: they stay, the error shows under them) or the previous
+  // filters' pages (the first page failed: nothing is shown as its answer). A
+  // changed search starts again at one page, so pages already loaded for this
+  // one are exactly the case where more were asked for than arrived.
+  const furtherPageFailed = !!error && !!answer?.length && size > answer.length;
+  const data = error && !furtherPageFailed ? undefined : answer;
   const pages = data ?? [];
   const numberInArea = pages[0]?.numberInArea ?? undefined;
   // By id, because two requests are two moments: a mirror re-synced mid-scroll can
@@ -165,11 +207,13 @@ export const useCatalogDatasetPages = (
     /** Waiting for the first page, with nothing to show yet. */
     isLoading: isLoading && datasets.length === 0,
     /** Waiting for a further page, under results already on screen. */
-    isLoadingMore: size > pages.length || (isValidating && pages.length > 0 && size > 1),
-    hasMore: total !== undefined ? fetched < total : pages.length === size,
+    isLoadingMore: !error && (size > pages.length || (isValidating && pages.length > 0 && size > 1)),
+    /** After an error nothing more is asked for by scrolling; a server error is retried by SWR. */
+    hasMore: !error && (total !== undefined ? fetched < total : pages.length === size),
     loadMore: () => setSize((current) => current + 1),
     /** Back to a single page — what a changed filter means. */
     resetPages: () => setSize(1),
+    /** The search failed; `datasets` still holds this search's pages when only a further page did. */
     isError: error,
   };
 };

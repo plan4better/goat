@@ -291,7 +291,7 @@ function PointsSwitch() {
     <HeaderSwitch
       name={t("style_editor.part_name_points")}
       on={on}
-      onToggle={() => togglePart(store, POINTS, !on, undefined, POINTS_START, { offAbsent: true })}
+      onToggle={() => togglePart(store, POINTS, !on, POINTS_START, { offAbsent: true })}
     />
   );
 }

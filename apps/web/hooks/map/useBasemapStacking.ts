@@ -4,7 +4,7 @@
 import type { Map as MaplibreMap } from "maplibre-gl";
 import { useEffect, useMemo, useRef } from "react";
 
-import { mapLayerIdsOf } from "@/lib/style/render/mapLayers";
+import { inBasemapOrder, mapLayerIdsOf } from "@/lib/style/render/mapLayers";
 import { computeStackOrder, resolveTarget } from "@/lib/utils/map/basemapLayers";
 import { isOverlayId } from "@/lib/utils/map/overlayLayers";
 import type { BasemapLayerConfig } from "@/lib/validations/project";
@@ -48,8 +48,11 @@ export function useBasemapStacking(map: MaplibreMap | undefined, keys: string[])
         .filter((u) => u.sublayers.length > 0);
       const userSubIds = new Set(userLayers.flatMap((u) => u.sublayers));
 
-      // The basemap's pristine order, captured once per basemap (keyed by its layer ids).
-      const basemapIds = allIdsBottomToTop.filter((id) => !userSubIds.has(id) && !isOverlayId(id));
+      // The basemap's pristine order, captured once per basemap (keyed by its layer ids), with the basemap layers the
+      // renderer moved up for a blended layer in 3D back in their places.
+      const basemapIds = inBasemapOrder(map, styleLayers)
+        .map((l) => l.id)
+        .filter((id) => !userSubIds.has(id) && !isOverlayId(id));
       const styleKey = [...basemapIds].sort().join("|");
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const cache = map as any;

@@ -59,6 +59,7 @@ from catalog.services.aggregations import (
 from catalog.services.preview import PreviewReader
 from catalog.services.queryables import queryables_schema
 from catalog.services.search import (
+    TIE_BREAK,
     SearchParams,
     collection_ids,
     get_collection_row,
@@ -739,7 +740,7 @@ def stac_suggest(
         store,
         f"SELECT title, id FROM {CatalogStore.ITEMS} "
         f"WHERE regexp_matches(search_text, ?) "
-        f"ORDER BY member_count DESC, updated DESC LIMIT ?",
+        f"ORDER BY member_count DESC, {TIE_BREAK} LIMIT ?",
         [rf"\b{re.escape(cleaned)}", max(1, min(limit, MAX_SUGGEST_LIMIT))],
     )
     return {

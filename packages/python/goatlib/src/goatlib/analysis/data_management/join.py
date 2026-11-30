@@ -105,6 +105,14 @@ class JoinTool(AnalysisTool):
             and params.spatial_relationship == SpatialRelationshipType.disjoint
         )
 
+        if params.use_spatial_relationship:
+            join_table = self._shaped_join_features(
+                target_table,
+                join_table,
+                target_meta.geometry_column,
+                join_meta.geometry_column,
+            )
+
         # Build join condition
         join_conditions = []
 
@@ -166,6 +174,39 @@ class JoinTool(AnalysisTool):
                 join_type_sql,
                 output_path,
             )
+
+    def _shaped_join_features(
+        self: Self,
+        target_table: str,
+        join_table: str,
+        target_geom: str,
+        join_geom: str,
+    ) -> str:
+        """A view of the join features a spatial join can match.
+
+        A feature without a shape (empty or NULL geometry) matches nothing:
+        ST_Distance to an empty geometry is 0, so it would be within any
+        distance of every target. DuckDB's spatial join also crashes the
+        process when one of its inputs holds rows but no shape. So the view
+        holds only the join features with a shape, and none at all when no
+        target has one; a target without a shape among others meets no
+        predicate. A left join keeps each unmatched target.
+        """
+        target_g = f"target.{quote_identifier(target_geom)}"
+        target_has_shape = self.con.execute(f"""
+            SELECT EXISTS (
+                SELECT 1 FROM {target_table} target
+                WHERE {target_g} IS NOT NULL AND NOT ST_IsEmpty({target_g})
+            )
+        """).fetchone()[0]
+        join_g = quote_identifier(join_geom)
+        self.con.execute(f"""
+            CREATE OR REPLACE TEMP VIEW join_shapes AS
+            SELECT * FROM {join_table}
+            WHERE {join_g} IS NOT NULL AND NOT ST_IsEmpty({join_g})
+            {"" if target_has_shape else "AND false"}
+        """)
+        return "join_shapes"
 
     def _execute_disjoint_filter(
         self: Self,
@@ -234,7 +275,11 @@ class JoinTool(AnalysisTool):
                     + CAST(FLOOR((ST_X(ST_Centroid({target_geom_ref})) + 180) / 6) + 1 AS INT)
                 ) AS VARCHAR))
             """
-            return f"""ST_Distance(
+            # The distance to an empty geometry reads 0: a target without a
+            # shape is within no distance of anything.
+            return f"""{target_geom_ref} IS NOT NULL
+            AND NOT ST_IsEmpty({target_geom_ref})
+            AND ST_Distance(
                 ST_Transform({target_geom_ref}, {wgs84_proj}, {utm_zone_expr}),
                 ST_Transform({join_geom_ref}, {wgs84_proj}, {utm_zone_expr})
             ) <= {distance_meters}"""

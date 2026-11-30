@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { DynamicToolUIPart, UIMessageChunk } from "ai";
 import { StrictMode } from "react";
+import { toast } from "react-toastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { refreshConversationLists } from "@/lib/assistant/conversations";
@@ -16,7 +17,7 @@ import {
   setDockState,
 } from "@/lib/assistant/store";
 import { fetchConversation } from "@/lib/assistant/transport";
-import type { AssistantMessage, ConversationDetail } from "@/lib/assistant/types";
+import type { AssistantMessage, ConversationDetail, ConversationDocument } from "@/lib/assistant/types";
 import { StyleStoreRegistry } from "@/lib/style/editor/registry";
 import type { LayerStyle } from "@/lib/style/generated/types";
 
@@ -1958,5 +1959,285 @@ describe("ChatView waits for the map page's pending style saves", () => {
     await waitFor(() => expect(sendMessages).toHaveBeenCalledTimes(1));
     expect(sentTexts()).toEqual(["Mach die Schulen rot"]);
     expect(getDockState().pending).toHaveLength(1);
+  });
+});
+
+describe("ChatView attached files", () => {
+  const image = (id: string): ConversationDocument => ({
+    id,
+    name: `${id}.jpg`,
+    media_type: "image/jpeg",
+    size_bytes: 1000,
+    page_count: 1,
+    scanned_pages: 0,
+    ocr_pages: 0,
+    unread_pages: 0,
+    created_at: "2026-11-29T10:00:00Z",
+  });
+  /** A stored user message the files went with. */
+  const sentWith = (id: string, documents: ConversationDocument[]): AssistantMessage => ({
+    id,
+    role: "user",
+    parts: [
+      { type: "text", text: `Frage ${id}` },
+      {
+        type: "data-documents",
+        data: documents.map((d) => ({ id: d.id, name: d.name, pages: 1, media_type: d.media_type })),
+      },
+    ],
+  });
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+  /** The service's answer to `GET /conversations/c1/documents`. */
+  let listed: () => Promise<Response>;
+  /** The service's answer to an upload. */
+  let uploaded: () => Promise<Response>;
+  let fetchMock: ReturnType<typeof vi.fn>;
+  beforeEach(() => {
+    listed = async () => json([]);
+    uploaded = async () => json({}, 500);
+    fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (method === "DELETE") return new Response(null, { status: 204 });
+      if (method === "POST") return uploaded();
+      return url.endsWith("/conversations/c1/documents") ? listed() : json({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** The list answers once the test opens it. */
+  const gateList = () => {
+    let open: (documents: ConversationDocument[]) => void = () => undefined;
+    const answer = new Promise<ConversationDocument[]>((resolve) => (open = resolve));
+    listed = async () => json(await answer);
+    return (documents: ConversationDocument[]) => act(async () => open(documents));
+  };
+  const listRequested = () =>
+    waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/conversations/c1/documents"))).toBe(
+        true
+      )
+    );
+  /** The composer's file chips (removable), by name; a message's chips have no remove button. */
+  const composerFiles = () =>
+    Array.from(
+      document.querySelectorAll('[data-testid="CancelIcon"]'),
+      (icon) => icon.closest(".MuiChip-root")?.textContent ?? ""
+    ).filter((name) => name.endsWith(".jpg"));
+  const removeFile = (name: string) => {
+    const chip = Array.from(document.querySelectorAll(".MuiChip-root")).find(
+      (element) => element.textContent === name && element.querySelector('[data-testid="CancelIcon"]')
+    ) as HTMLElement;
+    fireEvent.click(chip.querySelector('[data-testid="CancelIcon"]') as Element);
+  };
+  const deleted = () =>
+    (fetchMock.mock.calls as [string, RequestInit | undefined][])
+      .filter(([, init]) => init?.method === "DELETE")
+      .map(([url]) => url.split("/").pop());
+  /** The files that went with the newest sent message: its metadata and its chips. */
+  const sentFiles = () => {
+    const [options] = sendMessages.mock.calls.at(-1) as [{ messages: AssistantMessage[] }];
+    const message = options.messages.at(-1) as AssistantMessage;
+    const part = message.parts.find((p) => p.type === "data-documents") as
+      | { data: { id: string }[] }
+      | undefined;
+    return {
+      metadata: (message.metadata as { documents?: string[] } | undefined)?.documents ?? [],
+      chips: part?.data.map((d) => d.id) ?? [],
+    };
+  };
+  const attachButton = () =>
+    screen.getByRole("button", { name: "assistant_attach_file" }) as HTMLButtonElement;
+
+  it("puts the files no message went with back into the composer, never one a message went with", async () => {
+    const a = image("a");
+    const b = image("b");
+    listed = async () => json([a, b]);
+    sendMessages.mockResolvedValue(stream([...START, ...text("ok"), ...FINISH]));
+    renderChat({ initialMessages: [sentWith("u1", [a])] });
+    await waitFor(() => expect(composerFiles()).toEqual(["b.jpg"]));
+    // The sent file shows once, under its message, without a remove button.
+    expect(screen.getAllByText("a.jpg")).toHaveLength(1);
+    send("Und jetzt?");
+    await screen.findByText("ok");
+    expect(sentFiles()).toEqual({ metadata: ["b"], chips: ["b"] });
+    expect(deleted()).toEqual([]);
+  });
+
+  it.each([
+    ["once the answer streams", true],
+    ["while the send waits for the stream", false],
+  ])(
+    "never offers a file of a message sent in this session when the list answers %s",
+    async (_when, streamFirst) => {
+      const a = image("a");
+      saveDraft("c1", { documents: [a] });
+      const answerList = gateList();
+      let respond: (value: ReadableStream<UIMessageChunk>) => void = () => undefined;
+      sendMessages.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+      renderChat();
+      await listRequested();
+      send("Was steht im Plan?");
+      await waitFor(() => expect(sendMessages).toHaveBeenCalledTimes(1));
+      expect(sentFiles().metadata).toEqual(["a"]);
+      if (streamFirst) {
+        respond(stream([...START, ...text("Erste"), ...FINISH]));
+        await screen.findByText("Erste");
+        await answerList([a]);
+      } else {
+        await answerList([a]);
+        respond(stream([...START, ...text("Erste"), ...FINISH]));
+        await screen.findByText("Erste");
+      }
+      await waitFor(() => expect(screen.queryByRole("button", { name: "stop" })).toBeNull());
+      expect(composerFiles()).toEqual([]);
+      sendMessages.mockResolvedValueOnce(stream([...START, ...text("Zweite"), ...FINISH]));
+      send("Und weiter?");
+      await screen.findByText("Zweite");
+      expect(sentFiles()).toEqual({ metadata: [], chips: [] });
+      expect(deleted()).toEqual([]);
+      expect(getDraft("c1")?.documents ?? []).toEqual([]);
+    }
+  );
+
+  it("keeps a file that came back after the message went out for the next message", async () => {
+    const a = image("a");
+    const b = image("b");
+    saveDraft("c1", { documents: [a] });
+    const answerList = gateList();
+    let respond: (value: ReadableStream<UIMessageChunk>) => void = () => undefined;
+    sendMessages.mockReturnValueOnce(new Promise((resolve) => (respond = resolve)));
+    renderChat();
+    await listRequested();
+    send("Was steht im Plan?");
+    await waitFor(() => expect(sendMessages).toHaveBeenCalledTimes(1));
+    await answerList([a, b]);
+    respond(stream([...START, ...text("Erste"), ...FINISH]));
+    await screen.findByText("Erste");
+    await waitFor(() => expect(composerFiles()).toEqual(["b.jpg"]));
+  });
+
+  it("shows a file the kept draft holds once when the list brings it too", async () => {
+    const a = image("a");
+    saveDraft("c1", { documents: [a] });
+    listed = async () => json([a, image("b")]);
+    renderChat();
+    await waitFor(() => expect(composerFiles()).toEqual(["b.jpg", "a.jpg"]));
+  });
+
+  it("does not bring back a file removed while the list was on its way", async () => {
+    const a = image("a");
+    saveDraft("c1", { documents: [a] });
+    const answerList = gateList();
+    renderChat();
+    await listRequested();
+    removeFile("a.jpg");
+    await waitFor(() => expect(deleted()).toEqual(["a"]));
+    await answerList([a]);
+    expect(composerFiles()).toEqual([]);
+  });
+
+  it("removes a file put back into the composer through the service", async () => {
+    listed = async () => json([image("b")]);
+    renderChat({ initialMessages: [sentWith("u1", [image("a")])] });
+    await waitFor(() => expect(composerFiles()).toEqual(["b.jpg"]));
+    removeFile("b.jpg");
+    expect(composerFiles()).toEqual([]);
+    await waitFor(() => expect(deleted()).toEqual(["b"]));
+  });
+
+  it("shows a file once when its upload answers after the list", async () => {
+    const x = image("x");
+    const answerList = gateList();
+    let answerUpload: (value: Response) => void = () => undefined;
+    uploaded = () => new Promise<Response>((resolve) => (answerUpload = resolve));
+    renderChat();
+    await listRequested();
+    fireEvent.change(screen.getByTestId("assistant-attach-input"), {
+      target: { files: [new File(["jpeg"], "x.jpg", { type: "image/jpeg" })] },
+    });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true));
+    await answerList([x]);
+    await act(async () => answerUpload(json(x, 201)));
+    await waitFor(() => expect(screen.queryByText("assistant_document_reading")).toBeNull());
+    expect(composerFiles()).toEqual(["x.jpg"]);
+  });
+
+  it("drops a file from the kept draft that a stored message went with", async () => {
+    const a = image("a");
+    saveDraft("c1", { documents: [a] });
+    listed = async () => json([a]);
+    renderChat({ initialMessages: [sentWith("u1", [a])] });
+    await listRequested();
+    await act(async () => undefined);
+    expect(composerFiles()).toEqual([]);
+  });
+
+  it("counts every file of the conversation, sent ones too, against the limit", async () => {
+    const sent = Array.from({ length: 9 }, (_, index) => image(`s${index}`));
+    const unsent = image("u");
+    listed = async () => json([...sent, unsent]);
+    sendMessages.mockResolvedValue(stream([...START, ...text("ok"), ...FINISH]));
+    renderChat({ initialMessages: [sentWith("m1", sent)] });
+    await waitFor(() => expect(composerFiles()).toEqual(["u.jpg"]));
+    expect(attachButton().disabled).toBe(true);
+    // Sending the file keeps it in the conversation: still full.
+    send("Alle zusammen?");
+    await screen.findByText("ok");
+    await waitFor(() => expect(composerFiles()).toEqual([]));
+    expect(attachButton().disabled).toBe(true);
+  });
+
+  it("counts a file attached in this chat after the list against the limit", async () => {
+    const sent = Array.from({ length: 9 }, (_, index) => image(`s${index}`));
+    listed = async () => json(sent);
+    uploaded = async () => json(image("x"), 201);
+    renderChat({ initialMessages: [sentWith("m1", sent)] });
+    await listRequested();
+    await act(async () => undefined);
+    expect(attachButton().disabled).toBe(false);
+    fireEvent.change(screen.getByTestId("assistant-attach-input"), {
+      target: { files: [new File(["jpeg"], "x.jpg", { type: "image/jpeg" })] },
+    });
+    await waitFor(() => expect(composerFiles()).toEqual(["x.jpg"]));
+    expect(attachButton().disabled).toBe(true);
+  });
+
+  it("frees a place when a file put back into the composer is removed", async () => {
+    const sent = Array.from({ length: 9 }, (_, index) => image(`s${index}`));
+    listed = async () => json([...sent, image("u")]);
+    renderChat({ initialMessages: [sentWith("m1", sent)] });
+    await waitFor(() => expect(attachButton().disabled).toBe(true));
+    removeFile("u.jpg");
+    expect(attachButton().disabled).toBe(false);
+  });
+
+  it("leaves the composer as it was when the list fails", async () => {
+    listed = async () => json({ detail: { code: "internal_error", message: "x" } }, 500);
+    saveDraft("c1", { documents: [image("a")] });
+    sendMessages.mockResolvedValue(stream([...START, ...text("ok"), ...FINISH]));
+    renderChat();
+    await listRequested();
+    await act(async () => undefined);
+    expect(composerFiles()).toEqual(["a.jpg"]);
+    expect(attachButton().disabled).toBe(false);
+    expect(toast.error).not.toHaveBeenCalled();
+    send("Trotzdem");
+    await screen.findByText("ok");
+    expect(sentFiles().metadata).toEqual(["a"]);
+  });
+
+  it("puts nothing into the draft once access to the conversation is lost", async () => {
+    // A user who lost access sees their words only: the messages no longer say which files went.
+    listed = async () => json([image("a")]);
+    renderChat({
+      readOnly: { kind: "lost" },
+      initialMessages: [{ id: "u1", role: "user", parts: [{ type: "text", text: "Frage" }] }],
+    });
+    await act(async () => undefined);
+    await act(async () => undefined);
+    expect(getDraft("c1")?.documents ?? []).toEqual([]);
   });
 });

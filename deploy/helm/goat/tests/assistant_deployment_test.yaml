@@ -13,7 +13,7 @@ tests:
           value: RELEASE-NAME-goat-assistant
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/plan4better/goat/assistant:v3.1.0
+          value: ghcr.io/plan4better/goat/assistant:v3.2.1
       - equal:
           path: spec.template.spec.containers[0].ports[0].containerPort
           value: 8500
@@ -122,6 +122,40 @@ tests:
       - equal:
           path: data.ASSISTANT_DEFAULT_HOSTED_IN
           value: EU
+  - it: offers no address search until a geocoder is set, and passes one set
+    template: assistant/configmap.yaml
+    set:
+      assistant.config.GEOCODING_URL: https://geocoder.example.org
+    asserts:
+      - equal:
+          path: data.GEOCODING_URL
+          value: https://geocoder.example.org
+  - it: passes the Mapbox token for the address search without Pelias
+    template: assistant/configmap.yaml
+    set:
+      assistant.config.NEXT_PUBLIC_MAPBOX_TOKEN: pk.example
+    asserts:
+      - equal:
+          path: data.NEXT_PUBLIC_MAPBOX_TOKEN
+          value: pk.example
+  - it: takes the geocoder's key from a Secret through extraEnv
+    template: assistant/deployment.yaml
+    set:
+      assistant.extraEnv:
+        - name: GEOCODING_AUTHORIZATION
+          valueFrom:
+            secretKeyRef:
+              name: goat-geocoder
+              key: authorization
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: GEOCODING_AUTHORIZATION
+            valueFrom:
+              secretKeyRef:
+                name: goat-geocoder
+                key: authorization
   - it: refreshes logins with the web client from the Keycloak Secret
     template: assistant/deployment.yaml
     set:

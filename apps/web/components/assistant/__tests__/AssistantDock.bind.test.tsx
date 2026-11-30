@@ -32,6 +32,8 @@ vi.mock("@/lib/assistant/transport", () => ({
   fetchConversation: fetchMock,
   createConversation: vi.fn(),
 }));
+// The chat lists the conversation's files on mount: no session to read a token from.
+vi.mock("@/lib/api/fetcher", () => ({ getAccessToken: vi.fn(), fetcher: vi.fn(), apiRequestAuth: vi.fn() }));
 vi.mock("@/lib/api/projects", () => ({
   useProjects: () => ({ projects: { items: [] }, isLoading: false }),
   useProjectLayers: () => ({ layers: undefined }),

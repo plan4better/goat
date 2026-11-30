@@ -24,7 +24,12 @@ import duckdb
 from pydantic import BaseModel, ConfigDict, Field
 
 from catalog.errors import ApiError
-from catalog.services.search import SearchParams, build_filters, safe_query
+from catalog.services.search import (
+    SearchParams,
+    build_filters,
+    nuts_extent,
+    safe_query,
+)
 from catalog.store import CatalogState, CatalogStore
 
 TOTAL_COUNT = "total_count"
@@ -281,6 +286,8 @@ def run_aggregations(
                 raise ApiError(400, f"unknown aggregation name: {name!r}")
         requested = names
 
+    # Holds the `nuts` regions against their ceilings before any count runs.
+    nuts_extent(store, snap.con, p)
     if unit == "collections":
         relation = CatalogStore.COLLECTIONS
         where_sql, params = build_filters(

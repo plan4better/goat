@@ -1,7 +1,13 @@
 import { useSyncExternalStore } from "react";
 
 import type { Choice } from "@/lib/assistant/ask";
-import type { AssistantSurfaceAdapter, PageContext, SourceRef, UndoFn } from "@/lib/assistant/types";
+import type {
+  AssistantSurfaceAdapter,
+  ConversationDocument,
+  PageContext,
+  SourceRef,
+  UndoFn,
+} from "@/lib/assistant/types";
 
 /**
  * State of the assistant dock, outside React so the root, the Header and the
@@ -271,6 +277,8 @@ export interface ComposerDraft {
   surfaceKey: string;
   /** The message waiting for the running answer to end, kept like the text. */
   queued: QueuedMessage | null;
+  /** Files attached to the conversation for the next message, already uploaded. */
+  documents: ConversationDocument[];
 }
 export const NEW_CONVERSATION_DRAFT = "new";
 const drafts = new Map<string, ComposerDraft>();
@@ -282,12 +290,45 @@ export function saveDraft(key: string, patch: Partial<ComposerDraft>): void {
     removed: [],
     surfaceKey: "",
     queued: null,
+    documents: [],
     ...drafts.get(key),
     ...patch,
   };
-  if (!next.text && !next.sources.length && !next.removed.length && !next.queued) drafts.delete(key);
+  if (!next.text && !next.sources.length && !next.removed.length && !next.queued && !next.documents.length)
+    drafts.delete(key);
   else drafts.set(key, next);
 }
+/**
+ * PDFs on their way into a conversation's chat view: handed over by the new
+ * conversation's composer (the conversation is created first) and taken by the
+ * chat view once it mounts, which attaches them.
+ */
+const handedOverFiles = new Map<string, File[]>();
+export function handOverFiles(conversationId: string, files: File[]): void {
+  handedOverFiles.set(conversationId, [...(handedOverFiles.get(conversationId) ?? []), ...files]);
+}
+export function takeHandedOverFiles(conversationId: string): File[] {
+  const files = handedOverFiles.get(conversationId) ?? [];
+  handedOverFiles.delete(conversationId);
+  return files;
+}
+
+/** Where PDFs and images dropped on the dock go: the open chat view or the new conversation. */
+type DocumentDropListener = (files: File[]) => void;
+let documentDropListener: DocumentDropListener | null = null;
+export function listenForDocumentDrops(listener: DocumentDropListener): () => void {
+  documentDropListener = listener;
+  return () => {
+    if (documentDropListener === listener) documentDropListener = null;
+  };
+}
+/** Hands dropped PDFs and images to the open conversation; false when nothing takes them. */
+export function dropDocuments(files: File[]): boolean {
+  if (!documentDropListener) return false;
+  documentDropListener(files);
+  return true;
+}
+
 /** Forgets all that is kept for `key`, its queued message included. */
 export const clearDraft = (key: string): void => {
   drafts.delete(key);

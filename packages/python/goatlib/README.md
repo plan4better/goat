@@ -510,32 +510,50 @@ documents goatlib built or upgraded:
 - **Tool looks** are documents from `tools/style.py` (`classified`,
   `categories`, the bundle role symbols, ...). A tool returns its look from
   `BaseToolRunner.get_layer_style`; the runner fills the classes from the result
-  (`computed_style`) and stamps them with the new table's snapshot. A tool asks
-  for a fixed number of classes whatever its result holds, so the runner first
-  fits the count of the style it asks for in that run to the result
-  (`tools/style.py`, `fit_classes`): with fewer distinct values than classes
-  asked for, it keeps, of every count from the number of values up to the one
-  asked for, the count that gives more classes holding a feature (then fewer
-  empty classes, then the smaller), so no result shows fewer colors than the
-  plain count would; one class or one value gives one color, unless features
-  without a value sit beside it: then the classification stays, with one class
-  or none, so map and legend show them as no data. Where ties make breaks fall together,
-  fewer classes are drawn than the stored count, the same on every recompute. A
-  style handed on from elsewhere (a template's, a filtered copy's) is not
-  fitted. A tool whose result is a number per feature asks for it through
-  `numeric_default`: a ramp and direction by the kind of value, a legend title
-  and unit, and grey for features without a value. A title is stored text,
+  (`computed_style`) and stamps them with the new table's snapshot. A tool whose
+  result is a number per feature asks for it through `numeric_default`: a ramp
+  and direction by the kind of value (values on both sides of 0 on a diverging
+  palette where each side holds a real share of the rows, `centred` in
+  `style/data.py`), a legend title and unit, grey for features without a
+  value, and `fit`. That key is why a tool's classes suit its result: the shared
+  computation fits them to the data on every compute, not once in the run
+  (`style/data.py`, `fitted_breaks`; spec 5.2), so a result that later gains or
+  loses values grows or shrinks its classes. Only tools write it, so a style
+  made by hand computes as it always did; a class edit in the panel or by the
+  assistant turns a fitted classification manual as it is, and an edit of its
+  field, method or count removes the key, writes no decimals and leaves a
+  format the style states as it is (`style/edit.py`, `settle_fit`, and the
+  web editor's `settleFit`). The runner's own fit of a run's style
+  (`tools/style.py`, `fit_classes`: the count fitted once to the distinct
+  values, a single class dropped unless features without a value sit beside
+  it) is left for a numeric classification a tool asks for without the key. A
+  style handed on from elsewhere (a template's, a filtered copy's) gets neither
+  that nor the runner's decimals; a `fit` it carries is honoured by the shared
+  computation as anywhere, decimals included. A title is stored text,
   written once in the run's `language` (`style_title`, from the
   `style_titles` translations; English for a language they do not hold or
   none), so it does not follow whoever looks at the layer later; field names
   and a statistic's own result name are never translated. Its number of decimals
-  depends on the classes, so the runner writes it after computing them
-  (`with_decimals`), on the same style the fit acts on and only there: the
-  format has no mark that tells a tool's default from a hand-made style. The
-  domain's ends and the breaks read apart, but an end at or above 0 may read 0,
-  so a minimum next to 0 does not push every label to many decimals. A single
-  class over one value has no break and shows the value itself, with up to two
-  decimals and more where fewer would read it as 0.
+  depends on the classes. For a classification with `fit` the shared
+  computation works it out whenever it works out the classes and records it
+  (`computed.decimals`, `class_decimals` in `style/compute.py`; spec 5.2), so
+  the labels follow the data; a `format` with `decimals` wins. For a tool's
+  other numeric classifications the runner writes it as a format after
+  computing them (`with_decimals`), on the same style the fit acts on and only
+  there: the format has no mark that tells a tool's default from a hand-made
+  style. Both start from one rule: the domain's ends and the breaks read
+  apart, but an end at or above 0 may read 0, so a minimum next to 0 does not
+  push every label to many decimals. With `fit` the breaks are values of the
+  data and read as they are: with as many decimals as keep rounding from
+  moving any bound by more than a quarter of the narrowest class, never more
+  than they have (`shown_decimals`), so half minutes read "10.5", means
+  "78.8 to 79.9", and sums whose classes are 2 or more wide stay whole. A single
+  class over one value has no break and shows the value itself: with `fit`
+  with its first three significant digits and never more decimals than it has
+  (`value_decimals`: 0.087, 99.8, 1,235), else with up to two decimals and more
+  where fewer would read it as 0. Every other class reads as a range, a fitted
+  class that holds one value too: the fit puts no break on the maximum, so the
+  last class ends at it and starts below it ("12 to 13 min").
   Classified and categorized point looks draw each marker with a thin outline
   in a darker shade of its own color (`result_styled`), so a pale class stays
   readable on a light basemap; the cluster summary's overlapping translucent
@@ -732,6 +750,11 @@ date of the kind of day picked (`analysis/pt_time.py`). The default network is
 cut to the area and the date first (`cut_network_tables` in
 `tools/pt_network.py`), as a count joined across a continent's stop times
 would not fit a worker; indexed tables are read only in the area's lines.
+The cut keeps each call in the area with the calls around it on its trip,
+inside the area or not (two stop sequences before, one after): ÖV-Güteklassen
+reads the way a line serves a stop from the calls just before and just after
+it, and puts calls sharing a stop sequence in order by the calls before them,
+so a stop at the area's edge counts as it does in the whole feed.
 
 ## Copies behind a project entry
 
@@ -958,6 +981,16 @@ drivers listed before it imports. `ST_Read_Meta` takes no driver list, so a
 user file's schema and CRS come from a `DESCRIBE` of its reader; only a
 GeoPackage's layers are listed with it, and only once the file has the SQLite
 header (`io/discover.py`).
+
+A GeoPackage is read through GDAL's generic Arrow stream: importing goatlib
+sets `OGR_GPKG_STREAM_BASE_IMPL` (`src/goatlib/__init__.py`) unless the
+environment names a value. The GeoPackage driver's own stream, in the GDAL
+DuckDB's spatial extension bundles, crashes the process now and then when
+several processes read GeoPackages at the same time
+(`tests/unit/io/test_gpkg_stream.py`). The generic stream reads the same
+columns, types and rows, somewhat slower on large files. The option is a GDAL
+testing switch: when the spatial extension updates its bundled GDAL, check
+that the option still exists and that the crash still needs it.
 
 GML has a reader of its own for that reason (`io/gml.py`), and no plain
 `ST_Read` is built for it (`allowed_drivers_sql` refuses the suffix):

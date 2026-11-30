@@ -1,10 +1,12 @@
 "use client";
 
 import ArrowUpwardRounded from "@mui/icons-material/ArrowUpwardRounded";
+import AttachFileRounded from "@mui/icons-material/AttachFileRounded";
 import StopRounded from "@mui/icons-material/StopRounded";
 import {
   Box,
   Chip,
+  CircularProgress,
   IconButton,
   InputBase,
   Link,
@@ -20,13 +22,15 @@ import { useTranslation } from "react-i18next";
 
 import { refreshAssistantStatus } from "@/lib/api/assistant";
 import type { ContextChip } from "@/lib/assistant/chips";
-import type { SourceRef } from "@/lib/assistant/types";
+import { DOCUMENT_ACCEPT, MAX_DOCUMENTS_PER_CONVERSATION, isImageType } from "@/lib/assistant/documents";
+import type { ConversationDocument, SourceRef } from "@/lib/assistant/types";
 
 import { useAiCredits } from "@/hooks/assistant/useAiCredits";
 
 import { AiCreditsRing, AiCreditsUsedUp } from "@/components/assistant/AiCreditsRing";
 import SourcePicker from "@/components/assistant/SourcePicker";
 import ContextChips, { chipSx } from "@/components/assistant/messages/ContextChips";
+import DocumentChip from "@/components/assistant/messages/DocumentChip";
 import { focusRing, mutedText } from "@/components/assistant/styles";
 import { MAX_SOURCES } from "@/components/assistant/useComposerContext";
 import { surfaceShadows } from "@/components/dashboard/common/surfaceShadows";
@@ -54,6 +58,14 @@ export interface ComposerProps {
   autoFocus?: boolean;
   /** A new value focuses the text with the caret at its end (a starter filled it). */
   focusRequest?: number;
+  /** Files attached for the next message; with `onAttach` the composer offers to attach PDFs and images. */
+  documents?: ConversationDocument[];
+  /** Files on their way to the service, by a key of their own, with their names. */
+  uploading?: { key: string; name: string }[];
+  onAttach?: (files: File[]) => void;
+  onRemoveDocument?: (id: string) => void;
+  /** The conversation holds as many files as it may. */
+  documentsFull?: boolean;
 }
 
 /** The longest message the assistant service accepts (its MAX_MESSAGE_CHARS). */
@@ -169,7 +181,12 @@ export default function Composer(props: ComposerProps) {
   const canPick = props.mentionsEnabled && !props.sourcesFull;
   const mention = canPick ? MENTION.exec(props.draft) : null;
   const pickerAnchor = chipAnchor ?? (mention ? box : null);
-  const canSend = (!props.busy || !!props.queueWhileBusy) && !props.disabled && props.draft.trim().length > 0;
+  // A file still being read is waited for: the message would go without it.
+  const canSend =
+    (!props.busy || !!props.queueWhileBusy) &&
+    !props.disabled &&
+    props.draft.trim().length > 0 &&
+    !props.uploading?.length;
   const withoutMention = () => props.draft.replace(MENTION, "$1");
   const closePicker = () => {
     setChipAnchor(null);
@@ -188,7 +205,11 @@ export default function Composer(props: ComposerProps) {
       <ArrowUpwardRounded sx={{ fontSize: 18 }} />
     </IconButton>
   );
-  const hasContext = props.chips.length > 0 || props.mentionsEnabled;
+  const attachInput = useRef<HTMLInputElement | null>(null);
+  const documents = props.documents ?? [];
+  const uploading = props.uploading ?? [];
+  const hasContext =
+    props.chips.length > 0 || props.mentionsEnabled || documents.length > 0 || uploading.length > 0;
   const credits = useAiCredits();
   // An answer under way keeps its Stop; the line takes the input's place once it ended.
   const usedUp = !canStop ? credits.usedUp : null;
@@ -290,6 +311,66 @@ export default function Composer(props: ComposerProps) {
             alignItems="center"
             gap="6px"
             sx={{ flex: 1, minWidth: 0, pb: "5px", cursor: "default" }}>
+            {props.onAttach && (
+              <Tooltip
+                title={
+                  props.documentsFull
+                    ? t("assistant_document_too_many", { count: MAX_DOCUMENTS_PER_CONVERSATION })
+                    : t("assistant_attach_file")
+                }>
+                <Box component="span" sx={{ display: "inline-flex" }}>
+                  <IconButton
+                    size="small"
+                    aria-label={t("assistant_attach_file")}
+                    disabled={props.disabled || props.documentsFull}
+                    onClick={() => attachInput.current?.click()}
+                    sx={(theme) => ({ p: "3px", color: mutedText(theme), ...focusRing(theme) })}>
+                    <AttachFileRounded sx={{ fontSize: 18, transform: "rotate(45deg)" }} />
+                  </IconButton>
+                </Box>
+              </Tooltip>
+            )}
+            {props.onAttach && (
+              <input
+                ref={attachInput}
+                type="file"
+                accept={DOCUMENT_ACCEPT}
+                multiple
+                hidden
+                data-testid="assistant-attach-input"
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  // The same file may be chosen again after it was removed.
+                  event.target.value = "";
+                  if (files.length) props.onAttach?.(files);
+                }}
+              />
+            )}
+            {documents.map((document) => (
+              <DocumentChip
+                key={document.id}
+                name={document.name}
+                pages={document.page_count}
+                mediaType={document.media_type}
+                // The scanned pages of a PDF, which OCR reads when needed.
+                note={
+                  document.scanned_pages && !isImageType(document.media_type)
+                    ? t("assistant_document_scanned", { count: document.scanned_pages })
+                    : undefined
+                }
+                onDelete={props.onRemoveDocument ? () => props.onRemoveDocument?.(document.id) : undefined}
+              />
+            ))}
+            {uploading.map((upload) => (
+              <Chip
+                key={upload.key}
+                size="small"
+                variant="outlined"
+                icon={<CircularProgress size={12} />}
+                label={t("assistant_document_reading", { name: upload.name })}
+                sx={(theme) => ({ ...chipSx(theme), maxWidth: 240, color: mutedText })}
+              />
+            ))}
             <ContextChips chips={props.chips} onRemove={props.onRemoveChip} />
             {props.mentionsEnabled && (
               // At the limit the chip is disabled; the tooltip says why (a disabled element gets no hover).

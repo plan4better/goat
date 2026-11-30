@@ -25,6 +25,7 @@ from goatlib.filter.validate import over_request_limits
 from pydantic import BaseModel, ConfigDict, Field
 
 from catalog.errors import ApiError
+from catalog.limits import MAX_NUTS_POINTS, MAX_NUTS_REGIONS
 from catalog.relevance import BBOX_AREA_SQL, RELEVANCE_RANK_SQL
 from catalog.services.registry import Queryable, QueryableRegistry
 from catalog.store import CatalogStore
@@ -287,14 +288,70 @@ def safe_query(
 _DATASET_PERIOD_PARAMS = frozenset({"year"})
 
 
+def nuts_codes(p: SearchParams) -> list[str]:
+    """The requested NUTS ids, trimmed and each once; a 400 above
+    ``MAX_NUTS_REGIONS``."""
+    codes = list(dict.fromkeys(code.strip() for code in p.nuts or [] if code.strip()))
+    if len(codes) > MAX_NUTS_REGIONS:
+        raise ApiError(
+            400,
+            f"A search takes at most {MAX_NUTS_REGIONS} NUTS regions; "
+            f"this one has {len(codes)}.",
+            code="too_many_regions",
+            values={"limit": MAX_NUTS_REGIONS, "count": len(codes)},
+        )
+    return codes
+
+
+def nuts_extent(
+    store: CatalogStore,
+    con: duckdb.DuckDBPyConnection,
+    p: SearchParams,
+) -> tuple[float, float, float, float] | None:
+    """The requested regions' combined bounding box, None when none is
+    requested or found.
+
+    Also where their size is held against ``MAX_NUTS_POINTS``, in the same
+    lookup and before any search query runs: every route that runs
+    ``build_filters`` calls this before its first query, whatever order it
+    asks for.
+    """
+    codes = nuts_codes(p)
+    if not codes:
+        return None
+    placeholders = ", ".join("?" for _ in codes)
+    rows = safe_query(
+        store,
+        f"SELECT min(ST_XMin(geometry)), min(ST_YMin(geometry)), "
+        f"max(ST_XMax(geometry)), max(ST_YMax(geometry)), "
+        f"sum(ST_NPoints(geometry)) "
+        f"FROM {CatalogStore.NUTS} WHERE nuts_id IN ({placeholders})",
+        codes,
+        con=con,
+    )
+    if not rows or rows[0][0] is None:
+        return None
+    w, s, e, n, points = rows[0]
+    if points is not None and points > MAX_NUTS_POINTS:
+        raise ApiError(
+            400,
+            f"The NUTS regions of a search have at most {MAX_NUTS_POINTS:,} "
+            f"boundary points together; these have {int(points):,}. Choose "
+            f"fewer regions, or one region at a higher level.",
+            code="regions_too_detailed",
+            values={"limit": MAX_NUTS_POINTS, "count": int(points)},
+        )
+    return w, s, e, n
+
+
 def _member_exists(clause: str) -> str:
     """Wrap an item-level predicate as "this collection has such a member".
 
-    The shape the NUTS filter already uses: a correlated EXISTS over the items
-    relation. It is what makes a dataset match on *any* of its layers, which is
-    the only correct reading of "datasets with a polygon layer" -- 569 bundles
-    mix geometry types, so testing one designated member instead silently drops
-    228 polygon datasets and 281 point ones.
+    A correlated EXISTS over the items relation. It is what makes a dataset
+    match on *any* of its layers, which is the only correct reading of
+    "datasets with a polygon layer" -- 569 bundles mix geometry types, so
+    testing one designated member instead silently drops 228 polygon datasets
+    and 281 point ones.
     """
     return (
         f"EXISTS (SELECT 1 FROM {CatalogStore.ITEMS} "
@@ -344,11 +401,13 @@ def build_filters(
     # else is filtered.
     filters: list[str] = ["TRUE"]
 
-    # Qualified with the relation, not bare: the NUTS filter below is a
-    # correlated EXISTS whose inner table has its own `geometry`, and a bare
-    # name inside it resolves to *that* one — the region tested against itself,
+    # Qualified with the relation, not bare. A bare `geometry` cannot bind to
+    # `nuts.geometry` today (the NUTS filter below reads the regions in a
+    # subquery of its own and tests the row outside it), but the qualification
+    # keeps a predicate correct if it ever moves into a subquery over NUTS,
+    # where a bare name would resolve to the region and test it against itself,
     # which is always true. The envelope columns are qualified for the same
-    # reason, even though nothing in the subquery shadows them today.
+    # reason.
     rel = CatalogStore.ITEMS if relation == "items" else CatalogStore.COLLECTIONS
     geom = f"{rel}.geometry"
     env_prefix = f"{rel}.bbox"
@@ -413,14 +472,25 @@ def build_filters(
             env1 = f"ST_MakeEnvelope({add(w)}, {add(s)}, {add(e)}, {add(n)})"
             env2 = f"ST_MakeEnvelope({add(w)}, {add(s)}, {add(e)}, {add(n)})"
             env3 = f"ST_MakeEnvelope({add(w)}, {add(s)}, {add(e)}, {add(n)})"
+            # A footprint that cannot be cut (not a valid geometry) is judged
+            # by its rectangle instead, by the same rule.
+            x0, y0 = f"{env_prefix}_xmin", f"{env_prefix}_ymin"
+            x1, y1 = f"{env_prefix}_xmax", f"{env_prefix}_ymax"
+            rect_inside = (
+                f"GREATEST(0, LEAST({x1}, {add(e)}) - GREATEST({x0}, {add(w)})) "
+                f"* GREATEST(0, LEAST({y1}, {add(n)}) - GREATEST({y0}, {add(s)}))"
+            )
+            rect_area = f"({x1} - {x0}) * ({y1} - {y0})"
+            box_area = add((e - w) * (n - s))
             # `&&` is a cheap bbox-overlap pre-filter; the area-ratio test on
             # top of it is the opt-in "drop a mere edge sliver" heuristic --
             # the spec-conformant default (bbox_mode == "strict") is the
             # plain ST_Intersects branch below.
             filters.append(
-                f"({overlaps} AND {geom} && {env1} AND "
-                f"ST_Area(ST_Intersection({geom}, {env2})) >= "
-                f"0.3 * LEAST(ST_Area({geom}), ST_Area({env3})))"
+                f"({overlaps} AND {geom} && {env1} AND COALESCE("
+                f"TRY(ST_Area(ST_Intersection({geom}, {env2}))) >= "
+                f"0.3 * LEAST(ST_Area({geom}), ST_Area({env3})), "
+                f"{rect_inside} >= 0.3 * LEAST({rect_area}, {box_area})))"
             )
         else:
             overlaps = envelope_overlaps(w, s, e, n)
@@ -447,33 +517,47 @@ def build_filters(
         # that is the question the user asked: "datasets covering Vienna", not
         # "datasets covering the rectangle around Vienna".
         #
-        # Measured honestly: on today's catalog it makes no difference at all
-        # (AT13/AT34/AT21/DE30 return identical counts either way), because the
-        # published item geometries are coarse state-sized envelopes rather than
-        # real footprints -- so both tests select the same rows. It matters as
-        # soon as footprints get finer, and the exact test costs nothing here:
-        # the envelope columns below discard almost every row first.
+        # The regions are read from the NUTS table rather than inlined: a
+        # country's MultiPolygon is large, and a GET whose query string carried
+        # one would risk a 414 as well as re-parsing that GeoJSON on every
+        # request.
         #
-        # Expressed as a semi-join against the NUTS table rather than by
-        # inlining the polygon: the geometries are large (MultiPolygons of a few
-        # hundred KB), and a GET whose query string carried one would risk a 414
-        # as well as re-parsing that GeoJSON on every request.
+        # One uncorrelated subquery reads the requested regions once, as a list
+        # of each region's geometry and envelope, and every row is tested
+        # against that list in place. Not a correlated EXISTS: DuckDB plans
+        # that as a join of the rows to the region table, which groups every
+        # distinct footprint, and with more than one id it picks a merge join
+        # that copies the region's geometry into every candidate pair, more
+        # than the memory limit for a large region (a country with its
+        # islands).
         #
-        # The envelope columns pre-filter before the exact test, the same way
-        # the bbox branch does: cheap scalar comparisons discard almost every
-        # row before ST_Intersects is called on the survivors.
-        placeholders = ", ".join(add(code.strip()) for code in p.nuts if code.strip())
+        # The envelope test runs first, in a CASE so ST_Intersects is called
+        # only for a row whose envelope reaches the region. An unknown id
+        # matches nothing; COALESCE keeps "no region found" a plain FALSE.
+        #
+        # The regions stay a value of the query rather than constants bound
+        # from Python. Against a constant geometry ST_Intersects is faster, but
+        # it takes a prepared-geometry path that judges an invalid footprint
+        # differently (a harvested MultiPolygon far from the region counts as
+        # touching it), and the search must match what the exact test says.
+        #
+        # The size of the regions is held against its ceiling by nuts_extent,
+        # which reads the NUTS table; this only builds SQL.
+        placeholders = ", ".join(add(code) for code in nuts_codes(p))
         if placeholders:
             filters.append(
-                f"""EXISTS (
-                    SELECT 1 FROM {CatalogStore.NUTS} n
-                    WHERE n.nuts_id IN ({placeholders})
-                      AND bbox_xmin <= ST_XMax(n.geometry)
-                      AND bbox_xmax >= ST_XMin(n.geometry)
-                      AND bbox_ymin <= ST_YMax(n.geometry)
-                      AND bbox_ymax >= ST_YMin(n.geometry)
-                      AND ST_Intersects({geom}, n.geometry)
-                )"""
+                f"""COALESCE(list_bool_or(list_transform((
+                    SELECT list({{
+                        'g': geometry,
+                        'xmin': ST_XMin(geometry), 'ymin': ST_YMin(geometry),
+                        'xmax': ST_XMax(geometry), 'ymax': ST_YMax(geometry)
+                    }})
+                    FROM {CatalogStore.NUTS} WHERE nuts_id IN ({placeholders})
+                ), lambda r: CASE
+                    WHEN {env_prefix}_xmin <= r.xmax AND {env_prefix}_xmax >= r.xmin
+                     AND {env_prefix}_ymin <= r.ymax AND {env_prefix}_ymax >= r.ymin
+                    THEN ST_Intersects({geom}, r.g)
+                    ELSE FALSE END)), FALSE)"""
             )
 
     if p.datetime:
@@ -656,38 +740,33 @@ Box = tuple[float, float, float, float]
 #: Smallest place area (about 100 m square), so a point has an area to divide by.
 _MIN_PLACE_AREA = 1e-6
 
+#: The share of a footprint's area one piece must hold to stand for its size.
+_MAIN_PIECE_SHARE = 0.9
+
 
 def _place(
     p: SearchParams,
     boost: Box | None,
-    store: CatalogStore,
-    con: duckdb.DuckDBPyConnection,
+    regions: Box | None,
 ) -> tuple[Box, bool] | None:
     """The place this request ranks by, as a box, and whether it groups the
     list: the spatial filter when set, else the map view (``bbox_boost``),
-    which alone groups."""
+    which alone groups. ``regions`` is ``nuts_extent``'s answer."""
     if p.sortby:
         return None
     if p.bbox is not None:
         return _validate_bbox(p.bbox), False
     if p.intersects is not None:
         envelope = _geojson_envelope(p.intersects)
-        return (envelope, False) if envelope else None
-    codes = [code.strip() for code in p.nuts or [] if code.strip()]
-    if codes:
-        placeholders = ", ".join("?" for _ in codes)
-        rows = safe_query(
-            store,
-            f"SELECT min(ST_XMin(geometry)), min(ST_YMin(geometry)), "
-            f"max(ST_XMax(geometry)), max(ST_YMax(geometry)) "
-            f"FROM {CatalogStore.NUTS} WHERE nuts_id IN ({placeholders})",
-            codes,
-            con=con,
-        )
-        if not rows or rows[0][0] is None:
+        if envelope is None:
             return None
-        w, s, e, n = rows[0]
-        return (w, s, e, n), False
+        w, s, e, n = envelope
+        # The fit divides by the place's area and takes its logarithm.
+        if not math.isfinite((e - w) * (n - s)):
+            raise ApiError(400, "intersects must have finite coordinates")
+        return envelope, False
+    if nuts_codes(p):
+        return (regions, False) if regions is not None else None
     if boost is not None:
         return boost, True
     return None
@@ -719,25 +798,90 @@ def _touches_sql(box: Box, geom: str) -> str:
     return f"CASE WHEN {near} THEN COALESCE({hits}, FALSE) ELSE FALSE END"
 
 
-def _fit_sql(box: Box) -> str:
-    """How well a row's extent rectangle fits the place: overlap over union
-    times the share inside, rounded to its first digit so similar fits tie and
-    the score decides. A zero-extent row counts as fitting. The rectangle, since
-    a footprint of scattered cells makes nationwide data look regional."""
+def _fit_sql(box: Box, geom: str) -> str:
+    """How well a row fits the place, higher first: how close its rectangle is
+    to the place's size, times how much of its footprint lies inside. First
+    digit only, so the score decides ties. A point counts as the smallest place.
+    The size is that of the main piece where it reaches the place, so far
+    islands do not make a dataset look larger than it is."""
     halves = _halves(box)
     area = max(sum((e - w) * (n - s) for w, s, e, n in halves), _MIN_PLACE_AREA)
-    overlap = " + ".join(
-        f"GREATEST(0, LEAST(bbox_xmax, {e}) - GREATEST(bbox_xmin, {w})) "
-        f"* GREATEST(0, LEAST(bbox_ymax, {n}) - GREATEST(bbox_ymin, {s}))"
+
+    def overlap_of(xmin: str, ymin: str, xmax: str, ymax: str) -> str:
+        return " + ".join(
+            f"GREATEST(0, LEAST({xmax}, {e}) - GREATEST({xmin}, {w})) "
+            f"* GREATEST(0, LEAST({ymax}, {n}) - GREATEST({ymin}, {s}))"
+            for w, s, e, n in halves
+        )
+
+    overlap = overlap_of("bbox_xmin", "bbox_ymin", "bbox_xmax", "bbox_ymax")
+    own = "(bbox_xmax - bbox_xmin) * (bbox_ymax - bbox_ymin)"
+    # The one piece holding most of the footprint, NULL when none does. The
+    # whole area is taken once, not per piece, which costs several times more.
+    main_box = (
+        f"CASE WHEN ST_NumGeometries({geom}) > 1 THEN "
+        f"list_transform([ST_Area({geom})], lambda a: ST_Extent(list_filter("
+        f"ST_Dump({geom}), lambda p: a > 0 AND ST_Area(p.geom) >= "
+        f"{_MAIN_PIECE_SHARE} * a)[1].geom))[1] END"
+    )
+    main = overlap_of("ST_XMin(b)", "ST_YMin(b)", "ST_XMax(b)", "ST_YMax(b)")
+    main_own = "(ST_XMax(b) - ST_XMin(b)) * (ST_YMax(b) - ST_YMin(b))"
+    # The footprint's area inside the place, piece by piece. Only a piece
+    # crossing the place's edge is cut; one inside or outside is exact without
+    # it, which keeps a footprint of many pieces cheap.
+    piece_inside = " + ".join(
+        f"CASE WHEN ST_XMin(r) >= {w} AND ST_XMax(r) <= {e} AND ST_YMin(r) >= {s} "
+        f"AND ST_YMax(r) <= {n} THEN ST_Area(p.geom) "
+        f"WHEN ST_XMax(r) <= {w} OR ST_XMin(r) >= {e} OR ST_YMax(r) <= {s} "
+        f"OR ST_YMin(r) >= {n} THEN 0 "
+        f"ELSE ST_Area(ST_Intersection(p.geom, ST_MakeEnvelope({w}, {s}, {e}, {n}))) END"
         for w, s, e, n in halves
     )
-    own = "(bbox_xmax - bbox_xmin) * (bbox_ymax - bbox_ymin)"
-    fit = f"GREATEST(o * o / (({own} + {area} - o) * {own}), 1e-12)"
+    inside = (
+        f"list_sum(list_transform(ST_Dump({geom}), lambda p: "
+        f"list_transform([ST_Extent(p.geom)], lambda r: {piece_inside})[1]))"
+    )
+    # A rectangle inside the place holds all of its footprint: no spatial call.
+    within = " OR ".join(
+        f"(bbox_xmin >= {w} AND bbox_xmax <= {e} AND bbox_ymin >= {s} "
+        f"AND bbox_ymax <= {n})"
+        for w, s, e, n in halves
+    )
+    # A footprint that cannot be cut (not a valid geometry, a bow-tie say)
+    # counts by its rectangle's share, like one without area. So does one whose
+    # cut comes out larger than its area (a hole outside its shell): that is no
+    # share. Rounding may lift a true share a hair above 1.
+    rect_share = f"({overlap}) / ({own})"
+    share = (
+        f"CASE WHEN {within} THEN 1 "
+        f"WHEN ST_Area({geom}) > 0 "
+        f"THEN list_transform([TRY({inside}) / ST_Area({geom})], lambda v: "
+        f"CASE WHEN v <= 1 + 1e-9 THEN LEAST(v, 1) ELSE {rect_share} END)[1] "
+        f"ELSE {rect_share} END"
+    )
+    # GREATEST and LEAST skip a NULL, so a missing main piece is asked first.
+    reached = f"b IS NOT NULL AND ({main}) > 0"
+    sized = (
+        f"list_transform([{main_box}], lambda b: {{"
+        f"'o': CASE WHEN {reached} THEN {main} ELSE {overlap} END, "
+        f"'a': CASE WHEN {reached} THEN {main_own} ELSE {own} END, "
+        f"'s': {share}}})[1]"
+    )
+    fit = f"GREATEST(x.o / (x.a + {area} - x.o) * x.s, 1e-12)"
+    point = _MIN_PLACE_AREA / area
+    point = round(point, -math.floor(math.log10(point)))
     return (
-        f"CASE WHEN COALESCE({own}, 0) = 0 THEN 1 "
-        f"ELSE list_transform([{overlap}], lambda o: CASE WHEN o > 0 "
+        f"CASE WHEN COALESCE({own}, 0) = 0 THEN {point} "
+        f"ELSE list_transform([{sized}], lambda x: "
+        f"CASE WHEN x.o > 0 "
         f"THEN ROUND({fit}, CAST(-FLOOR(LOG10({fit})) AS INT)) ELSE 0 END)[1] END"
     )
+
+
+#: The unique key behind every order. DuckDB scans the mirror's row groups in
+#: parallel, so rows the other keys leave equal come back in any order without
+#: it, and offset paging serves one row on two pages and skips another.
+TIE_BREAK = "updated DESC, id"
 
 
 def _build_order_by(
@@ -775,7 +919,7 @@ def _build_order_by(
 
     # Under a map view a row elsewhere fits 0, whatever its rectangle claims.
     if place is not None:
-        fit = _fit_sql(place[0])
+        fit = _fit_sql(place[0], geom)
         if place[1]:
             fit = f"CASE WHEN {_touches_sql(place[0], geom)} THEN {fit} ELSE 0 END"
         prefix += fit + " DESC, "
@@ -811,7 +955,7 @@ def _build_order_by(
         # without a unique key offset paging over the partial order serves one
         # row on two pages and skips another. A layer list, which carries no
         # score, starts here.
-        body = "updated DESC, id"
+        body = TIE_BREAK
     else:
         clauses: list[str] = []
         for field, direction in p.sortby:
@@ -823,7 +967,7 @@ def _build_order_by(
             if direction_sql not in ("ASC", "DESC"):
                 raise ApiError(400, f"invalid sort direction: {direction!r}")
             clauses.append(f"{column} {direction_sql}")
-        body = ", ".join(clauses)
+        body = ", ".join([*clauses, TIE_BREAK])
 
     return f"ORDER BY {prefix}{body}", order_params
 
@@ -878,7 +1022,7 @@ def search_items(
     # reload landing mid-request swapped in.
     snap = store.snapshot()
     where_sql, params = build_filters(p, registry=snap.registry)
-    place = _place(p, boost, store, snap.con)
+    place = _place(p, boost, nuts_extent(store, snap.con, p))
     order_sql, order_params = _build_order_by(p, place, registry=snap.registry)
     limit = max(p.limit, 0)
     offset = max(p.offset, 0)
@@ -932,7 +1076,7 @@ def search_collections_in_area(
     where_sql, params = build_filters(
         p, registry=registry, relation="collections", item_registry=snap.registry
     )
-    place = _place(p, boost, store, snap.con)
+    place = _place(p, boost, nuts_extent(store, snap.con, p))
     order_sql, order_params = _build_order_by(p, place, registry=registry)
     grouped = place is not None and place[1]
     limit = max(p.limit, 0)

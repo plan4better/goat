@@ -1,8 +1,9 @@
 """HTTP calls from tools to GOAT's services (spec §7.5, §8.3).
 
 One client per service, bound to its base URL: a tool names a path, never a
-host, so no tool can reach anything but core, geoapi, processes and catalog.
-Every call carries the run's user token; the services check permissions as
+host, so no tool can reach anything but core, geoapi, processes, catalog and,
+where one is set up, a geocoder (Pelias, else Mapbox). Every call to GOAT's
+services carries the run's user token, one to the geocoder its own key instead; the services check permissions as
 they do for the web app (but see ``assistant.tools.project`` for the per-layer
 gap). Errors become ``ToolFailed`` with a message the model can act on; server
 internals of a 5xx are not passed on.
@@ -11,9 +12,9 @@ internals of a 5xx are not passed on.
 import json
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from pydantic_ai.exceptions import ToolFailed
@@ -22,16 +23,24 @@ from assistant.config import AssistantSettings
 from assistant.login import LoginFailed, token_claims
 from assistant.tls import ssl_context
 
-Service = Literal["core", "geoapi", "processes", "catalog"]
+Service = Literal["core", "geoapi", "processes", "catalog", "geocoder"]
 
 SERVICE_LABELS: dict[Service, str] = {
     "core": "GOAT core service",
     "geoapi": "GOAT data service",
     "processes": "GOAT analytics service",
     "catalog": "GOAT data catalog",
+    "geocoder": "address search service",
 }
 
 _DETAIL_CHARS = 300
+#: Mapbox's API, for the address search where no Pelias is set up.
+MAPBOX_URL = "https://api.mapbox.com"
+#: One upload to storage (``upload_presigned``): a layer's file is small, the
+#: storage may be far.
+UPLOAD_TIMEOUT_SECONDS = 60.0
+#: Headers core's presigned upload may ask for; anything else is not sent.
+_UPLOAD_HEADERS = frozenset({"content-type", "content-length", "content-md5"})
 
 #: A tool's failure when a service refused the run's sign-in itself
 #: (``sign_in_expired``).
@@ -190,6 +199,16 @@ class ServiceClients:
     catalog: httpx.AsyncClient
     #: For refreshing a run's login (``assistant.login``); None with AUTH=False.
     keycloak: httpx.AsyncClient | None = None
+    #: The address search's geocoder, None where none is set up: Pelias
+    #: (``GEOCODING_URL``) with the Authorization header it takes, else Mapbox
+    #: with its access token, sent as the ``access_token`` parameter.
+    geocoder: httpx.AsyncClient | None = None
+    geocoder_kind: Literal["pelias", "mapbox"] | None = None
+    geocoder_authorization: str = field(default="", repr=False)
+    geocoder_token: str = field(default="", repr=False)
+    #: Uploads to storage through a URL core signed (``upload_presigned``):
+    #: no base URL and no credentials of its own, the URL carries them.
+    storage: httpx.AsyncClient | None = None
 
     @classmethod
     def from_settings(cls, settings: AssistantSettings) -> "ServiceClients":
@@ -207,6 +226,11 @@ class ServiceClients:
                 verify=verify,
             )
 
+        mapbox_token = settings.mapbox_token.get_secret_value().strip()
+        geocoder_kind: Literal["pelias", "mapbox"] | None = (
+            "pelias" if settings.geocoding_url else "mapbox" if mapbox_token else None
+        )
+        geocoder_url = {"pelias": settings.geocoding_url, "mapbox": MAPBOX_URL}
         keycloak = (
             client(settings.keycloak_server_url)
             if settings.auth and settings.keycloak_server_url
@@ -218,9 +242,24 @@ class ServiceClients:
             processes=client(settings.processes_url),
             catalog=client(settings.catalog_url),
             keycloak=keycloak,
+            geocoder=client(geocoder_url[geocoder_kind] or "")
+            if geocoder_kind
+            else None,
+            geocoder_kind=geocoder_kind,
+            geocoder_authorization=settings.geocoding_authorization.get_secret_value(),
+            geocoder_token=mapbox_token,
+            storage=httpx.AsyncClient(
+                timeout=httpx.Timeout(UPLOAD_TIMEOUT_SECONDS, connect=5.0),
+                follow_redirects=False,
+                verify=verify,
+            ),
         )
 
     def client(self, service: Service) -> httpx.AsyncClient:
+        if service == "geocoder":
+            if self.geocoder is None:
+                raise ToolFailed("Address search is not set up on this GOAT.")
+            return self.geocoder
         by_service: dict[str, httpx.AsyncClient] = {
             "core": self.core,
             "geoapi": self.geoapi,
@@ -239,9 +278,49 @@ class ServiceClients:
             self.processes,
             self.catalog,
             self.keycloak,
+            self.geocoder,
+            self.storage,
         ):
             if client is not None:
                 await client.aclose()
+
+
+async def upload_presigned(
+    clients: ServiceClients,
+    url: str,
+    data: bytes,
+    headers: Mapping[str, str] | None = None,
+) -> None:
+    """PUT ``data`` to the URL core signed for an upload (its
+    ``datasets/request-upload``), with the headers core named and nothing else:
+    no token, since the signature is the permission. The URL comes from core's
+    answer, never from the model, so a tool cannot send data anywhere else
+    (spec §8.3). Raises ``ToolFailed``."""
+    parts = urlsplit(url)
+    if (
+        parts.scheme not in ("http", "https")
+        or not parts.hostname
+        or parts.username
+        or parts.password
+        or clients.storage is None
+    ):
+        raise ToolFailed("The storage for uploads is not set up on this GOAT.")
+    sent = {
+        name: value
+        for name, value in (headers or {}).items()
+        if name.lower() in _UPLOAD_HEADERS
+    }
+    try:
+        response = await clients.storage.put(url, content=data, headers=sent)
+    except httpx.HTTPError as exc:
+        raise ToolFailed(
+            "The storage could not be reached, so the layer was not created."
+        ) from exc
+    if not response.is_success:
+        raise ToolFailed(
+            f"The storage refused the upload (HTTP {response.status_code}), so the "
+            "layer was not created."
+        )
 
 
 async def call_service(
@@ -259,7 +338,8 @@ async def call_service(
 
     ``headers`` are added to the request's (``Accept-Language``). An
     ``Authorization`` among them, in any spelling, is dropped, with a bearer or
-    without one: only the run's own sign-in is sent."""
+    without one: only the run's own sign-in is sent, and to the geocoder only
+    its configured key, never the user's token."""
     # A path on the client's own service and nothing else: no host, no scheme,
     # no query or fragment (those go through ``params``), no control characters,
     # and no dot segments that would climb out of the intended route. Segments
@@ -286,7 +366,12 @@ async def call_service(
         for name, value in (headers or {}).items()
         if name.lower() != "authorization"
     )
-    if bearer:
+    if service == "geocoder":
+        if clients.geocoder_kind == "mapbox" and clients.geocoder_token:
+            params = {**(params or {}), "access_token": clients.geocoder_token}
+        elif clients.geocoder_authorization:
+            sent["Authorization"] = clients.geocoder_authorization
+    elif bearer:
         sent["Authorization"] = f"Bearer {bearer}"
     try:
         response = await clients.client(service).request(
@@ -309,7 +394,9 @@ async def call_service(
             response.status_code,
             _detail(response),
             _issues(response),
-            token_expired=response.status_code == 401 and _token_expired(bearer),
+            token_expired=service != "geocoder"
+            and response.status_code == 401
+            and _token_expired(bearer),
             body=_body(response),
         )
     if not response.content:

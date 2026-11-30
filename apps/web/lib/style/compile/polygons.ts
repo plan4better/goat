@@ -3,7 +3,7 @@
 // one fill-extrusion layer of the same id and the pattern is not drawn.
 import type { LayerSpecification } from "maplibre-gl";
 
-import { alphaOf, isNone } from "@/lib/style/colors";
+import { isNone } from "@/lib/style/colors";
 import { cascade, isSet, partUsed, perLayer, setValues } from "@/lib/style/compile/cascade";
 import { HIGHLIGHT } from "@/lib/style/compile/constants";
 import { DASHES } from "@/lib/style/compile/constants";
@@ -12,15 +12,17 @@ import { colorText, concat, everyZoom, numberText } from "@/lib/style/compile/im
 import {
   ACTIVE,
   type PartContext,
+  always,
   drawsNothing,
   highlightColor,
   highlightWidth,
+  isOutput,
   layerBlend,
   layerOpacity,
   makeLayer,
   put,
   ruleInputs,
-  withLayerOpacity,
+  volumeLook,
 } from "@/lib/style/compile/parts";
 import { NO_PATTERN_IMAGE, PATTERN_IMAGE } from "@/lib/style/compile/patternImage";
 import {
@@ -28,14 +30,13 @@ import {
   type Value,
   combine,
   fold,
-  fromForm,
   isZoomed,
   toProperty,
   valueAt,
 } from "@/lib/style/compile/values";
 import { DEFAULTS } from "@/lib/style/generated/defaults";
 import { SCENE_DEFAULTS } from "@/lib/style/generated/scene";
-import { type JsonObject, isObject } from "@/lib/style/json";
+import { type JsonObject, deepEqual, isObject } from "@/lib/style/json";
 
 export const dashArray = (name: unknown) => ["literal", DASHES[name as string] ?? DASHES.solid];
 
@@ -84,10 +85,9 @@ export function heightValue(ctx: PartContext): Value {
   return heightGate(style, height);
 }
 
-/** The fill as volumes: colour, height, base under the height, one opacity for the layer (3D spec 7.5). */
+/** The fill as volumes: colour, height, base under the height, each feature at its own opacity (3D spec 7.5). */
 function extrusionLayer(ctx: PartContext, fillColor: Value): LayerSpecification {
   const { style } = ctx;
-  const symbol = isObject(style.symbol) ? style.symbol : {};
   const height = heightValue(ctx);
   const raw = rawHeight(style);
   const base = combine(
@@ -95,61 +95,68 @@ function extrusionLayer(ctx: PartContext, fillColor: Value): LayerSpecification 
     ([b, h]) => (b === 0 ? 0 : ["min", b, h]),
     { kind: "number" }
   );
-  // MapLibre's opacity of extrusions is one value for the layer: the base fill's, fixed or by zoom.
-  const fill = symbol.fill;
-  const own =
-    fill === false
-      ? { expr: 0 }
-      : fromForm(isObject(fill) ? fill.opacity : undefined, "number", DEFAULTS["fill.opacity"]);
-  // MapLibre's extrusion color has no alpha: a fixed color's goes into the opacity (one value for the layer).
-  const alpha = isZoomed(fillColor) ? undefined : alphaOf(fillColor.expr);
-  const opacity =
-    alpha !== undefined && alpha < 255
-      ? combine([own], ([o]) => ["*", o, alpha / 255], { kind: "number" })
-      : own;
+  // A record whose fill is a fixed None (spec 4.6), off, or at a fixed opacity of 0 leaves the volumes through a
+  // filter: MapLibre's hover and clicks take a volume at its full height whatever its opacity.
+  const none = cascade(style, "fill.color", { fields: ctx.fields, map: (v) => isNone(v) });
+  const noneDrop = droppedFilter(none);
+  // The volumes' alpha leaves out the None colors where the filter takes off all of them (no None changes with zoom).
+  const noneAll =
+    noneDrop !== undefined &&
+    (!isZoomed(none) ||
+      none.stops.every(([, e]) => deepEqual(noneOutputs(e), noneOutputs(none.stops[0][1]))));
+  const zeroDrop = droppedFilter(cascade(style, "fill.opacity", { fields: ctx.fields, map: (v) => v === 0 }));
+  const filters = [noneDrop, zeroDrop].filter((f) => f !== undefined);
+  const filter = filters.length > 1 ? ["all", ...filters] : filters[0];
+  // The fill opacity as the flat fill cascades it; the fill color's alpha goes into it.
+  const opacity = cascade(style, "fill.opacity", { fields: ctx.fields });
+  const look = volumeLook(ctx, opacity, fillColor, noneAll);
   const paint: Record<string, unknown> = {};
-  put(paint, "fill-extrusion-color", highlightColor(ctx, fillColor), ctx, "fill.color");
+  put(paint, "fill-extrusion-color", highlightColor(ctx, look.color), ctx, "fill.color");
   paint["fill-extrusion-height"] = toProperty(height);
   const baseProperty = toProperty(base);
   if (baseProperty !== 0) paint["fill-extrusion-base"] = baseProperty;
-  paint["fill-extrusion-opacity"] = toProperty(withLayerOpacity(ctx, opacity));
-  // A record whose fill is a fixed None (spec 4.6) leaves the volumes: MapLibre would draw its color without the alpha.
-  const none = cascade(style, "fill.color", { fields: ctx.fields, map: (v) => isNone(v) });
-  // By zoom (a base color by zoom beside None classes): where the records' None does not change with the zoom.
-  const stops = isZoomed(none) ? none.stops.map(([, e]) => JSON.stringify(noneOutputs(e))) : [];
-  const filter = !isZoomed(none)
-    ? noneFilter(noneOutputs(none.expr))
-    : new Set(stops).size === 1
-      ? noneFilter(JSON.parse(stops[0]) as Expr)
-      : undefined;
+  paint["fill-extrusion-opacity"] = toProperty(look.opacity);
   return makeLayer(ctx, "fill", "fill-extrusion", "fill", {}, paint, "default", {
     ordered: false,
     ...(filter ? { filter } : {}),
   });
 }
 
-/** Whether the `i`th item of a match, case or step is one of its outputs. */
-function isOutput(expr: Expr[], i: number): boolean {
-  const last = expr.length - 1;
-  if (expr[0] === "case") return i >= 2 && (i % 2 === 0 || i === last);
-  if (expr[0] === "match") return i >= 3 && (i % 2 === 1 || i === last);
-  if (expr[0] === "step") return i >= 2 && i % 2 === 0;
-  return false;
+/** The filter that takes off the records `drops` says (a cascade with each fixed value turned into whether it drops its
+ * features); by zoom, those that drop their features at every stop; none where no record drops its features. */
+function droppedFilter(drops: Value): Expr | undefined {
+  return noneFilter(
+    isZoomed(drops) ? atEveryStop(drops.stops.map(([, e]) => noneOutputs(e))) : noneOutputs(drops.expr)
+  );
 }
 
-/** `expr` (a fill color's cascade with each fixed color turned into whether it is None) with every output that is no
- * fixed color (a color read from a field, a palette over one) turned into `false`. */
+/** Stop expressions of one cascade (the same case, match or step at each stop) as one: an output is true where it is
+ * true at every stop. */
+function atEveryStop(stops: Expr[]): Expr {
+  const [first] = stops;
+  if (stops.every((e) => typeof e === "boolean")) return stops.every((e) => e === true);
+  if (
+    !Array.isArray(first) ||
+    !stops.every((e) => Array.isArray(e) && e.length === first.length && e[0] === first[0])
+  )
+    return false;
+  return first.map((e, i) => (isOutput(first, i) ? atEveryStop(stops.map((s) => (s as Expr[])[i])) : e));
+}
+
+/** `expr` (a cascade with each fixed value turned into whether it drops its features: a fill color into whether it is
+ * None) with every output that is no fixed value (one read from a field, a palette or range over one) turned into
+ * `false`. */
 function noneOutputs(expr: Expr): Expr {
   if (typeof expr === "boolean") return expr;
   if (!Array.isArray(expr) || !["case", "match", "step"].includes(expr[0] as string)) return false;
   return expr.map((e, i) => (isOutput(expr, i) ? noneOutputs(e) : e));
 }
 
-/** Whether some output of `none` says None. */
+/** Whether some output of `none` drops its features. */
 const anyNone = (none: Expr): boolean =>
   none === true || (Array.isArray(none) && none.some((e, i) => isOutput(none, i) && anyNone(e)));
 
-/** The filter that keeps the features `none` (whether a feature's fill is None) says are drawn; none where all are. */
+/** The filter that keeps the features `none` (whether a feature is dropped) says are drawn; none where all are. */
 const noneFilter = (none: Expr): Expr | undefined => (anyNone(none) ? ["!", none] : undefined);
 
 /** How far before a position's zoom stop the offset of a blending width jumps to the new side. */
@@ -194,7 +201,8 @@ export function polygonLayers(ctx: PartContext): LayerSpecification[] {
   const filled = !drawsNothing(fillColor);
 
   if (extrudes(style)) {
-    if (filled) layers.push(extrusionLayer(ctx, fillColor));
+    // A fill off or at opacity 0 for every feature draws no volumes, as one that is None for all.
+    if (filled && !always(cascade(style, "fill.opacity", c), 0)) layers.push(extrusionLayer(ctx, fillColor));
   } else if (partUsed(style, "fill", "polygon")) {
     if (filled) {
       const fillOpacity = cascade(style, "fill.opacity", c);

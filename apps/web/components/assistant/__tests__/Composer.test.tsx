@@ -63,6 +63,149 @@ afterEach(() => {
   credits.value = { pool: null, usedUp: null, isAdmin: false };
 });
 
+const PDF = {
+  id: "d1",
+  name: "Bebauungsplan.pdf",
+  media_type: "application/pdf",
+  size_bytes: 1000,
+  page_count: 2,
+  scanned_pages: 0,
+  ocr_pages: 0,
+  unread_pages: 0,
+  created_at: "2026-11-18T20:00:00Z",
+};
+
+describe("Composer attachments", () => {
+  it("offers to attach PDFs and images only with onAttach, and hands the chosen files over", () => {
+    const { rerender } = render(
+      <Composer {...base} draft="" onDraftChange={vi.fn()} onAddSource={vi.fn()} />
+    );
+    expect(screen.queryByRole("button", { name: "assistant_attach_file" })).toBeNull();
+    const onAttach = vi.fn();
+    rerender(
+      <Composer {...base} draft="" onDraftChange={vi.fn()} onAddSource={vi.fn()} onAttach={onAttach} />
+    );
+    expect(screen.getByRole("button", { name: "assistant_attach_file" })).toBeTruthy();
+    const input = screen.getByTestId("assistant-attach-input") as HTMLInputElement;
+    expect(input.accept.split(",")).toEqual(
+      expect.arrayContaining([
+        "application/pdf",
+        ".pdf",
+        "image/png",
+        "image/jpeg",
+        ".jpg",
+        "image/webp",
+        ".gif",
+      ])
+    );
+    const file = new File(["%PDF-1.7"], "plan.pdf", { type: "application/pdf" });
+    const photo = new File(["jpeg"], "Baustelle.jpg", { type: "image/jpeg" });
+    fireEvent.change(input, { target: { files: [file, photo] } });
+    expect(onAttach).toHaveBeenCalledWith([file, photo]);
+  });
+
+  it("shows attached files as chips that can be removed, and waits for files being read", () => {
+    const onSend = vi.fn();
+    const onRemoveDocument = vi.fn();
+    const { rerender } = render(
+      <Composer
+        {...base}
+        onSend={onSend}
+        draft="Ist Einzelhandel zulässig?"
+        onDraftChange={vi.fn()}
+        onAddSource={vi.fn()}
+        onAttach={vi.fn()}
+        documents={[PDF]}
+        onRemoveDocument={onRemoveDocument}
+        uploading={[{ key: "k", name: "scan.pdf" }]}
+      />
+    );
+    expect(screen.getByText("assistant_document_chip")).toBeTruthy();
+    expect(screen.getByText("assistant_document_reading")).toBeTruthy();
+    // Sending waits until the file being read is attached.
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId("CancelIcon"));
+    expect(onRemoveDocument).toHaveBeenCalledWith("d1");
+    rerender(
+      <Composer
+        {...base}
+        onSend={onSend}
+        draft="Ist Einzelhandel zulässig?"
+        onDraftChange={vi.fn()}
+        onAddSource={vi.fn()}
+        onAttach={vi.fn()}
+        documents={[PDF]}
+        uploading={[]}
+      />
+    );
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(onSend).toHaveBeenCalled();
+  });
+
+  it("names the whole file and its scanned pages in the chip's tooltip", () => {
+    render(
+      <Composer
+        {...base}
+        draft=""
+        onDraftChange={vi.fn()}
+        onAddSource={vi.fn()}
+        onAttach={vi.fn()}
+        documents={[{ ...PDF, scanned_pages: 2 }, PDF]}
+      />
+    );
+    const [scanned, plain] = screen
+      .getAllByText("assistant_document_chip")
+      .map((label) => label.closest(".MuiChip-root"));
+    expect(scanned?.getAttribute("title")).toBe("assistant_document_chip\nassistant_document_scanned");
+    expect(plain?.getAttribute("title")).toBe("assistant_document_chip");
+  });
+
+  it("shows an image by its name alone: it has one page, and no scanned pages to explain", () => {
+    render(
+      <Composer
+        {...base}
+        draft=""
+        onDraftChange={vi.fn()}
+        onAddSource={vi.fn()}
+        onAttach={vi.fn()}
+        documents={[
+          {
+            ...PDF,
+            id: "d2",
+            name: "Baustelle.jpg",
+            media_type: "image/jpeg",
+            page_count: 1,
+            scanned_pages: 1,
+          },
+          PDF,
+        ]}
+      />
+    );
+    const image = screen.getByText("Baustelle.jpg").closest(".MuiChip-root");
+    expect(image?.getAttribute("title")).toBe("Baustelle.jpg");
+    expect(image?.querySelector('[data-testid="ImageOutlinedIcon"]')).not.toBeNull();
+    const pdf = screen.getByText("assistant_document_chip").closest(".MuiChip-root");
+    expect(pdf?.querySelector('[data-testid="PictureAsPdfOutlinedIcon"]')).not.toBeNull();
+  });
+
+  it("disables attaching when the conversation is full", () => {
+    render(
+      <Composer
+        {...base}
+        draft=""
+        onDraftChange={vi.fn()}
+        onAddSource={vi.fn()}
+        onAttach={vi.fn()}
+        documentsFull
+      />
+    );
+    expect(
+      (screen.getByRole("button", { name: "assistant_attach_file" }) as HTMLButtonElement).disabled
+    ).toBe(true);
+  });
+});
+
 describe("Composer", () => {
   it("caps the message at the length the server accepts", () => {
     // MAX_MESSAGE_CHARS in apps/assistant routers/conversations.py; a longer one would be refused as invalid.

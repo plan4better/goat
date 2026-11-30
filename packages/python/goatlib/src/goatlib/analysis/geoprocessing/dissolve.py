@@ -70,6 +70,8 @@ class DissolveTool(AnalysisTool):
         self.validate_geometry_types(
             input_table, input_geom, params.accepted_input_geometry_types, "input"
         )
+        # A collection is dissolved as its parts of the kind it was accepted as.
+        input_table = self.collection_parts(input_table, input_geom)
 
         # Get CRS from input metadata
         input_crs = input_meta.crs

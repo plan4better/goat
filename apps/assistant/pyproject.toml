@@ -30,6 +30,19 @@ dependencies = [
   "mcp>=2.2,<3",
   "goatlib",
   "goatobs",
+  # PDFs attached to a conversation (assistant.documents.pdf): PDFium reads the plan sheets
+  # pypdf gives up on, and renders scanned pages for OCR. Apache-2.0/BSD, unlike PyMuPDF (AGPL).
+  "pypdfium2>=4.30,<5",
+  # Files attached to a conversation arrive as multipart uploads (FastAPI's UploadFile); the
+  # floor matches the lock, where it was present only through mcp.
+  "python-multipart>=0.0.32",
+  # A layer GOAT AI creates (assistant.tools.layers) goes the way of an upload, as a Parquet
+  # file with the declared column types: DuckDB writes it without any extension, the same
+  # version that reads it in the import (goatlib), and far smaller than pyarrow.
+  "duckdb>=1.5.4",
+  # Images attached to a conversation (assistant.documents.images): decoded, oriented,
+  # stripped of metadata and scaled in the sandboxed child process only.
+  "pillow>=11.0",
 ]
 
 [tool.uv.sources]

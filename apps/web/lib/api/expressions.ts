@@ -174,7 +174,7 @@ export interface ExpressionPreviewResult {
   value: number | null;
   total_count: number;
   error?: string;
-  items?: Array<{ grouped_value: string | number | null; operation_value: number }>;
+  items?: Array<{ grouped_value: string | number | null; operation_value: number | string | null }>;
 }
 
 /**

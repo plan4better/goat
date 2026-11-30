@@ -40,6 +40,13 @@ import { combineCqlFilters, useTableViewFilterController } from "@/hooks/useTabl
 import { NumberFormatSelector } from "@/components/builder/widgets/common/WidgetCommonConfigs";
 import { WidgetStatusContainer } from "@/components/builder/widgets/common/WidgetStatusContainer";
 import WidgetAggregateTable from "@/components/builder/widgets/data/WidgetAggregateTable";
+import {
+  type GroupedAnswerItem,
+  type GroupedRow,
+  compareMetricValues,
+  groupedRowsFromAnswers,
+  sumMetricValues,
+} from "@/components/builder/widgets/data/groupedTableRows";
 import FeatureTable from "@/components/common/FeatureTable";
 import { fieldIndicatorKind } from "@/components/common/FieldKindIcon";
 import ColumnFilterPopover, { canFilterColumn } from "@/components/map/panels/ColumnFilterPopover";
@@ -57,12 +64,6 @@ type GroupedMetricConfig = {
   operation_type: NonNullable<TableDataSchema["setup"]["operation_type"]>;
   operation_value?: string;
   label?: string;
-};
-
-type GroupedRow = {
-  grouped_value: string;
-  grouped_secondary_value?: string;
-  metrics: number[];
 };
 
 export const TableDataWidget = ({
@@ -447,63 +448,13 @@ export const TableDataWidget = ({
             }
 
             const result = await response.json();
-            return (result.items || []) as Array<{
-              grouped_value: string;
-              grouped_secondary_value?: string;
-              operation_value: number;
-            }>;
+            return (result.items || []) as GroupedAnswerItem[];
           })
         );
 
         if (isCancelled) return;
 
-        if (secondaryGroupByColumn) {
-          // Two-level grouping: build composite key from primary + secondary
-          const groupedMap = new Map<string, number[]>();
-          const secondaryMap = new Map<string, string>();
-
-          responses.forEach((items, metricIndex) => {
-            items.forEach((item) => {
-              const primary = String(item.grouped_value ?? "-");
-              const secondary = String(item.grouped_secondary_value ?? "-");
-              const compositeKey = `${primary}\x00${secondary}`;
-              if (!groupedMap.has(compositeKey)) {
-                groupedMap.set(compositeKey, new Array(tableMetrics.length).fill(0));
-                secondaryMap.set(compositeKey, secondary);
-              }
-              const values = groupedMap.get(compositeKey)!;
-              values[metricIndex] = item.operation_value ?? 0;
-            });
-          });
-
-          setGroupedRows(
-            Array.from(groupedMap.entries()).map(([compositeKey, metrics]) => {
-              const primary = compositeKey.split("\x00")[0];
-              return {
-                grouped_value: primary,
-                grouped_secondary_value: secondaryMap.get(compositeKey),
-                metrics,
-              };
-            })
-          );
-        } else {
-          const groupedMap = new Map<string, number[]>();
-
-          responses.forEach((items, metricIndex) => {
-            items.forEach((item) => {
-              const groupedValue = String(item.grouped_value ?? "-");
-              if (!groupedMap.has(groupedValue)) {
-                groupedMap.set(groupedValue, new Array(tableMetrics.length).fill(0));
-              }
-              const values = groupedMap.get(groupedValue)!;
-              values[metricIndex] = item.operation_value ?? 0;
-            });
-          });
-
-          setGroupedRows(
-            Array.from(groupedMap.entries()).map(([grouped_value, metrics]) => ({ grouped_value, metrics }))
-          );
-        }
+        setGroupedRows(groupedRowsFromAnswers(responses, Boolean(secondaryGroupByColumn)));
       } catch (error) {
         if (!isCancelled) {
           setGroupedRows([]);
@@ -718,9 +669,9 @@ export const TableDataWidget = ({
         );
       }
       const metricIndex = Number(sortBy.replace("metric_", ""));
-      const leftMetric = left.metrics[Number.isNaN(metricIndex) ? 0 : metricIndex] ?? 0;
-      const rightMetric = right.metrics[Number.isNaN(metricIndex) ? 0 : metricIndex] ?? 0;
-      return (leftMetric - rightMetric) * direction;
+      const leftMetric = left.metrics[Number.isNaN(metricIndex) ? 0 : metricIndex] ?? null;
+      const rightMetric = right.metrics[Number.isNaN(metricIndex) ? 0 : metricIndex] ?? null;
+      return compareMetricValues(leftMetric, rightMetric, direction);
     });
   }, [groupedRows, config?.options?.sort_by, config?.options?.sorting, interactiveSort, i18n.language]);
 
@@ -806,7 +757,7 @@ export const TableDataWidget = ({
     if (!config?.options?.show_totals) return [] as Array<number | null>;
     return tableMetrics.map((metric, metricIndex) => {
       if (!["count", "sum"].includes(metric.operation_type)) return null;
-      return sortedGroupedRows.reduce((accumulator, row) => accumulator + (row.metrics[metricIndex] ?? 0), 0);
+      return sumMetricValues(sortedGroupedRows.map((row) => row.metrics[metricIndex]));
     });
   }, [config?.options?.show_totals, tableMetrics, sortedGroupedRows]);
 
@@ -1061,7 +1012,7 @@ export const TableDataWidget = ({
       if (showSubtotals) {
         const metricCount = children[0]?.metrics?.length || 0;
         for (let i = 0; i < metricCount; i++) {
-          parentRow[`metric_${i}`] = children.reduce((sum, child) => sum + (child.metrics[i] ?? 0), 0);
+          parentRow[`metric_${i}`] = sumMetricValues(children.map((child) => child.metrics[i]));
         }
       }
 

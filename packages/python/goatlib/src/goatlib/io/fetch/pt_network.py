@@ -230,10 +230,13 @@ def _select_lines(
     ``index`` where the tables have one."""
     by_mode = _modes_filter(modes)
     stops = src["stops"]
+    # An area without a shape holds no stop. It is left out before the spatial
+    # join, which crashes the process when one of its inputs holds rows but
+    # no shape.
     con.execute(f"""
         CREATE OR REPLACE TEMP TABLE area_stations AS
         SELECT DISTINCT coalesce(nullif(s.parent_station, ''), s.stop_id) AS id
-        FROM {stops} s, fetch_area a
+        FROM {stops} s, (SELECT geom FROM fetch_area WHERE NOT ST_IsEmpty(geom)) a
         WHERE s.geometry IS NOT NULL AND ST_Intersects(s.geometry, a.geom)
     """)
     (hits,) = con.execute("SELECT count(*) FROM area_stations").fetchone()

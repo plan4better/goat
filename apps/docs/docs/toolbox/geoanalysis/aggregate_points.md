@@ -1,5 +1,5 @@
 ---
-description: "Aggregate point data onto polygons or an H3 grid and calculate the count, sum, mean, min, max or standard deviation of a point attribute for each area."
+description: "Aggregate point data onto polygons or an H3 grid and calculate the count, sum, mean, minimum, maximum or standard deviation of a point attribute for each area."
 sidebar_position: 1
 ---
 import Tabs from '@theme/Tabs';
@@ -89,14 +89,14 @@ The following **operations** are available:
 | ------------------ | -------- | -------------------------------------------------------------- |
 | Count              | –        | Counts the points in each area                                 |
 | Sum                | `number` | Calculates the sum of the values of the selected field         |
-| Min                | `number` | Yields the minimum value of the selected field                 |
-| Max                | `number` | Yields the maximum value of the selected field                 |
+| Minimum            | `number` | Yields the minimum value of the selected field                 |
+| Maximum            | `number` | Yields the maximum value of the selected field                 |
 | Mean               | `number` | Calculates the average (mean) value of the selected field      |
-| Standard Deviation | `number` | Calculates the standard deviation of the selected field        |
+| Standard deviation | `number` | Calculates the standard deviation of the selected field        |
 
 <div class="step">
   <div class="step-number">6</div>
-  <div class="content">Optionally, enter a <code>Result Name</code> for the result column. If you leave it empty, the column is called <code>count</code> for Count and <code>&lt;field&gt;_&lt;operation&gt;</code> otherwise (e.g. <code>population_sum</code>).</div>
+  <div class="content">Optionally, enter a <code>Result column name</code>. If you leave it empty, the column is called <code>count</code> for Count and <code>&lt;field&gt;_&lt;operation&gt;</code> otherwise (e.g. <code>population_sum</code>).</div>
 </div>
 
 <div class="step">

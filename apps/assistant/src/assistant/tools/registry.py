@@ -13,10 +13,13 @@ from collections.abc import Collection, Mapping
 from typing import Any
 
 from assistant.surfaces import Surface
+from assistant.tools.address import FIND_ADDRESS
 from assistant.tools.ask import ASK_USER
 from assistant.tools.catalog import CATALOG_TOOLS
 from assistant.tools.core import CORE_TOOLS
 from assistant.tools.docs import DOCS_READ
+from assistant.tools.documents import DOCUMENT_READ
+from assistant.tools.layers import CREATE_LAYER
 from assistant.tools.map_edits import MAP_TOOLS
 from assistant.tools.project import PROJECT_TOOLS
 from assistant.tools.runtime import ToolSpec
@@ -41,6 +44,9 @@ ALL_TOOLS: tuple[ToolSpec[Any, Any], ...] = tuple(
             ASK_USER,
             SKILLS_LOAD,
             DOCS_READ,
+            DOCUMENT_READ,
+            FIND_ADDRESS,
+            CREATE_LAYER,
             *CATALOG_TOOLS,
             *PROJECT_TOOLS,
             *STYLE_TOOLS,

@@ -412,3 +412,181 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 \
             || gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes ""
           gh release upload "$TAG" "dist/goat-compose-${TAG}.tar.gz" --clobber
+
+  # The Helm chart (deploy/helm/goat) installs the GOAT release named by its
+  # appVersion. For a GOAT release whose tag differs from it at the tagged
+  # commit, this job gets the chart's release going:
+  #   - With the release bot set up (a GitHub App that may write contents and
+  #     pull requests here: its client ID in the variable RELEASE_BOT_CLIENT_ID,
+  #     its private key in the secret RELEASE_BOT_PRIVATE_KEY, both of the
+  #     environment `release-bot`) and a tag on main, it runs
+  #     deploy/helm/bump.sh and opens the pull request as that app. A pull
+  #     request opened with the workflow's own token would get no checks, hence
+  #     the app; its token is made for this run and ends with it.
+  #   The environment allows only `v*` tags, which only organization admins
+  #   can create (ruleset release-tags): a workflow on any other branch or tag
+  #   cannot read the key. As a repository secret every branch's workflow
+  #   could, and whoever holds the key can act as the app.
+  #   - Without the bot, for a tag on a side branch, or when one of its steps
+  #     fails, it opens an issue that says how to release the chart; one open
+  #     issue per tag.
+  # Needs nothing from the jobs above and holds up none of them. Pre-release
+  # tags (v3.3.0-rc.1) get neither: bump.sh takes vMAJOR.MINOR.PATCH only.
+  helm-chart-bump:
+    name: helm-chart-bump
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-bot
+    permissions:
+      contents: read # read Chart.yaml at the tag
+      issues: write # open the reminder
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: deploy/helm/goat
+
+      - name: 🔎 Does the chart track this release?
+        id: plan
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$TAG is not vMAJOR.MINOR.PATCH (a pre-release): nothing to do"
+            exit 0
+          fi
+          app_version=$(awk '/^appVersion:/ {gsub(/"/, "", $2); print $2}' deploy/helm/goat/Chart.yaml)
+          if [ "$app_version" = "$TAG" ]; then
+            echo "The chart's appVersion is $TAG: nothing to do"
+            exit 0
+          fi
+          {
+            echo "bump=true"
+            echo "app_version=$app_version"
+          } >> "$GITHUB_OUTPUT"
+
+      # A failure in the three bot steps (the app removed, a pull request that
+      # exists) is no failed release: the issue below then asks a person.
+      - name: 🔑 Token of the release bot
+        id: bot-token
+        if: ${{ steps.plan.outputs.bump == 'true' && vars.RELEASE_BOT_CLIENT_ID != '' }}
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # main, not the tag: the pull request is made from what main holds now.
+      - name: 📥 Checkout main for the bump
+        id: bot-checkout
+        if: ${{ steps.bot-token.outputs.token != '' }}
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          path: main
+          token: ${{ steps.bot-token.outputs.token }}
+          sparse-checkout: deploy/helm
+
+      - name: 🤖 Bump the chart and open the pull request
+        id: bot
+        if: ${{ steps.bot-checkout.outcome == 'success' }}
+        continue-on-error: true
+        working-directory: main
+        env:
+          GH_TOKEN: ${{ steps.bot-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          APP_SLUG: ${{ steps.bot-token.outputs.app-slug }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: |
+          # The tag's commit is on main when main is at it or ahead of it.
+          on_main=$(gh api "repos/$GH_REPO/compare/$TAG...main" --jq .status)
+          case $on_main in
+            ahead | identical) ;;
+            *) echo "$TAG is not on main ($on_main): no pull request"; exit 0 ;;
+          esac
+          field() { awk -v k="$1:" 'index($0, k) == 1 {gsub(/"/, "", $2); print $2; exit}' deploy/helm/goat/Chart.yaml; }
+          if [ "$(field appVersion)" = "$TAG" ]; then
+            echo "main's chart tracks $TAG already: no pull request"
+            echo "opened=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # One branch per GOAT release: a run again for the same tag finds it.
+          branch="chore/helm-chart-$TAG"
+          if [ -n "$(git ls-remote --heads origin "$branch")" ]; then
+            echo "Branch $branch exists: its pull request is the bump"
+            echo "opened=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ./deploy/helm/bump.sh "$TAG"
+          version=$(field version)
+          title="chore(helm): chart $version for GOAT $TAG"
+          bot="$APP_SLUG[bot]"
+          git checkout -q -b "$branch"
+          git add -A deploy/helm
+          git -c user.name="$bot" -c user.email="$bot@users.noreply.github.com" \
+            commit -q -m "$title"
+          git push -q origin "$branch"
+          body=$(cat <<'EOF'
+          GOAT @TAG@ is released. `deploy/helm/bump.sh @TAG@` made this change: the chart's version @VERSION@ and `appVersion` @TAG@, the chart README and the unit tests' image tag.
+
+          Review the chart README's row for @VERSION@ and the description block in `Chart.yaml`, and extend them where this release changed the chart.
+
+          Merging publishes the chart (`.github/workflows/helm.yml`) once the GOAT @TAG@ images are on ghcr.io.
+          EOF
+          )
+          body=${body//@TAG@/$TAG}
+          body=${body//@VERSION@/$version}
+          url=$(gh pr create --base main --head "$branch" --title "$title" --body "$body")
+          echo "Opened $url"
+          echo "opened=true" >> "$GITHUB_OUTPUT"
+          # The person who released gets the review request, and with it
+          # GitHub's notification. A request that cannot be made is no failure.
+          gh pr edit "$url" --add-reviewer "$ACTOR" \
+            || echo "::warning::Could not request a review from $ACTOR"
+          # An earlier bump of this bot that was never merged is for a GOAT
+          # release this one replaces: closed with a pointer, branch deleted.
+          gh pr list --state open --limit 100 --json number,headRefName,author \
+            --jq ".[] | select(.author.is_bot and (.author.login | endswith(\"$APP_SLUG\")) and (.headRefName | startswith(\"chore/helm-chart-\")) and .headRefName != \"$branch\") | .number" |
+            while read -r older; do
+              gh pr close "$older" --delete-branch \
+                --comment "GOAT $TAG is released since: $url replaces this pull request." \
+                || echo "::warning::Could not close the earlier bump #$older"
+            done
+
+      - name: 🔔 Remind to release the Helm chart
+        if: ${{ steps.plan.outputs.bump == 'true' && steps.bot.outputs.opened != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          APP_VERSION: ${{ steps.plan.outputs.app_version }}
+        run: |
+          app_version=$APP_VERSION
+          title="Release the Helm chart for $TAG"
+          open_titles=$(gh issue list --state open --search "\"$title\" in:title" --limit 100 --json title --jq '.[].title')
+          if grep -qxF "$title" <<< "$open_titles"; then
+            echo "An open issue \"$title\" exists"
+            exit 0
+          fi
+          body=$(cat <<'EOF'
+          GOAT @TAG@ is released, but the Helm chart at that commit still has `appVersion` @APP@ (`deploy/helm/goat/Chart.yaml`): the published chart still installs GOAT @APP@.
+
+          To release the chart:
+
+          1. On a branch, run `deploy/helm/bump.sh @TAG@`. It sets the chart's version and `appVersion` and updates the chart README and the unit tests.
+          2. Run `deploy/helm/check.sh`, then open a pull request.
+          3. Merging it into `main` publishes the chart (`.github/workflows/helm.yml`) once the GOAT @TAG@ images are on ghcr.io.
+
+          If @TAG@ was tagged on a commit that is not on `main` (a hotfix from a side branch), the bump goes on that branch, and pushing the tag `helm-<version>` on the bumped commit publishes the chart. Or the chart release is skipped on purpose: then close this issue.
+
+          The steps are in `deploy/helm/README.md` under "Releases".
+          EOF
+          )
+          body=${body//@TAG@/$TAG}
+          body=${body//@APP@/$app_version}
+          gh issue create --title "$title" --body "$body"

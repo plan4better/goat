@@ -146,7 +146,7 @@ describe("extruded polygons", () => {
     ).not.toContain("filter");
   });
 
-  it("the legend draws a varying fill of volumes without its transparency, as the map does, and a None class not", () => {
+  it("the legend draws the volumes' fill colors with their transparency, as the map does, and a None class not", () => {
     const raised = (fill: object, extra: object = {}) =>
       buildLegend(
         { version: "1.0.0", kind: "vector", symbol: { fill, extrude: { height: 10 } }, ...extra },
@@ -170,13 +170,13 @@ describe("extruded polygons", () => {
       }
     ).find((x) => x.id === "k") as Extract<LegendSection, { kind: "entries" }>;
     const fills = classes.entries.map((e) => e.swatch.fill?.color);
-    expect(fills[0]).toBe("#1b9e77");
+    expect(fills[0]).toBe("#1b9e7799");
     expect(fills[1] === undefined || isNone(fills[1])).toBe(true);
     expect(fills[2]).toBe("#7570b3");
     const ramp = raised({ color: { field: "v", palette: ["#44015499", "#21918c"], domain: [0, 1] } }).find(
       (x) => x.kind === "ramp"
     ) as Extract<LegendSection, { kind: "ramp" }>;
-    expect(ramp.colors.map((c) => c.slice(0, 7))).toEqual(ramp.colors);
+    expect(ramp.colors[0]).toBe("#44015499");
     // A fixed color's transparency reaches the volumes' opacity: the swatch keeps it.
     const fixed = raised({ color: "#3366cc99" })[0] as Extract<LegendSection, { kind: "entries" }>;
     expect(fixed.entries[0].swatch.fill?.color).toBe("#3366cc99");

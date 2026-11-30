@@ -1,15 +1,26 @@
 name: "Helm chart"
 
 # The Helm chart in deploy/helm/goat. Pull requests check it in pr.yml;
-# this workflow checks pushes to main, and for every `helm-<version>` tag
-# checks the chart, installs it on a fresh k3d cluster (smoke) and only then
-# publishes it. Started by hand, it runs the checks and the smoke test on the
-# chosen branch without publishing anything.
+# this workflow checks pushes to main and publishes every chart version that
+# is not published yet:
+#   - A push to main whose Chart.yaml version has no tag `helm-<version>`
+#     checks the chart, checks that the GOAT images of its appVersion are on
+#     ghcr.io, installs it on a fresh k3d cluster (smoke), publishes it and
+#     then tags the commit `helm-<version>`, so the tags mark what was
+#     published. A failed run publishes nothing; re-running it once the cause
+#     is fixed (e.g. the images are pushed) publishes. Other pushes to main
+#     only run the checks.
+#   - A `helm-<version>` tag pushed by hand, e.g. for a chart from a side
+#     branch, does the same for the tagged commit.
+#   - Started by hand, it runs the checks and the smoke test on the chosen
+#     branch without publishing anything.
 #
 # Chart tags are separate from the GOAT release tags (v*): the chart has its
 # own version, the one in Chart.yaml, e.g. tag `helm-0.5.2` for version 0.5.2.
-# A chart release creates no GitHub release, so the repository's releases
-# stay GOAT releases; the chart's changes are in its README.
+# deploy/helm/bump.sh makes the edits of a new version (see
+# deploy/helm/README.md). A chart release creates no GitHub release, so the
+# repository's releases stay GOAT releases; the chart's changes are in its
+# README.
 on:
   push:
     branches: [main]
@@ -27,47 +38,110 @@ on:
 permissions:
   contents: read
 
+# One run per trigger and branch or tag at a time: a second push to main
+# waits, and its check then sees the tag the first run created instead of
+# publishing the same version again. Runs started by hand have a group of
+# their own, so one never replaces a waiting push.
+concurrency:
+  group: helm-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   check:
     name: check
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The one place that decides what this run does; smoke, release and tag
+    # read these outputs.
+    #   version: Chart.yaml's version
+    #   publish: true for a `helm-*` tag, and for a push to main whose version
+    #            has no tag `helm-<version>` yet
+    #   smoke:   true when publishing and when started by hand
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+      smoke: ${{ steps.plan.outputs.smoke }}
     steps:
       - name: 📥 Checkout
         uses: actions/checkout@v7
 
-      # First, so a mistyped tag fails before the smoke test runs.
-      - name: 🏷️ Tag matches Chart.yaml
-        id: version
-        if: ${{ startsWith(github.ref, 'refs/tags/helm-') }}
+      # First, so a mistyped tag fails before the smoke test runs. The
+      # checkout has no tags; ls-remote asks the repository (exit code 2:
+      # no such tag).
+      - name: 🏷️ Version, and whether to publish it
+        id: plan
         env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           TAG: ${{ github.ref_name }}
         run: |
-          version=${TAG#helm-}
-          chart_version=$(awk '/^version:/ {gsub(/"/, "", $2); print $2}' deploy/helm/goat/Chart.yaml)
-          if [ "$chart_version" != "$version" ]; then
-            echo "::error::Tag $TAG does not match deploy/helm/goat/Chart.yaml version $chart_version"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          version=$(awk '/^version:/ {gsub(/"/, "", $2); print $2}' deploy/helm/goat/Chart.yaml)
+          publish=false
+          case "$REF" in
+            refs/tags/helm-*)
+              if [ "$version" != "${TAG#helm-}" ]; then
+                echo "::error::Tag $TAG does not match deploy/helm/goat/Chart.yaml version $version"
+                exit 1
+              fi
+              publish=true
+              ;;
+            refs/heads/main)
+              if [ "$EVENT" = push ]; then
+                status=0
+                git ls-remote --exit-code --tags origin "refs/tags/helm-$version" >/dev/null || status=$?
+                case $status in
+                  0) echo "Chart $version is published (tag helm-$version): checks only" ;;
+                  2)
+                    publish=true
+                    echo "::notice::Chart $version has no tag helm-$version: this run publishes it"
+                    ;;
+                  *) echo "::error::Could not list the repository's tags"; exit 1 ;;
+                esac
+              fi
+              ;;
+          esac
+          smoke=$publish
+          [ "$EVENT" = workflow_dispatch ] && smoke=true
+          {
+            echo "version=$version"
+            echo "publish=$publish"
+            echo "smoke=$smoke"
+          } >> "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/helm-tools
       - name: 🧪 Lint, unit tests, render and schema-check every fixture
         run: ./deploy/helm/check.sh
 
   # Builds a k3d cluster and pulls every GOAT image: too slow for every
-  # push, so it runs for chart tags and when started by hand.
+  # push, so it runs before publishing and when started by hand.
   smoke:
     name: smoke
-    if: ${{ github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/helm-') }}
+    if: ${{ needs.check.outputs.smoke == 'true' }}
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: 📥 Checkout
         uses: actions/checkout@v7
+
+      # appVersion is the default tag of every GOAT image, and release.yml
+      # pushes them for the GOAT tag. A chart merged before they exist would
+      # install nothing: this fails first, with the images it misses, and a
+      # re-run after release.yml has pushed them goes on.
+      - name: 🔎 GOAT images of appVersion are on ghcr.io
+        run: |
+          app_version=$(awk '/^appVersion:/ {gsub(/"/, "", $2); print $2}' deploy/helm/goat/Chart.yaml)
+          missing=""
+          for repo in $(awk '$1 == "repository:" && $2 ~ /^plan4better\/goat\// {print $2}' deploy/helm/goat/values.yaml | sort -u); do
+            docker manifest inspect "ghcr.io/$repo:$app_version" >/dev/null 2>&1 \
+              || missing="$missing ghcr.io/$repo:$app_version"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::GOAT $app_version (appVersion) is not on ghcr.io for:$missing. release.yml pushes these images for the tag $app_version; re-run this workflow once they are there."
+            exit 1
+          fi
+          echo "Every GOAT image of $app_version is on ghcr.io"
+
       - uses: ./.github/actions/helm-tools
       - name: ⚙️ k3d
         run: curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | bash
@@ -78,7 +152,7 @@ jobs:
   # and signs it with cosign (keyless). Only after the smoke test passed.
   release:
     name: release
-    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/helm-') }}
+    if: ${{ needs.check.outputs.publish == 'true' }}
     needs: [check, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -123,3 +197,36 @@ jobs:
 
       - name: ✍️ Sign
         run: cosign sign --yes "ghcr.io/${{ github.repository_owner }}/charts/goat@${{ steps.push.outputs.digest }}"
+
+  # Tags the published commit on main `helm-<version>`. A tag created with
+  # the workflow token starts no workflow run, so this does not publish the
+  # version a second time. Its own job, so only this step can write to the
+  # repository. A tag already on this commit (a re-run) is fine; on another
+  # commit it fails the run.
+  tag:
+    name: tag
+    if: ${{ needs.check.outputs.publish == 'true' && github.ref == 'refs/heads/main' }}
+    needs: [check, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the tag
+    steps:
+      - name: 🏷️ Tag helm-<version>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          tag="helm-$VERSION"
+          if existing=$(gh api "repos/$REPO/commits/$tag" --jq .sha 2>/dev/null); then
+            if [ "$existing" = "$SHA" ]; then
+              echo "$tag is already on $SHA"
+              exit 0
+            fi
+            echo "::error::$tag exists on $existing, not on this commit $SHA"
+            exit 1
+          fi
+          gh api "repos/$REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$SHA" >/dev/null
+          echo "Tagged $SHA $tag"

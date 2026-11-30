@@ -7,12 +7,14 @@ into a copy of the document next to the intent. No IO here.
 
 import copy
 import math
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 from typing import Any
 
 from pydantic import ValidationError
 
+from goatlib.style.catalog import palettes
 from goatlib.style.check import MAIN_COLOR, as_list, part_values, record_places
 from goatlib.style.colors import (
     DEFAULT_CLASSIFY_PALETTE,
@@ -32,7 +34,11 @@ from goatlib.style.models.classify import (
     ColorClassification,
 )
 from goatlib.style.models.render import H3Render
-from goatlib.style.models.values import ByAttributeColor, ByAttributeNumber
+from goatlib.style.models.values import (
+    MAX_DECIMALS,
+    ByAttributeColor,
+    ByAttributeNumber,
+)
 from goatlib.style.pointer import item_key, to_pointer
 
 #: Classes a numeric method makes when the classification gives no `count` (18.4).
@@ -40,7 +46,9 @@ DEFAULT_COUNT = 5
 
 #: `("breaks", field, method, count)`, `("top", field, count)`, `("range", field)`
 #: (a value form's domain, or the minimum and maximum of manual classes);
-#: a sqrt or log scale reads its range over the values it can map,
+#: quantile classes fitted to the data (`fit`) ask for `("breaks", field,
+#: "quantile", count, "fit")`, on a diverging palette with a sixth part
+#: `"centre"`; a sqrt or log scale reads its range over the values it can map,
 #: `("range", field, "sqrt")` (from 0) and `("range", field, "log")` (above 0).
 #: A raster's "field" is its band as a formula (`b1`, or the formula's expression),
 #: and its breaks inside an author's domain carry it: `("breaks", "b1", method,
@@ -53,12 +61,19 @@ StatKey = tuple[str, ...]
 @dataclass(frozen=True)
 class Breaks:
     """Inner breaks over the data's minimum and maximum (None without data);
-    `merged` when equal breaks left fewer than the classes asked for."""
+    `merged` when equal breaks left fewer than the classes asked for. Classes
+    fitted on a diverging palette (`positions`) take, per class, the color at
+    that place of the palette sampled to `steps` colors (centred at 0:
+    `2 * (count // 2) + 1`)."""
 
     breaks: tuple[float, ...]
     min: float | None
     max: float | None
     merged: bool
+    positions: tuple[int, ...] = ()
+    #: The colors the palette is sampled to for `positions`; 0 for
+    #: `2 * (count // 2) + 1`.
+    steps: int = 0
 
 
 @dataclass(frozen=True)
@@ -104,6 +119,169 @@ def breaks_for_classes(
     return Breaks(kept, minimum, maximum, len(kept) < classes - 1)
 
 
+#: Enough digits to round any float to `MAX_DECIMALS` decimals.
+_ROUNDING = Context(prec=400)
+
+
+def rounded(value: float, decimals: int) -> Decimal:
+    """`value` rounded half away from 0, as the legend prints it."""
+    return Decimal(value).quantize(
+        Decimal(1).scaleb(-decimals), rounding=ROUND_HALF_UP, context=_ROUNDING
+    )
+
+
+def _finite(values: Iterable[Any]) -> set[float]:
+    return {
+        float(v)
+        for v in values
+        if isinstance(v, (int, float)) and not isinstance(v, bool)
+        if math.isfinite(v)
+    }
+
+
+def decimals_for(breaks: Iterable[Any], domain: Iterable[Any] = ()) -> int:
+    """The fewest decimals, at most `MAX_DECIMALS`, at which the distinct finite
+    class `breaks` and the `domain`'s ends together still read in increasing
+    order and no break other than 0 reads 0. An end of the domain at or above 0
+    may read 0, so a minimum next to 0 does not ask for decimals of its own; a
+    negative end never reads 0 (it would print as "-0")."""
+    cuts = _finite(breaks)
+    values = sorted(cuts | _finite(domain))
+    for decimals in range(MAX_DECIMALS + 1):
+        shown = [rounded(v, decimals) for v in values]
+        if all(a < b for a, b in zip(shown, shown[1:])) and all(
+            s != 0 for v, s in zip(values, shown) if v < 0 or (v > 0 and v in cuts)
+        ):
+            return decimals
+    return MAX_DECIMALS
+
+
+#: The most decimals a single class shows of its value for the value's sake.
+SINGLE_VALUE_DECIMALS = 2
+
+
+def single_value_decimals(value: float) -> int:
+    """The decimals the label of a class holding the one value `value` shows:
+    the fewest, at most `SINGLE_VALUE_DECIMALS`, that read it as that many
+    would, and more where fewer would read a value other than 0 as 0."""
+    exact = rounded(value, SINGLE_VALUE_DECIMALS)
+    own = next(
+        d for d in range(SINGLE_VALUE_DECIMALS + 1) if rounded(value, d) == exact
+    )
+    return max(own, decimals_for([value], [value, value]))
+
+
+#: The significant digits a value that stands for itself reads with.
+SINGLE_VALUE_DIGITS = 3
+
+
+def value_decimals(value: float) -> int:
+    """The decimals a value that stands for itself reads with: the fewest that
+    show its first `SINGLE_VALUE_DIGITS` significant digits as they round,
+    never more than the value has, at most `MAX_DECIMALS` (12.5 one, 99.789
+    one, 1234.5 none, 0.087 three, 0.00318 five, 30 none)."""
+    if value == 0 or not math.isfinite(value):
+        return 0
+    whole = math.floor(math.log10(abs(value))) + 1
+    wanted = min(MAX_DECIMALS, max(0, SINGLE_VALUE_DIGITS - whole))
+    exact = rounded(value, wanted)
+    return next(d for d in range(wanted + 1) if rounded(value, d) == exact)
+
+
+def _stored(value: float) -> Decimal:
+    """`value` as a decimal number to `STABLE_DIGITS` significant digits."""
+    return Decimal(f"{value:.{STABLE_DIGITS}g}")
+
+
+#: The significant digits a step between bounds is read with, so a step of
+#: stored repeating fractions (0.1999999999997) counts as its true size.
+_STEP_DIGITS = Context(prec=6)
+
+
+def shown_decimals(breaks: Iterable[Any], domain: Iterable[Any] = ()) -> int:
+    """The decimals at which class bounds that lie on values of the data read
+    as they are: `decimals_for`, raised until rounding moves no bound by more
+    than a quarter of the narrowest step between neighbouring bounds and
+    domain ends (half of a unit of the last decimal at most a quarter of the
+    step), but never above the most decimals one of those values has (nor
+    below `decimals_for`), at most `MAX_DECIMALS`. Whole numbers stay whole,
+    10.5 reads one decimal, and a narrowest step of 2 or more adds none."""
+    apart = decimals_for(breaks, domain)
+    values = sorted({_stored(v) for v in _finite(breaks) | _finite(domain)})
+    step = 0
+    # Exact, whatever decimal context the caller has set.
+    with localcontext(_ROUNDING):
+        steps = [b - a for a, b in zip(values, values[1:]) if b > a]
+        if steps:
+            narrowest = _STEP_DIGITS.plus(min(steps))
+            while step < MAX_DECIMALS and Decimal(1).scaleb(-step) / 2 > narrowest / 4:
+                step += 1
+        own = max(
+            [apart, *(max(0, -v.normalize().as_tuple().exponent) for v in values)]
+        )
+    return max(0, min(MAX_DECIMALS, own, max(apart, step)))
+
+
+def class_decimals(c: dict[str, Any]) -> int | None:
+    """The decimals the labels of a numeric classification's computed classes
+    need: the decimals its class breaks and its domain's ends need
+    (`decimals_for`); where the server records them (`records_decimals`), the
+    decimals that show those bounds as they are (`shown_decimals`). A single
+    class over one value has no break and takes the decimals of that value:
+    with `fit` its first three significant digits (`value_decimals`), else
+    `single_value_decimals`. None without classes or a domain."""
+    computed = c.get("computed") if isinstance(c.get("computed"), dict) else {}
+    domain, classes = computed.get("domain"), c.get("classes")
+    if not domain or not classes or not isinstance(classes, list):
+        return None
+    breaks = [k.get("from") for k in classes if isinstance(k, dict)]
+    one = _finite(domain)
+    if len(classes) == 1 and len(one) == 1:
+        value = next(iter(one))
+        return (
+            value_decimals(value)
+            if c.get("fit") is True
+            else (single_value_decimals(value))
+        )
+    if records_decimals(c):
+        return shown_decimals(breaks, domain)
+    return decimals_for(breaks, domain)
+
+
+def without_single(doc: Any) -> Any:
+    """`doc` without `single` in its classifications' computed values, a key
+    the format does not have and no compute writes: a classification that
+    holds it would not read as valid. The document is copied only when it
+    changes."""
+    classify = doc.get("classify") if isinstance(doc, dict) else None
+    if not isinstance(classify, list):
+        return doc
+
+    def holds(c: Any) -> bool:
+        return (
+            isinstance(c, dict)
+            and isinstance(c.get("computed"), dict)
+            and "single" in c["computed"]
+        )
+
+    if not any(map(holds, classify)):
+        return doc
+    kept = [
+        {**c, "computed": {k: v for k, v in c["computed"].items() if k != "single"}}
+        if holds(c)
+        else c
+        for c in classify
+    ]
+    return {**doc, "classify": kept}
+
+
+def records_decimals(c: dict[str, Any]) -> bool:
+    """Whether the server records the decimals of a classification's labels
+    (`computed.decimals`) with every compute: quantile classes fitted to the
+    data (`fit`) and manual classes with `fit` (5.2)."""
+    return c.get("fit") is True and c.get("method") in ("quantile", "manual")
+
+
 def _count(c: dict[str, Any]) -> int | None:
     count = c.get("count")
     if isinstance(count, int) and not isinstance(count, bool) and count >= 1:
@@ -111,9 +289,22 @@ def _count(c: dict[str, Any]) -> int | None:
     return None
 
 
+def _fitted(c: dict[str, Any]) -> bool:
+    """Quantile classes fitted to the data (5.2); `fit` on another method is ignored."""
+    return c.get("fit") is True and c.get("method") == "quantile"
+
+
+def _diverging(palette: Any) -> bool:
+    entry = palettes().get(palette) if isinstance(palette, str) else None
+    return entry is not None and entry.kind == "diverging"
+
+
 def _breaks_key(c: dict[str, Any]) -> StatKey | None:
     if c.get("method") in NUMERIC_METHODS and isinstance(c.get("field"), str):
-        return ("breaks", c["field"], c["method"], str(_count(c) or DEFAULT_COUNT))
+        key = ("breaks", c["field"], c["method"], str(_count(c) or DEFAULT_COUNT))
+        if _fitted(c):
+            return (*key, "fit", *(("centre",) if _diverging(c.get("palette")) else ()))
+        return key
     return None
 
 
@@ -454,10 +645,16 @@ def _put(record: dict[str, Any], target: str, value: Any) -> None:
 
 
 def _target_values(
-    c: dict[str, Any], geometry: str | None, n: int
+    c: dict[str, Any],
+    geometry: str | None,
+    n: int,
+    positions: tuple[int, ...] = (),
+    steps: int = 0,
 ) -> tuple[str | None, list[Any] | None]:
     """The target generated classes fill, and its values for `n` classes: colors
-    from the palette, numbers from the range, nothing for choices (5.4)."""
+    from the palette, numbers from the range, nothing for choices (5.4). Colors
+    of classes fitted on a diverging palette are taken at their `positions` of
+    the palette sampled to `steps` colors (`Breaks`)."""
     target = c.get("target")
     if not isinstance(target, str):
         target = MAIN_COLOR.get(geometry or "")
@@ -470,6 +667,10 @@ def _target_values(
             c.get("palette")
             or DEFAULT_CLASSIFY_PALETTE["categories" if categories else "numeric"]
         )
+        if positions:
+            steps = steps or 2 * ((_count(c) or DEFAULT_COUNT) // 2) + 1
+            spread = sample_colors(palette, steps, reverse=c.get("reverse") is True)
+            return target, [spread[p] for p in positions]
         try:
             colors = sample_colors(
                 palette,
@@ -575,7 +776,7 @@ def _numeric(
     else:
         classes = [{} for _ in range(n)]
     _with_ids(classes, ids, counters)
-    target, values = _target_values(c, geometry, n)
+    target, values = _target_values(c, geometry, n, b.positions, b.steps)
     ours = _ours(classes, c, target)
     written: dict[str, Any] = {}
     for i, k in enumerate(classes):
@@ -671,6 +872,13 @@ def _manual_computed(
     return {**stamp, **({"domain": domain} if domain else {})}
 
 
+def _record_decimals(c: dict[str, Any]) -> None:
+    """`computed.decimals` of a classification whose decimals the server
+    records (`records_decimals`), from its classes and `computed` as written."""
+    if records_decimals(c) and (decimals := class_decimals(c)) is not None:
+        c["computed"]["decimals"] = decimals
+
+
 def apply_computed(
     doc: dict[str, Any],
     stats: StatResults,
@@ -703,6 +911,7 @@ def apply_computed(
                 **_manual_computed(c, stats.get(range_key), stamp, notes, ci),
                 **_facts(stats, c),
             }
+            _record_decimals(c)
             continue
         if _breaks_key(c) is None and _top_key(c) is None:
             # An author's categories (or a classification that lost its count):
@@ -743,6 +952,7 @@ def apply_computed(
             **({"generated": generated} if generated else {}),
             **_facts(stats, c),
         }
+        _record_decimals(c)
     for vpath, v in _attribute_forms(out):
         if v.get("domain") is not None:
             v.pop("computed", None)
@@ -802,7 +1012,10 @@ def _fewer_classes(c: dict[str, Any], b: Breaks, pointer: str) -> Issue | None:
     break on another break or on the data's edge would leave a class empty or
     with one value, and it is joined to the next: a quantile's breaks meet only
     where values repeat, those of the other methods (and breaks rounded to
-    whole numbers) also without."""
+    whole numbers) also without. Classes fitted to the data (`fit`) are fewer
+    by design: no note."""
+    if _fitted(c):
+        return None
     asked = _count(c) or DEFAULT_COUNT
     if c.get("method") == "geometric_interval" and b.min is not None and b.min <= 0:
         return make_issue(

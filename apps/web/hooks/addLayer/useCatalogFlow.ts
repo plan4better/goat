@@ -74,6 +74,8 @@ export type CatalogFlowState = {
   /** How many matched datasets follow under "Elsewhere". */
   elsewhere?: number;
   isLoading: boolean;
+  /** The search failed (the fetcher's error): the body shows why in place of the results, or under them when only a further page failed. */
+  error?: unknown;
   /** More results exist beyond the ones loaded. */
   hasMore: boolean;
   /** A further page is on its way, under what is already on screen. */
@@ -151,11 +153,21 @@ export const useCatalogFlow = ({
     () => (favouritesOnly ? { ...searchParams, ids: starredIds } : searchParams),
     [favouritesOnly, searchParams, starredIds]
   );
-  const { datasets, total, inArea, elsewhere, isLoading, isLoadingMore, hasMore, loadMore, resetPages } =
-    useCatalogDatasetPages(effectiveParams, {
-      pageSize: CATALOG_PAGE_SIZE,
-      enabled: !(favouritesOnly && starredIds.length === 0),
-    });
+  const {
+    datasets,
+    total,
+    inArea,
+    elsewhere,
+    isLoading,
+    isLoadingMore,
+    hasMore,
+    loadMore,
+    resetPages,
+    isError: searchError,
+  } = useCatalogDatasetPages(effectiveParams, {
+    pageSize: CATALOG_PAGE_SIZE,
+    enabled: !(favouritesOnly && starredIds.length === 0),
+  });
 
   // Narrowing a filter drops back to the first page: results already accumulated
   // belong to the old query.
@@ -306,6 +318,7 @@ export const useCatalogFlow = ({
       inArea: favouritesOnly && starredIds.length === 0 ? undefined : inArea,
       elsewhere: favouritesOnly && starredIds.length === 0 ? undefined : elsewhere,
       isLoading,
+      error: searchError,
       // Server-side favourites filtering: paging works normally under it.
       hasMore,
       isLoadingMore,

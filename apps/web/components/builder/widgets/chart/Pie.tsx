@@ -88,12 +88,23 @@ export const PieChartWidget = ({ config: rawConfig }: { config: PieChartSchema }
     effectiveQueryParams as AggregationStatsQueryParams
   );
 
+  // A group without a value (null) has no share of the whole: it gets no
+  // slice. With no group left, the chart shows its "No data" state.
   const originalData = useMemo(
     () =>
-      (aggregationStats?.items || []).map((item) => ({
-        ...item,
-        operation_value: typeof item.operation_value === "number" ? item.operation_value : Number(item.operation_value) || 0,
-      })),
+      (aggregationStats?.items || []).flatMap((item) =>
+        item.operation_value === null || item.operation_value === undefined
+          ? []
+          : [
+              {
+                ...item,
+                operation_value:
+                  typeof item.operation_value === "number"
+                    ? item.operation_value
+                    : Number(item.operation_value) || 0,
+              },
+            ]
+      ),
     [aggregationStats]
   );
 

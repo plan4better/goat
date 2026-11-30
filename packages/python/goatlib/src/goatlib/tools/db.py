@@ -100,6 +100,7 @@ class LayerRecord(BaseModel):
     folder_id: uuid_module.UUID
     space_id: uuid_module.UUID
     name: str = Field(min_length=1)
+    description: str | None = None
     type: Literal["feature", "raster", "table"]
     feature_layer_type: Literal["standard", "tool", "street_network"] | None = None
     feature_layer_geometry_type: FeatureGeometryType | None = None
@@ -297,6 +298,7 @@ class ToolDatabaseService:
         thumbnail_url: str | None = "/assets/img/goat_new_dataset_thumbnail.png",
         tool_type: str | None = None,
         job_id: str | None = None,
+        description: str | None = None,
         data_snapshot: int | None = None,
     ) -> dict[str, Any] | None:
         """Create a layer record in customer.layer, with its default style.
@@ -321,6 +323,7 @@ class ToolDatabaseService:
             job_id: Windmill job ID that created this layer
             data_snapshot: The DuckLake snapshot that wrote the layer's data, which
                 the fingerprint of its computed style values names (spec 12)
+            description: The layer's description, as an import was given it
 
         Returns:
             The default style written, None for a table
@@ -339,6 +342,7 @@ class ToolDatabaseService:
             folder_id=uuid_module.UUID(folder_id),
             space_id=space_id,
             name=name,
+            description=description,
             type=layer_type,
             feature_layer_type=feature_layer_type,
             feature_layer_geometry_type=normalized_geom,
@@ -363,7 +367,8 @@ class ToolDatabaseService:
                     id, user_id, folder_id, space_id, name, type,
                     feature_layer_type, feature_layer_geometry_type, extent,
                     size, other_properties, thumbnail_url,
-                    tool_type, job_id, data_snapshot, created_at, updated_at
+                    tool_type, job_id, data_snapshot, description,
+                    created_at, updated_at
                 ) VALUES (
                     $1, $2, $3, $4, $5, $6, $7,
                     $8,
@@ -371,7 +376,7 @@ class ToolDatabaseService:
                         THEN ST_Multi(ST_GeomFromText($9::text, 4326))
                         ELSE NULL
                     END,
-                    $10, $11::jsonb, $12, $13, $14, $15,
+                    $10, $11::jsonb, $12, $13, $14, $15, $16,
                     NOW(), NOW()
                 )
                 """,
@@ -392,6 +397,7 @@ class ToolDatabaseService:
                 record.tool_type,
                 record.job_id,
                 data_snapshot,
+                record.description,
             )
             if record.type != "table":
                 await insert_dataset_default(conn, self.schema, record.id, style)

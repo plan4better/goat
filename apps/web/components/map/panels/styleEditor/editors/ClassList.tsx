@@ -28,7 +28,7 @@ import { HATCH, choiceLabel, compoundOptions, plainNumber, swatchOf } from "@/li
 import { CAPABILITIES } from "@/lib/style/generated/capabilities";
 import { DEFAULTS } from "@/lib/style/generated/defaults";
 import { type JsonObject, isObject } from "@/lib/style/json";
-import { type RangeFormat, classDomain, labelRange, rangeText, valuesText } from "@/lib/style/legend";
+import { classDomain, classFormat, labelRange, rangeText, valuesText } from "@/lib/style/legend";
 
 import {
   useBasemapTone,
@@ -454,7 +454,7 @@ const rangeOptions = (c: JsonObject, t: (key: string) => string, locale: string)
   locale,
   words: rangeWords(t),
   unit: typeof c.unit === "string" ? c.unit : undefined,
-  format: isObject(c.format) ? (c.format as RangeFormat) : undefined,
+  format: classFormat(c),
   domain: classDomain(c),
 });
 

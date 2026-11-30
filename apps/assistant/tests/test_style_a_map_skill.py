@@ -333,8 +333,8 @@ def test_the_sections_come_in_the_order_the_model_works() -> None:
     assert re.findall(r"^## (.+)$", _skill().instructions, re.M) == SECTIONS
 
 
-def test_skill_md_stays_within_thirty_four_thousand_nine_hundred_fifty_bytes() -> None:
-    assert len((SKILLS_DIR / NAME / "SKILL.md").read_bytes()) <= 34_950
+def test_skill_md_stays_within_thirty_five_thousand_one_hundred_fifty_bytes() -> None:
+    assert len((SKILLS_DIR / NAME / "SKILL.md").read_bytes()) <= 35_150
 
 
 def test_no_dashes_inside_sentences() -> None:
@@ -678,6 +678,15 @@ def test_a_computed_classification_is_colored_by_its_palette() -> None:
     assert "only when the user names that class" in classes
 
 
+def test_fit_is_a_tool_s_key_the_assistant_never_sets() -> None:
+    classes = _plain(_section("Classes"))
+    assert "fit on a tool's classes is the tool's: never set it" in classes
+    assert "A new count, method or field removes it" in classes
+    assert "a change to one class keeps the classes as they are, manual" in classes
+    description = " ".join(UPDATE_STYLE.description.split())
+    assert "Never set fit" in description and "tool" in description
+
+
 def test_it_chooses_what_the_user_left_open_and_lists_icons_in_one_call() -> None:
     steps = _plain(_section("How to work"))
     assert "choose one that fits the data and the basemap" in steps
@@ -982,7 +991,8 @@ def test_blend_tints_the_basemap_and_names_what_draws_without_it() -> None:
 
 def test_blend_lists_its_values_and_says_what_luminosity_and_add_do() -> None:
     """The raster reference names the values of blend in the panel's order
-    and says in a phrase what luminosity and plus-lighter do."""
+    and says in a phrase what luminosity, plus-lighter, the two lights and
+    difference do."""
     values = json_schema()["$defs"]["RasterStyle"]["properties"]["blend"]["anyOf"][0]
     rasters = _plain(_texts()["rasters.md"])
     assert f"({', '.join(values['enum'])})" in rasters
@@ -991,6 +1001,11 @@ def test_blend_lists_its_values_and_says_what_luminosity_and_add_do() -> None:
         in rasters
     )
     assert "plus-lighter adds its light, a glow on a dark basemap" in rasters
+    assert (
+        "soft-light or hard-light lays a grey relief over an aerial image below"
+        in rasters
+    )
+    assert "difference shows what changed between two images of one place" in rasters
 
 
 #: The parts a class record can switch on for its features.

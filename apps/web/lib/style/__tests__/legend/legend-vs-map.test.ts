@@ -160,6 +160,20 @@ const visible = (color: unknown): boolean => {
   return read !== undefined && read.a > 0;
 };
 
+/** A swatch as volumes draw it: MapLibre draws a volume's color opaque at an opacity that carries the color's alpha
+ * (mapLook), so its fill is the color without the alpha at the alpha times the fill opacity; a None color stays. */
+function asVolume(swatch: Swatch): Swatch {
+  const fill = swatch.fill;
+  const color = typeof fill?.color === "string" ? Color.parse(fill.color) : undefined;
+  if (!fill || !color || color.a === 0 || color.a === 1) return swatch;
+  const [r, g, b] = color.rgb;
+  const opacity = typeof fill.opacity === "number" ? fill.opacity : 1;
+  return {
+    ...swatch,
+    fill: { ...fill, color: new Color(r, g, b, 1, false).toString(), opacity: color.a * opacity },
+  } as Swatch;
+}
+
 /** Whether a swatch draws a part: it holds the part, its color is not None and its width, where it has one, is not 0. */
 function swatchDraws(swatch: Swatch, part: string): boolean {
   const held = (swatch as unknown as Record<string, Record<string, unknown> | undefined>)[part];
@@ -242,6 +256,8 @@ function differences(c: LegendCase, notCompared?: Set<string>, skipped?: Set<str
   const compiled = compileLayer(compileInput(c));
   const legend = buildLegend(c.style, { geometry, zoom: c.zoom });
   if (!legend) return [];
+  const volumes = compiled.layers.some((l) => l.type === "fill-extrusion" && l.id === `${compiled.id}-fill`);
+  const drawnAs = (swatch: Swatch): Swatch => (volumes ? asVolume(swatch) : swatch);
   const look = (properties: Record<string, unknown>, zoom = c.zoom) =>
     mapLook(compiled, properties, zoom, geometry);
   const classify = list(c.style.classify);
@@ -282,7 +298,7 @@ function differences(c: LegendCase, notCompared?: Set<string>, skipped?: Set<str
     if (section.kind === "entries" && section.id === "base") {
       const drawn = look({});
       const fixed = Object.keys(drawn).filter((path) => !skip("base", path));
-      out.push(...compare("base", section.entries[0].swatch, drawn, fixed, steady, skipped));
+      out.push(...compare("base", drawnAs(section.entries[0].swatch), drawn, fixed, steady, skipped));
     } else if (section.kind === "entries" && section.id === "rules") {
       for (const entry of section.entries) {
         // The rules the legend lists, keyed by their place among those.
@@ -291,7 +307,7 @@ function differences(c: LegendCase, notCompared?: Set<string>, skipped?: Set<str
         const args = Array.isArray(when.args) ? when.args : [];
         if (!rule || when.op !== "=" || !isObject(args[0])) continue;
         const drawn = look({ [args[0].property as string]: args[1] });
-        out.push(...compare(`rule ${entry.id}`, entry.swatch, drawn, rulePaths(rule)));
+        out.push(...compare(`rule ${entry.id}`, drawnAs(entry.swatch), drawn, rulePaths(rule)));
       }
     } else if (section.kind === "entries") {
       const own = classify.find((k) => (typeof k.id === "string" ? k.id : String(k.field)) === section.id);
@@ -333,7 +349,7 @@ function differences(c: LegendCase, notCompared?: Set<string>, skipped?: Set<str
         out.push(
           ...compare(
             `${section.id}/${entry.id}`,
-            entry.swatch,
+            drawnAs(entry.swatch),
             drawn,
             [
               ...paths.filter((path) => {
@@ -387,13 +403,19 @@ function differences(c: LegendCase, notCompared?: Set<string>, skipped?: Set<str
           !(part === "marker" && own.fill === false) &&
           !opacityByField &&
           !steady.includes(opacity);
-        ends.forEach((color, end) => {
+        ends.forEach((end0, end) => {
+          // Volumes draw the ramp's color opaque at an opacity that carries its alpha (asVolume).
+          const shown =
+            volumes && section.id === "fill.color"
+              ? asVolume({ geometry, fill: { color: end0, opacity: section.opacity } } as Swatch).fill!
+              : { color: end0, opacity: section.opacity };
+          const color = shown.color;
           const drawn = look({ [field]: section.domain[end] });
           if (section.id in drawn && !same(color, drawn[section.id]))
             out.push(`ramp ${section.id} end ${end}: legend ${color}, map ${show(drawn[section.id])}`);
-          if (fades && opacity in drawn && !same(section.opacity ?? 1, drawn[opacity]))
+          if (fades && opacity in drawn && !same(shown.opacity ?? 1, drawn[opacity]))
             out.push(
-              `ramp ${section.id} end ${end} opacity: legend ${section.opacity ?? 1}, map ${show(drawn[opacity])}`
+              `ramp ${section.id} end ${end} opacity: legend ${shown.opacity ?? 1}, map ${show(drawn[opacity])}`
             );
         });
       } else {

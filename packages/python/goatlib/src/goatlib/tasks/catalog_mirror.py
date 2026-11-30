@@ -73,6 +73,7 @@ logger = logging.getLogger(__name__)
 __all__ = [
     "COLLECTIONS_FILENAME",
     "MIRROR_FORMAT_VERSION",
+    "MIRROR_ROW_GROUP_SIZE",
     "GUARANTEED_COLLECTION_COLUMNS",
     "GUARANTEED_ITEM_COLUMNS",
     "ITEMS_FILENAME",
@@ -115,7 +116,17 @@ __all__ = [
 #:      XPlan plan) carry the bundle's type, so the catalog lists the plan as one.
 #: v13: a typed bundle's layers keep their own `goat:layerType`; the catalog's Data
 #:      type is `goat:dataType`, the bundle's type for them, else the layer's own.
-MIRROR_FORMAT_VERSION = 13
+#: v14: the files are written in row groups of `MIRROR_ROW_GROUP_SIZE` rows, so a
+#:      search scans them on several cores.
+MIRROR_FORMAT_VERSION = 14
+
+#: Rows per parquet row group of the two mirror files.
+#:
+#: The catalog service queries the files through views, and DuckDB scans a
+#: parquet file with one thread per row group, so this is what lets a search use
+#: more than one core. DuckDB rounds the size up to a multiple of its 2,048-row
+#: vector, so this is the smallest group it writes.
+MIRROR_ROW_GROUP_SIZE = 2048
 
 ITEMS_FILENAME = "items.parquet"
 COLLECTIONS_FILENAME = "collections.parquet"
@@ -170,12 +181,8 @@ GUARANTEED_COLLECTION_COLUMNS: tuple[tuple[str, str], ...] = (
 #: nearly free and buys per-collection pruning: in the real catalog a
 #: collection's items all share one harvest timestamp (median 1 distinct
 #: `updated` per collection), so a collection's rows stay contiguous inside a
-#: timestamp run. Both columns are guaranteed, so this always binds.
-#:
-#: Honest scope: at today's 10.8k items each file is a *single* row group, so
-#: this changes nothing yet -- it starts paying above DuckDB's 122,880-row
-#: group size, on the way to the 500k-1M target. Measured gains at a synthetic
-#: 1M rows are ~1.2-1.6x over unsorted across listing/bbox/free-text shapes.
+#: timestamp run. Both columns are guaranteed, so this always binds. The
+#: files are written in row groups of ``MIRROR_ROW_GROUP_SIZE`` rows.
 _ITEM_CLUSTER_ORDER = "updated DESC NULLS LAST, collection NULLS LAST, id"
 _COLLECTION_CLUSTER_ORDER = "updated DESC NULLS LAST, id"
 
@@ -850,7 +857,8 @@ def build_mirror(
             out.parent.mkdir(parents=True, exist_ok=True)
             con.execute(
                 f"COPY (SELECT * FROM ({query}) ORDER BY {order}) "
-                f"TO '{out.as_posix()}' {parquet_copy_options()}"
+                f"TO '{out.as_posix()}' "
+                f"{parquet_copy_options(f'ROW_GROUP_SIZE {MIRROR_ROW_GROUP_SIZE}')}"
             )
 
         def _count(path: Path) -> int:

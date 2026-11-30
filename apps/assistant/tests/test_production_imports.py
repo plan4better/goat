@@ -1,5 +1,12 @@
-"""The production assistant has no DuckDB, numpy or shapely: the service's
-modules must import without them, directly or through goatlib."""
+"""The production assistant has no numpy or shapely, and DuckDB only for
+writing the Parquet file of a layer GOAT AI creates (``tools.layers``, which
+imports it when it writes one): the service's modules must import without
+them, directly or through goatlib, so none of goatlib's DuckDB code comes in
+by accident.
+
+PDFium and Pillow are installed, but for the sandboxed child that reads
+attached files (``documents.sandbox_worker``) alone: the service, which holds
+the secrets, must never load the libraries that read what anyone uploads."""
 
 import os
 import subprocess
@@ -20,7 +27,7 @@ _SCRIPT = textwrap.dedent(
     import importlib
     import sys
 
-    REFUSED = ("duckdb", "numpy", "shapely")
+    REFUSED = ("duckdb", "numpy", "shapely", "PIL", "pypdfium2", "pypdfium2_raw")
 
 
     class Refuse:
@@ -37,7 +44,7 @@ _SCRIPT = textwrap.dedent(
 )
 
 
-def test_the_service_imports_without_duckdb_numpy_and_shapely() -> None:
+def test_the_service_imports_without_duckdb_numpy_shapely_pdfium_and_pillow() -> None:
     done = subprocess.run(
         [sys.executable, "-c", _SCRIPT, *SERVICE_MODULES],
         capture_output=True,

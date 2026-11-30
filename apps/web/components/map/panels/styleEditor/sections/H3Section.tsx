@@ -191,7 +191,7 @@ function H3OutlineSwitch() {
     <HeaderSwitch
       name={t("style_editor.part_name_outline")}
       on={on}
-      onToggle={() => togglePart(store, "render.outline", !on, undefined, {}, { offAbsent: true })}
+      onToggle={() => togglePart(store, "render.outline", !on, {}, { offAbsent: true })}
     />
   );
 }
@@ -285,7 +285,7 @@ function H3HeightSwitch() {
       name={t("style_editor.part_name_height")}
       on={on}
       onToggle={() => {
-        togglePart(store, "render.extrude", !on, undefined, {}, { offAbsent: true });
+        togglePart(store, "render.extrude", !on, {}, { offAbsent: true });
         tilt(!on);
       }}
     />

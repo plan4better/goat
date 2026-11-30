@@ -18,6 +18,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Table,
     Text,
     UniqueConstraint,
@@ -403,6 +404,41 @@ class AssistantFeedback(SQLModel, table=True):
     updated_at: datetime | None = _created_at()
 
 
+class AssistantDocument(SQLModel, table=True):
+    """A file attached to a conversation: a scratch file of that conversation,
+    never in My Content, deleted with the conversation and after 30 days
+    without use (``assistant.documents.RETENTION_DAYS``). The bytes stay so a page
+    can be rendered again (for OCR or a model that reads images); ``pages``
+    holds each page's text as read, ``[{"page", "text", "ocr", "unread"}]``."""
+
+    __tablename__ = "document"
+    __table_args__ = (
+        Index("ix_assistant_document_conversation", "conversation_id", "created_at"),
+        Index("ix_assistant_document_last_used", "last_used_at"),
+        CheckConstraint("size_bytes > 0", name="ck_assistant_document_size"),
+        {"schema": A},
+    )
+
+    id: UUID | None = _id()
+    conversation_id: UUID = Field(
+        sa_column=Column(
+            UUID_PG(as_uuid=True),
+            ForeignKey(f"{A}.conversation.id", ondelete="CASCADE"),
+            nullable=False,
+        )
+    )
+    user_id: UUID = _uuid(nullable=False)
+    name: str = _text(nullable=False)
+    media_type: str = _text(nullable=False)
+    size_bytes: int = Field(sa_column=Column(Integer, nullable=False))
+    sha256: str = _text(nullable=False)
+    data: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    page_count: int = _count()
+    pages: list[dict[str, Any]] | None = _jsonb_list()
+    created_at: datetime | None = _created_at()
+    last_used_at: datetime | None = _created_at()
+
+
 #: Creation order (foreign keys first). The assistant's test suite builds its
 #: schema from these, so the service is always tested against the real definitions.
 ASSISTANT_TABLES: list[Table] = [
@@ -418,5 +454,6 @@ ASSISTANT_TABLES: list[Table] = [
         AssistantOrganizationSettings,
         AssistantToolCall,
         AssistantFeedback,
+        AssistantDocument,
     )
 ]

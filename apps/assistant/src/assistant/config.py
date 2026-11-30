@@ -188,6 +188,28 @@ class AssistantSettings(BaseSettings):
         validation_alias=AliasChoices("ASSISTANT_PROCESSES_URL", "GOAT_PROCESSES_URL"),
     )
     catalog_url: str = "http://localhost:8400"
+    #: Pelias, for GOAT AI's address search (``map.find_address``): its base
+    #: URL and the value of its Authorization header, the same two settings
+    #: the geocoding analysis tool reads. Without a URL the search takes
+    #: Mapbox (``mapbox_token``); without either, the tool is not offered.
+    geocoding_url: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("ASSISTANT_GEOCODING_URL", "GEOCODING_URL"),
+    )
+    geocoding_authorization: SecretStr = Field(
+        default=SecretStr(""),
+        validation_alias=AliasChoices(
+            "ASSISTANT_GEOCODING_AUTHORIZATION", "GEOCODING_AUTHORIZATION"
+        ),
+    )
+    #: Mapbox, the web app's place search: the address search takes it where
+    #: no Pelias is set up. The same public token the web app ships.
+    mapbox_token: SecretStr = Field(
+        default=SecretStr(""),
+        validation_alias=AliasChoices(
+            "ASSISTANT_MAPBOX_TOKEN", "NEXT_PUBLIC_MAPBOX_TOKEN"
+        ),
+    )
     #: Per request a tool makes to one of the services.
     tool_timeout_seconds: float = 30.0
 
@@ -312,6 +334,25 @@ class AssistantSettings(BaseSettings):
         # ``ASSISTANT_MCP_ALLOWED_HOSTS=""`` would otherwise enable the check
         # with no host allowed, and every request would be refused with 421.
         return value or ["*"]
+
+    @field_validator("geocoding_url")
+    @classmethod
+    def _check_geocoding_url(cls, value: str | None) -> str | None:
+        # Blank counts as unset: deployments pass the variable empty.
+        if value is None or not value.strip():
+            return None
+        value = value.strip()
+        parts = urlsplit(value)
+        if (
+            parts.scheme not in ("http", "https")
+            or not parts.netloc
+            or "?" in value
+            or "#" in value
+        ):
+            raise ValueError(
+                "GEOCODING_URL must be an http(s) URL such as https://geocoder.example.org"
+            )
+        return value
 
     @field_validator("core_url", "geoapi_url", "processes_url", "catalog_url")
     @classmethod

@@ -9,7 +9,10 @@ by processes; it reads the relation it is given and never filters it (12: scope
 is the whole dataset).
 """
 
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from decimal import ROUND_FLOOR, Context, Decimal
 from typing import Any, Literal, cast
 
 import duckdb
@@ -22,6 +25,7 @@ from goatlib.analysis.statistics import (
 )
 from goatlib.analysis.statistics.columns import quote_identifier
 from goatlib.style.compute import (
+    STABLE_DIGITS,
     Breaks,
     Presence,
     StatKey,
@@ -31,6 +35,7 @@ from goatlib.style.compute import (
     needed_stats,
     settled_class_keys,
     stable,
+    without_single,
 )
 from goatlib.style.context import DataContext, FieldInfo, FieldType
 from goatlib.style.cql import as_text
@@ -218,7 +223,11 @@ def compute_stats(
         kind, field = key[0], key[1]
         ftype = types.get(field)
         numeric = ftype in ("integer", "number")
-        if kind == "breaks" and numeric and key[2] in _METHODS:
+        if kind == "breaks" and numeric and key[4:5] == ("fit",):
+            out[key] = fitted_breaks(
+                con, relation, field, int(key[3]), centre=key[5:6] == ("centre",)
+            )
+        elif kind == "breaks" and numeric and key[2] in _METHODS:
             count = int(key[3])
             result = calculate_class_breaks(
                 con, relation, field, _METHODS[key[2]], num_breaks=count - 1
@@ -245,6 +254,429 @@ def compute_stats(
         if ftype is not None:
             out[key] = _presence(con, relation, key, ftype, distinct)
     return out
+
+
+_FLOOR = Context(prec=STABLE_DIGITS, rounding=ROUND_FLOOR)
+
+
+def _zero(value: Any) -> Any:
+    """`value` with a negative zero as 0: -0.0 and 0.0 are one value, and which
+    one the data gives back depends on the order of its rows."""
+    return 0.0 if value == 0 and isinstance(value, float) else value
+
+
+def _held(value: float) -> float:
+    """A break on a data value, `stable`, and never above the value: rounded up,
+    it would leave the value's features in the class below."""
+    rounded = _zero(stable(value))
+    return rounded if rounded <= value else float(_FLOOR.plus(Decimal(value)))
+
+
+def _cuts(values: Any, low: float, high: float | None = None) -> tuple[float, ...]:
+    """Breaks on data `values` (`_held`), sorted, each once, above the minimum
+    `low` and, with `high`, below that maximum: no class starts at the
+    maximum, which stays in the last class with the values below it. Values
+    that read alike to 12 digits are one."""
+    top = _held(high) if high is not None else None
+    return tuple(
+        sorted({b for b in map(_held, values) if b > low and (top is None or b < top)})
+    )
+
+
+@dataclass(frozen=True)
+class _Fitted:
+    """Fitted classes of the values on one side: their breaks, the values'
+    minimum and maximum, and whether the first class holds the minimum alone."""
+
+    breaks: tuple[float, ...]
+    min: float | None
+    max: float | None
+    first_alone: bool = False
+    #: Every value, where the fit read them all (at most `n` values).
+    values: tuple[float, ...] | None = None
+
+
+def _fit(
+    con: duckdb.DuckDBPyConnection,
+    relation: str,
+    field: str,
+    n: int,
+    side: str = "TRUE",
+    *,
+    top: bool = True,
+) -> _Fitted:
+    """At most `n` quantile classes over the field's finite values that meet
+    `side`, each holding a feature (the specification's 5.2, "Fit to the
+    data"). One class per value where there are at most `n` values. Otherwise
+    a value on which quantile classes would lose a class gets a class of its
+    own (`_own_values`), and the other values take quantile breaks moved up
+    onto their next value (`_fitted_rest`). Where those make more than `n`
+    classes in all, the least frequent own value gives its class back. With
+    `top` (the values hold the data's maximum) no break falls on the maximum:
+    the last class holds it and the values below it, and reads as a range."""
+    column = quote_identifier(field)
+    value = f"CAST({column} AS DOUBLE)"
+    rows = f"{column} IS NOT NULL AND isfinite({column}) AND ({side})"
+    # The values are read only up to one more than `n`: all of them where
+    # there are at most `n`.
+    low, high, after_low, values = con.execute(
+        f"""SELECT min(v), max(v),
+                   min(v) FILTER (WHERE v > (
+                       SELECT min({value}) FROM {relation} WHERE {rows})),
+                   (SELECT list(v) FROM (
+                       SELECT DISTINCT {value} AS v FROM {relation} WHERE {rows}
+                       LIMIT ?))
+            FROM (SELECT {value} AS v FROM {relation} WHERE {rows})""",
+        [n + 1],
+    ).fetchone()
+    if low is None:
+        return _Fitted((), None, None)
+    closed = high if top else None
+    if len(values) <= n:
+        breaks = _cuts(values, low, closed)
+        return _Fitted(breaks, low, high, bool(breaks), tuple(values))
+    own, known = _own_values(con, relation, field, side, n, closed)
+    rows_of: dict[float, int] | None = None
+    while True:
+        breaks = _fitted_rest(
+            con, relation, field, side, own, n, low, high, known, closed
+        )
+        if breaks is not None:
+            alone = bool(breaks) and breaks[0] == _held(after_low)
+            return _Fitted(breaks, low, high, alone)
+        if rows_of is None:
+            # Each own value's rows, read once: giving a class back changes
+            # none of them.
+            rows_of = dict(
+                con.execute(
+                    f"SELECT {value}, count(*) FROM {relation} WHERE {rows} "
+                    f"AND {value} IN ({', '.join('?' for _ in own)}) GROUP BY 1",
+                    own,
+                ).fetchall()
+            )
+        counts = rows_of
+        own.remove(min(own, key=lambda v: (counts.get(v, 0), -v)))
+        known = None
+
+
+@dataclass(frozen=True)
+class _Quantiles:
+    """Quantiles of one set of rows: their minimum and maximum (None without
+    rows) and the quantile at each fraction asked."""
+
+    min: float | None
+    max: float | None
+    at: dict[float, Any]
+
+    def holds(self, count: int) -> bool:
+        """Whether the quantile breaks of `count` breaks were asked."""
+        return all(p in self.at for p in _fractions(count))
+
+    def breaks(self, count: int) -> list[float]:
+        """The quantile breaks of `count` breaks (`count + 1` classes)."""
+        if self.min is None:
+            return []
+        return [float(self.at[p]) for p in _fractions(count) if self.at[p] is not None]
+
+
+def _fractions(count: int) -> list[float]:
+    """The fractions of `count` quantile breaks: 1/(count + 1) and on."""
+    return [i / (count + 1) for i in range(1, count + 1)]
+
+
+def _quantiles(
+    con: duckdb.DuckDBPyConnection,
+    relation: str,
+    field: str,
+    where: str,
+    params: list[float],
+    counts: Iterable[int],
+    known: _Quantiles | None = None,
+) -> _Quantiles:
+    """The quantile breaks of each number of breaks in `counts` over the
+    field's finite values that meet `where` (its `?` are `params`), and their
+    minimum and maximum: one query, one ordered-set aggregate over every
+    fraction they need and `known` (quantiles of the same rows) lacks. Each
+    fraction is a number literal cast to DOUBLE, read as
+    `calculate_class_breaks` reads a fraction, so every break is the one that
+    function gives."""
+    column = quote_identifier(field)
+    have = known.at if known is not None else {}
+    wanted = sorted({p for c in counts for p in _fractions(c)} - have.keys())
+    if known is not None and not wanted:
+        return known
+    terms = ", ".join(f"{p}::DOUBLE" for p in wanted)
+    low, high, found = con.execute(
+        f"""SELECT min({column}), max({column}),
+                   {f"quantile_cont({column}, [{terms}])" if wanted else "NULL"}
+            FROM {relation}
+            WHERE ({where}) AND {column} IS NOT NULL AND isfinite({column})""",
+        params,
+    ).fetchone()
+    at = {**have, **dict(zip(wanted, found or [None] * len(wanted)))}
+    return _Quantiles(
+        float(low) if low is not None else None,
+        float(high) if high is not None else None,
+        at,
+    )
+
+
+#: A quantile break interpolated between two equal values can miss them in
+#: the last digits: a break this close (relative) below a value moves onto it.
+_NEAR = 1e-12
+
+
+def _others(field: str, side: str, own: list[float]) -> str:
+    """The rows of `side` without the `own` values (their `?` in order)."""
+    value = f"CAST({quote_identifier(field)} AS DOUBLE)"
+    marks = ", ".join("?" for _ in own)
+    return f"({side}) AND {value} NOT IN ({marks})" if own else f"({side})"
+
+
+def _own_values(
+    con: duckdb.DuckDBPyConnection,
+    relation: str,
+    field: str,
+    side: str,
+    n: int,
+    closed: float | None = None,
+) -> tuple[list[float], _Quantiles | None]:
+    """The values on which quantile classes would lose a class: with k classes
+    left for the values not yet taken, a quantile break on their lowest or
+    highest value or two breaks on one value. Each round asks one quantile
+    over the values left and takes every such value; the rounds go on while
+    one finds a value and at least 2 classes are left. Also the last round's
+    quantiles where they are of the values left beside the values returned.
+    The maximum `closed` is set apart like an own value but takes no class of
+    its own (it stays in the last class), so it leaves the classes to the
+    others."""
+    own: list[float] = []
+    last: _Quantiles | None = None
+    while (k := n - sum(1 for v in own if v != closed)) >= 2:
+        last = _quantiles(con, relation, field, _others(field, side, own), own, [k - 1])
+        if last.min is None or last.min == last.max:
+            break
+        # A break interpolated between two equal values can miss them in the
+        # last digits: breaks compare as `stable` numbers.
+        raw = [stable(b) for b in last.breaks(k - 1)]
+        ends = {stable(v): v for v in (last.min, last.max)}
+        lost = {ends.get(b, b) for b in raw if b in ends or raw.count(b) > 1}
+        inner = sorted(b for b in lost if b not in ends.values())
+        if inner:
+            # Each break's nearest value, the lower of two as near, so the
+            # order of the rows never decides.
+            value = f"CAST({quote_identifier(field)} AS DOUBLE)"
+            on = dict(
+                con.execute(
+                    f"""SELECT b, first(v ORDER BY abs(v - b), v) FROM (
+                            SELECT DISTINCT {value} AS v FROM {relation}
+                            WHERE {_others(field, side, own)}
+                              AND {value} IS NOT NULL AND isfinite({value})),
+                        (SELECT unnest(?::DOUBLE[]) AS b) GROUP BY b""",
+                    [*own, inner],
+                ).fetchall()
+            )
+            lost = {on.get(b, b) if b in inner else b for b in lost}
+        new = sorted(lost - set(own))
+        if not new:
+            break
+        own.extend(new)
+        last = None
+    return own, last
+
+
+def _fitted_rest(
+    con: duckdb.DuckDBPyConnection,
+    relation: str,
+    field: str,
+    side: str,
+    own: list[float],
+    n: int,
+    low: float,
+    high: float,
+    known: _Quantiles | None = None,
+    closed: float | None = None,
+) -> tuple[float, ...] | None:
+    """The breaks of `_fit` around the `own` values' classes: each own value
+    and the value after it, and the quantile breaks of the other values for kk
+    classes, moved up onto their next value; of every kk from 1 to `n`, the one
+    with the most classes in all that are at most `n`, then the kk nearest to
+    the classes left beside the own values, then the smaller. None where no kk
+    gives at most `n`.
+
+    The kk of the classes left (`left`) that gives `n` classes in all ranks
+    first, so where `known` (quantiles of the same values) holds that kk's
+    quantiles and they give `n` classes, no other kk is asked. At most one
+    query for the quantiles `known` lacks, every count's in one. With the
+    maximum `closed`, no break falls on it (`_cuts`), and an own value equal
+    to it takes no class."""
+    left = n - sum(1 for v in own if v != closed)
+    where = _others(field, side, own)
+    moved: dict[float, float | None] = {}
+    fixed: set[float] = set()
+
+    def classes(kk: int, quantiles: _Quantiles) -> tuple[float, ...]:
+        cuts = {moved.get(b) for b in quantiles.breaks(kk - 1)} | fixed
+        return _cuts((b for b in cuts if b is not None and b <= high), low, closed)
+
+    shortcut = known is not None and 1 <= left <= n and known.holds(left - 1)
+    if known is not None and shortcut:
+        fixed = _moved(con, relation, field, side, own, known.breaks(left - 1), moved)
+        if len(classes(left, known)) + 1 == n:
+            return classes(left, known)
+    quantiles = _quantiles(con, relation, field, where, own, range(n), known)
+    wanted = {b for kk in range(1, n + 1) for b in quantiles.breaks(kk - 1)}
+    if wanted - moved.keys() or not shortcut:
+        fixed = _moved(
+            con, relation, field, side, own, sorted(wanted - moved.keys()), moved
+        )
+    best: tuple[tuple[int, int, int], tuple[float, ...]] | None = None
+    for kk in range(1, n + 1):
+        breaks = classes(kk, quantiles)
+        if len(breaks) + 1 > n:
+            continue
+        rank = (len(breaks), -abs(kk - left), -kk)
+        if best is None or rank > best[0]:
+            best = (rank, breaks)
+    return best[1] if best is not None else None
+
+
+def _moved(
+    con: duckdb.DuckDBPyConnection,
+    relation: str,
+    field: str,
+    side: str,
+    own: list[float],
+    breaks: list[float],
+    moved: dict[float, float | None],
+) -> set[float]:
+    """Each quantile break of the values beside the `own` values moved onto
+    the next value at or above it (a break within `_NEAR` below a value moves
+    onto it), written into `moved` (None where no value is), and the own
+    values with the value after each: one query over the rows."""
+    column = quote_identifier(field)
+    value = f"CAST({column} AS DOUBLE)"
+    found = con.execute(
+        f"""WITH v AS (
+                SELECT {value} AS v FROM {relation}
+                WHERE {column} IS NOT NULL AND isfinite({column}) AND ({side})),
+            b AS (SELECT unnest(?::DOUBLE[]) AS b),
+            w AS (SELECT unnest(?::DOUBLE[]) AS w)
+            SELECT 'b', b.b, min(v.v) FROM b JOIN v ON v.v >= b.b - abs(b.b) * ?
+            WHERE NOT list_contains(?::DOUBLE[], v.v) GROUP BY b.b
+            UNION ALL
+            SELECT 'w', w.w, min(v.v) FROM w JOIN v ON v.v > w.w GROUP BY w.w""",
+        [breaks, own, _NEAR, own],
+    ).fetchall()
+    moved.update(dict.fromkeys(breaks))
+    moved.update({at: to for kind, at, to in found if kind == "b"})
+    return {*own, *(to for kind, _, to in found if kind == "w")}
+
+
+#: The share of the rows with a value other than 0 that each side of 0 holds at
+#: least for classes to be centred at 0 (a diverging palette's middle): with
+#: fewer on one side, the classes are those of the other side's data.
+CENTRE_SHARE = 0.05
+
+
+def centred(below: int, above: int) -> bool:
+    """Whether rows below 0 (`below`) and above 0 (`above`) both hold a real
+    share: at least `CENTRE_SHARE` of the rows with a value other than 0."""
+    total = below + above
+    return total > 0 and min(below, above) >= CENTRE_SHARE * total
+
+
+def signed_rows(
+    con: duckdb.DuckDBPyConnection, relation: str, field: str
+) -> tuple[int, int]:
+    """How many rows of `relation` hold a finite value of `field` below 0, and
+    how many above 0."""
+    column = quote_identifier(field)
+    value = f"CAST({column} AS DOUBLE)"
+    below, above = con.execute(
+        f"""SELECT count(*) FILTER (WHERE {value} < 0),
+                   count(*) FILTER (WHERE {value} > 0)
+            FROM {relation} WHERE {column} IS NOT NULL AND isfinite({column})"""
+    ).fetchone()
+    return int(below), int(above)
+
+
+def _one_side(whole: _Fitted, below: int, above: int) -> tuple[tuple[int, ...], int]:
+    """The places of the classes of `whole` in a diverging palette that is not
+    centred, and the palette's steps: the half on the side with more rows
+    (`below`, `above`), the middle color only for a class that holds 0 alone,
+    next to the half (the first class when it holds the minimum 0 alone, or the
+    one class of data that is all 0; the maximum never has a class alone)."""
+    up = above >= below
+    n = len(whole.breaks) + 1
+    if up:
+        zero = whole.min == 0 and (
+            whole.first_alone if whole.breaks else whole.max == 0
+        )
+    else:
+        zero = not whole.breaks and whole.min == 0 and whole.max == 0
+    m = n - zero
+    places = (
+        (*((m,) if zero else ()), *range(m + 1, 2 * m + 1))
+        if up
+        else (*range(m), *((m,) if zero else ()))
+    )
+    return places, 2 * m + 1
+
+
+def fitted_breaks(
+    con: duckdb.DuckDBPyConnection,
+    relation: str,
+    field: str,
+    count: int,
+    *,
+    centre: bool = False,
+) -> Breaks:
+    """Quantile classes fitted to the data (`fit`, the specification's 5.2): at
+    most `count`, every class holding a feature (`_fit`). With `centre` (a
+    diverging palette) and a real share of the rows on both sides of 0
+    (`centred`), the values below 0 and those from 0 up are fitted apart, each
+    into at most `count // 2` classes; 0 is a break, and each class's place in
+    the palette (`Breaks.positions`) gives the classes below 0 the colors before
+    the middle one, a class that holds 0 alone the middle one, and the classes
+    above 0 those after it. With `centre` and no such share, the classes are
+    fitted as without it and take the half of the palette on the side that
+    holds most rows (`_one_side`). Zero is never negative in what this
+    returns."""
+    half = count // 2
+    below_rows, above_rows = signed_rows(con, relation, field) if centre else (0, 0)
+    if centre and half >= 1 and centred(below_rows, above_rows):
+        column = f"CAST({quote_identifier(field)} AS DOUBLE)"
+        below = _fit(con, relation, field, half, f"{column} < 0", top=False)
+        above = _fit(con, relation, field, half, f"{column} >= 0")
+        if below.min is not None and above.max is not None and above.max > 0:
+            a = len(below.breaks) + 1
+            zero = above.min == 0 and above.first_alone
+            b = len(above.breaks) + 1 - zero
+            breaks = (*below.breaks, 0.0, *above.breaks)
+            return Breaks(
+                breaks,
+                stable(below.min),
+                stable(above.max),
+                False,
+                (
+                    *range(half - a, half),
+                    *((half,) if zero else ()),
+                    *range(half + 1, half + 1 + b),
+                ),
+            )
+    whole = _fit(con, relation, field, count)
+    if whole.min is None:
+        return Breaks((), None, None, False)
+    places, steps = _one_side(whole, below_rows, above_rows) if centre else ((), 0)
+    return Breaks(
+        whole.breaks,
+        _zero(stable(whole.min)),
+        _zero(stable(whole.max)),
+        False,
+        places,
+        steps,
+    )
 
 
 def _presence(
@@ -303,7 +735,9 @@ def compute_into(
     """A copy of `document` with the values the server computes (classes,
     domains) written in from the relation's data and stamped with `fingerprint`,
     and the notes (12). The relation is read only when the style needs values;
-    what the server wrote into parts that need none any more is removed."""
+    what the server wrote into parts that need none any more is removed. A
+    `computed.single` is left out (`without_single`)."""
+    document = without_single(document)
     settled = settled_class_keys(document, fingerprint)
     keys = [key for key in needed_stats(document) if key not in settled]
     return apply_computed(

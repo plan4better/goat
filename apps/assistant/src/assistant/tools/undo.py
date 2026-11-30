@@ -105,6 +105,7 @@ DID = {
     "workflow_update": "changed a workflow",
     "project_add_catalog_layer": "added a dataset from the catalog to the project",
     "project_add_dataset": "added a dataset to the project",
+    "project_create_layer": "created a layer in the project",
     "workflow_create": "created a workflow",
     "workflow_create_from_template": "created a workflow",
     "workflow_run": "ran a workflow",

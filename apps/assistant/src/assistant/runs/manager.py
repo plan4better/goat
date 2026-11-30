@@ -12,7 +12,7 @@ only the caller that won it emits the final ``RunEnded``.
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -52,6 +52,9 @@ from assistant.clock import AnswerClock
 from assistant.config import AssistantSettings
 from assistant.context import NO_PAGE, PageContext, dump_context, parse_context
 from assistant.credits import AiCredits, answer_steps, charged
+from assistant.documents.attach import RETENTION as DOCUMENT_RETENTION
+from assistant.documents.attach import ReadScans
+from assistant.documents.ocr import transcribe
 from assistant.events import (
     EVENT_ADAPTER,
     RunEnded,
@@ -107,6 +110,9 @@ FALLBACK_CAVEAT = (
 
 #: A title is a nicety; a slow model must not hold the task open.
 TITLE_TIMEOUT_SECONDS = 30.0
+#: Scanned pages of an attached file read at once, and how long one may take.
+OCR_CONCURRENCY = 4
+OCR_TIMEOUT_SECONDS = 120
 
 SHUTTING_DOWN = "The assistant is shutting down."
 
@@ -128,6 +134,10 @@ class SurfaceDisabled(Exception):  # noqa: N818
 
 class InvalidAnswer(ValueError):  # noqa: N818
     """The answer does not fit a card of the conversation; nothing is stored."""
+
+
+class UnknownDocument(ValueError):  # noqa: N818
+    """A message names a file its conversation does not hold; nothing is stored."""
 
 
 def _answered(asks: AskHistory, answer: CardAnswer) -> tuple[AskHistory, str]:
@@ -169,6 +179,8 @@ class RunSetup:
     #: The skills the conversation's answers loaded
     #: (assistant.tools.skills.loaded_skills); None when not read from one.
     skills: frozenset[str] | None = None
+    #: The files attached to the conversation (``Repository.list_documents``).
+    documents: Sequence[Mapping[str, Any]] = ()
 
     @classmethod
     def default(cls) -> "RunSetup":
@@ -476,6 +488,7 @@ class RunManager:
         resolution: Resolution | None = None,
         target: UUID | None = None,
         answer: CardAnswer | None = None,
+        documents: Sequence[UUID] = (),
     ) -> tuple[UUID, UUID]:
         """``resolution``: the user's model, when the caller resolved it and
         checked it against the AI credits already (the run route does both,
@@ -484,7 +497,9 @@ class RunManager:
         if it is unbound (``Repository.begin_run``; raises
         ``ConversationBoundElsewhere``). ``answer``: the user's answer to a card
         of this conversation; checked against the card before anything is
-        stored (raises ``InvalidAnswer``)."""
+        stored (raises ``InvalidAnswer``). ``documents``: files of this
+        conversation attached with this message (``assistant.documents``);
+        raises ``UnknownDocument`` for one the conversation does not hold."""
         if self._stopping:
             raise ShuttingDown()
         page = context or NO_PAGE
@@ -502,6 +517,12 @@ class RunManager:
         # consent (assistant.asks.user_chose).
         stored = await self.repo.list_messages(conversation_id, exclude_message_id=None)
         asks = AskHistory.from_stored(stored)
+        conversation_documents = await self.repo.list_documents(conversation_id)
+        by_id = {d["id"]: d for d in conversation_documents}
+        unknown = [str(d) for d in documents if d not in by_id]
+        if unknown:
+            raise UnknownDocument(", ".join(unknown))
+        attached = [by_id[d] for d in dict.fromkeys(documents)]
         answer_text = ""
         if answer is not None:
             asks, answer_text = _answered(asks, answer)
@@ -510,7 +531,14 @@ class RunManager:
         setup = RunSetup(
             page=page,
             locale=locale,
-            note=render_note(page, previous, locale, text),
+            note=render_note(
+                page,
+                previous,
+                locale,
+                text,
+                conversation_documents,
+                [d["name"] for d in attached],
+            ),
             login=login or StaticLogin(None),
             answer=answer_text,
             asks=asks,
@@ -518,8 +546,25 @@ class RunManager:
             runs=ConversationRuns.from_stored(stored),
             typed=typed_texts(stored, text, answer),
             skills=frozenset(loaded_skills(stored)),
+            documents=conversation_documents,
         )
         user_parts: list[dict[str, Any]] = [{"type": "user_text", "text": text}]
+        if attached:
+            # The dock shows them as chips under the message (assistant.events).
+            user_parts.append(
+                {
+                    "type": "documents",
+                    "documents": [
+                        {
+                            "id": str(d["id"]),
+                            "name": d["name"],
+                            "pages": d["page_count"],
+                            "media_type": d["media_type"],
+                        }
+                        for d in attached
+                    ],
+                }
+            )
         # A home page with @ mentioned sources still has context worth showing.
         if page.surface != "none" or page.sources:
             user_parts.append({"type": "context", "context": dump_context(page)})
@@ -629,6 +674,9 @@ class RunManager:
         attempted = resolution.main
         served: Target | None = None
         run_usage = RunUsage()
+        #: The answer's OCR of attached files, all attempts': a scan read is
+        #: stored with its file, so a later attempt does not read it again.
+        ocr_usage = RunUsage()
         heartbeat: asyncio.Task[None] | None = None
         deadline: asyncio.Timeout | None = None
         deps: RunDeps | None = None
@@ -667,6 +715,8 @@ class RunManager:
                     page=setup.page,
                     locale=setup.locale,
                     run_id=run_id,
+                    conversation_id=conversation_id,
+                    documents=setup.documents,
                     emit_data=deps.emit_data,
                     repo=self.repo,
                     extra_secrets=client_secrets(self.settings),
@@ -690,7 +740,14 @@ class RunManager:
                     emitted = len(emit.events)
                     try:
                         model_messages = await self._run_agent(
-                            target, text, history, deps, part_ids, emit, run_usage
+                            target,
+                            text,
+                            history,
+                            deps,
+                            part_ids,
+                            emit,
+                            run_usage,
+                            ocr_usage,
                         )
                     except Exception as exc:
                         # Not kept in a local: the token values must not outlive
@@ -833,6 +890,9 @@ class RunManager:
                 charge,
                 active=active,
             )
+            await self._record_ocr_usage(
+                run_id, user_id, resolution.organization_id, attempted, ocr_usage
+            )
             if status != "succeeded":
                 model_messages = _partial_history(text, emit.events, status)
             ended = RunEnded(status=status, error=error, code=code)
@@ -894,10 +954,14 @@ class RunManager:
         part_ids: PartIds,
         emit: _Emitter,
         usage: RunUsage,
+        ocr_usage: RunUsage,
     ) -> list[dict[str, Any]]:
         """One attempt on one target. ``usage`` is the caller's, so tokens of an
-        attempt that is cancelled or fails are still counted."""
+        attempt that is cancelled or fails are still counted; so are those of
+        reading attached files' scans with this attempt's model (``ocr_usage``)."""
         async with self._models(target) as models:
+            if deps.env is not None:
+                deps.env.read_scans = self._scan_reader(models.main, target, ocr_usage)
             agent = self.agent_factory(models.main)
             translator = EventTranslator(part_ids, deps.response_texts)
             limits = self._budget().usage_limits()
@@ -1006,6 +1070,40 @@ class RunManager:
         except Exception:
             logger.exception("Run %s: storing the conversation title failed", run_id)
 
+    @staticmethod
+    def _scan_reader(model: Model, target: Target, usage: RunUsage) -> ReadScans:
+        """Reads scans of a conversation's files (``document.read``) with the
+        answer's model (``assistant.documents.ocr``), a few at a time, adding
+        the tokens to ``usage``: the answer's OCR, recorded with it under
+        purpose ``ocr``. A scan that fails or times out is left out."""
+
+        async def read(scans: list[tuple[int, bytes]]) -> dict[int, str]:
+            texts: dict[int, str] = {}
+            limit = asyncio.Semaphore(OCR_CONCURRENCY)
+
+            async def one(key: int, png: bytes) -> None:
+                # A usage of its own: each scan is a run of one request, which
+                # a usage shared by all would exceed from the second on.
+                own = RunUsage()
+                async with limit:
+                    try:
+                        texts[key] = await asyncio.wait_for(
+                            transcribe(model, png, usage=own), OCR_TIMEOUT_SECONDS
+                        )
+                    except Exception as exc:
+                        logger.warning(
+                            "Reading scan %s of an attached file failed: %s",
+                            key,
+                            log_text(exc, secrets_of(target)),
+                        )
+                    finally:
+                        usage.incr(own)
+
+            await asyncio.gather(*(one(key, png) for key, png in scans))
+            return texts
+
+        return read
+
     async def _still_active(self, run_id: UUID) -> bool:
         """Whether the run is still this task's to end: queued or running, not
         ended elsewhere. A failed read counts as ended: nothing is charged or
@@ -1097,6 +1195,33 @@ class RunManager:
         except Exception:
             logger.exception("Run %s: publishing its usage failed", run_id)
 
+    async def _record_ocr_usage(
+        self,
+        run_id: UUID,
+        user_id: UUID,
+        organization_id: UUID,
+        target: Target,
+        usage: RunUsage,
+    ) -> None:
+        """The answer's OCR of attached files, a row of its own (purpose
+        ``ocr``) beside ``main``: the answer's charge counts its steps, a read
+        of scanned pages among them, and the tokens show what OCR consumed."""
+        if not (usage.input_tokens or usage.output_tokens):
+            return
+        try:
+            await self.repo.insert_usage(
+                run_id,
+                user_id,
+                organization_id,
+                target.provider,
+                target.model,
+                "ocr",
+                usage_event(target, usage),
+                connection_id=target.connection_id,
+            )
+        except Exception:
+            logger.exception("Run %s: recording its OCR usage failed", run_id)
+
     # -- leases --------------------------------------------------------------
 
     def _lease_until(self) -> datetime:
@@ -1127,8 +1252,9 @@ class RunManager:
     async def sweep_once(self) -> int:
         """End runs whose lease lapsed (or that never left the queue) as
         ``interrupted``, and delete MCP audit rows past their retention
-        (``mcp_audit_retention_days``). Returns the number of runs this call
-        actually ended."""
+        (``mcp_audit_retention_days``) and attached files unused for 30 days
+        (``assistant.documents.attach.RETENTION``). Returns the number of runs
+        this call actually ended."""
         ended_count = 0
         for run in await self.repo.expired_runs(datetime.now(timezone.utc)):
             run_id: UUID = run["id"]
@@ -1158,6 +1284,12 @@ class RunManager:
             )
         except Exception:
             logger.exception("Deleting expired MCP audit rows failed")
+        try:
+            # Files attached to a conversation are scratch files: those not read
+            # for RETENTION go even while their conversation stays.
+            await self.repo.delete_unused_documents(DOCUMENT_RETENTION)
+        except Exception:
+            logger.exception("Deleting unused attached files failed")
         return ended_count
 
     async def _emit_sweep_end(self, run_id: UUID, ended: RunEnded) -> None:

@@ -1,6 +1,5 @@
-// Heights draw with one fill opacity for the whole layer (goatlib refuses one by feature, by classes or of a class):
-// on a layer with heights the Fill opacity row offers Fixed and By zoom only and a class shows none of its own, and
-// switching heights on makes a fill opacity by feature fixed in the same edit.
+// Volumes draw each feature at its own fill opacity: on a layer with heights the Fill opacity row offers every mode a
+// flat layer does, a class shows its own, and switching heights on leaves the fill opacity as it is.
 import { ThemeProvider, createTheme } from "@mui/material";
 import { configureStore } from "@reduxjs/toolkit";
 import { act, render, screen, within } from "@testing-library/react";
@@ -63,52 +62,24 @@ async function opacityModes(): Promise<string[]> {
 }
 
 describe("fill opacity with heights", () => {
-  it("offers Fixed and By zoom only on a layer with heights", async () => {
-    renderPanel(
-      <PopoverProvider>
-        <PropertyRow row={OPACITY_ROW} base="symbol.fill" />
-      </PopoverProvider>,
-      { document: doc({ fill: { color: "#336699" }, extrude: { height: 10 } }), data: DATA }
-    );
-    const modes = await opacityModes();
-    expect(modes.some((m) => m.startsWith("style_editor.mode_zoom"))).toBe(true);
-    expect(modes.some((m) => m.startsWith("style_editor.mode_attribute"))).toBe(false);
-    expect(modes.some((m) => m.startsWith("style_editor.mode_classes"))).toBe(false);
+  it("offers By attribute and By classes on a layer with heights, as on a flat one", async () => {
+    for (const extrude of [{ height: 10 }, false]) {
+      const { unmount } = renderPanel(
+        <PopoverProvider>
+          <PropertyRow row={OPACITY_ROW} base="symbol.fill" />
+        </PopoverProvider>,
+        { document: doc({ fill: { color: "#336699" }, extrude }), data: DATA }
+      );
+      const modes = await opacityModes();
+      expect(modes.some((m) => m.startsWith("style_editor.mode_zoom"))).toBe(true);
+      expect(modes.some((m) => m.startsWith("style_editor.mode_attribute"))).toBe(true);
+      expect(modes.some((m) => m.startsWith("style_editor.mode_classes"))).toBe(true);
+      await userEvent.keyboard("{Escape}");
+      unmount();
+    }
   });
 
-  it("a style stored with a fill opacity by attribute and heights can still make it fixed", async () => {
-    const { store } = renderPanel(
-      <PopoverProvider>
-        <PropertyRow row={OPACITY_ROW} base="symbol.fill" />
-      </PopoverProvider>,
-      {
-        document: doc({
-          fill: { color: "#336699", opacity: { field: "pop", range: [0.2, 1], scale: "linear" } },
-          extrude: { height: 10 },
-        }),
-        data: DATA,
-      }
-    );
-    await userEvent.click(screen.getByRole("button", { name: "style_editor.value_mode_aria" }));
-    const fixed = within(screen.getByRole("menu"))
-      .getAllByRole("menuitem")
-      .find((item) => item.textContent?.startsWith("style_editor.mode_fixed"));
-    await userEvent.click(fixed!);
-    expect(typeof store.get("symbol.fill.opacity")).toBe("number");
-  });
-
-  it("offers By attribute and By classes on a flat layer", async () => {
-    renderPanel(
-      <PopoverProvider>
-        <PropertyRow row={OPACITY_ROW} base="symbol.fill" />
-      </PopoverProvider>,
-      { document: doc({ fill: { color: "#336699" } }), data: DATA }
-    );
-    const modes = await opacityModes();
-    expect(modes.some((m) => m.startsWith("style_editor.mode_attribute"))).toBe(true);
-  });
-
-  it("a class shows no fill opacity of its own on a layer with heights", () => {
+  it("a class shows its own fill opacity on a layer with heights", () => {
     const { store } = renderPanel(
       <PopoverProvider>
         <PropertyRow row={OPACITY_ROW} base="symbol.fill" />
@@ -123,7 +94,7 @@ describe("fill opacity with heights", () => {
     );
     expect(screen.getByText("style_editor.opacity")).toBeDefined();
     act(() => store.setScope({ classify: 0, key: 1 }));
-    expect(screen.queryByText("style_editor.opacity")).toBeNull();
+    expect(screen.getByText("style_editor.opacity")).toBeDefined();
   });
 
   function heightRow(document: LayerStyle) {
@@ -156,33 +127,23 @@ describe("fill opacity with heights", () => {
   };
   const byPop = { field: "pop", range: [0.2, 1], scale: "linear" };
 
-  it("the height switch makes a fill opacity by attribute fixed in the same edit", async () => {
+  it("the height switch leaves a fill opacity by attribute as it is", async () => {
     const store = heightRow(doc({ fill: { color: "#336699", opacity: byPop }, extrude: false }));
     await openHeight();
     await userEvent.click(screen.getByRole("checkbox", { name: "Turn height on" }));
     expect(store.get("symbol.extrude")).toEqual({});
-    expect(typeof store.get("symbol.fill.opacity")).toBe("number");
-    // One undo step brings both back.
-    act(() => store.undo());
     expect(store.get("symbol.fill.opacity")).toEqual(byPop);
-    expect(store.get("symbol.extrude")).toBe(false);
   });
 
-  it("heights switched on remove the classes of the fill opacity", async () => {
-    const store = heightRow(
-      doc(
-        { fill: { color: "#336699", opacity: 0.8 } },
-        {
-          classify: [
-            { field: "use", target: "fill.opacity", classes: [{ value: "a", fill: { opacity: 0.2 } }] },
-          ],
-        }
-      )
-    );
+  it("heights switched on keep the classes of the fill opacity", async () => {
+    const classify = [
+      { field: "use", target: "fill.opacity", classes: [{ value: "a", fill: { opacity: 0.2 } }] },
+    ];
+    const store = heightRow(doc({ fill: { color: "#336699", opacity: 0.8 } }, { classify }));
     await openHeight();
     await userEvent.click(screen.getByRole("checkbox", { name: "Turn height on" }));
     expect(store.get("symbol.extrude")).toEqual({});
-    expect(store.get("classify")).toBeUndefined();
+    expect(store.get("classify")).toEqual(classify);
     expect(store.get("symbol.fill.opacity")).toBe(0.8);
   });
 });

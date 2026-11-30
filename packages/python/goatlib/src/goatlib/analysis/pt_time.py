@@ -25,14 +25,15 @@ from typing import Any, Dict
 
 #: Anchor dates for the default network — a Tuesday, a Saturday and a Sunday
 #: inside its timetable's span. Only meaningful for that timetable: an uploaded
-#: feed covering, say, March to June 2026 contains none of them. They must lie
-#: inside every default network in use: the Europe network built from feeds of
-#: 19 Nov 2026 runs 28 days, to 16 Dec; the networks built from May 2026 run to
-#: 31 Dec 2026. Move them with the next network whose window they leave.
+#: feed covering, say, March to June 2026 contains none of them. They lie in
+#: the network built from the feeds of June 2026 (public_transport 2026-06-10),
+#: whose service is complete from about mid-April to the end of June 2026 only:
+#: later dates lose the feeds that end then, such as most of Berlin's. They are
+#: outside the Europe network built from feeds of 19 Nov 2026 (to 16 Dec).
 DEFAULT_NETWORK_ANCHORS: Dict[str, date_type] = {
-    "weekday": date_type(2026, 11, 24),
-    "saturday": date_type(2026, 11, 28),
-    "sunday": date_type(2026, 11, 29),
+    "weekday": date_type(2026, 6, 16),
+    "saturday": date_type(2026, 6, 20),
+    "sunday": date_type(2026, 6, 21),
 }
 
 #: 07:00, when neither a window nor a time was given.

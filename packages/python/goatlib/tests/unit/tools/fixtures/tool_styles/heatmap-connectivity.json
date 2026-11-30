@@ -42,6 +42,7 @@
      "#074050"
     ],
     "id": "total_accessibility",
+    "fit": true,
     "title": "Area reached",
     "unit": "m²",
     "no_data": {
@@ -125,9 +126,7 @@
        "c7": "#074050"
       }
      },
-     "no_data": false
-    },
-    "format": {
+     "no_data": false,
      "decimals": 0
     }
    }

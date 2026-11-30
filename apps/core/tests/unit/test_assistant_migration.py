@@ -1,4 +1,4 @@
-"""Migrations 0017 to 0019 on a database without the assistant schema create
+"""Migrations 0017 to 0019 and 0025 on a database without the assistant schema create
 every column the assistant's models define, so an upgraded database matches a
 fresh one (built by ``init`` from the models)."""
 
@@ -59,6 +59,14 @@ def _created_tables() -> dict[str, set[str]]:
     )
     ai_credits.op = SimpleNamespace(execute=lambda *_: None)
     ai_credits.upgrade()
+
+    # 0025 creates the table of attached files.
+    documents = _load("0025_assistant_documents")
+    documents.op = SimpleNamespace(create_table=create_table)
+    documents.h = SimpleNamespace(
+        table_exists=lambda *_: False, create_index_if_missing=lambda *_, **__: None
+    )
+    documents.upgrade()
     return tables
 
 

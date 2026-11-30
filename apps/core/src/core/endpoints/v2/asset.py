@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.core import authz
+from core.core.authz import Action
 from core.core.config import settings
 from core.db.models.asset import AssetType, UploadedAsset
 from core.deps.auth import auth_z
@@ -76,11 +77,13 @@ async def _check_folder_access(
     async_session: AsyncSession,
     folder_id: UUID,
     user_id: UUID,
+    action: Action,
 ) -> None:
-    """Raise 404/403 if the folder doesn't exist or the requesting user has no
-    access to it (any grant — viewer or above — is enough; asset placement
-    itself is not role-gated beyond that)."""
-    await authz.require(async_session, "folder", folder_id, user_id, "read")
+    """Raise 404/403 if the folder doesn't exist or the requesting user may not
+    `action` it: listing a folder's assets needs `read`, placing one in it
+    `write`, as creating a project there does. A viewer of a shared folder may
+    see its documents but not add to someone else's folder."""
+    await authz.require(async_session, "folder", folder_id, user_id, action)
 
 
 @router.get("/file/{key:path}", include_in_schema=False)
@@ -161,7 +164,7 @@ async def upload_asset(
         )
 
     if folder_id:
-        await _check_folder_access(async_session, folder_id, user_id)
+        await _check_folder_access(async_session, folder_id, user_id, "write")
 
     # Validate MIME type
     detected_mime_type, _ = mimetypes.guess_type(file.filename)
@@ -261,7 +264,7 @@ async def read_assets(
     Without `folder_id`, returns the caller's own assets.
     """
     if folder_id:
-        await _check_folder_access(async_session, folder_id, user_id)
+        await _check_folder_access(async_session, folder_id, user_id, "read")
         query = select(UploadedAsset).where(UploadedAsset.folder_id == folder_id)
     else:
         query = select(UploadedAsset).where(UploadedAsset.user_id == user_id)

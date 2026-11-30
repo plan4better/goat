@@ -34,9 +34,10 @@
    {
     "field": "sum_value",
     "method": "quantile",
-    "count": 3,
+    "count": 7,
     "palette": "colorbrewer:Oranges",
     "id": "sum_value",
+    "fit": true,
     "title": "Sum of value",
     "no_data": {
      "fill": {
@@ -46,24 +47,16 @@
     "classes": [
      {
       "id": "c1",
-      "to": 340.0,
+      "to": 450.0,
       "fill": {
-       "color": "#fee6ce"
+       "color": "#fff5eb"
       }
      },
      {
       "id": "c2",
-      "from": 340.0,
-      "to": 626.666666667,
+      "from": 450.0,
       "fill": {
-       "color": "#fdae6b"
-      }
-     },
-     {
-      "id": "c3",
-      "from": 626.666666667,
-      "fill": {
-       "color": "#e6550d"
+       "color": "#7f2704"
       }
      }
     ],
@@ -78,14 +71,11 @@
      "generated": {
       "target": "fill.color",
       "values": {
-       "c1": "#fee6ce",
-       "c2": "#fdae6b",
-       "c3": "#e6550d"
+       "c1": "#fff5eb",
+       "c2": "#7f2704"
       }
      },
-     "no_data": false
-    },
-    "format": {
+     "no_data": false,
      "decimals": 0
     }
    }
