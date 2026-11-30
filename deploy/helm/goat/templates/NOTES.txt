@@ -66,6 +66,10 @@ allowed origin is the web app's public URL, still the default
 GOAT at, or assistant.config.ASSISTANT_CORS_ORIGINS.
 {{- end }}
 {{- end }}
+{{- if and .Values.core.enabled (not ((.Values.connections | default dict).secretsKey | default dict).existingSecret) (not (include "goat.env.userSet" (dict "values" .Values.core "key" "CONNECTION_SECRETS_KEY"))) }}
+
+Saved connections cannot store sign-ins yet: set connections.secretsKey.existingSecret.
+{{- end }}
 
 To check core health from inside the cluster:
   kubectl -n {{ .Release.Namespace }} exec deploy/{{ .Release.Name }}-core -- curl -sf http://localhost:8000/api/healthz

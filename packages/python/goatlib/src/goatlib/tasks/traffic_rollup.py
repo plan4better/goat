@@ -6,7 +6,11 @@ in-flight ``meter:egress_inflight:{run_id}:*`` hash that geoapi no longer
 writes to. It is charged from there with the in-flight key as an idempotency
 marker in the payload, then deleted; on a failed charge its counts are merged
 back into the live key. In-flight keys of a crashed run are recovered by the
-next run (charged already? delete, else merge back)."""
+next run (charged already? delete, else merge back).
+
+The service is the ledger row's action: tiles, features, or connections for
+what geoapi's connections gateway delivered. A count of no layer (a
+connection's preview, layer ``NO_LAYER``) is booked without a layer_id."""
 
 from __future__ import annotations
 
@@ -30,6 +34,9 @@ logger = logging.getLogger(__name__)
 _PREFIX = "meter:egress:"
 _INFLIGHT_PREFIX = "meter:egress_inflight:"
 _FLAG_PREFIX = "meter:over_budget:"
+# The layer of a count that belongs to no layer: geoapi's
+# credit_metering.NO_LAYER, never a layer id.
+NO_LAYER = "none"
 # A run that was last seen this long ago is dead: its in-flight keys are
 # recovered. Long enough that a slow run is never mistaken for a crashed one.
 _RECOVER_AFTER_SECONDS = 15 * 60
@@ -286,7 +293,7 @@ async def _run(params: TrafficRollupParams) -> dict:
             if params.dry_run:
                 continue
             payload = {
-                "layer_id": r["layer"],
+                "layer_id": None if r["layer"] == NO_LAYER else r["layer"],
                 "request_count": r["count"],
                 "anon_count": r["anon_count"],
                 # Idempotency marker: lets a later run see the charge landed.

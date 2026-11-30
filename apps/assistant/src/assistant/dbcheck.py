@@ -35,6 +35,7 @@ ASSISTANT_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE")
 CUSTOMER_READS: tuple[str, ...] = (
     "bundle",
     "bundle_layer",
+    "connection",
     "folder",
     "layer",
     "layer_project",

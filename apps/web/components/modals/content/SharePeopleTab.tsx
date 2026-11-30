@@ -8,10 +8,8 @@ import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
 import type { OrganizationMember } from "@/lib/validations/organization";
 
-import {
-  DialogGroupLabel,
-  DialogSearchField,
-} from "@/components/modals/content/ContentDialogChrome";
+import SearchField from "@/components/common/SearchField";
+import { DialogGroupLabel } from "@/components/modals/content/ContentDialogChrome";
 import RolePicker, { type RolePrefix } from "@/components/modals/content/RolePicker";
 
 const MAX_MATCHES = 40;
@@ -81,19 +79,23 @@ const SharePeopleTab = ({
 
   return (
     <Stack sx={{ height: "100%", minHeight: 0 }} spacing="10px">
-      <DialogSearchField
-        value={query}
-        onChange={setQuery}
-        placeholder={t("add_people_placeholder")}
-        clearLabel={t("clear")}
-        inputRef={inputRef}
-        onFocus={() => setBrowsing(true)}
-      />
+      <Box sx={{ display: "flex", flexShrink: 0 }}>
+        <SearchField
+          size="field"
+          fullWidth
+          value={query}
+          onChange={setQuery}
+          placeholder={t("add_people_placeholder")}
+          ref={inputRef}
+          onFocus={() => setBrowsing(true)}
+        />
+      </Box>
 
       {picking ? (
         <Box sx={scrollSx}>
           {matches.length === 0 ? (
-            <Typography sx={{ padding: "16px 2px", fontSize: 12.5, color: "text.disabled", lineHeight: 1.55 }}>
+            <Typography
+              sx={{ padding: "16px 2px", fontSize: 12.5, color: "text.disabled", lineHeight: 1.55 }}>
               {t("no_one_matches", { name: organizationName, query })}
             </Typography>
           ) : (
@@ -124,7 +126,11 @@ const SharePeopleTab = ({
                   textAlign: "left",
                   "&:hover": { backgroundColor: theme.palette.action.hover },
                 }}>
-                <Avatar alt={memberName(member)} src={member.avatar} sx={{ width: 28, height: 28, fontSize: 12 }} />
+                <Avatar
+                  alt={memberName(member)}
+                  src={member.avatar}
+                  sx={{ width: 28, height: 28, fontSize: 12 }}
+                />
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography component="div" noWrap sx={{ fontSize: 13.5, fontWeight: 600 }}>
                     {memberName(member)}
@@ -134,11 +140,16 @@ const SharePeopleTab = ({
                   </Typography>
                 </Box>
                 {already ? (
-                  <Typography component="span" sx={{ fontSize: 11.5, fontWeight: 700, color: "text.disabled" }}>
+                  <Typography
+                    component="span"
+                    sx={{ fontSize: 11.5, fontWeight: 700, color: "text.disabled" }}>
                     {t("already_added")}
                   </Typography>
                 ) : (
-                  <Icon iconName={ICON_NAME.PLUS} style={{ fontSize: 14, color: theme.palette.primary.main }} />
+                  <Icon
+                    iconName={ICON_NAME.PLUS}
+                    style={{ fontSize: 14, color: theme.palette.primary.main }}
+                  />
                 )}
               </ButtonBase>
             );
@@ -173,7 +184,13 @@ const SharePeopleTab = ({
           </Typography>
           <Typography
             component="div"
-            sx={{ fontSize: 12.8, color: "text.secondary", lineHeight: 1.6, maxWidth: 320, marginBottom: "16px" }}>
+            sx={{
+              fontSize: 12.8,
+              color: "text.secondary",
+              lineHeight: 1.6,
+              maxWidth: 320,
+              marginBottom: "16px",
+            }}>
             {t("share_people_hint")}
           </Typography>
           <Button
@@ -183,7 +200,13 @@ const SharePeopleTab = ({
               inputRef.current?.focus();
             }}
             startIcon={<Icon iconName={ICON_NAME.PLUS} style={{ fontSize: 14 }} />}
-            sx={{ borderRadius: "999px", padding: "9px 18px", fontSize: 13.5, fontWeight: 700, textTransform: "none" }}>
+            sx={{
+              borderRadius: "999px",
+              padding: "9px 18px",
+              fontSize: 13.5,
+              fontWeight: 700,
+              textTransform: "none",
+            }}>
             {t("add_person")}
           </Button>
         </Box>
@@ -193,7 +216,9 @@ const SharePeopleTab = ({
           {users.map((entry) => {
             const member = members.find((m) => m.id === entry.id);
             return (
-              <Box key={entry.id} sx={{ display: "flex", alignItems: "center", gap: "11px", padding: "6px 0" }}>
+              <Box
+                key={entry.id}
+                sx={{ display: "flex", alignItems: "center", gap: "11px", padding: "6px 0" }}>
                 <Avatar
                   alt={member ? memberName(member) : entry.id}
                   src={member?.avatar}
@@ -207,7 +232,11 @@ const SharePeopleTab = ({
                     {member?.email}
                   </Typography>
                 </Box>
-                <RolePicker value={entry.role} prefix={rolePrefix} onChange={(role) => onRoleChange(entry.id, role)} />
+                <RolePicker
+                  value={entry.role}
+                  prefix={rolePrefix}
+                  onChange={(role) => onRoleChange(entry.id, role)}
+                />
               </Box>
             );
           })}

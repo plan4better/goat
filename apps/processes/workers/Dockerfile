@@ -148,13 +148,19 @@ RUN uv python install ${WINDMILL_EXTRA_PYTHON_VERSIONS}
 # alone, so a goatlib source change reuses this layer. routing comes from
 # routing-build. Not the `raster` extra: its rasterio wheel bundles a GDAL of
 # its own next to the system GDAL the tools use, and only geoapi and processes
-# read raster files.
+# read raster files. The `connections` extra brings defusedxml and httpx for
+# WFS copies (their capabilities and features are read with our own client).
 COPY pyproject.toml uv.lock /app/
 COPY packages/python/goatlib/pyproject.toml /app/packages/python/goatlib/
-RUN uv sync --extra full --extra api --frozen --no-dev --no-editable --no-install-workspace --no-install-package routing --package=goatlib
+RUN uv sync --extra full --extra api --extra connections --frozen --no-dev --no-editable --no-install-workspace --no-install-package routing --package=goatlib
 
 COPY packages/python/goatlib /app/packages/python/goatlib
-RUN uv sync --extra full --extra api --frozen --no-dev --no-editable --no-install-package routing --package=goatlib
+RUN uv sync --extra full --extra api --extra connections --frozen --no-dev --no-editable --no-install-package routing --package=goatlib
+
+# CI installs every extra, so only the image shows a missing one. defusedxml is
+# imported where a document is parsed, not when the modules load, so it is
+# imported here by name.
+RUN python -c "import defusedxml.ElementTree, goatlib.connections.wfs, goatlib.connections.copy, goatlib.connections.fetch, goatlib.connections.source"
 
 # After the last sync, which would remove a package it was told not to install.
 COPY --from=routing-build /wheels /wheels

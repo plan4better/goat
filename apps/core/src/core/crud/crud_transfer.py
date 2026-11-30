@@ -62,7 +62,11 @@ class _Expanded:
     layer_ids: set[UUID] = field(default_factory=set)
     bundle_ids: set[UUID] = field(default_factory=set)
     template_ids: set[UUID] = field(default_factory=set)
-    # Already-trashed ids among the five sets above — a live folder moving
+    # A connection moves as stored: its sign-in token is not re-encrypted,
+    # and each user's `connection_user` row and the `connection_layer` rows
+    # of the layers drawn from it keep pointing at it.
+    connection_ids: set[UUID] = field(default_factory=set)
+    # Already-trashed ids among the six sets above: a live folder moving
     # drags its trashed descendants along too (leaving them behind would
     # need a cross-space parent/folder_id, which the depth trigger forbids
     # and no listing could show), but they move explicitly and audited
@@ -75,6 +79,19 @@ class _Expanded:
     # pointed there) — never moved, never grant-stripped, just counted so a
     # transfer's caller can see it happened.
     skipped_foreign: int = 0
+
+    def buckets(self) -> Sequence[tuple[str, set[UUID]]]:
+        """Each resource type with its set of moving ids, for the passes
+        that treat every type alike: the trashed check and the user-grant
+        count and delete."""
+        return (
+            ("folder", self.folder_ids),
+            ("project", self.project_ids),
+            ("layer", self.layer_ids),
+            ("bundle", self.bundle_ids),
+            ("template", self.template_ids),
+            ("connection", self.connection_ids),
+        )
 
 
 class CRUDTransfer:
@@ -148,14 +165,7 @@ class CRUDTransfer:
             if not owned:
                 not_owned += 1
 
-        grants_to_drop = await self._count_user_grants(
-            db,
-            folder_ids=expanded.folder_ids,
-            project_ids=expanded.project_ids,
-            layer_ids=expanded.layer_ids,
-            bundle_ids=expanded.bundle_ids,
-            template_ids=expanded.template_ids,
-        )
+        grants_to_drop = await self._count_user_grants(db, expanded)
         folders_in_subtrees = max(
             len(expanded.folder_ids) - sum(1 for i in items if i.type == "folder"), 0
         )
@@ -323,6 +333,20 @@ class CRUDTransfer:
                     "ids": list(expanded.template_ids),
                 },
             )
+        if expanded.connection_ids:
+            await db.execute(
+                text(
+                    f"UPDATE {settings.SCHEMA}.connection SET space_id = :t, "
+                    "folder_id = CASE WHEN folder_id = ANY(:moving) THEN folder_id ELSE :root END "
+                    "WHERE id = ANY(:ids)"
+                ),
+                {
+                    "t": target.id,
+                    "moving": list(expanded.folder_ids),
+                    "root": root_folder_id,
+                    "ids": list(expanded.connection_ids),
+                },
+            )
 
         await self._drop_user_grants(db, expanded)
 
@@ -354,6 +378,7 @@ class CRUDTransfer:
                 layer=len(expanded.layer_ids - expanded.trashed_ids),
                 bundle=len(expanded.bundle_ids - expanded.trashed_ids),
                 template=len(expanded.template_ids - expanded.trashed_ids),
+                connection=len(expanded.connection_ids - expanded.trashed_ids),
             ),
             shortcuts=shortcuts,
             trashed_moved=len(expanded.trashed_ids),
@@ -520,7 +545,7 @@ class CRUDTransfer:
         self, db: AsyncSession, resource_type: str, resource_id: UUID
     ) -> Row[Any] | None:
         """``(space_id, deleted_at)`` for one row of a content table —
-        ``resource_type`` is always one of the five ``ResourceType`` literals
+        ``resource_type`` is always one of the six ``ResourceType`` literals
         (pydantic-validated at the schema boundary), never an arbitrary
         caller-controlled string, so formatting it into the table name here
         is safe (mirrors ``authz.require``).
@@ -582,6 +607,8 @@ class CRUDTransfer:
                 out.layer_ids.add(item.id)
             elif item.type == "template":
                 out.template_ids.add(item.id)
+            elif item.type == "connection":
+                out.connection_ids.add(item.id)
 
         if out.folder_ids:
             folder_ids = list(out.folder_ids)
@@ -593,7 +620,7 @@ class CRUDTransfer:
             # list correctly. `_trashed_ids` below records which of these
             # are trashed so the move stays auditable.
             #
-            # `space_id = :s` on every one of these three: a folder_id alone
+            # `space_id = :s` on every one of these scans: a folder_id alone
             # is not proof a row belongs to the caller's own subtree — a
             # dangling/foreign pointer must not be swept into someone else's
             # transfer. `skipped_foreign` tallies what that filter excludes.
@@ -667,6 +694,23 @@ class CRUDTransfer:
                     {"f": folder_ids, "s": personal_space_id},
                 )
             ).scalar_one()
+            rows = await db.execute(
+                text(
+                    f"SELECT id FROM {settings.SCHEMA}.connection "
+                    "WHERE folder_id = ANY(:f) AND space_id = :s"
+                ),
+                {"f": folder_ids, "s": personal_space_id},
+            )
+            out.connection_ids.update(r[0] for r in rows.all())
+            out.skipped_foreign += (
+                await db.execute(
+                    text(
+                        f"SELECT count(*) FROM {settings.SCHEMA}.connection "
+                        "WHERE folder_id = ANY(:f) AND space_id IS DISTINCT FROM :s"
+                    ),
+                    {"f": folder_ids, "s": personal_space_id},
+                )
+            ).scalar_one()
 
         if out.bundle_ids:
             # `space_id = :s` here for the same reason the folder scans
@@ -702,19 +746,12 @@ class CRUDTransfer:
         return out
 
     async def _trashed_ids(self, db: AsyncSession, expanded: _Expanded) -> set[UUID]:
-        """Which ids across `expanded`'s five sets are already trashed —
+        """Which ids across `expanded`'s six sets are already trashed:
         top-level items and `dataset_ids` are always live (validated
         elsewhere), so these are exclusively trashed descendants pulled in
         by a folder subtree or bundle membership scan."""
         trashed: set[UUID] = set()
-        buckets: Sequence[tuple[str, set[UUID]]] = (
-            ("folder", expanded.folder_ids),
-            ("project", expanded.project_ids),
-            ("layer", expanded.layer_ids),
-            ("bundle", expanded.bundle_ids),
-            ("template", expanded.template_ids),
-        )
-        for resource_type, ids in buckets:
+        for resource_type, ids in expanded.buckets():
             if not ids:
                 continue
             rows = await db.execute(
@@ -803,14 +840,7 @@ class CRUDTransfer:
         """Delete every 1:1 (`grantee_type='user'`) grant on the moved rows —
         it applied to their old, personal-space location; team/organisation
         grants (which apply regardless of the destination) are left alone."""
-        buckets: Sequence[tuple[str, set[UUID]]] = (
-            ("folder", expanded.folder_ids),
-            ("project", expanded.project_ids),
-            ("layer", expanded.layer_ids),
-            ("bundle", expanded.bundle_ids),
-            ("template", expanded.template_ids),
-        )
-        for resource_type, ids in buckets:
+        for resource_type, ids in expanded.buckets():
             if not ids:
                 continue
             await db.execute(
@@ -821,25 +851,9 @@ class CRUDTransfer:
                 {"t": resource_type, "ids": list(ids)},
             )
 
-    async def _count_user_grants(
-        self,
-        db: AsyncSession,
-        *,
-        folder_ids: set[UUID],
-        project_ids: set[UUID],
-        layer_ids: set[UUID],
-        bundle_ids: set[UUID],
-        template_ids: set[UUID],
-    ) -> int:
-        buckets: Sequence[tuple[str, set[UUID]]] = (
-            ("folder", folder_ids),
-            ("project", project_ids),
-            ("layer", layer_ids),
-            ("bundle", bundle_ids),
-            ("template", template_ids),
-        )
+    async def _count_user_grants(self, db: AsyncSession, expanded: _Expanded) -> int:
         total = 0
-        for resource_type, ids in buckets:
+        for resource_type, ids in expanded.buckets():
             if not ids:
                 continue
             total += (
@@ -864,11 +878,12 @@ class CRUDTransfer:
     ) -> int:
         count = 0
         for item in items:
-            if item.type == "template":
+            if item.type in ("template", "connection"):
                 # C2: the space content view has no shortcut branch for
                 # templates yet — inserting a `content_shortcut` row for one
                 # would only ever render as a dangling entry, so skip it
-                # rather than leave one nothing shows.
+                # rather than leave one nothing shows. Connections never get
+                # shortcuts either (no feed branch shows one).
                 continue
             folder_id = old_locations.get((item.type, item.id))
             inserted = (

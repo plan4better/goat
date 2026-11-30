@@ -63,10 +63,12 @@ The public URL must be a bare origin (no path). All services live under it:
 certificate into `./certs` and set `GOAT_CA_BUNDLE=/certs/<file>.pem` in `.env`.
 This also covers an SMTP relay whose certificate comes from that CA: GOAT and
 Keycloak verify the relay's certificate against the public CAs and this file.
-The assistant trusts `GOAT_CA_BUNDLE` like the other services. geoapi and
-processes trust it for raster files and S3 too: they start through
-`init/ca/ca-bundle.sh`, which writes the public CAs plus this file into one
-file and points `GDAL_CURL_CA_BUNDLE` and `AWS_CA_BUNDLE` at it.
+The assistant trusts `GOAT_CA_BUNDLE` like the other services, and so do geoapi
+(the map servers of saved connections shown through GOAT) and the Windmill tools
+worker (their WFS copies). geoapi and processes trust it for raster files and S3
+too: they start through `init/ca/ca-bundle.sh`, which writes the public CAs plus
+this file into one file and points `GDAL_CURL_CA_BUNDLE` and `AWS_CA_BUNDLE` at
+it.
 
 More in the docs: [HTTPS and addresses](https://goat.plan4better.de/docs/self_hosting/docker_compose/https)
 
@@ -97,6 +99,9 @@ More in the docs: [HTTPS and addresses](https://goat.plan4better.de/docs/self_ho
   core asks the bundle's geoapi for a COG's bounds when a raster layer is added
   or its file address changes (`GOAT_GEOAPI_URL`, `http://geoapi:8000`; change it
   only if geoapi runs elsewhere).
+  Saved connections have a list of their own, `CONNECTION_PRIVATE_HOSTS` (see
+  **Saved connections** below): never put GOAT's own object store there, since
+  every user who can create a connection could then reach it.
 
 More in the docs: [External services](https://goat.plan4better.de/docs/self_hosting/docker_compose/external_services)
 
@@ -132,6 +137,21 @@ when the first file is attached. The assistant's memory limit of 2 GB leaves
 room for two such readers.
 
 More in the docs: [External services → AI assistant](https://goat.plan4better.de/docs/self_hosting/docker_compose/external_services#assistant)
+
+**Saved connections.** Connections to WMS, WMTS, XYZ and WFS services may carry
+a sign-in. `setup.sh` creates `CONNECTION_SECRETS_KEY`, which encrypts
+their user names, passwords and API keys; core, geoapi and the Windmill tools
+worker get it, the only services that read sign-ins (the print and workflows
+workers never do). Keep it with your backups: without it, saved sign-ins cannot be read.
+To rotate it, put a new key (`openssl rand -base64 32 | tr '+/' '-_'`) in front
+of the old one, comma separated, run `docker compose up -d`, then
+`docker compose exec core python -m core.scripts.rotate_connection_secrets`;
+once that succeeds, remove the old key and run `docker compose up -d` again.
+`CONNECTION_PRIVATE_HOSTS` lists the hosts in your own network that connections
+may reach (a WMS on your intranet), comma separated; a sign-in may then also use
+plain http to them. `core-migrate` gets the S3 and assets addresses as well: the
+upgrade that links existing layers to connections needs them to tell GOAT's own
+files from external ones.
 
 **3D sources.** `TERRAIN_TILES_URL` (Terrarium elevation tiles, default Mapterhorn's public
 server) and `BUILDINGS_TILES_URL` (an OpenMapTiles TileJSON for 3D buildings on basemaps without

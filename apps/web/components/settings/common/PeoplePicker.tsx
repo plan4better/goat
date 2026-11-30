@@ -4,8 +4,8 @@ import { Box, Checkbox, List, ListItem, ListItemText, Stack, Typography } from "
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
+import SearchField from "@/components/common/SearchField";
 import UserAvatar from "@/components/dashboard/common/UserAvatar";
-import { DialogSearchField } from "@/components/modals/content/ContentDialogChrome";
 
 export interface Person {
   id: string;
@@ -44,12 +44,15 @@ export default function PeoplePicker({
   return (
     <Stack spacing={3}>
       {/* The share dialog's search for people (`SharePeopleTab.tsx`). */}
-      <DialogSearchField
-        value={query}
-        onChange={onQuery}
-        placeholder={t("settings_team_add_search")}
-        clearLabel={t("clear")}
-      />
+      <Box sx={{ display: "flex", flexShrink: 0 }}>
+        <SearchField
+          size="field"
+          fullWidth
+          value={query}
+          onChange={onQuery}
+          placeholder={t("settings_team_add_search")}
+        />
+      </Box>
       {/* Nobody left to add: the line below says so, not "0 Personen" as well. */}
       {people.length > 0 && (
         <Typography role="status" variant="body2" color="text.secondary">

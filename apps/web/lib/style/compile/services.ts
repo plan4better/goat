@@ -19,13 +19,15 @@ export function withServiceStyle(url: string, style: string, layers = 1): string
   return `${url}${url.includes("?") ? "&" : "?"}STYLES=${value}`;
 }
 
+/** A map service's raster source. A gateway path is signed with the style it was asked for, so only a browser
+ * template gets the chosen style written into it. */
 export function serviceSource(source: ServiceSource, style: JsonObject): SourceSpecification {
   const tileSize = source.tileSize ?? 256;
   // An XYZ template's subdomains and TMS rows, which MapLibre has no placeholders for.
   if (source.service === "xyz") return { type: "raster", ...xyzTiles(source.tiles), tileSize };
   const render = isObject(style.render) ? style.render : {};
   const tiles =
-    source.service === "wms" && typeof render.service_style === "string"
+    source.service === "wms" && !source.server && typeof render.service_style === "string"
       ? withServiceStyle(source.tiles, render.service_style, source.layers)
       : source.tiles;
   return { type: "raster", tiles: [tiles], tileSize };

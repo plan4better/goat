@@ -38,6 +38,10 @@ TEST_SCHEMA = os.environ.get("GOAT_TEST_SCHEMA") or (
     if _WORKER
     else f"{TEST_SCHEMA_PREFIX}_{os.getpid()}"
 )
+# The assistant tables (core.db.models.assistant) get a schema of their own
+# next to it: both schemas have a table called `connection`, which one schema
+# cannot hold twice.
+TEST_ASSISTANT_SCHEMA = f"{TEST_SCHEMA}_assistant"
 
 
 def set_test_mode():
@@ -56,16 +60,18 @@ set_test_mode()
 
 
 def _owning_pid(schema: str) -> int | None:
-    match = re.fullmatch(rf"{TEST_SCHEMA_PREFIX}(?:_gw\d+)?_(\d+)", schema)
+    match = re.fullmatch(
+        rf"{TEST_SCHEMA_PREFIX}(?:_gw\d+)?_(\d+)(?:_assistant)?", schema
+    )
     return int(match.group(1)) if match else None
 
 
 async def _drop_abandoned_test_schemas(connection) -> None:
     """Drop test schemas left behind by processes that are no longer running.
 
-    Each run now owns a schema named after its pid, so an interrupted run
-    leaks one. Only schemas whose pid is dead are dropped, so a concurrent
-    run's schema is never touched.
+    Each run now owns a schema named after its pid, and its assistant schema
+    beside it, so an interrupted run leaks both. Only schemas whose pid is
+    dead are dropped, so a concurrent run's schemas are never touched.
     """
     names = (
         (
@@ -115,9 +121,8 @@ async def session_fixture(event_loop):
     session_manager._engine.update_execution_options(
         schema_translate_map={
             "customer": settings.SCHEMA,
-            # The assistant tables (core.db.models.assistant) go into the same
-            # per-process schema, so parallel test runs never share them.
-            "assistant": settings.SCHEMA,
+            # Per process too, so parallel test runs never share them.
+            "assistant": TEST_ASSISTANT_SCHEMA,
         }
     )
     # xdist workers run this setup at the same time, and parts of it touch
@@ -134,7 +139,7 @@ async def session_fixture(event_loop):
                     text('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"')
                 )
                 await _drop_abandoned_test_schemas(connection)
-                for schema in [settings.SCHEMA]:
+                for schema in [settings.SCHEMA, TEST_ASSISTANT_SCHEMA]:
                     await connection.execute(
                         text(f"""DROP SCHEMA IF EXISTS {schema} CASCADE""")
                     )
@@ -187,9 +192,8 @@ async def session_fixture(event_loop):
     yield
     logging.info("Starting session_fixture finalizer")
     async with session_manager.connect() as connection:
-        await connection.execute(
-            text(f"DROP SCHEMA IF EXISTS {settings.SCHEMA} CASCADE")
-        )
+        for schema in [settings.SCHEMA, TEST_ASSISTANT_SCHEMA]:
+            await connection.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
         await connection.commit()
     await session_manager.close()
     logging.info("Finished session_fixture finalizer")

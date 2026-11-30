@@ -68,6 +68,8 @@ type Props = {
   kind: MarkKind;
   /** The data's shape, where the item states one. */
   geometryType?: string | null;
+  /** The service a connection reaches (wms, wfs, ...), which picks its glyph. */
+  connectionKind?: string | null;
   /**
    * `grid` is the catalog tile's 176px band, `card` the Content tile's shorter
    * 132px one, `list` a 200×130 tile beside the title, and `mark` a small
@@ -102,6 +104,7 @@ const BAND_HEIGHT = { grid: 176, card: 132 } as const;
 const ContentThumbnail = ({
   kind,
   geometryType,
+  connectionKind,
   variant = "grid",
   memberCount,
   href,
@@ -112,15 +115,14 @@ const ContentThumbnail = ({
   const theme = useTheme();
   const [failed, setFailed] = useState(false);
   const dark = theme.palette.mode === "dark";
-  // A project, a folder and a template are the things the catalog has no
-  // picture for: there is no dataset to draw a stand-in of, so they take a
-  // flat tint of the brand accent and their own glyph instead of the drawn
-  // ground.
-  const flat = kind === "project" || kind === "folder" || kind === "template";
+  // A project, a folder, a template and a connection are the things the
+  // catalog has no picture for: there is no dataset to draw a stand-in of, so
+  // they take a flat tint and their own glyph instead of the drawn ground.
+  const flat = kind === "project" || kind === "folder" || kind === "template" || kind === "connection";
 
   // Flat kinds take their own tone (project/folder = primary, template =
-  // secondary) rather than one shared color, so a template reads as its own
-  // kind next to a project or folder tile.
+  // secondary, connection = info) rather than one shared color, so a template
+  // or a connection reads as its own kind next to a project or folder tile.
   const flatColor = toneColorOf(theme, toneFor(kind));
 
   /**
@@ -207,7 +209,7 @@ const ContentThumbnail = ({
         />
       )}
       <Icon
-        iconName={markFor({ kind, geometryType })}
+        iconName={markFor({ kind, geometryType, connectionKind })}
         style={{
           fontSize: variant === "mark" ? 17 : 30,
           // Above the texture, and given a little air so the pattern does not

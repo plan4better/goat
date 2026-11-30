@@ -236,6 +236,58 @@ class ExportAssetManifest(BaseModel):
     assets: list[ExportAssetEntry]
 
 
+class ExportConnection(BaseModel):
+    """A saved connection the archive's layers draw from (format 1.2).
+
+    Never its sign-in (`secret_encrypted`, `secret_hint`) and never its
+    stored service description (`service_description`, `described_at`):
+    derived data, read again when the importer first opens the connection.
+    `config` holds no secret, only the kind specific settings.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    kind: str
+    name: str
+    url: str
+    config: dict[str, Any]
+    delivery: str
+    auth_kind: str
+
+
+class ExportConnectionLayer(BaseModel):
+    """What a layer shows of its connection's service: its `connection_layer`
+    row (format 1.2). The resource names layers and options, never an
+    address."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    layer_id: str
+    connection_id: str | None
+    resource: dict[str, Any]
+    legend_urls: list[str] | None
+    styles: list[dict[str, Any]] | None
+    state: str
+
+
+class ExportConnectionIndex(BaseModel):
+    """connections.json: the connections and the layers' links to them.
+
+    Written by every export, empty or not: an archive without it was written
+    before connections (format 1.1, or 1.2 before connections shipped), and
+    the import then reads its layers' service keys instead.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    connections: list[ExportConnection]
+    connection_layers: list[ExportConnectionLayer]
+
+
 # Constants
 EXTERNAL_DATA_TYPES = {"wms", "wfs", "xyz", "cog", "wmts", "mvt"}
+# 1.2 brought style documents and connections.json; neither was released
+# apart, so they share the version, and an archive before connections is told
+# apart by the missing connections.json.
 FORMAT_VERSION = "1.2"

@@ -257,7 +257,7 @@ describe("TemplateBrowser (inline)", () => {
       expect(screen.queryByRole("radio", { name })).not.toBeInTheDocument();
     }
     expect(screen.queryByText("source")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("template-filter-chip-source")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("filter-chip-source")).not.toBeInTheDocument();
   });
 
   it("keeps the source on GOAT across a kind change", () => {
@@ -574,7 +574,7 @@ describe("TemplateBrowser (dialog) — filter pill", () => {
 
   const filterPill = () => screen.getByRole("button", { name: "filter" });
   const openFilters = () => fireEvent.click(filterPill());
-  const categoriesChip = () => screen.getByTestId("template-filter-chip-categories");
+  const categoriesChip = () => screen.getByTestId("filter-chip-categories");
   const removeChip = (element: HTMLElement) =>
     fireEvent.click(element.querySelector(".MuiChip-deleteIcon") as Element);
 
@@ -604,7 +604,7 @@ describe("TemplateBrowser (dialog) — filter pill", () => {
 
     fireEvent.click(screen.getByRole("radio", { name: "source_mine" }));
 
-    expect(screen.getByTestId("template-filter-chip-source")).toBeInTheDocument();
+    expect(screen.getByTestId("filter-chip-source")).toBeInTheDocument();
   });
 
   it("counts the active filters on the pill badge", () => {
@@ -661,7 +661,7 @@ describe("TemplateBrowser (dialog) — filter pill", () => {
     removeChip(categoriesChip());
 
     expect(useTemplatesMock).toHaveBeenLastCalledWith(expect.objectContaining({ categories: undefined }));
-    expect(screen.queryByTestId("template-filter-chip-categories")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("filter-chip-categories")).not.toBeInTheDocument();
   });
 
   it("sends every ticked tag as one comma-separated value", () => {
@@ -688,7 +688,7 @@ describe("TemplateBrowser (dialog) — filter pill", () => {
 
     fireEvent.click(screen.getByText("clear_all"));
 
-    expect(screen.queryByTestId("template-filter-chip-categories")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("filter-chip-categories")).not.toBeInTheDocument();
     expect(screen.queryByText("source: source_goat")).not.toBeInTheDocument();
     expect(filterPill().textContent).not.toContain("1");
   });
@@ -786,7 +786,7 @@ describe("TemplateBrowser (dialog) — categories at scale", () => {
 describe("TemplateBrowser (dialog) — categories chip", () => {
   const openDialog = () => render(<TemplateBrowser mode="dialog" open onClose={vi.fn()} onUse={vi.fn()} />);
   const openFilters = () => fireEvent.click(screen.getByRole("button", { name: "filter" }));
-  const categoriesChip = () => screen.getByTestId("template-filter-chip-categories");
+  const categoriesChip = () => screen.getByTestId("filter-chip-categories");
   const tick = (name: string) => fireEvent.click(screen.getByRole("checkbox", { name }));
 
   beforeEach(() => {
@@ -841,7 +841,7 @@ describe("TemplateBrowser (dialog) — categories chip", () => {
 
     fireEvent.click(categoriesChip().querySelector(".MuiChip-deleteIcon") as Element);
 
-    expect(screen.queryByTestId("template-filter-chip-categories")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("filter-chip-categories")).not.toBeInTheDocument();
     expect(screen.getAllByRole("checkbox").every((box) => !(box as HTMLInputElement).checked)).toBe(true);
   });
 });

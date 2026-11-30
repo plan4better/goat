@@ -783,6 +783,15 @@ Behind a connection pooler in transaction mode, set `POSTGRES_TRANSACTION_POOLER
 statements on the server. The assistant holds no session state in Postgres (its locks are per transaction, its
 streams go through Redis), so nothing else changes.
 
+GOAT's authz functions read `customer.connection` since saved connections (connections are a resource type of
+their own), so `sql/grants.sql` grants SELECT on it and `dbcheck` checks it: an assistant role of its own that was
+set up before runs the file again, or `customer.can` fails partway through a session.
+
+The credentials organizations store for their own model connections are encrypted with goatlib's `SecretBox`
+(`goatlib.secrets`, shared with core's saved map connections, which use a key of their own), keyed from
+`ASSISTANT_SECRETS_KEY` in `llm/vault.py`; `python -m assistant.llm.vault rotate` re-encrypts them after a new key
+is put in front of the old one.
+
 Tests need the local Postgres and Redis from the repo's `compose.yaml`: `uv run pytest apps/assistant/tests`.
 
 Evals (by hand, never in CI; the regression workflows they keep do run in CI): see [evals/README.md](evals/README.md).

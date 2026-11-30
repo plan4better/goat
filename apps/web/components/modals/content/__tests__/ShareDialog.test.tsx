@@ -29,6 +29,10 @@ const {
   addTemplateGrantMock,
   deleteTemplateGrantMock,
   refreshTemplatesMock,
+  useConnectionGrantsMock,
+  shareConnectionGrantMock,
+  deleteConnectionGrantMock,
+  refreshConnectionsMock,
   refreshContentFeedMock,
   setRestrictedMock,
   mutateMock,
@@ -58,6 +62,10 @@ const {
   addTemplateGrantMock: vi.fn(),
   deleteTemplateGrantMock: vi.fn(),
   refreshTemplatesMock: vi.fn(),
+  useConnectionGrantsMock: vi.fn(),
+  shareConnectionGrantMock: vi.fn(),
+  deleteConnectionGrantMock: vi.fn(),
+  refreshConnectionsMock: vi.fn(),
   refreshContentFeedMock: vi.fn(),
   setRestrictedMock: vi.fn(),
   mutateMock: vi.fn(),
@@ -107,6 +115,12 @@ vi.mock("@/lib/api/templates", () => ({
   addTemplateGrant: addTemplateGrantMock,
   deleteTemplateGrant: deleteTemplateGrantMock,
   refreshTemplates: refreshTemplatesMock,
+}));
+vi.mock("@/lib/api/connections", () => ({
+  useConnectionGrants: useConnectionGrantsMock,
+  shareConnectionGrant: shareConnectionGrantMock,
+  deleteConnectionGrant: deleteConnectionGrantMock,
+  refreshConnections: refreshConnectionsMock,
 }));
 vi.mock("@/components/modals/share/ShareWithPublicTab", () => ({ default: () => null }));
 
@@ -194,6 +208,24 @@ const templateItem: ContentItem = {
   restricted_inherited: false,
 };
 
+const connectionItem: ContentItem = {
+  type: "connection",
+  id: "conn-1",
+  name: "City WMS",
+  space_id: "space-team",
+  folder_id: null,
+  updated_at: "2026-01-01T00:00:00Z",
+  created_at: "2026-01-01T00:00:00Z",
+  my_role: "owner",
+  shared_with: null,
+  is_shortcut: false,
+  is_public: false,
+  restricted: false,
+  restricted_inherited: false,
+  connection_kind: "wms",
+  connection_status: "ok",
+};
+
 const members = [
   {
     id: "u1",
@@ -261,6 +293,10 @@ describe("ShareDialog", () => {
     addTemplateGrantMock.mockReset().mockResolvedValue(undefined);
     deleteTemplateGrantMock.mockReset().mockResolvedValue(undefined);
     refreshTemplatesMock.mockReset();
+    useConnectionGrantsMock.mockReset().mockReturnValue({ grants: [], isLoading: false });
+    shareConnectionGrantMock.mockReset().mockResolvedValue({ grants: [] });
+    deleteConnectionGrantMock.mockReset().mockResolvedValue(undefined);
+    refreshConnectionsMock.mockReset().mockResolvedValue(undefined);
     refreshContentFeedMock.mockReset();
     setRestrictedMock.mockReset().mockResolvedValue(undefined);
     mutateMock.mockReset();
@@ -596,6 +632,189 @@ describe("ShareDialog", () => {
 
       await waitFor(() => expect(deleteTemplateGrantMock).toHaveBeenCalledWith("tmpl-1", "grant-9"));
       expect(addTemplateGrantMock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("connection branch", () => {
+    const NOTICE = "connection_share_notice";
+
+    it("offers People and Teams, no Public tab, and shows the notice above the tabs", () => {
+      render(
+        <ShareDialog item={connectionItem} space={teamSpace} folders={[]} onClose={noop} notice={NOTICE} />
+      );
+
+      expect(screen.getByRole("tab", { name: "people" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "teams" })).toBeInTheDocument();
+      expect(screen.queryByRole("tab", { name: "public" })).not.toBeInTheDocument();
+      expect(screen.getByText(NOTICE)).toBeInTheDocument();
+      // A connection is shared with people too, unlike a folder.
+      expect(screen.queryByText("people_not_supported_for_type")).not.toBeInTheDocument();
+    });
+
+    it("shows no notice unless one is given", () => {
+      render(<ShareDialog item={connectionItem} space={teamSpace} folders={[]} onClose={noop} />);
+
+      expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+    });
+
+    it("seeds people and teams from the connection's own grants", () => {
+      useConnectionGrantsMock.mockReturnValue({
+        grants: [
+          { grantee_type: "user", grantee_id: "u1", grantee_name: "Lena Fischer", role: "connection-viewer" },
+          {
+            grantee_type: "team",
+            grantee_id: "team-2",
+            grantee_name: "Marketing",
+            role: "connection-editor",
+          },
+        ],
+        isLoading: false,
+      });
+      render(<ShareDialog item={connectionItem} space={teamSpace} folders={[]} onClose={noop} />);
+
+      expect(useConnectionGrantsMock).toHaveBeenCalledWith("conn-1");
+      expect(screen.getByText("Lena Fischer")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("tab", { name: "teams" }));
+      expect(screen.getByText("Marketing")).toBeInTheDocument();
+      expect(screen.getByText("editor")).toBeInTheDocument();
+    });
+
+    it("saves a new person through the connection share route with the connection viewer role", async () => {
+      const onClose = vi.fn();
+      render(<ShareDialog item={connectionItem} space={teamSpace} folders={[]} onClose={onClose} />);
+
+      fireEvent.change(screen.getByPlaceholderText("add_people_placeholder"), { target: { value: "len" } });
+      fireEvent.click(screen.getByText("Lena Fischer"));
+      fireEvent.click(screen.getByText("done"));
+
+      await waitFor(() =>
+        expect(shareConnectionGrantMock).toHaveBeenCalledWith("conn-1", {
+          grantee_type: "user",
+          grantee_id: "u1",
+          role: "connection-viewer",
+        })
+      );
+      await waitFor(() => expect(onClose).toHaveBeenCalled());
+      expect(refreshConnectionsMock).toHaveBeenCalled();
+      expect(refreshContentFeedMock).toHaveBeenCalled();
+      expect(shareFolderGrantMock).not.toHaveBeenCalled();
+      expect(shareBundleGrantMock).not.toHaveBeenCalled();
+      expect(addTemplateGrantMock).not.toHaveBeenCalled();
+    });
+
+    it("removes a dropped team through the connection share route, by grantee", async () => {
+      useConnectionGrantsMock.mockReturnValue({
+        grants: [
+          {
+            grantee_type: "team",
+            grantee_id: "team-2",
+            grantee_name: "Marketing",
+            role: "connection-viewer",
+          },
+        ],
+        isLoading: false,
+      });
+      render(<ShareDialog item={connectionItem} space={personalSpace} folders={[]} onClose={noop} />);
+
+      fireEvent.click(screen.getByRole("tab", { name: "teams" }));
+      // Marketing is the only row with a grant: its picker is the one reading "viewer".
+      fireEvent.click(screen.getByText("viewer"));
+      fireEvent.click(within(screen.getByRole("menu")).getByText("no_access"));
+      fireEvent.click(screen.getByText("done"));
+
+      await waitFor(() => expect(deleteConnectionGrantMock).toHaveBeenCalledWith("conn-1", "team", "team-2"));
+      expect(shareConnectionGrantMock).not.toHaveBeenCalled();
+      expect(deleteFolderGrantMock).not.toHaveBeenCalled();
+      expect(deleteBundleGrantMock).not.toHaveBeenCalled();
+    });
+
+    it("removes nothing after a failed grant read, and still adds what was given", async () => {
+      useConnectionGrantsMock.mockReturnValue({ grants: [], isLoading: false, isError: new Error("500") });
+      render(<ShareDialog item={connectionItem} space={teamSpace} folders={[]} onClose={noop} />);
+
+      fireEvent.change(screen.getByPlaceholderText("add_people_placeholder"), { target: { value: "len" } });
+      fireEvent.click(screen.getByText("Lena Fischer"));
+      fireEvent.click(screen.getByText("done"));
+
+      await waitFor(() =>
+        expect(shareConnectionGrantMock).toHaveBeenCalledWith("conn-1", {
+          grantee_type: "user",
+          grantee_id: "u1",
+          role: "connection-viewer",
+        })
+      );
+      expect(deleteConnectionGrantMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps a grant added elsewhere after the dialog was seeded, and resends nothing unchanged", async () => {
+      const marketing = {
+        grantee_type: "team",
+        grantee_id: "team-2",
+        grantee_name: "Marketing",
+        role: "connection-viewer",
+      };
+      useConnectionGrantsMock.mockReturnValue({ grants: [marketing], isLoading: false });
+      const { rerender } = render(
+        <ShareDialog item={connectionItem} space={personalSpace} folders={[]} onClose={noop} />
+      );
+
+      // Someone else shares it with Lena while the dialog is open; the list revalidates.
+      useConnectionGrantsMock.mockReturnValue({
+        grants: [
+          marketing,
+          { grantee_type: "user", grantee_id: "u1", grantee_name: "Lena Fischer", role: "connection-editor" },
+        ],
+        isLoading: false,
+      });
+      rerender(<ShareDialog item={connectionItem} space={personalSpace} folders={[]} onClose={noop} />);
+      fireEvent.click(screen.getByText("done"));
+
+      await waitFor(() => expect(refreshConnectionsMock).toHaveBeenCalled());
+      expect(deleteConnectionGrantMock).not.toHaveBeenCalled();
+      expect(shareConnectionGrantMock).not.toHaveBeenCalled();
+    });
+
+    it("sends a changed role only for the grantee whose role changed", async () => {
+      useConnectionGrantsMock.mockReturnValue({
+        grants: [
+          { grantee_type: "user", grantee_id: "u1", grantee_name: "Lena Fischer", role: "connection-viewer" },
+          {
+            grantee_type: "team",
+            grantee_id: "team-2",
+            grantee_name: "Marketing",
+            role: "connection-viewer",
+          },
+        ],
+        isLoading: false,
+      });
+      render(<ShareDialog item={connectionItem} space={personalSpace} folders={[]} onClose={noop} />);
+
+      fireEvent.click(screen.getByRole("tab", { name: "teams" }));
+      fireEvent.click(screen.getByText("viewer"));
+      fireEvent.click(within(screen.getByRole("menu")).getByText("editor"));
+      fireEvent.click(screen.getByText("done"));
+
+      await waitFor(() => expect(refreshConnectionsMock).toHaveBeenCalled());
+      expect(shareConnectionGrantMock).toHaveBeenCalledTimes(1);
+      expect(shareConnectionGrantMock).toHaveBeenCalledWith("conn-1", {
+        grantee_type: "team",
+        grantee_id: "team-2",
+        role: "connection-editor",
+      });
+      expect(deleteConnectionGrantMock).not.toHaveBeenCalled();
+    });
+
+    it("toasts an error and stays open when a grant is refused", async () => {
+      shareConnectionGrantMock.mockRejectedValue(new Error("403"));
+      const onClose = vi.fn();
+      render(<ShareDialog item={connectionItem} space={teamSpace} folders={[]} onClose={onClose} />);
+
+      fireEvent.change(screen.getByPlaceholderText("add_people_placeholder"), { target: { value: "len" } });
+      fireEvent.click(screen.getByText("Lena Fischer"));
+      fireEvent.click(screen.getByText("done"));
+
+      await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith("error_updating_share_access"));
+      expect(onClose).not.toHaveBeenCalled();
     });
   });
 });

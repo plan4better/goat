@@ -13,9 +13,9 @@ import type { ContentItem } from "@/lib/validations/content";
 import { useDatasetPickerState } from "@/hooks/addLayer/useDatasetPickerState";
 import { useAccumulatedPages } from "@/hooks/dashboard/content/useAccumulatedPages";
 
+import SearchField from "@/components/common/SearchField";
 import EmptyState from "@/components/dashboard/common/EmptyState";
 import LayoutToggle from "@/components/dashboard/common/LayoutToggle";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import SortMenu from "@/components/dashboard/common/SortMenu";
 import ContentBreadcrumb from "@/components/dashboard/content/ContentBreadcrumb";
 import ContentCard from "@/components/dashboard/content/ContentCard";
@@ -203,7 +203,8 @@ const DatasetPickerBody = (props: DatasetPickerBodyProps) => {
           them run from the rail to the frame. */}
       <Stack sx={{ flex: 1, minWidth: 0, minHeight: 0, pt: 4 }}>
         <Box sx={{ px: 6, pb: 3, borderBottom: `1px solid ${theme.palette.divider}` }}>
-          <SearchInput
+          <SearchField
+            size="field"
             value={state.search}
             onChange={state.setSearch}
             onClear={() => state.setSearch("")}

@@ -11,6 +11,7 @@ import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
 import { useDateFnsLocale } from "@/i18n/utils";
 
+import { refreshConnections } from "@/lib/api/connections";
 import { refreshContentFeed, restoreContent, useTrash } from "@/lib/api/content";
 import { iconForType, spaceDisplayName } from "@/lib/utils/content";
 import type { Space, TrashItem } from "@/lib/validations/content";
@@ -55,6 +56,11 @@ const TrashDialog = ({ space, onClose }: TrashDialogProps) => {
       await restoreContent(targets.map(({ type, id }) => ({ type, id })));
       await mutate();
       refreshContentFeed();
+      // The Connect data lists and a restored connection's layers read the
+      // connection routes, which the feed's keys do not cover. A restored
+      // folder brings back the connections inside it too.
+      if (targets.some((target) => target.type === "connection" || target.type === "folder"))
+        void refreshConnections();
       toast.success(t("restore_success"));
       setSelected((prev) => {
         const next = new Set(prev);

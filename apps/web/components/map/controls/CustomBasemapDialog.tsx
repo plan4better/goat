@@ -1,7 +1,6 @@
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import ParkIcon from "@mui/icons-material/Park";
-import SearchIcon from "@mui/icons-material/Search";
 import WaterIcon from "@mui/icons-material/Water";
 import {
   Box,
@@ -12,7 +11,6 @@ import {
   FormControlLabel,
   FormHelperText,
   IconButton,
-  InputAdornment,
   MenuItem,
   Radio,
   RadioGroup,
@@ -21,7 +19,6 @@ import {
   Switch,
   Tab,
   Tabs,
-  TextField,
   Tooltip,
   Typography,
 } from "@mui/material";
@@ -44,6 +41,7 @@ import { useAppDispatch } from "@/hooks/store/ContextHooks";
 
 import WidgetColorPicker from "@/components/builder/widgets/common/WidgetColorPicker";
 import AppDialog, { AppDialogFooter } from "@/components/common/AppDialog";
+import SearchField from "@/components/common/SearchField";
 import TextFieldInput from "@/components/map/panels/common/TextFieldInput";
 
 type DraftType = "vector" | "raster" | "solid";
@@ -698,20 +696,15 @@ export function CustomBasemapDialog({ open, initial, onClose, onSubmit, onDelete
                 </Button>
               </Stack>
               {(basemapLayerInfos.length > 0 || hasSearch) && (
-                <TextField
-                  size="small"
-                  fullWidth
-                  value={layerSearch}
-                  onChange={(e) => setLayerSearch(e.target.value)}
-                  placeholder={t("basemap_layer_search")}
-                  InputProps={{
-                    startAdornment: (
-                      <InputAdornment position="start">
-                        <SearchIcon fontSize="small" sx={{ color: "text.secondary" }} />
-                      </InputAdornment>
-                    ),
-                  }}
-                />
+                <Box sx={{ display: "flex" }}>
+                  <SearchField
+                    size="field"
+                    fullWidth
+                    value={layerSearch}
+                    onChange={setLayerSearch}
+                    placeholder={t("basemap_layer_search")}
+                  />
+                </Box>
               )}
             </Box>
 

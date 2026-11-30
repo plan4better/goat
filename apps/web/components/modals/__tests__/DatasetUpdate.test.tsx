@@ -79,4 +79,33 @@ describe("DatasetUpdate", () => {
     expect(screen.getByText(/https:\/\/wfs\.example/)).toBeInTheDocument();
     expect(updateButton().disabled).toBe(false);
   });
+
+  it("DatasetUpdate shows the connection of a linked WFS copy", async () => {
+    const { updateLayerDataset } = await import("@/lib/api/layers");
+    // A copy made from a saved connection keeps no data_type and no address of its own.
+    const copy = {
+      ...layer,
+      data_type: null,
+      other_properties: null,
+      connection_id: "00000000-0000-0000-0000-0000000000c1",
+      connection: {
+        id: "00000000-0000-0000-0000-0000000000c1",
+        name: "Bus stops WFS",
+        kind: "wfs",
+        status: "ok",
+        delivery: "server",
+        allow_public: false,
+        trashed: false,
+      },
+      connection_state: "ok",
+    };
+    render(<DatasetUpdateModal open type="layer" content={copy as unknown as Layer} onClose={() => {}} />);
+
+    expect(screen.queryByText("upload_drop_or_browse")).not.toBeInTheDocument();
+    expect(screen.getByText(/Bus stops WFS/)).toBeInTheDocument();
+    expect(screen.queryByText(/undefined/)).toBeNull();
+    expect(updateButton().disabled).toBe(false);
+    fireEvent.click(updateButton());
+    expect(updateLayerDataset).toHaveBeenCalledWith("layer-1", { refresh_wfs: true });
+  });
 });

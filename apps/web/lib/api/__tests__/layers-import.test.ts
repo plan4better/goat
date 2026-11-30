@@ -29,4 +29,41 @@ describe("createLayer", () => {
       s3_key: "goat/users/u/imports/uploads/roads.gpkg",
     });
   });
+
+  it("copies from a saved connection without the service's address or keys", async () => {
+    // The connection holds the address and sign-in; the import names it and the feature type.
+    await createLayer({
+      name: "Roads",
+      folder_id: "folder-1",
+      public_read: false,
+      connection_id: "connection-1",
+      type_name: "app:roads",
+      url: "https://geo.example.org/wfs",
+      other_properties: { url: "https://geo.example.org/wfs", layers: ["app:roads"] },
+    });
+
+    expect(executeMock).toHaveBeenCalledWith("layer_import", {
+      name: "Roads",
+      folder_id: "folder-1",
+      connection_id: "connection-1",
+      type_name: "app:roads",
+    });
+  });
+
+  it("still sends the address of an import without a connection", async () => {
+    await createLayer({
+      name: "Roads",
+      folder_id: "folder-1",
+      public_read: false,
+      url: "https://geo.example.org/wfs",
+      other_properties: { url: "https://geo.example.org/wfs", layers: ["app:roads"] },
+    });
+
+    expect(executeMock).toHaveBeenCalledWith("layer_import", {
+      name: "Roads",
+      folder_id: "folder-1",
+      wfs_url: "https://geo.example.org/wfs",
+      other_properties: { url: "https://geo.example.org/wfs", layers: ["app:roads"] },
+    });
+  });
 });

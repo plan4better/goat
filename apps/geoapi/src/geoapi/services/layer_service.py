@@ -293,6 +293,24 @@ class LayerService:
                     await self._create_pool()
         raise last_error
 
+    async def fetchrow(self, query: str, *args: Any) -> asyncpg.Record | None:
+        """The first row of ``query`` over this service's pool, with its retry
+        on connection errors. Other services (the connections gateway) query
+        through it so geoapi keeps one pool."""
+        if not self._pool:
+            raise RuntimeError("LayerService not initialized")
+        row: asyncpg.Record | None = await self._execute_with_retry(
+            query, *args, fetch_one=True
+        )
+        return row
+
+    async def fetch(self, query: str, *args: Any) -> list[asyncpg.Record]:
+        """Every row of ``query``, like ``fetchrow``."""
+        if not self._pool:
+            raise RuntimeError("LayerService not initialized")
+        rows: list[asyncpg.Record] = await self._execute_with_retry(query, *args)
+        return rows
+
     def cached_metadata(self, layer_id: str) -> Optional[LayerMetadata]:
         """Metadata already in the shared cache for `layer_id`, or None.
 

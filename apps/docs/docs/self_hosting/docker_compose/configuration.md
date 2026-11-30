@@ -29,7 +29,7 @@ Apply changes with `docker compose up -d`.
 | `GOAT_ACME_EMAIL` | empty | Optional contact for Let's Encrypt expiry notices (`auto` only) |
 | `GOAT_TRUSTED_PROXIES` | `private_ranges` | Addresses allowed to set `X-Forwarded-*` headers (your load balancer), as CIDRs separated by spaces |
 | `GOAT_ADMIN_ALLOW_CIDRS` | `0.0.0.0/0 ::/0` | Networks allowed to open the Keycloak admin console under `/keycloak/admin` |
-| `GOAT_CA_BUNDLE` | empty | Path inside the containers of extra CA certificates (PEM) in `./certs`, e.g. your company CA for your load balancer, Keycloak, SMTP relay, the model server of the AI assistant or a host of raster files; set by setup.sh in `internal` mode. See [Company CA](./https.md#company-ca). |
+| `GOAT_CA_BUNDLE` | empty | Path inside the containers of extra CA certificates (PEM) in `./certs`, e.g. your company CA for your load balancer, Keycloak, SMTP relay, the model server of the AI assistant, a host of raster files or the services of saved connections; set by setup.sh in `internal` mode. See [Company CA](./https.md#company-ca). |
 | `GOAT_HTTP_PORT` | `80` | Port for HTTP; set by setup.sh from the URL or `--http-port` |
 | `GOAT_HTTPS_PORT` | `443` | Port for HTTPS; set by setup.sh from the URL |
 | `GOAT_HOSTNAME`, `GOAT_NETWORK_ALIAS`, `GOAT_SITE_ADDRESS`, `GOAT_HTTPS_PUBLISH`, `GOAT_KEYCLOAK_SSL_REQUIRED` | | Derived; set by setup.sh |
@@ -117,6 +117,7 @@ GOAT's services name their database sessions after themselves (`goat-core`, `goa
 | `OTEL_ENABLED` | `false` | Export traces, metrics and logs through OpenTelemetry |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | Your OpenTelemetry (OTLP) endpoint |
 | `RASTER_PRIVATE_HOSTS` | empty | Hosts geoapi and processes may read raster layers' COG files from although they resolve to a private, loopback or link-local address, comma-separated: an object store on your own network. Every other host must resolve to public addresses, so a layer cannot make GOAT read from inside your network. If such a host has a certificate from your company CA, set `GOAT_CA_BUNDLE` too. |
+| `CONNECTION_PRIVATE_HOSTS` | empty | Hosts saved connections may reach although they resolve to a private, loopback or link-local address, comma-separated: a map server in your own network, such as an intranet WMS. A sign-in may then also use plain `http` to them; to every other host it needs `https`. Read by core, geoapi and the Windmill tools worker. A saved COG whose file is on such a host needs the host in both lists: in `RASTER_PRIVATE_HOSTS` for its tiles and here for its extent (zoom to layer). Separate from `RASTER_PRIVATE_HOSTS` on purpose: never list GOAT's own object store here, since every user who can create a connection could then reach it. See [Saved connections](./external_services.md#connections). |
 | `TERRAIN_TILES_URL` | `https://tiles.mapterhorn.com/{z}/{x}/{y}.webp` | Elevation tiles of the terrain in the map's 3D view (Terrarium-encoded, 512 px), from Mapterhorn by default. Viewers' browsers load them. Empty hides *Terrain*. See [3D view sources](./external_services.md#map-3d). |
 | `BUILDINGS_TILES_URL` | `https://tiles.openfreemap.org/planet` | TileJSON of a vector source in the OpenMapTiles schema for 3D buildings on basemaps without their own (raster, single color and custom basemaps), from OpenFreeMap by default. Viewers' browsers load it. Empty hides *3D buildings* on those basemaps. See [3D view sources](./external_services.md#map-3d). |
 | `GOAT_GEOAPI_URL` | *(commented out)*, `http://geoapi:8000` | Where core reaches geoapi: when a raster layer is added from a COG file or its file address changes, core asks geoapi for the file's bounds and stores them as the layer's extent. Change it only if geoapi runs outside the bundle. |
@@ -164,6 +165,14 @@ See [AI assistant](./external_services.md#assistant) for how these work together
 | `ASSISTANT_TOKEN_EXCHANGE_ENABLED`, `ASSISTANT_KEYCLOAK_CLIENT_ID`, `ASSISTANT_KEYCLOAK_CLIENT_SECRET` | *(commented out)*: `false` | Keycloak token exchange for long answers instead of refreshing the login with the web client. Needs Keycloak 26.2 or later; the bundled Keycloak is version 22. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE`, `AWS_BEARER_TOKEN_BEDROCK`, `GOOGLE_APPLICATION_CREDENTIALS`, `ANTHROPIC_VERTEX_PROJECT_ID`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_ADMIN_KEY`, `OPENAI_CUSTOM_HEADERS`, `ANTHROPIC_CUSTOM_HEADERS` | not set; in `assistant.env` | The model SDKs' own settings. They apply to GOAT AI only, never to organizations' own connections. |
 | `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET` | see [Authentication](#authentication) | The assistant renews the login of long answers with this client of the web app. Its own names, `ASSISTANT_WEB_CLIENT_ID` and `ASSISTANT_WEB_CLIENT_SECRET`, override them; the bundle needs neither. |
+
+## Saved connections {#connections}
+
+See [Saved connections](./external_services.md#connections) for how these work together. The hosts in your own network that connections may reach are set in `CONNECTION_PRIVATE_HOSTS`, listed under [Optional integrations](#integrations) next to `RASTER_PRIVATE_HOSTS`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `CONNECTION_SECRETS_KEY` | set by setup.sh | Encrypts the user names, passwords and API keys of saved connections to WMS, WMTS, XYZ and WFS services; geoapi also signs the tile and legend addresses of the layers it shows for them with keys derived from it. One or more Fernet keys, comma-separated, newest first. Read by core, geoapi and the Windmill tools worker, whose jobs are the only ones that read a sign-in. Empty: no sign-in can be stored, and a service that browsers cannot load cannot be shown through GOAT; connections the browsers load, COG layers and WFS copies without a sign-in work as before. Keep it with your backups; see [The key of saved connections](./operations.md#connection-key). |
 
 ## Backups {#backups}
 

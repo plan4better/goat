@@ -150,6 +150,110 @@ tests:
           path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
           pattern: (^|,)(DATABASE_URL|DATABASE_CONNECTIONS|MODE|WORKER_GROUP|_WMILL_DB_PASSWORD)(,|$)
 
+  # Saved connections: the tools jobs (layer_import, layer_update) decrypt
+  # sign-ins with the key core encrypts them with and may reach the listed
+  # private hosts; Windmill hands a job both only when WHITELIST_ENVS names
+  # them. No other worker runs a job that decrypts, so none holds the key.
+  - it: gives the tools worker the connections' secrets key and private hosts, whitelisted
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      connections.secretsKey.existingSecret: goat-connections
+      connections.privateHosts: [a.example.org, b.example.org]
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: goat-connections
+                key: secrets-key
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+            value: a.example.org,b.example.org
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_SECRETS_KEY(,|$)
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_PRIVATE_HOSTS(,|$)
+
+  - it: leaves the connections' settings out of the print and workflows workers and their jobs
+    templates:
+      - windmill/worker-print/deployment.yaml
+      - windmill/worker-workflows/deployment.yaml
+    set:
+      connections.secretsKey.existingSecret: goat-connections
+      connections.privateHosts: [a.example.org, b.example.org]
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_(SECRETS_KEY|PRIVATE_HOSTS)(,|$)
+
+  - it: gives the workers no connections' secrets key without a Secret
+    template: windmill/worker-tools/deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+          any: true
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_SECRETS_KEY(,|$)
+
+  - it: a connections' secrets key in the worker's extraEnv wins and renders once
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      connections.secretsKey.existingSecret: goat-connections
+      windmill.workers.tools.extraEnv:
+        - name: CONNECTION_SECRETS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: own-secret
+              key: own-key
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: goat-connections
+                key: secrets-key
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_SECRETS_KEY(,|$)
+
+  - it: leaves the connections' settings out of the default worker
+    template: windmill/worker-default/deployment.yaml
+    set:
+      connections.secretsKey.existingSecret: goat-connections
+      connections.privateHosts: [a.example.org]
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+
   - it: a WHITELIST_ENVS in the worker's config replaces the built list
     template: windmill/worker-tools/deployment.yaml
     set:

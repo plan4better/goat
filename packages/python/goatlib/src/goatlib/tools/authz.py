@@ -30,7 +30,7 @@ that exists, a new bundle tool must call in here itself.
 from typing import Any, Literal, Protocol, Sequence
 
 Action = Literal["read", "write", "share", "delete"]
-ResourceType = Literal["layer", "project", "bundle", "folder", "template"]
+ResourceType = Literal["layer", "project", "bundle", "folder", "template", "connection"]
 
 
 class Authorizer(Protocol):

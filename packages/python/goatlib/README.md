@@ -10,7 +10,9 @@ analysis algorithms, geospatial I/O, and shared models used by the `core`,
 |--------|---------|
 | `tools/` | Analytics tools (buffer, clip, catchment areas, heatmaps, …). Each tool is a `BaseToolRunner[TParams]` subclass, registered in `tools/registry.py` and executed as a Windmill job. |
 | `analysis/` | Analysis algorithms backing the tools |
-| `io/` | Dataset import/export, format conversion, remote sources (WFS, …), and the readers for GOAT's base data: the OpenStreetMap/Overture mirror, the street network and the public transport network (`io/fetch/`) |
+| `io/` | Dataset import/export, format conversion, and the readers for GOAT's base data: the OpenStreetMap/Overture mirror, the street network and the public transport network (`io/fetch/`) |
+| `connections/` | Saved connections to external map services: one adapter per kind, address rules, the address guard, the upstream client, WFS copies (most of it needs the `connections` extra) |
+| `secrets.py` | `SecretBox`, the encryption of stored credentials (saved connections, the assistant's model connections) |
 | `models/` | Pydantic models shared across services |
 | `style/` | GOAT Style, the layer style format: validation, conversion of today's styles, merge, defaults, JSON Schema, the edit operations and one-line summaries the AI uses |
 | `filter/` | Layer filters (CQL2-JSON): the spellings the services read, the checker, the limits, the filter panel's rows and areas |
@@ -457,8 +459,8 @@ stack, so validation runs in core too.
 - **Only checked addresses open** (`source.py`): http(s) hosts that resolve to
   public addresses or are listed by the service (`private_hosts`); redirects
   answered to a HEAD request are followed hop by hop with the same check
-  (`io/remote_source/url_guard.py`, shared with WFS imports), the result kept ten
-  minutes. The guard also refuses an address that its URL parser and the HTTP
+  (`connections/guard.py`, shared with WFS imports and connections), the result
+  kept ten minutes. The guard also refuses an address that its URL parser and the HTTP
   client's (urllib3) would read with another scheme, host or port, and any
   address with a backslash, whitespace or a control character inside it
   (`assert_unambiguous_url`, which core's layer address check runs too, so such
@@ -471,8 +473,8 @@ stack, so validation runs in core too.
   replaced at the same address gets new tiles. GDAL keeps what it read of a
   remote file for the process, so a check that finds another validator, or none,
   drops those blocks (`forget_cached_reads`). GDAL resolves the name again and
-  follows redirects a server sends only to its reads: the residual `url_guard`
-  names, so deployments also restrict the services' outgoing traffic. A file
+  follows redirects a server sends only to its reads: the residual
+  `connections/guard.py` names, so deployments also restrict the services' outgoing traffic. A file
   that does not answer fails within seconds (no retries, a stalled transfer cut
   after five seconds) and then fails at once for 30 seconds; geoapi marks a file
   failing in the same memory when a tile read runs past its deadline
@@ -498,6 +500,101 @@ stack, so validation runs in core too.
   rasterio, rio-tiler and urllib3 logger there is (`_clean_library_logs`); a
   filter acts only on its own logger, so a rasterio logger created after the
   import (a module the reader never imports) is not covered.
+
+## Saved connections (`connections/`)
+
+A saved connection keeps the address of a WMS, WMTS, XYZ, COG or WFS service
+and, optionally, an encrypted sign-in (core's `customer.connection`). core
+validates and stores connections, geoapi's gateway reads the services and
+proxies their tiles, and the tools workers copy WFS feature types; all three
+share this package, so a rule exists once.
+
+- **One adapter per kind, and adapters never fetch** (`base.py`, `registry.py`).
+  An adapter detects its kind from an address, names the documents it needs,
+  parses what the caller fetched into a `ServiceDescription` (`model.py`),
+  builds the map request for a layer's resource (`resources.py`, typed per
+  kind, never holding an address) and applies a sign-in to a request
+  (`auth.py`). The caller fetches: geoapi and the tools workers with the
+  upstream client, the browser only as a courier when our server cannot reach a
+  service without a sign-in (`inspect.py` runs the rounds). A later kind (ArcGIS
+  REST, STAC) plugs in with one more module implementing `Adapter` and an entry
+  in `ADAPTER_MODULES`; the registry imports a kind's module the first time it
+  is asked for.
+- **The `connections` extra, which core never installs.** Core runs on a slim
+  image with goatlib's base dependencies, so it imports only the modules of
+  this package that need no extra at import time (the package `__init__`
+  imports nothing for that reason; its docstring says which kind of module may
+  be imported where). Parsing (defusedxml), the upstream client (httpx,
+  httpcore) and the copy (DuckDB, pyogrio, from `full`) load inside the
+  functions that use them.
+  `apps/core/tests/unit/test_runs_without_the_geospatial_stack.py` imports
+  the connection modules core uses, and core's connection routes, with the
+  extras hidden, and fails when one of them needs one. geoapi depends on `goatlib[raster,connections]`;
+  the workers' image syncs `--extra full --extra api --extra connections` and
+  imports the modules by name once, since CI installs every extra and only the
+  image shows a missing one. The `raster` extra stays out of the workers: its
+  rasterio wheel brings a GDAL of its own next to the system GDAL the tools use.
+- **Our own parsers, on ElementTree behind defusedxml.** The WMS, WMTS and WFS
+  readers port the web's former parser rules (groups, inherited CRS and bounds,
+  tile matrix sets, output formats) plus server quirks (versioned CRS URNs,
+  paging caps, style and legend inheritance). Every document first passes
+  `documents.check_document`: a size cap, no entity declaration, no DOCTYPE
+  internal subset beyond harmless declarations, and a passing DOCTYPE cut out
+  whole (WMS 1.1.1 carries one by specification). What a document describes is
+  bounded while it is built (`limits.py`), so a small document cannot describe
+  much more than it holds.
+- **Normalising an address** (`address.normalize_address`) defines "the same
+  connection" for the duplicate notice, core's backfill and the project
+  import: scheme and host in lower case, default port gone, the OGC request
+  parameters of one map or tile request dropped, every other parameter kept
+  exactly as typed (MapServer's `map=`, vendor parameters). `KEY_PARAM_NAMES`
+  is the registry of parameters that carry a key, stripped from stored
+  descriptions and logs.
+- **The upstream client** (`fetch.UpstreamClient`) is the only way a request
+  of a saved connection leaves our servers: GET over http(s) only, every
+  connection opened to an address `guard.resolve_checked` approved (no second
+  lookup a rebinding DNS could answer differently), redirects followed by hand
+  and checked hop by hop, the sign-in only for the connection's own host and
+  never over plain http outside the private hosts, no cookies, no proxy from
+  the environment (the guard must see where it connects), size, time and
+  content type limits per kind of request, and errors and log records that name
+  no URL, query or header.
+- **Two private hosts lists, on purpose** (`guard.py`). Connections read only
+  `CONNECTION_PRIVATE_HOSTS` (`private_hosts_from_env`): the administrator's
+  intranet map servers, which may also take a sign-in over plain http. Raster
+  reads take `RASTER_PRIVATE_HOSTS`, which lists GOAT's own object store, and
+  never join the two: any user could otherwise aim a connection at that store.
+- **WFS copies** (`copy.py`, `source.py`; the tools `layer_import` and
+  `layer_update` call `source.py`). The job names only the connection; the
+  worker reads it, decrypts the sign-in with `CONNECTION_SECRETS_KEY` and
+  downloads GetFeature pages with the upstream client to local files. No schema
+  is requested: there is no DescribeFeatureType. A JSON output format, when the
+  service offers one, is read by DuckDB's `read_json` (no GDAL); GML by
+  DuckDB's `ST_Read` limited to the GML driver; and when DuckDB finds no
+  geometry in it (an application schema GML), the same local pages by pyogrio,
+  whose wheel brings its own GDAL. Neither reader ever gets a URL, and both get
+  `DOWNLOAD_SCHEMA=NO`, so GDAL never fetches the schema a page names past the
+  guard. Paging advances by the features received and stops on an empty page or
+  at `numberMatched`; a copy that would be silently truncated is refused. The
+  old `wfs_url` import and the refresh of a layer never linked to a connection
+  run the same pipeline without a sign-in.
+- **Project export and import** (`tools/project_export.py`,
+  `tools/project_connections.py`). An archive carries connections.json: the
+  connections its layers draw from, without sign-in or stored description, and
+  each layer's link with its resource. The import checks every entry by core's
+  own rules (`resources.py`), reuses a connection the importer can read with
+  the same normalised address, kind, sign-in kind and delivery, or creates one
+  (status `needs_sign_in` when it has a sign-in kind). An archive written
+  before connections carries its layers' service keys in `other_properties`,
+  which the import places the way core places an old client's layer.
+
+`secrets.py` holds `SecretBox`: a Fernet token over a JSON object, with
+`MultiFernet` so a key setting may hold several keys, newest first, and
+`rotate` re-encrypts with the newest. Each service hands it its own key
+setting: `CONNECTION_SECRETS_KEY` for saved connections (core encrypts; geoapi
+and the tools workers decrypt; core's `rotate_connection_secrets` re-encrypts
+the rows), `ASSISTANT_SECRETS_KEY` for the assistant's model connections. It
+needs only `cryptography`, so core can import it.
 
 ## Styles of the layers goatlib creates
 
@@ -1023,8 +1120,9 @@ the browser loads their tiles from it. A remote-file layer imported from such an
 again before its file can be read. A WFS copy imported from it keeps the shortened source address too, so refreshing
 it asks the service without the key; no route edits that address (a link save keeps the stored one), so the way back
 is a new import from the service. Log lines and job errors, which more people read than a layer's editors, never hold
-such a key: the raster reader and the WFS import (`tools/layer_import.py`, `io/remote_source/`) name an address with
-`without_key` and clean quoted error text (GDAL's, requests') with `text_without_keys`.
+such a key: the raster reader names an address with `without_key` and cleans quoted error text (GDAL's, requests')
+with `text_without_keys`, as `tools/layer_update.py` does with a failed update's error, and a WFS copy reads through
+the connections' upstream client, whose errors and log records name no URL.
 
 ## Files another pod just wrote
 
@@ -1104,8 +1202,12 @@ uv run pytest tests/integration  # needs local infra (DB, Garage, …)
 ## GDAL dependency
 
 `goatlib` depends on the `gdal` Python bindings, which are distributed as an
-sdist and compile against the system GDAL library — `libgdal-dev` (apt) or
-equivalent must be installed to build them. Only the WFS and converter paths
-in `io/` import `osgeo`, and they do so lazily, so the other services install
-the workspace with `--no-install-package gdal` in CI and skip the system
-dependency entirely.
+sdist and compile against the system GDAL library: `libgdal-dev` (apt) or
+equivalent must be installed to build them. The only module that imports
+`osgeo` is `io/converter.py`, for `to_cog`, lazily, so the other services
+install the workspace with `--no-install-package gdal` in CI and skip the
+system dependency entirely. WFS copies no longer use it: they read their local
+files with DuckDB and with pyogrio, whose wheel bundles its own GDAL (see
+"Saved connections"). Once `to_cog` uses rasterio, which the `raster` extra
+already brings, the system GDAL leaves goatlib and the workers' image in a
+follow-up change.

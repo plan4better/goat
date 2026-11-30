@@ -11,9 +11,10 @@ def access_check_sql(schema: str) -> str:
 
     `$1` is the caller's user id (NULL when anonymous), `$2` a JSON array of
     `{"kind": ..., "id": ..., "action": ...}` with kind one of layer,
-    layer_project, project, folder, bundle, template and action one of
-    read, write. A layer is readable when any published project contains it,
-    or when `can` grants it (which includes a catalog layer's public read).
+    layer_project, project, folder, bundle, template, connection and action
+    one of read, write. A layer is readable when any published project
+    contains it, or when `can` grants it (which includes a catalog layer's
+    public read).
     A `layer_project` reference is checked as a read of its layer. A
     reference whose id does not resolve is returned as denied.
 

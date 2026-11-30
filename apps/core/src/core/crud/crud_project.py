@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
@@ -8,7 +9,7 @@ from fastapi_pagination import Page
 from fastapi_pagination import Params as PaginationParams
 from goatlib.models.project import DEFAULT_INITIAL_VIEW_STATE
 from sqlalchemy import Table, Text, cast, select, text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from sqlmodel import and_, not_, or_
 
 from core.core import revision
@@ -20,6 +21,7 @@ from core.core.content import (
     grant_conditions,
 )
 from core.crud.base import CRUDBase
+from core.crud.crud_connection import layer_links, layer_read_fields
 from core.crud.crud_layer_project import layer_project as crud_layer_project
 from core.crud.crud_user_project import user_project as crud_user_project
 from core.db.models import (
@@ -685,3 +687,109 @@ class CRUDProject(CRUDBase[Project, Any, Any]):
 
 
 project = CRUDProject(Project)
+
+
+# --- what published snapshots show of a connection layer (spec 12) ------------
+
+# The published layer entries naming one of the patched layers take the new
+# values (`||` replaces those keys); every other entry, and everything else in
+# the config, is left as published. A locked entry carries none of the fields
+# and stays as it is. `jsonb_array_elements` fails on anything but an array,
+# and SQL does not promise the order of AND-ed conditions, so both statements
+# test the type in a CASE, which is evaluated in order: a row whose `layers`
+# is not an array is never read as one, and never fails an apply.
+_PUBLISHED_WITH_LAYERS = """
+SELECT pp.id FROM {schema}.project_public pp
+ WHERE CASE WHEN jsonb_typeof(pp.config -> 'layers') = 'array'
+            THEN EXISTS (SELECT 1 FROM jsonb_array_elements(pp.config -> 'layers') e
+                          WHERE e.value ->> 'layer_id' = ANY(:keys))
+            ELSE FALSE END
+ ORDER BY pp.id
+"""
+_PATCH_SNAPSHOT = """
+UPDATE {schema}.project_public pp
+   SET config = CASE WHEN jsonb_typeof(pp.config -> 'layers') = 'array'
+       THEN jsonb_set(pp.config, '{{layers}}', COALESCE(
+           (SELECT jsonb_agg(CASE WHEN p.patch IS NOT NULL
+                                       AND e.value -> 'locked' IS DISTINCT FROM 'true'::jsonb
+                                  THEN e.value || p.patch ELSE e.value END
+                             ORDER BY e.ordinality)
+              FROM jsonb_array_elements(pp.config -> 'layers')
+                   WITH ORDINALITY AS e (value, ordinality)
+              LEFT JOIN jsonb_each(CAST(:patches AS jsonb)) AS p (layer_id, patch)
+                     ON p.layer_id = e.value ->> 'layer_id'),
+           '[]'::jsonb))
+       ELSE pp.config END
+ WHERE pp.id = :id
+"""
+
+
+async def patch_public_snapshots(
+    conn: AsyncConnection, layer_ids: Sequence[UUID]
+) -> int:
+    """Rewrite what published snapshots show of these layers' sources, from
+    the current rows, and return how many published projects were patched.
+
+    Of every entry in `project_public.config->'layers'` naming one of the
+    layers (a project may show a layer more than once, and a layer removed
+    since publishing is still public), only the fields that come from its
+    source change (`url`, `connection`, `connection_state`,
+    `connection_legend_urls`, `connection_styles`), by the rules of a layer
+    read (`layer_read_fields`): no legend URL for server delivery, and no
+    `url` either. Nothing else is republished, so an edit made after
+    publishing stays unpublished until the owner publishes again: fixing a
+    source must not publish anything the owner has not published.
+
+    Runs on the caller's connection: fixing an address patches in the same
+    transaction as it writes, and reads the rows it wrote.
+    """
+    wanted = list(dict.fromkeys(layer_ids))
+    if not wanted:
+        return 0
+    schema = settings.SCHEMA
+    published = (
+        (
+            await conn.execute(
+                text(_PUBLISHED_WITH_LAYERS.format(schema=schema)),
+                {"keys": [str(layer_id) for layer_id in wanted]},
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if not published:
+        return 0
+    urls: dict[UUID, str | None] = {
+        row.id: row.url
+        for row in await conn.execute(
+            text(f"SELECT id, url FROM {schema}.layer WHERE id = ANY(:ids)"),
+            {"ids": wanted},
+        )
+    }
+    links = await layer_links(conn, wanted)
+    patches: dict[str, dict[str, Any]] = {}
+    for layer_id in wanted:
+        if layer_id not in urls:
+            continue
+        fields = layer_read_fields(links.get(layer_id))
+        summary, styles = fields["connection"], fields["connection_styles"]
+        server = summary is not None and summary.delivery == "server"
+        patches[str(layer_id)] = {
+            "url": None if server else urls[layer_id],
+            "connection": summary.model_dump(mode="json") if summary else None,
+            "connection_state": fields["connection_state"],
+            "connection_legend_urls": fields["connection_legend_urls"],
+            "connection_styles": (
+                [style.model_dump(mode="json") for style in styles]
+                if styles is not None
+                else None
+            ),
+        }
+    patched = 0
+    for public_id in published:
+        result = await conn.execute(
+            text(_PATCH_SNAPSHOT.format(schema=schema)),
+            {"id": public_id, "patches": json.dumps(patches)},
+        )
+        patched += result.rowcount
+    return patched

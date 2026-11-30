@@ -67,6 +67,20 @@ spec:
             # core's settings validate at import: the hook needs the Keycloak
             # env and core.extraEnv the Deployment gets.
             {{- include "goat.core.authEnv" (dict "root" $) | trim | nindent 12 }}
+            # The storage addresses the Deployment gets, without the key pair:
+            # the migration that links existing layers to saved connections
+            # tells GOAT's own files from external services by them.
+            {{- include "goat.s3.env" (dict "root" $ "values" .Values.core "assets" true "noKeys" true) | trim | nindent 12 }}
+            {{- /* A pre-upgrade hook reads the previous release's ConfigMap:
+                   storage keys set in core.config come from the new values
+                   (goat.s3.env skips them, so none renders twice). */}}
+            {{- $coreConfig := .Values.core.config | default dict }}
+            {{- range $k := list "ASSETS_URL" "STATIC_ASSETS_URL" "S3_PUBLIC_ENDPOINT_URL" "ASSETS_S3_ENDPOINT_URL" "ASSETS_SERVED_BY_CORE" }}
+            {{- if and (hasKey $coreConfig $k) (not (include "goat.env.inExtraEnv" (dict "values" $.Values.core "key" $k))) }}
+            - name: {{ $k }}
+              value: {{ index $coreConfig $k | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.core.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

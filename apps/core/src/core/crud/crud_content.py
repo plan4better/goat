@@ -1,7 +1,7 @@
 """The unified feed — `GET /content`.
 
-One feed over the five content tables (folder, project, layer, bundle,
-template) plus a "shared with me" and a "recent" view, so the Content page
+One feed over the six content tables (folder, project, layer, bundle,
+template, connection) plus a "shared with me" and a "recent" view, so the Content page
 can replace the two client-merged Datasets/Projects pages. Each view is
 built as ONE raw SQL statement (the tables unioned, `effective_role` — a SQL
 function — applied per row) rather than composed in the ORM.
@@ -15,7 +15,7 @@ from urllib.parse import urlparse
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import Row, select, text
+from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.core import authz
@@ -26,6 +26,7 @@ from core.db.models.folder import Folder
 from core.db.models.layer import TILE_LEADING_LABEL, tile_addresses
 from core.db.models.space import Space, SpaceKind
 from core.schemas.content import (
+    ContentConnection,
     ContentCreator,
     ContentItem,
     ContentPage,
@@ -60,6 +61,7 @@ _RESOURCE_TYPES: tuple[ResourceType, ...] = (
     "folder",
     "bundle",
     "template",
+    "connection",
 )
 
 # Common item shape every view's `items` CTE produces, in this column order:
@@ -88,13 +90,15 @@ SELECT i.*, {S}.effective_role(i.type, i.id, :user_id) AS my_role, count(*) OVER
 
 # The artwork a row falls back to when it carries no thumbnail of its own —
 # the same defaults `IProjectRead` and `ThumbnailUrlMixin` apply to the
-# single-resource reads. A folder has no picture: its card draws its own tile.
+# single-resource reads. A folder has no picture: its card draws its own tile,
+# and a connection's card draws its kind's icon.
 _DEFAULT_THUMBNAILS: dict[str, str | None] = {
     "project": settings.DEFAULT_PROJECT_THUMBNAIL,
     "layer": settings.DEFAULT_LAYER_THUMBNAIL,
     "bundle": settings.DEFAULT_LAYER_THUMBNAIL,
     "folder": None,
     "template": settings.DEFAULT_PROJECT_THUMBNAIL,
+    "connection": None,
 }
 
 
@@ -223,14 +227,16 @@ def _shortcut_folder_scope(col: str) -> str:
 
 
 # The Content page shows a space in sections (folders, shortcuts, projects,
-# templates, datasets) built from the pages it has loaded. Ranking by section
-# before the chosen order fills each page in the order the sections render, so
-# a folder with many recently edited datasets still lists all its projects on
-# the first page instead of only those that sort ahead of the datasets.
+# templates, datasets, connections) built from the pages it has loaded. Ranking
+# by section before the chosen order fills each page in the order the sections
+# render, so a folder with many recently edited datasets still lists all its
+# projects on the first page instead of only those that sort ahead of the
+# datasets.
 _SPACE_SECTION_RANK = """CASE WHEN i.type = 'folder' THEN 0
               WHEN i.is_shortcut THEN 1
               WHEN i.type = 'project' THEN 2
               WHEN i.type = 'template' THEN 3
+              WHEN i.type = 'connection' THEN 5
               ELSE 4 END"""
 
 
@@ -293,6 +299,14 @@ WITH RECURSIVE scope AS (
       FROM {schema}.template t
      WHERE t.space_id = :space_id AND t.deleted_at IS NULL
        {_item_scope("t.folder_id")}
+    UNION ALL
+    SELECT 'connection', c.id, c.name, c.space_id, c.folder_id, c.updated_at, c.created_at, NULL, NULL, NULL,
+           FALSE, FALSE,
+           {_restricted_cols(schema, "connection", "c", "c.folder_id")},
+           c.user_id AS created_by_id
+      FROM {schema}.connection c
+     WHERE c.space_id = :space_id AND c.deleted_at IS NULL
+       {_item_scope("c.folder_id")}
     -- A shortcut left behind in the source folder after a transfer.
     -- Joined to the real target row so the listing shows its actual name,
     -- type and thumbnail; `effective_role` below is evaluated against the
@@ -400,6 +414,13 @@ def _granted_items_cte(schema: str, *, shared_into_space: bool = False) -> str:
            t.user_id AS created_by_id
       FROM {schema}.template t
      WHERE t.deleted_at IS NULL AND t.id = ANY(:template_ids) AND t.space_id IS NOT NULL{elsewhere.format("t")}
+    UNION ALL
+    SELECT 'connection', c.id, c.name, c.space_id, c.folder_id, c.updated_at, c.created_at, NULL, NULL, NULL,
+           FALSE{shortcut},
+           {_restricted_cols(schema, "connection", "c", "c.folder_id")},
+           c.user_id AS created_by_id
+      FROM {schema}.connection c
+     WHERE c.deleted_at IS NULL AND c.id = ANY(:connection_ids) AND c.space_id IS NOT NULL{elsewhere.format("c")}
 """
 
 
@@ -473,6 +494,14 @@ WITH items AS (
      WHERE t.deleted_at IS NULL AND t.space_id IS NOT NULL
        AND (t.space_id = ANY(:my_space_ids) OR t.id = ANY(:template_ids)
             OR t.catalog_status = 'published')
+    UNION ALL
+    SELECT 'connection', c.id, c.name, c.space_id, c.folder_id, c.updated_at, c.created_at, NULL, NULL, NULL,
+           FALSE,
+           {_restricted_cols(schema, "connection", "c", "c.folder_id")},
+           c.user_id AS created_by_id
+      FROM {schema}.connection c
+     WHERE c.deleted_at IS NULL AND c.space_id IS NOT NULL
+       AND (c.space_id = ANY(:my_space_ids) OR c.id = ANY(:connection_ids))
 )
 {_ITEMS_TAIL.format(S=schema)}
  ORDER BY {order_col} {order_dir}, i.type {order_dir}, i.id {order_dir}
@@ -781,7 +810,7 @@ class CRUDContent:
             # Its children are merged into the root listing and the folder
             # itself is hidden, so the root shows what the user put at the
             # root and no `home` card of its own. Every space kind has one.
-            home_id = await self._home_folder_id(db, space_id)
+            home_id = await crud_space.home_folder_id(db, space_id)
             content_folder_id = home_id
             exclude_folder_id = home_id
             if space.kind != SpaceKind.personal:
@@ -791,7 +820,14 @@ class CRUDContent:
                 # personal space.
                 shared_in = {
                     rt: await self._space_grantee_ids(db, rt, space)
-                    for rt in ("folder", "project", "layer", "bundle", "template")
+                    for rt in (
+                        "folder",
+                        "project",
+                        "layer",
+                        "bundle",
+                        "template",
+                        "connection",
+                    )
                 }
 
         schema = settings.SCHEMA
@@ -811,7 +847,9 @@ class CRUDContent:
                 "offset": offset,
             },
         )
-        return await self._to_page(db, rows, page=page, size=size, total=total)
+        return await self._to_page(
+            db, rows, user_id=user_id, page=page, size=size, total=total
+        )
 
     async def _list_shared_with_me(
         self,
@@ -832,6 +870,7 @@ class CRUDContent:
         layer_ids = await self._granted_ids(db, "layer", user_id)
         bundle_ids = await self._granted_ids(db, "bundle", user_id)
         template_ids = await self._granted_ids(db, "template", user_id)
+        connection_ids = await self._granted_ids(db, "connection", user_id)
         rows, total = await self._fetch_rows(
             db,
             _shared_with_me_view_sql(schema, order_col, order_dir),
@@ -841,6 +880,7 @@ class CRUDContent:
                 "layer_ids": layer_ids,
                 "bundle_ids": bundle_ids,
                 "template_ids": template_ids,
+                "connection_ids": connection_ids,
                 "user_id": user_id,
                 "search": search,
                 "types": types,
@@ -848,7 +888,9 @@ class CRUDContent:
                 "offset": offset,
             },
         )
-        return await self._to_page(db, rows, page=page, size=size, total=total)
+        return await self._to_page(
+            db, rows, user_id=user_id, page=page, size=size, total=total
+        )
 
     async def _list_shared_with_space(
         self,
@@ -884,7 +926,7 @@ class CRUDContent:
             )
         ids = {
             rt: await self._space_grantee_ids(db, rt, space)
-            for rt in ("folder", "project", "layer", "bundle", "template")
+            for rt in ("folder", "project", "layer", "bundle", "template", "connection")
         }
         rows, total = await self._fetch_rows(
             db,
@@ -895,6 +937,7 @@ class CRUDContent:
                 "layer_ids": ids["layer"],
                 "bundle_ids": ids["bundle"],
                 "template_ids": ids["template"],
+                "connection_ids": ids["connection"],
                 "space_id": space_id,
                 "user_id": user_id,
                 "search": search,
@@ -903,7 +946,9 @@ class CRUDContent:
                 "offset": offset,
             },
         )
-        return await self._to_page(db, rows, page=page, size=size, total=total)
+        return await self._to_page(
+            db, rows, user_id=user_id, page=page, size=size, total=total
+        )
 
     async def _space_grantee_ids(
         self, db: AsyncSession, resource_type: str, space: Space
@@ -939,6 +984,7 @@ class CRUDContent:
         layer_ids = await self._granted_ids(db, "layer", user_id)
         bundle_ids = await self._granted_ids(db, "bundle", user_id)
         template_ids = await self._granted_ids(db, "template", user_id)
+        connection_ids = await self._granted_ids(db, "connection", user_id)
         rows, total = await self._fetch_rows(
             db,
             _recent_view_sql(schema, order_col, order_dir),
@@ -949,6 +995,7 @@ class CRUDContent:
                 "layer_ids": layer_ids,
                 "bundle_ids": bundle_ids,
                 "template_ids": template_ids,
+                "connection_ids": connection_ids,
                 "user_id": user_id,
                 "search": search,
                 "types": types,
@@ -956,7 +1003,9 @@ class CRUDContent:
                 "offset": offset,
             },
         )
-        return await self._to_page(db, rows, page=page, size=size, total=total)
+        return await self._to_page(
+            db, rows, user_id=user_id, page=page, size=size, total=total
+        )
 
     async def _fetch_rows(
         self, db: AsyncSession, sql: str, params: dict[str, Any]
@@ -979,18 +1028,6 @@ class CRUDContent:
             await db.execute(text(sql), {**params, "size": 1, "offset": 0})
         ).first()
         return rows, int(probe.total) if probe is not None else 0
-
-    async def _home_folder_id(self, db: AsyncSession, space_id: UUID) -> UUID | None:
-        return (
-            await db.execute(
-                select(Folder.id).where(
-                    Folder.space_id == space_id,
-                    Folder.parent_id.is_(None),
-                    Folder.deleted_at.is_(None),
-                    Folder.name == "home",
-                )
-            )
-        ).scalar_one_or_none()
 
     async def _granted_ids(
         self, db: AsyncSession, resource_type: str, user_id: UUID
@@ -1062,7 +1099,7 @@ class CRUDContent:
         # Always one row at least: the count, with no hit beside it on an
         # empty page.
         hits = [row for row in rows if row["id"] is not None]
-        spaces = await self._space_labels(db, {row["space_id"] for row in hits})
+        spaces = await self.space_owner_labels(db, {row["space_id"] for row in hits})
         paths = await self._folder_paths(
             db, user_id, {row["folder_id"] for row in hits if row["folder_id"]}
         )
@@ -1109,11 +1146,13 @@ class CRUDContent:
             size=size,
         )
 
-    async def _space_labels(
+    async def space_owner_labels(
         self, db: AsyncSession, space_ids: set[UUID]
     ) -> dict[UUID, tuple[str, str | None]]:
         """Each space's kind and name: the team's or organisation's name, or
-        for a personal space its owner's."""
+        for a personal space its owner's. Only for items the caller can
+        open (the search, connection reads), whose owner they may see;
+        `crud_project.space_labels` leaves a personal owner out."""
         if not space_ids:
             return {}
         schema = settings.SCHEMA
@@ -1122,7 +1161,8 @@ class CRUDContent:
                 f"""
                 SELECT s.id, s.kind::text AS kind,
                        COALESCE(t.name, o.name,
-                                NULLIF(concat_ws(' ', u.firstname, u.lastname), '')) AS name
+                                NULLIF(concat_ws(' ', u.firstname, u.lastname), ''),
+                                u.email) AS name
                   FROM {schema}.space s
                   LEFT JOIN {schema}.team t ON t.id = s.team_id
                   LEFT JOIN {schema}.organization o ON o.id = s.organization_id
@@ -1189,6 +1229,7 @@ class CRUDContent:
         db: AsyncSession,
         rows: Sequence[Row[Any]],
         *,
+        user_id: UUID,
         page: int,
         size: int,
         total: int,
@@ -1206,7 +1247,10 @@ class CRUDContent:
             db, {row.created_by_id for row in rows if row.created_by_id is not None}
         )
         template_details = await self._template_details(db, ids_by_type["template"])
-        layer_sources = await self._layer_sources(db, ids_by_type["layer"])
+        layer_sources = await self._layer_sources(db, ids_by_type["layer"], user_id)
+        connection_details = await self._connection_details(
+            db, ids_by_type["connection"]
+        )
 
         items = [
             ContentItem(
@@ -1236,41 +1280,87 @@ class CRUDContent:
                 restricted_inherited=bool(row.restricted_inherited),
                 **template_details.get(row.id, {}),
                 **layer_sources.get(row.id, {}),
+                **connection_details.get(row.id, {}),
             )
             for row in rows
         ]
         return ContentPage(items=items, total=total, page=page, size=size)
 
+    async def _connection_details(
+        self, db: AsyncSession, connection_ids: List[UUID]
+    ) -> dict[UUID, dict[str, Any]]:
+        """`connection_kind` and `connection_status` for the page's connection
+        rows (empty for pages without connections): the card draws its icon
+        and status badge from them. Only `kind` and `status` are read, never
+        the address, its settings or the sign-in."""
+        if not connection_ids:
+            return {}
+        rows = (
+            await db.execute(
+                text(
+                    f"SELECT id, kind, status FROM {settings.SCHEMA}.connection "
+                    "WHERE id = ANY(:ids)"
+                ),
+                {"ids": connection_ids},
+            )
+        ).all()
+        return {
+            r.id: {"connection_kind": r.kind, "connection_status": r.status}
+            for r in rows
+        }
+
     async def _layer_sources(
-        self, db: AsyncSession, layer_ids: List[UUID]
+        self, db: AsyncSession, layer_ids: List[UUID], user_id: UUID
     ) -> dict[UUID, dict[str, Any]]:
         """Where the page's layers come from: `data_type`, `is_linked` and
-        `source_host` for each (empty for pages without layers).
+        `source_host` for each (empty for pages without layers), and the
+        `connection` a layer is drawn from, its id and name, when the caller
+        may read that connection (`can(..., 'read')`) and it is not trashed:
+        reading a layer is no right to the connection's name, so a reader
+        without one sees the kind alone.
 
         Linked means a stored `url`: a WMS/WMTS/XYZ/COG layer is drawn from
         that address, while data GOAT holds — uploads, tool outputs, WFS
         imports — never stores one. A hosted raster must keep it that way (its
         tile URL built from the layer id, not stored), or it would read as
-        linked. A WFS import keeps the service address in
+        linked. A raster layer drawn from a connection through GOAT (server
+        delivery) stores no url either, yet is linked: its `connection_layer`
+        row says so. A layer drawn from a connection names the connection's
+        host; a WFS import without one keeps the service address in
         `other_properties.url`, which names where the copy came from.
         """
         if not layer_ids:
             return {}
+        schema = settings.SCHEMA
         rows = (
             await db.execute(
                 text(
-                    f"SELECT id, data_type::text AS data_type, url, "
-                    f"other_properties->>'url' AS source_url "
-                    f"FROM {settings.SCHEMA}.layer WHERE id = ANY(:ids)"
+                    f"SELECT l.id, l.data_type::text AS data_type, l.url, "
+                    f"COALESCE(c.url, l.other_properties->>'url') AS source_url, "
+                    f"(cl.layer_id IS NOT NULL AND l.type::text = 'raster') "
+                    f"AS linked_raster, c.id AS connection_id, "
+                    f"c.name AS connection_name, "
+                    f"(c.id IS NOT NULL AND c.deleted_at IS NULL AND "
+                    f"COALESCE({schema}.can('connection', c.id, :u, 'read'), FALSE)) "
+                    f"AS connection_readable "
+                    f"FROM {schema}.layer l "
+                    f"LEFT JOIN {schema}.connection_layer cl ON cl.layer_id = l.id "
+                    f"LEFT JOIN {schema}.connection c ON c.id = cl.connection_id "
+                    f"WHERE l.id = ANY(:ids)"
                 ),
-                {"ids": layer_ids},
+                {"ids": layer_ids, "u": user_id},
             )
         ).all()
         return {
             r.id: {
                 "data_type": r.data_type,
-                "is_linked": r.url is not None,
+                "is_linked": r.url is not None or bool(r.linked_raster),
                 "source_host": _host_of(r.url or r.source_url),
+                "connection": ContentConnection(
+                    id=r.connection_id, name=r.connection_name
+                )
+                if r.connection_readable
+                else None,
             }
             for r in rows
         }

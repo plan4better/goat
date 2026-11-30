@@ -138,6 +138,23 @@ docker compose up -d assistant
 
 Der Assistent speichert seine Unterhaltungen im Schema `assistant` der GOAT-Datenbank, das reguläre Backup erfasst sie also. Eine ältere GOAT-Version zu starten lässt das Schema bestehen; erst ein Downgrade der Datenbank unter die Migrationen des Assistenten (`alembic downgrade`) entfernt es mit den Unterhaltungen und den Nutzungsdaten.
 
+## Der Schlüssel gespeicherter Verbindungen {#connection-key}
+
+`CONNECTION_SECRETS_KEY` in `.env` verschlüsselt die Benutzernamen, Passwörter und API-Schlüssel gespeicherter Verbindungen. Sichern Sie ihn zusammen mit `.env`: Eine wiederhergestellte Datenbank ohne ihn kann diese Anmeldungen nicht nutzen, und Bearbeiter müssen sie neu eingeben. Verbindungen ohne Anmeldung funktionieren weiter.
+
+Um den Schlüssel zu ersetzen, stellen Sie einen neuen vor den alten, durch ein Komma getrennt, verschlüsseln neu und entfernen dann den alten:
+
+```bash
+new=$(openssl rand -base64 32 | tr '+/' '-_')
+sed -i "s|^CONNECTION_SECRETS_KEY=|CONNECTION_SECRETS_KEY=$new,|" .env
+docker compose up -d
+docker compose exec core python -m core.scripts.rotate_connection_secrets
+# danach .env so ändern, dass CONNECTION_SECRETS_KEY nur den neuen Schlüssel enthält, und:
+docker compose up -d
+```
+
+`docker compose up -d` gibt den Schlüssel an core, geoapi und den Windmill-Worker `tools`, die alle denselben Wert haben müssen. Der Befehl gibt aus, wie viele Anmeldungen er neu verschlüsselt hat und wie viele er mit keinem der Schlüssel lesen konnte; gibt es solche, endet er mit einem Fehler. Behalten Sie den alten Schlüssel, bis er erfolgreich durchläuft.
+
 ## Updates {#upgrade}
 
 1. Erstellen Sie ein Backup: `docker compose run --rm backup --now` (siehe [Backups](#backups)).
@@ -169,6 +186,8 @@ Bitten Sie die Nutzer, GOAT-Tabs neu zu laden, die während des Updates offen wa
 Das Update wandelt außerdem gespeicherte Filter mit einer Verneinung („ist nicht“, „ist keiner von“, „enthält nicht den Text“ und die verneinten Datumsbedingungen) in die Form um, die das Filter-Panel jetzt schreibt: Sie behalten die Features ohne Wert, eine Karte mit einem solchen Filter kann also mehr Features zeigen als zuvor.
 
 Die Migration schreibt zuerst die neuen Spalten fest und wandelt danach die Stile um, während die laufende Version weiter antwortet. Hält eine lang laufende Transaktion eine der Tabellen, bricht die Migration nach wenigen Sekunden mit einem Lock-Timeout ab und ändert nichts weiter: Führen Sie das Update dann erneut aus.
+
+Das Release, das [gespeicherte Verbindungen](../../data/connections.md) einführt, verknüpft bei der Datenbankmigration jeden Layer, der aus einem externen Dienst gezeichnet wird (WMS, WMTS, XYZ, ein COG außerhalb von GOATs eigenem Speicher, eine WFS-Kopie), mit einer Verbindung: eine pro Bereich, Eigentümer und Dienst, benannt nach dem Host, etwa `maps.example.org (WMS)`. Die Layer werden genau wie zuvor gezeichnet. Um GOATs eigene Dateien von externen zu unterscheiden, liest die Migration die Speicheradressen (`S3_PUBLIC_ENDPOINT_URL`, `ASSETS_URL`, `STATIC_ASSETS_URL`), die das Paket an `core-migrate` gibt. `setup.sh` legt im selben Lauf `CONNECTION_SECRETS_KEY` an; siehe [Der Schlüssel gespeicherter Verbindungen](#connection-key).
 
 ## Logs {#logs}
 

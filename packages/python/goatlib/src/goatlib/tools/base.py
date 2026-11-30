@@ -43,7 +43,7 @@ import uuid as uuid_module
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Generic, Self, TypeVar
 
@@ -262,6 +262,12 @@ class ToolSettings:
     pmtiles_min_zoom: int = 0
     pmtiles_max_zoom: int = 14  # Maximum zoom level for PMTiles generation
 
+    # Saved connections (WFS copies): the keys their stored sign-ins are
+    # encrypted with, newest first, and the hosts a connection may reach
+    # although they resolve to a private address. Never the raster list.
+    connection_secrets_key: str = field(default="", repr=False)
+    connection_private_hosts: str = ""
+
     def get_s3_client(self: Self) -> Any:
         """boto3 S3 client for the configured store."""
         import boto3
@@ -426,6 +432,8 @@ class ToolSettings:
             in ("true", "1", "yes"),
             pmtiles_min_zoom=int(cls._get_secret("PMTILES_MIN_ZOOM", "0")),
             pmtiles_max_zoom=int(cls._get_secret("PMTILES_MAX_ZOOM", "14")),
+            connection_secrets_key=cls._get_secret("CONNECTION_SECRETS_KEY", ""),
+            connection_private_hosts=cls._get_secret("CONNECTION_PRIVATE_HOSTS", ""),
         )
 
 
@@ -1226,6 +1234,12 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
             Job ID string if running in Windmill, None otherwise
         """
         return os.environ.get("WM_JOB_ID")
+
+    def layer_link_fields(self: Self, params: TParams) -> dict[str, Any]:
+        """Extra `create_layer` arguments that link the output layer to its
+        source: none for a tool; a copy from a saved connection returns its
+        `connection_id` and `resource` (`LayerImportRunner`)."""
+        return {}
 
     def get_feature_layer_type(self: Self, params: TParams) -> str:
         """Return the feature_layer_type for the output.
@@ -2473,6 +2487,7 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
             # Only the tools that take one (an import, a new empty layer) have
             # it; the user typed it, or GOAT AI wrote where the data came from.
             description=getattr(params, "description", None),
+            **self.layer_link_fields(params),
         )
 
         # Add to project if requested

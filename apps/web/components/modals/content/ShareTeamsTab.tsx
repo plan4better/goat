@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
-import { DialogGroupLabel, DialogSearchField, warningInk } from "@/components/modals/content/ContentDialogChrome";
+import SearchField from "@/components/common/SearchField";
+import { DialogGroupLabel, warningInk } from "@/components/modals/content/ContentDialogChrome";
 import RolePicker, { type RolePrefix } from "@/components/modals/content/RolePicker";
 
 interface TeamRow {
@@ -105,12 +106,15 @@ const ShareTeamsTab = ({
 
   return (
     <Stack sx={{ height: "100%", minHeight: 0 }} spacing="10px">
-      <DialogSearchField
-        value={query}
-        onChange={setQuery}
-        placeholder={t("search_teams")}
-        clearLabel={t("clear")}
-      />
+      <Box sx={{ display: "flex", flexShrink: 0 }}>
+        <SearchField
+          size="field"
+          fullWidth
+          value={query}
+          onChange={setQuery}
+          placeholder={t("search_teams")}
+        />
+      </Box>
 
       <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {showOrganization && organization && (

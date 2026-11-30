@@ -12,7 +12,7 @@ import { DrawProvider } from "@/lib/providers/DrawProvider";
 import { setHighlightedFeature, setPopupInfo } from "@/lib/store/map/slice";
 import type { LayerStyle } from "@/lib/style/generated/types";
 import type { JsonObject } from "@/lib/style/json";
-import { coverageUrl } from "@/lib/style/layerSource";
+import { coverageUrl, serviceLegendUrlOf, serviceStyleOf } from "@/lib/style/layerSource";
 import { buildLegend, informative } from "@/lib/style/legend";
 import { fromPopupConfig } from "@/lib/style/popup";
 import { valueQuery, valuesUrl } from "@/lib/style/raster/values";
@@ -27,6 +27,7 @@ import type { Layer } from "@/lib/validations/layer";
 
 import { useCatalogBasemap } from "@/hooks/catalog/useCatalogBasemapStyle";
 import useLayerFields from "@/hooks/map/CommonHooks";
+import { gatewayLayerOf, useGatewayAccess } from "@/hooks/map/useGatewayAccess";
 import { useAppDispatch } from "@/hooks/store/ContextHooks";
 
 import DetailMapAttribution from "@/components/dashboard/common/DetailMapAttribution";
@@ -118,6 +119,8 @@ const DatasetMapPreview: React.FC<DatasetMapPreviewProps> = ({ dataset }) => {
     return [{ ...dataset, visible: true, entry: {}, style: { ...style, document } }];
   }, [dataset, popup, style]);
 
+  // The map asks the gateway for a layer drawn through GOAT; the legend reads the same answer.
+  const gateway = useGatewayAccess(useMemo(() => layers.map(gatewayLayerOf), [layers]))[String(dataset.id)];
   const geometry = dataset.feature_layer_geometry_type?.toLowerCase();
   // A raster file's classes read the minimum and maximum of the values the map loaded for it, as in the project.
   const query =
@@ -132,12 +135,11 @@ const DatasetMapPreview: React.FC<DatasetMapPreviewProps> = ({ dataset }) => {
             geometry:
               geometry === "point" || geometry === "line" || geometry === "polygon" ? geometry : undefined,
             zoom: 12,
-            serviceLegendUrl: (dataset.other_properties as { legend_urls?: string[] } | null)
-              ?.legend_urls?.[0],
+            serviceLegendUrl: serviceLegendUrlOf({ ...dataset, gateway }, serviceStyleOf(style.document)),
             valueRange,
           })
         : null,
-    [style, geometry, dataset.other_properties, valueRange]
+    [style, geometry, dataset, gateway, valueRange]
   );
 
   return (

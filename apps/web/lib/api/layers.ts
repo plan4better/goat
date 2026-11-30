@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import useSWR from "swr";
 
+import { apiErrorOf } from "@/lib/api/apiError";
 import { apiRequestAuth, fetcher } from "@/lib/api/fetcher";
 import { type Job, PROCESSES_API_BASE_URL, executeProcessAsync } from "@/lib/api/processes";
 import { GEOAPI_BASE_URL } from "@/lib/constants";
@@ -201,7 +202,7 @@ export const deleteLayer = async (id: string): Promise<void> => {
 
 /**
  * Create a new layer from a dataset using OGC API Processes (LayerImport).
- * Supports both S3 file uploads and WFS imports.
+ * Supports S3 file uploads and WFS imports, from a saved connection or an address.
  * Layer type (feature or table) is auto-detected based on geometry presence.
  * user_id is extracted from JWT token by the server.
  */
@@ -210,9 +211,16 @@ export const createLayer = async (
     // Optional WFS import fields
     url?: string;
     other_properties?: Record<string, unknown>;
+    // A WFS import from a saved connection: the feature type to copy
+    connection_id?: string;
+    type_name?: string;
   },
   projectId?: string
 ): Promise<Job> => {
+  // A saved connection holds the address and the sign-in, so the import names
+  // the connection and the feature type and sends neither the address nor the
+  // service keys of other_properties.
+  const fromConnection = Boolean(payload.connection_id);
   // Map to LayerImport process inputs
   // user_id is extracted from JWT token by the server. No layer id: the
   // import names the layers it creates, and processes refuses a layer id
@@ -226,8 +234,10 @@ export const createLayer = async (
     // S3 upload path
     ...(payload.s3_key && { s3_key: payload.s3_key }),
     // WFS import path
-    ...(payload.url && { wfs_url: payload.url }),
-    ...(payload.other_properties && { other_properties: payload.other_properties }),
+    ...(fromConnection && { connection_id: payload.connection_id }),
+    ...(fromConnection && payload.type_name && { type_name: payload.type_name }),
+    ...(!fromConnection && payload.url && { wfs_url: payload.url }),
+    ...(!fromConnection && payload.other_properties && { other_properties: payload.other_properties }),
     ...(payload.has_header !== undefined && { has_header: payload.has_header }),
     ...(payload.sheet_name && { sheet_name: payload.sheet_name }),
   };
@@ -251,9 +261,8 @@ export const createRasterLayer = async (payload: CreateRasterLayer, projectId?: 
       "Content-Type": "application/json",
     },
   });
-  if (!response.ok) {
-    throw new Error("Failed to create raster layer");
-  }
+  // The status and what the server said, so the form can say why (an address it refuses, say).
+  if (!response.ok) throw await apiErrorOf(response);
   return await response.json();
 };
 

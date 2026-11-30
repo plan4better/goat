@@ -8,14 +8,12 @@ import {
   Divider,
   FormControl,
   IconButton,
-  InputAdornment,
   List,
   ListItem,
   ListItemButton,
   ListItemIcon,
   ListItemText,
   MenuItem,
-  OutlinedInput,
   Paper,
   Select,
   Stack,
@@ -50,6 +48,7 @@ import {
 
 import AppDialog, { AppDialogFooter } from "@/components/common/AppDialog";
 import FieldKindIcon, { fieldIndicatorKind } from "@/components/common/FieldKindIcon";
+import SearchField from "@/components/common/SearchField";
 
 import type { VariableInfo } from "./SqlCodeEditor";
 
@@ -922,19 +921,13 @@ export default function FormulaBuilder({
                   overflow: "hidden",
                   maxHeight: 320,
                 }}>
-                <Box sx={{ px: 1, py: 0.75, borderBottom: 1, borderColor: "divider" }}>
-                  <OutlinedInput
-                    size="small"
+                <Box sx={{ display: "flex", px: 1, py: 0.75, borderBottom: 1, borderColor: "divider" }}>
+                  <SearchField
+                    size="field"
                     fullWidth
                     placeholder={t("search_items")}
                     value={functionSearch}
-                    onChange={(e) => setFunctionSearch(e.target.value)}
-                    sx={{ fontSize: "0.875rem" }}
-                    startAdornment={
-                      <InputAdornment position="start" sx={{ mr: 1 }}>
-                        <Icon iconName={ICON_NAME.SEARCH} fontSize="inherit" sx={{ fontSize: "0.875rem" }} />
-                      </InputAdornment>
-                    }
+                    onChange={setFunctionSearch}
                   />
                 </Box>
                 <Box sx={{ flex: 1, overflow: "auto" }}>

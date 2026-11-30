@@ -46,3 +46,14 @@ def test_any_spelling_starts_core(monkeypatch, value: str, enabled: bool) -> Non
 
     monkeypatch.setenv("POSTGRES_TRANSACTION_POOLER", value)
     assert Settings().POSTGRES_TRANSACTION_POOLER is enabled
+
+
+def test_the_engine_hides_parameter_values_in_error_texts() -> None:
+    """Else an error text carries every bound value (e.g. an encrypted
+    sign-in token) into the logs."""
+    from core.db.session import DatabaseSessionManager
+
+    manager = DatabaseSessionManager()
+    manager.init(PSYCOPG)
+    assert manager._engine is not None
+    assert manager._engine.sync_engine.hide_parameters is True

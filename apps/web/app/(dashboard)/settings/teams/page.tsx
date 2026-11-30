@@ -13,9 +13,9 @@ import { useUserProfile } from "@/lib/api/users";
 import { settingsTeamPath } from "@/lib/settingsRoutes";
 
 import { DialogLoadFailed, orLoadFailed } from "@/components/assistant/LoadFailed";
+import SearchField from "@/components/common/SearchField";
 import EmptyState from "@/components/dashboard/common/EmptyState";
 import PageHeader from "@/components/dashboard/common/PageHeader";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import SettingsLoadError from "@/components/settings/common/SettingsLoadError";
 import SettingsPage, { pageActionSx } from "@/components/settings/common/SettingsPage";
 import { orgRoleOf } from "@/components/settings/common/roleWords";
@@ -110,8 +110,8 @@ export default function TeamsPage() {
       )}
       {teams.length > 0 && (
         <Box sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
-          <SearchInput
-            size="toolbar"
+          <SearchField
+            size="list"
             value={query}
             onChange={setQuery}
             onClear={() => setQuery("")}

@@ -12,7 +12,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from goatlib.io.remote_source.url_guard import UnsafeUrlError
+from goatlib.connections.guard import UnsafeUrlError
 from goatlib.raster.source import (
     BandError,
     BandStats,

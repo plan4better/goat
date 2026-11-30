@@ -36,6 +36,7 @@ from tests.unit.test_route_authorization_inventory import ANONYMOUS, ROUTES
 CONTENT = (
     "asset",
     "bundle",
+    "connection",
     "content",
     "folder",
     "layer",
@@ -51,6 +52,24 @@ EXEMPT: dict[tuple[str, str], str] = {
         "POST",
         "template/{template_id}/use",
     ): "creates the caller's own project from a template they can read",
+}
+
+# Write routes that reading the item is enough for (connections spec D13).
+# Exempt only where members can read the item; the personal content sweep
+# still expects them refused. (method, pattern) -> reason.
+READER_WRITES: dict[tuple[str, str], str] = {
+    (
+        "PUT",
+        "connection/{connection_id}/pin",
+    ): "pins the connection in the caller's own list",
+    (
+        "POST",
+        "connection/{connection_id}/used",
+    ): "notes the caller's own recent use of the connection",
+    (
+        "POST",
+        "connection/{connection_id}/status",
+    ): "the caller's browser reports whether the service answered it",
 }
 
 
@@ -150,7 +169,11 @@ async def test_members_cannot_change_shared_content(
     callers = await _members(
         db_session, roles, make_user, world["org"], "viewer", "editor"
     )
-    routes = _routes(CONTENT, writes_only=True)
+    routes = [
+        route
+        for route in _routes(CONTENT, writes_only=True)
+        if route not in READER_WRITES
+    ]
     accepted = await _accepted(auth_on, world, callers, routes)
     assert accepted == [], "\n" + "\n".join(accepted)
 

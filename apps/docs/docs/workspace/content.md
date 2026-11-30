@@ -28,9 +28,9 @@ You can reach three kinds of space:
 
 Three further views search across all of them at once, which saves knowing where something lives: **Shared with me** for anything other people have given you access to, **Recent** for what you opened lately, and **Trash** for what you deleted but can still get back.
 
-Opening a space shows what it holds, grouped by kind: **Folders**, **Projects**, **Templates** and **Datasets**. Each group carries a count and can be collapsed, a group with nothing in it is left out, and `Load more` fetches the rest of a long one.
+Opening a space shows what it holds, grouped by kind: **Folders**, **Projects**, **Templates**, **Datasets** and **Connections** (saved [connections](../data/connections.md) to external services). Each group carries a count and can be collapsed, a group with nothing in it is left out, and `Load more` fetches the rest of a long one.
 
-A fifth group, **Shortcuts**, appears only once something has been transferred out of the space. See [Sharing and transferring](#sharing-and-transferring-are-different).
+One more group, **Shortcuts**, appears only once something has been transferred out of the space. See [Sharing and transferring](#sharing-and-transferring-are-different).
 
 ## Finding your way around
 
@@ -38,7 +38,7 @@ The toolbar above the content offers:
 
 - **Search** within the space you are in
 - **Grid** or **List** view
-- **Filter** by content type
+- **Filter** by content type, `Connections` included
 - **Sort**, by `Last updated` and other options
 - **Details**, which opens a panel describing the selected item
 - **Add new**, to create a project, upload a dataset or add a folder
@@ -78,7 +78,7 @@ Deleting content does not remove it straight away: it goes to the **Trash**, whe
 - **New folder**, to group content however suits you
 - **Blank project** or **Import project**
 - **Upload dataset**, to upload a file from your device (GeoPackage, GeoJSON, Shapefile, KML, GML, CSV, XLSX, Parquet, and [GTFS](https://www.plan4better.de/en/glossary/gtfs) or [Overture](https://www.plan4better.de/en/glossary/overture-maps) archives)
-- **Fetch / Connect data**, to add an external layer by URL (WFS, WMS, WMTS, XYZ Tiles or COG)
+- **Connect data**, to add an external layer from a saved connection (WFS, WMS, WMTS, XYZ Tiles or COG)
 - **Upload document**, for a file that belongs with the work without being data
 
 A project can also be started from the Home page.
@@ -175,7 +175,9 @@ GOAT supports multiple file formats for upload: **GeoPackage**, **GeoJSON**, **S
 
 ### Connecting to an external source
 
-A service that already publishes the data, such as a **Web Feature Service (WFS)**, **Web Map Service (WMS)**, **Web Map Tile Service (WMTS)**, **XYZ Tiles** or a **Cloud Optimized GeoTIFF (COG)**, is added with `Fetch / Connect data`. On this page, click `Add new` and choose `Fetch / Connect data` to add it to the current folder. Inside a project you can also reach it from `+ Add layer` on the map. See [Add Layers](../map/layers#add-layers) for the steps.
+A service that already publishes the data, such as a **Web Feature Service (WFS)**, **Web Map Service (WMS)**, **Web Map Tile Service (WMTS)**, **XYZ Tiles** or a **Cloud Optimized GeoTIFF (COG)**, is added with `Connect data`. On this page, click `Add new` and choose `Connect data` to add it to the current folder. Inside a project you can also reach it from `+ Add layer` on the map. See [Add Layers](../map/layers#add-layers) for the steps.
+
+GOAT keeps the service's address, and its sign-in if it needs one, as a [connection](../data/connections.md), which you can reuse and share. Connections are listed on this page under **Connections**, and the type filter `Connections` shows only them. Its menu offers <code>Open</code>, which shows its layers, <code>Share</code>, <code>Rename</code> and <code>Delete</code>, as far as your role allows.
 
 Once added, a connected layer appears on this page like any other dataset, with two differences that show where its data comes from:
 

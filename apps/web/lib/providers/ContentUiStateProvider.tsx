@@ -4,7 +4,13 @@ import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 
 /** A feed section built from the paged content listing. */
-export type ContentSectionKey = "folders" | "shortcuts" | "projects" | "templates" | "datasets";
+export type ContentSectionKey =
+  | "folders"
+  | "shortcuts"
+  | "projects"
+  | "templates"
+  | "datasets"
+  | "connections";
 
 /** Sections built from their own listing rather than from the content feed —
  * they collapse the same way, so they share the open/closed record. */
@@ -31,6 +37,7 @@ const DEFAULT_OPEN_SECTIONS: ContentOpenSections = {
   projects: true,
   templates: true,
   datasets: true,
+  connections: true,
   documents: true,
 };
 

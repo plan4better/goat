@@ -1,17 +1,4 @@
-import SearchIcon from "@mui/icons-material/Search";
-import {
-  Box,
-  Checkbox,
-  Divider,
-  FormControl,
-  InputAdornment,
-  ListSubheader,
-  MenuItem,
-  Select,
-  TextField,
-  Typography,
-  useTheme,
-} from "@mui/material";
+import { Box, Checkbox, Divider, FormControl, MenuItem, Select, Typography, useTheme } from "@mui/material";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -21,6 +8,7 @@ import { useDatasetValueSelectorMethods } from "@/hooks/map/DatasetHooks";
 
 import FormLabelHelper from "@/components/common/FormLabelHelper";
 import NoValuesFound from "@/components/map/common/NoValuesFound";
+import MenuSearchField from "@/components/map/panels/common/MenuSearchField";
 
 export type SelectorProps = {
   selectedValues: string[] | string | null;
@@ -140,30 +128,13 @@ const SelectorLayerValue = (props: SelectorProps) => {
             </>
           );
         }}>
-        <ListSubheader sx={{ px: 2, pt: 1 }}>
-          <TextField
-            size="small"
-            autoFocus
-            placeholder={t("search")}
-            value={searchText}
-            onChange={(e) => {
-              setSearchText(e.target.value);
-              debouncedSetSearchText(e.target.value);
-            }}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon />
-                </InputAdornment>
-              ),
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== "Escape") {
-                e.stopPropagation();
-              }
-            }}
-          />
-        </ListSubheader>
+        <MenuSearchField
+          value={searchText}
+          onChange={(text) => {
+            setSearchText(text);
+            debouncedSetSearchText(text);
+          }}
+        />
         {isLoading && (
           <Box
             sx={{

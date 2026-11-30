@@ -46,6 +46,7 @@ describe("the print map element's layers", () => {
       <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
     );
     const { result } = renderHook(() => useMapElementRenderLayers([layer], {}), { wrapper });
-    await waitFor(() => expect(result.current[0]?.entry.time).toEqual({ value: 2024 }));
+    await waitFor(() => expect(result.current.layers[0]?.entry.time).toEqual({ value: 2024 }));
+    expect(result.current.accessAnswered).toBe(true);
   });
 });

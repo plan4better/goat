@@ -100,7 +100,8 @@ global:
   # ── Company CA ───────────────────────────────────────────────────────────
   # A private CA certificate (PEM) the services trust in addition to the
   # public CAs: core for the SMTP relay (GOAT_CA_BUNDLE), web for Keycloak
-  # (NODE_EXTRA_CA_CERTS), the assistant for model servers, GOAT's services
+  # (NODE_EXTRA_CA_CERTS), geoapi for the map servers of saved connections
+  # (GOAT_CA_BUNDLE), the assistant for model servers, GOAT's services
   # and Keycloak (GOAT_CA_BUNDLE), the Windmill print, tools and workflows
   # workers for the pages and services they call (GOAT_CA_BUNDLE), geoapi and
   # processes for raster hosts and S3 (an init container writes the public
@@ -212,6 +213,31 @@ map:
   # buildings on basemaps without their own (raster, solid and custom
   # basemaps). The default is OpenFreeMap. Empty hides 3D buildings there.
   buildingsTilesUrl: "https://tiles.openfreemap.org/planet"
+
+# ─── Saved connections ─────────────────────────────────────────────────────
+# Connections to WMS, WMTS, XYZ, COG and WFS services that users save. Those
+# to WMS, WMTS, XYZ and WFS services may carry a sign-in (user name and
+# password, or an API key): core encrypts it; geoapi and the tools worker
+# decrypt it. The print and workflows workers run no job that decrypts, so
+# they get neither setting below.
+connections:
+  # The Fernet keys that encrypt saved connections' sign-ins
+  # (CONNECTION_SECRETS_KEY: comma separated, newest first), from a Secret in
+  # the release namespace, for core, geoapi and the tools worker. The chart
+  # never generates it: a new key makes every stored sign-in unreadable, so
+  # keep it with your backups. Create it once:
+  #   kubectl create secret generic goat-connections --from-literal=secrets-key="$(openssl rand -base64 32 | tr '+/' '-_')"
+  # Empty: connections work without sign-in, and only in the browser.
+  secretsKey:
+    existingSecret: ""
+    existingSecretKey: secrets-key
+  # Hosts saved connections may reach although they resolve to a private
+  # address (a map server in your own network); a sign-in may use plain http
+  # to them. Separate from global.rasterPrivateHosts: do not list GOAT's own
+  # object store here, or every user who can create a connection could reach
+  # it. Rendered as CONNECTION_PRIVATE_HOSTS for core, geoapi and the tools
+  # worker; a service's own config.CONNECTION_PRIVATE_HOSTS wins.
+  privateHosts: []                 # e.g. [maps.example.org]
 
 # ─── Shared data volume ────────────────────────────────────────────────────
 # ONE volume, mounted by seven components. The windmill tools and workflows
@@ -1187,7 +1213,8 @@ windmill:
   # them what those jobs read: the GOAT database (POSTGRES_*, from the chart's
   # PostgreSQL settings) and DuckLake, S3 (global.s3), the catalog bucket
   # (catalog.s3), PRINT_BASE_URL (the web service) and, with auth wired to a
-  # Secret, the Keycloak client the print worker logs in with. Windmill hands
+  # Secret, the Keycloak client the print worker logs in with; the tools
+  # worker alone also gets saved connections' settings (`connections`). Windmill hands
   # a job only the variables named in WHITELIST_ENVS; the chart builds that
   # list from everything above plus every name in the worker's `config` and
   # `extraEnv`, so a variable added there reaches the jobs too. A variable

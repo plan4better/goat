@@ -5,8 +5,8 @@ import { ICON_NAME } from "@p4b/ui/components/Icon";
 import { catalogCollectionId } from "@/lib/catalog/preview";
 import { GEOAPI_BASE_URL } from "@/lib/constants";
 import { coverageUrl, imageTilesetUrl } from "@/lib/style/layerSource";
-import { wmsTileTemplate } from "@/lib/utils/externalService";
 import type { CatalogCollection, CatalogItem } from "@/lib/validations/catalog";
+import type { ConnectionKind } from "@/lib/validations/connection";
 
 /** What kind of thing a catalog result is. */
 
@@ -44,6 +44,19 @@ export const catalogKindOf = (item: CatalogItem, asMember?: boolean): CatalogKin
 };
 
 /**
+ * The GetMap tile template for some layers of the WMS whose GetMap address is `base`: 256 px images in web
+ * mercator, the default style of each layer. The server's own parameters go in front of the request's.
+ */
+const wmsTileTemplate = (base: string, layers: string[]) => {
+  const [path, query] = base.split("?");
+  const url =
+    `${path}?bbox={bbox-epsg-3857}&service=WMS&REQUEST=GetMap&layers=${layers.join(",")}` +
+    "&FORMAT=image/png&TRANSPARENT=true&WIDTH=256&HEIGHT=256&SRS=EPSG:3857&CRS=EPSG:3857&VERSION=1.3.0" +
+    `&STYLES=${layers.map(() => "").join(",")}&DPI=90&MAP_RESOLUTION=90&FORMAT_OPTIONS=dpi:90`;
+  return query ? url.replace("?", `?${query}&`) : url;
+};
+
+/**
  * The tile template a map service item draws live from. A WMS: its `rel="wms"`
  * links on the first link's server, the link title naming the layers. A WMTS:
  * its `rel="xyz"` link, the tile address goat-data picked from the capabilities.
@@ -71,7 +84,10 @@ export const catalogServiceTiles = (item: CatalogItem): string | null => {
  * The tile address of a layer's published tiles, which geoapi reads for the item's collection
  * (`catalogCollectionId`); `null` for an item without them, when the detail map draws the sample instead.
  */
-export const catalogTilesUrl = (item: CatalogItem, base: string | undefined = GEOAPI_BASE_URL): string | null =>
+export const catalogTilesUrl = (
+  item: CatalogItem,
+  base: string | undefined = GEOAPI_BASE_URL
+): string | null =>
   base && item.properties["goat:tiles"] === true
     ? `${base}/collections/${catalogCollectionId(item.id)}/tiles/WebMercatorQuad/{z}/{x}/{y}`
     : null;
@@ -94,28 +110,44 @@ export const catalogRasterSource = (
 };
 
 /**
- * What a mark can be drawn for. The catalog's five kinds, plus the three
- * things only Content holds — a project, a folder and a template have no
- * catalog kind, but they are marked from the same mapping so one type looks
- * the same on both pages.
+ * What a mark can be drawn for. The catalog's five kinds, plus the four
+ * things only Content holds: a project, a folder, a template and a saved
+ * connection have no catalog kind, but they are marked from the same mapping
+ * so one type looks the same on both pages.
  */
-export type MarkKind = CatalogKind | "project" | "folder" | "template";
+export type MarkKind = CatalogKind | "project" | "folder" | "template" | "connection";
 
 /** The subject of a mark: its kind, plus the shape detail a vector layer
- * states (`point` / `line` / `polygon`). */
+ * states (`point` / `line` / `polygon`) or the service a connection reaches
+ * (`wms`, `wmts`, `wfs`, `xyz`, `cog`). */
 export type MarkSubject = {
   kind: MarkKind;
   geometryType?: string | null;
+  connectionKind?: string | null;
 };
+
+/** A connection's glyph by the service it reaches. A Map, so a stored kind
+ * that is not one of these (or names an object property) finds nothing. */
+const CONNECTION_MARKS = new Map<string, ICON_NAME>([
+  ["wms", ICON_NAME.WMS],
+  ["wmts", ICON_NAME.WMTS],
+  ["wfs", ICON_NAME.WFS],
+  ["xyz", ICON_NAME.XYZ],
+  ["cog", ICON_NAME.RASTER],
+] satisfies [ConnectionKind, ICON_NAME][]);
 
 /**
  * The one glyph mapping for a piece of content, wherever it is marked — a
  * catalog thumbnail, a feed card's placeholder, a list row's icon block, a
  * details panel. The most specific thing the caller knows wins: a table or a
- * raster is marked by its kind, a vector layer by its geometry, and anything
- * whose shape is genuinely unknown falls back to the generic layers glyph.
+ * raster is marked by its kind, a vector layer by its geometry, a connection
+ * by its service (the Connect data glyph when that is not known), and
+ * anything whose shape is genuinely unknown falls back to the generic layers
+ * glyph.
  */
-export const markFor = ({ kind, geometryType }: MarkSubject): ICON_NAME => {
+export const markFor = ({ kind, geometryType, connectionKind }: MarkSubject): ICON_NAME => {
+  if (kind === "connection")
+    return (connectionKind && CONNECTION_MARKS.get(connectionKind)) || ICON_NAME.LINK;
   if (kind === "folder") return ICON_NAME.FOLDER;
   if (kind === "project") return ICON_NAME.MAP;
   if (kind === "template") return ICON_NAME.CLONE;
@@ -151,7 +183,7 @@ export type ContentTone = "primary" | "primary-dark" | "info" | "warning" | "sec
  * mint that a bundle and a project were hard to tell apart in a mixed list.
  */
 export const toneFor = (kind: MarkKind): ContentTone => {
-  if (kind === "folder" || kind === "project") return "primary";
+  if (kind === "folder" || kind === "project" || kind === "connection") return "primary";
   if (kind === "bundle") return "primary-dark";
   if (kind === "raster" || kind === "wms" || kind === "wmts") return "warning";
   if (kind === "table" || kind === "template") return "secondary";

@@ -91,6 +91,34 @@ check_common() {
     jq -e --arg s "$svc" '[.services[$s].volumes[] | select(.target == "/init/ca-bundle.sh" and .read_only == true and (.source | endswith("/init/ca/ca-bundle.sh")))] | length == 1' <<<"$json" >/dev/null || fail "$svc lacks the CA wrapper mount"
     jq -e --arg s "$svc" '.services[$s].environment | (has("GDAL_CURL_CA_BUNDLE") or has("AWS_CA_BUNDLE")) | not' <<<"$json" >/dev/null || fail "$svc sets GDAL_CURL_CA_BUNDLE or AWS_CA_BUNDLE itself (only the wrapper sets them, and never empty)"
   done
+  # The tools worker (WFS copies of saved connections; geoapi, their gateway,
+  # is checked above) trusts it the same way, with the same folders mounted:
+  # without them a GOAT_CA_BUNDLE inside /certs or /caddy-data would be a
+  # missing file, which the client logs and leaves out, so the CA would not
+  # be trusted.
+  for name in windmill-worker-tools; do
+    jq -e --arg n "$name" '.services as $s | $s[$n].environment | has("GOAT_CA_BUNDLE") and .GOAT_CA_BUNDLE == $s.core.environment.GOAT_CA_BUNDLE' <<<"$json" >/dev/null || fail "$name GOAT_CA_BUNDLE differs from core"
+    jq -e --arg n "$name" '.services as $s | [$s[$n].volumes[] | select(.target == "/certs" or .target == "/caddy-data") | [.source, .target, .read_only]] as $a | [$s.core.volumes[] | select(.target == "/certs" or .target == "/caddy-data") | [.source, .target, .read_only]] as $c | ($a | length) == 2 and $a == $c' <<<"$json" >/dev/null || fail "$name mounts the CA folders unlike core"
+  done
+  # Saved connections: core encrypts their sign-ins, geoapi and the tools
+  # worker decrypt them, so all three get the same Fernet key. Windmill hands
+  # the key and the private hosts to jobs only when they are whitelisted.
+  jq -e '[.services | (.core, .geoapi, .["windmill-worker-tools"]) | .environment.CONNECTION_SECRETS_KEY] | all((. // "") | test("^[A-Za-z0-9_-]{43}=$")) and (unique | length == 1)' <<<"$json" >/dev/null || fail "connection secrets key missing, not a Fernet key or not the same in core, geoapi and the tools worker"
+  jq -e '(["CONNECTION_SECRETS_KEY", "CONNECTION_PRIVATE_HOSTS"] - (.services["windmill-worker-tools"].environment.WHITELIST_ENVS | split(","))) == []' <<<"$json" >/dev/null || fail "windmill-worker-tools does not whitelist the connection settings"
+  # Exactly these hold the key and the private hosts: core, geoapi and the
+  # tools worker, whose jobs (layer_import, layer_update) are the only ones
+  # that decrypt. The print and workflows workers run no such job, so a job
+  # there never gets the key. processes, the assistant and the rest read neither.
+  for name in CONNECTION_SECRETS_KEY CONNECTION_PRIVATE_HOSTS; do
+    jq -e --arg n "$name" '[.services | to_entries[] | select(.value.environment | has($n)) | .key] | sort == ["core","geoapi","windmill-worker-tools"]' <<<"$json" >/dev/null || fail "$name held by other services than core, geoapi and the tools worker"
+  done
+  # The tools worker's whitelist is the other GOAT workers' plus the two
+  # connection settings, so the copies cannot drift apart.
+  jq -e '.services as $s | ($s["windmill-worker-tools"].environment.WHITELIST_ENVS | split(",") - ["CONNECTION_SECRETS_KEY", "CONNECTION_PRIVATE_HOSTS"]) as $tools | ["windmill-worker-workflows", "windmill-worker-print"] | all(. as $w | ($s[$w].environment.WHITELIST_ENVS | split(",")) == $tools)' <<<"$json" >/dev/null || fail "tools worker whitelist differs from the print and workflows workers' beyond the connection settings"
+  # core-migrate runs the migration that links existing layers to connections.
+  # It tells GOAT's own files from external services by the addresses core
+  # serves them from, so it gets core's values of them.
+  jq -e '.services as $s | ["S3_PUBLIC_ENDPOINT_URL", "ASSETS_URL", "STATIC_ASSETS_URL"] | all(. as $k | $s["core-migrate"].environment | has($k) and .[$k] == $s.core.environment[$k])' <<<"$json" >/dev/null || fail "core-migrate lacks core's storage addresses"
   # DuckDB spills to disk only at its own budget, so geoapi's and processes'
   # budgets stay under 3/4 of their memory limits: geoapi's pool shares one
   # connection budgeted POOL_SIZE x MEMORY_LIMIT, plus its read and write
@@ -142,6 +170,8 @@ jq -e '[.services[] | select(.environment | has("ODOO_SUPPORT_API_KEY"))] | leng
 jq -e '[.services | (.core, .geoapi, .processes, .catalog) | .environment.AUTH_ALLOWED_CLIENTS] | all(. == "")' <<<"$j" >/dev/null || fail "allowed clients not empty by default"
 # Raster files are read only from public hosts by default: the private-host list is empty for both readers.
 jq -e '[.services | (.geoapi, .processes) | .environment.RASTER_PRIVATE_HOSTS] | all(. == "")' <<<"$j" >/dev/null || fail "raster private hosts not empty by default"
+# Saved connections reach only public hosts by default: their private-host list is empty for core, geoapi and the tools worker.
+jq -e '[.services | (.core, .geoapi, .["windmill-worker-tools"]) | .environment.CONNECTION_PRIVATE_HOSTS] | all(. == "")' <<<"$j" >/dev/null || fail "connection private hosts not empty by default"
 # core asks geoapi for a COG layer's bounds on geoapi's in-network port.
 jq -e '.services.core.environment.GOAT_GEOAPI_URL == "http://geoapi:8000"' <<<"$j" >/dev/null || fail "core lacks the geoapi URL"
 
@@ -242,6 +272,32 @@ jq -e '[.services | (.core, .geoapi, .processes, .catalog) | .environment.AUTH_A
 jq -e '[.services | (.geoapi, .processes) | .environment.RASTER_PRIVATE_HOSTS] | all(. == "garage,files.internal")' <<<"$j" >/dev/null || fail "raster private hosts not passed to geoapi and processes"
 jq -e '.services.core.environment.GOAT_GEOAPI_URL == "http://geoapi.internal:8100"' <<<"$j" >/dev/null || fail "geoapi URL not passed to core"
 
+variant=connection-private-hosts
+# A list of its own: GOAT's object store in RASTER_PRIVATE_HOSTS never becomes
+# reachable for saved connections, which every user who can create one could use.
+d=$(make_variant --public-url https://goat.example.org --tls off)
+sed -i '/^CONNECTION_PRIVATE_HOSTS=/d' "$d/.env"
+echo "RASTER_PRIVATE_HOSTS=garage" >> "$d/.env"
+j=$(render "$d"); check_common "$j"
+jq -e '.services.geoapi.environment.RASTER_PRIVATE_HOSTS == "garage"' <<<"$j" >/dev/null || fail "raster private hosts not passed to geoapi"
+jq -e '[.services[] | .environment.CONNECTION_PRIVATE_HOSTS // "" | split(",")[]] | all(. != "garage")' <<<"$j" >/dev/null || fail "raster private hosts leaked into CONNECTION_PRIVATE_HOSTS"
+jq -e '[.services | (.core, .geoapi, .["windmill-worker-tools"]) | .environment.CONNECTION_PRIVATE_HOSTS] | all(. == "")' <<<"$j" >/dev/null || fail "connection private hosts not empty while unset"
+echo "CONNECTION_PRIVATE_HOSTS=wms.example.org,maps.example.com" >> "$d/.env"
+j=$(render "$d"); check_common "$j"
+jq -e '[.services | (.core, .geoapi, .["windmill-worker-tools"]) | .environment.CONNECTION_PRIVATE_HOSTS] | all(. == "wms.example.org,maps.example.com")' <<<"$j" >/dev/null || fail "connection private hosts not passed to core, geoapi and the tools worker"
+jq -e '[.services | (.geoapi, .processes) | .environment.RASTER_PRIVATE_HOSTS] | all(. == "garage")' <<<"$j" >/dev/null || fail "connection private hosts changed the raster list"
+
+variant=migrate-storage-hosts
+# core-migrate gets the storage addresses set in .env, not only the defaults.
+d=$(make_variant --public-url https://goat.example.org --tls off)
+cat >> "$d/.env" <<'VARS'
+S3_PUBLIC_ENDPOINT_URL=https://s3.example.org
+ASSETS_URL=https://assets.example.org
+STATIC_ASSETS_URL=https://cdn.example.org/goat
+VARS
+j=$(render "$d"); check_common "$j"
+jq -e '.services["core-migrate"].environment | .S3_PUBLIC_ENDPOINT_URL == "https://s3.example.org" and .ASSETS_URL == "https://assets.example.org" and .STATIC_ASSETS_URL == "https://cdn.example.org/goat"' <<<"$j" >/dev/null || fail "core-migrate lacks the storage addresses set in .env"
+
 variant=auth-false
 d=$(make_variant --public-url http://localhost --tls off)
 sed -i 's/^AUTH=.*/AUTH=False/; s/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=garage/' "$d/.env"
@@ -260,6 +316,7 @@ d=$(make_variant --public-url https://10.0.0.5:8443 --tls internal)
 j=$(render "$d"); check_common "$j"
 jq -e '.services.assistant.environment.GOAT_CA_BUNDLE == "/caddy-data/caddy/pki/authorities/local/root.crt"' <<<"$j" >/dev/null || fail "assistant must trust Caddy's root"
 jq -e '[.services | (.geoapi, .processes) | .environment.GOAT_CA_BUNDLE] | all(. == "/caddy-data/caddy/pki/authorities/local/root.crt")' <<<"$j" >/dev/null || fail "geoapi and processes must trust Caddy's root"
+jq -e '.services["windmill-worker-tools"].environment.GOAT_CA_BUNDLE == "/caddy-data/caddy/pki/authorities/local/root.crt"' <<<"$j" >/dev/null || fail "windmill-worker-tools must trust Caddy's root"
 
 # init/ca/ca-bundle.sh: without GOAT_CA_BUNDLE the command starts unchanged;
 # with it, GDAL_CURL_CA_BUNDLE and AWS_CA_BUNDLE name one file holding

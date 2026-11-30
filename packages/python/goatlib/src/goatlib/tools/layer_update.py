@@ -1,7 +1,10 @@
 """LayerUpdate Tool - Update layer data while preserving metadata and IDs.
 
 This tool handles updating layer data without changing the layer ID:
-1. Imports new data from S3 (file upload) or refreshes from WFS
+1. Imports new data from S3 (file upload) or refreshes from WFS (a copy from a saved
+   connection is copied again with the connection's address and sign-in and the feature
+   type of its `connection_layer` row; a layer without that row from the address its
+   `other_properties` keep, without a sign-in)
 2. Replaces DuckLake table data (DROP + CREATE)
 3. Updates PostgreSQL metadata (extent, size, feature_count, etc.)
 4. Preserves: layer ID, folder, name, description, tags, style, project links
@@ -29,7 +32,7 @@ import logging
 import shutil
 import traceback
 from pathlib import Path
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
@@ -42,9 +45,14 @@ from goatlib.io.converter import IOConverter
 from goatlib.io.formats import refuse_unsupported_format
 from goatlib.models.io import DatasetMetadata
 from goatlib.tools.base import SimpleToolRunner
+from goatlib.tools.db import _decode_jsonb
 from goatlib.tools.layer_replace import LayerReplaceMixin
 from goatlib.tools.schemas import ToolInputBase
-from goatlib.utils.layer_address import text_without_keys, without_key
+from goatlib.utils.credentials import redact_url
+from goatlib.utils.layer_address import text_without_keys
+
+if TYPE_CHECKING:
+    from goatlib.connections.source import ConnectionSource
 
 logger = logging.getLogger(__name__)
 
@@ -189,50 +197,66 @@ class LayerUpdateRunner(LayerReplaceMixin, SimpleToolRunner):
         temp_dir: Path,
         output_path: Path,
     ) -> DatasetMetadata:
-        """Import layer from WFS service.
+        """Copy a feature type again from an address, without a sign-in.
 
         Args:
             wfs_url: WFS service URL
-            layer_name: Specific layer name (None = first layer)
+            layer_name: Feature type to copy (None = the service's first)
             temp_dir: Temporary directory for intermediate files
             output_path: Path for output parquet file
 
         Returns:
-            Dataset metadata from WFS import
+            Dataset metadata of the copy
         """
-        # A WFS address can carry an access key: logs and errors name the
-        # service without its query, fragment and credentials.
-        service = without_key(wfs_url)
-        logger.info("Importing from WFS: %s (layer=%s)", service, layer_name)
+        from goatlib.connections import source as wfs_source
 
-        # Import lazily to avoid GDAL dependency when not using WFS
-        from goatlib.io.remote_source.wfs import from_wfs
-
-        # Use goatlib WFS reader
-        results = from_wfs(
-            url=wfs_url,
-            out_dir=str(temp_dir),
-            layer=layer_name,
-            target_crs="EPSG:4326",
+        if self.settings is None:
+            raise RuntimeError("Settings not initialized")
+        source = wfs_source.source_from_address(wfs_url, self.settings)
+        logger.info(
+            "Importing from WFS: %s (layer=%s)",
+            redact_url(source.address, source.secrets),
+            layer_name,
         )
+        return self._copy(source, layer_name, temp_dir, output_path)
 
-        if not results or results == (None, None):
-            raise ValueError(f"No data retrieved from WFS: {service}")
+    def _copy(
+        self: Self,
+        source: "ConnectionSource",
+        type_name: str | None,
+        temp_dir: Path,
+        output_path: Path,
+    ) -> DatasetMetadata:
+        """Run the copy pipeline and put its parquet at `output_path`."""
+        from goatlib.connections import source as wfs_source
 
-        # Get first result (from_wfs can return list or tuple)
-        if isinstance(results, list):
-            parquet_path, metadata = results[0]
-        else:
-            parquet_path, metadata = results
-
-        # Move to expected output path
-        shutil.move(str(parquet_path), str(output_path))
-
+        copied = asyncio.get_event_loop().run_until_complete(
+            wfs_source.run_wfs_copy(source, type_name, temp_dir)
+        )
+        shutil.move(str(copied.parquet), str(output_path))
         logger.info(
             "WFS import complete: %d features",
-            metadata.feature_count or 0,
+            copied.metadata.feature_count or 0,
         )
-        return metadata
+        return copied.metadata
+
+    async def _connection_source(
+        self: Self, layer_id: str
+    ) -> "tuple[ConnectionSource, str] | None":
+        """The connection the layer was copied from, its sign-in decrypted,
+        and the feature type its `connection_layer` row names; None for a
+        layer without that row."""
+        from goatlib.connections import source as wfs_source
+
+        if self.settings is None:
+            raise RuntimeError("Settings not initialized")
+        pool = await self.get_postgres_pool()
+        try:
+            return await wfs_source.load_layer_source(
+                pool, self.settings.customer_schema, layer_id, self.settings
+            )
+        finally:
+            await pool.close()
 
     def run(self: Self, params: LayerUpdateParams) -> dict[str, Any]:
         """Run the layer update.
@@ -275,9 +299,25 @@ class LayerUpdateRunner(LayerReplaceMixin, SimpleToolRunner):
                 output_parquet = temp_path / "output.parquet"
 
                 # Step 2: Import new data
-                if params.refresh_wfs:
-                    # Get WFS URL and layer from other_properties
-                    other_props = layer_info.get("other_properties", {})
+                linked = (
+                    asyncio.get_event_loop().run_until_complete(
+                        self._connection_source(params.layer_id)
+                    )
+                    if params.refresh_wfs
+                    else None
+                )
+                if linked is not None:
+                    source, type_name = linked
+                    logger.info(
+                        "Refreshing from the layer's connection (layer=%s)", type_name
+                    )
+                    self._copy(source, type_name, temp_path, output_parquet)
+                elif params.refresh_wfs:
+                    # A layer without a link: the address its other_properties
+                    # keep (jsonb comes back as text from the tools' pools).
+                    other_props = (
+                        _decode_jsonb(layer_info.get("other_properties")) or {}
+                    )
                     wfs_url = other_props.get("url")
                     wfs_layers = other_props.get("layers", [])
 

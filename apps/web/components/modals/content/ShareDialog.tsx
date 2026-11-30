@@ -15,7 +15,7 @@ import {
   useMediaQuery,
   useTheme,
 } from "@mui/material";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
 import { mutate } from "swr";
@@ -29,6 +29,12 @@ import {
   shareBundleGrant,
   useBundleGrants,
 } from "@/lib/api/bundles";
+import {
+  deleteConnectionGrant,
+  refreshConnections,
+  shareConnectionGrant,
+  useConnectionGrants,
+} from "@/lib/api/connections";
 import { refreshContentFeed, setRestricted } from "@/lib/api/content";
 import {
   FOLDERS_API_BASE_URL,
@@ -50,6 +56,7 @@ import {
 import { useOrganization } from "@/lib/api/users";
 import { folderPath, restrictedAncestorName, spaceIconFor } from "@/lib/utils/content";
 import { bindsDataset } from "@/lib/utils/templates";
+import type { ConnectionGrant, ConnectionShareCreate, GranteeType } from "@/lib/validations/connection";
 import type { ContentItem, Space } from "@/lib/validations/content";
 import type { Folder } from "@/lib/validations/folder";
 import type { LayerSharedWith } from "@/lib/validations/layer";
@@ -74,6 +81,9 @@ interface ShareDialogProps {
   folders: Folder[];
   onClose: () => void;
   onTransfer?: () => void;
+  /** A line above the tabs on what sharing this item gives, such as what a
+   * connection's grantees can and cannot do with its sign-in. */
+  notice?: string;
 }
 
 interface ShareEntryState {
@@ -89,6 +99,13 @@ interface SharesState {
 
 const EMPTY_SHARES: SharesState = { users: [], teams: [], organizations: [] };
 
+/** The grantee type each bucket of `SharesState` is sent as. */
+const GRANTEE_TYPE: Record<keyof SharesState, GranteeType> = {
+  users: "user",
+  teams: "team",
+  organizations: "organization",
+};
+
 /** The dialog keeps one height on every tab, and the tab body takes what the
  * header, the notes and the actions leave. Public has no notes and no
  * actions, so its body gets their room instead of the dialog shrinking. A
@@ -101,16 +118,18 @@ const ROLE_PREFIX: Record<ContentItem["type"], RolePrefix> = {
   folder: "folder",
   bundle: "bundle",
   template: "template",
+  connection: "connection",
 };
 
 /**
- * The Content page's Share dialog: People (layer/project only), Teams, and
- * — for a project — Public. Seeds its local `shares` state from whichever
- * source the item type actually has (the layer/project share endpoint, or a
- * folder's/bundle's grant list), lets each tab edit it, and saves it back
- * through the matching API on "Done".
+ * The Content page's Share dialog: People (layer, project, template and
+ * connection), Teams, and Public for a layer or project. Seeds its local
+ * `shares` state from whichever source the item type actually has (the
+ * layer/project share endpoint, or a folder's, bundle's, template's or
+ * connection's grant list), lets each tab edit it, and saves it back through
+ * the matching API on "Done".
  */
-const ShareDialog = ({ item, space, folders, onClose, onTransfer }: ShareDialogProps) => {
+const ShareDialog = ({ item, space, folders, onClose, onTransfer, notice }: ShareDialogProps) => {
   const { t } = useTranslation("common");
   // Named by its title, as every AppDialog is.
   const titleId = useId();
@@ -121,6 +140,7 @@ const ShareDialog = ({ item, space, folders, onClose, onTransfer }: ShareDialogP
   const isFolder = item.type === "folder";
   const isBundle = item.type === "bundle";
   const isTemplate = item.type === "template";
+  const isConnection = item.type === "connection";
   const rolePrefix = ROLE_PREFIX[item.type];
 
   const [tab, setTab] = useState(0);
@@ -141,6 +161,14 @@ const ShareDialog = ({ item, space, folders, onClose, onTransfer }: ShareDialogP
     isLoading: templateGrantsLoading,
     mutate: mutateTemplateGrants,
   } = useTemplateGrants(isTemplate ? item.id : null);
+  const {
+    grants: connectionGrants,
+    isLoading: connectionGrantsLoading,
+    isError: connectionGrantsError,
+  } = useConnectionGrants(isConnection ? item.id : null);
+  /** The connection grants the dialog was seeded with: a save removes what
+   * the dialog dropped from these, never a grant someone else added since. */
+  const seededConnectionGrants = useRef<ConnectionGrant[]>([]);
 
   useEffect(() => {
     if (sharesLoaded) return;
@@ -186,6 +214,16 @@ const ShareDialog = ({ item, space, folders, onClose, onTransfer }: ShareDialogP
           .map((g) => ({ id: g.grantee_id, role: g.role })),
       });
       setSharesLoaded(true);
+    } else if (isConnection && !connectionGrantsLoading && !connectionGrantsError) {
+      // Seeded only from a list that was read: a failed read seeds nothing,
+      // so a save adds the grants given here and removes none.
+      seededConnectionGrants.current = connectionGrants;
+      const bucket = (type: GranteeType) =>
+        connectionGrants
+          .filter((g) => g.grantee_type === type)
+          .map((g) => ({ id: g.grantee_id, role: g.role }));
+      setShares({ users: bucket("user"), teams: bucket("team"), organizations: bucket("organization") });
+      setSharesLoaded(true);
     }
   }, [
     sharesLoaded,
@@ -198,6 +236,10 @@ const ShareDialog = ({ item, space, folders, onClose, onTransfer }: ShareDialogP
     isTemplate,
     templateGrants,
     templateGrantsLoading,
+    isConnection,
+    connectionGrants,
+    connectionGrantsLoading,
+    connectionGrantsError,
   ]);
 
   const { organization } = useOrganization();
@@ -295,9 +337,9 @@ const ShareDialog = ({ item, space, folders, onClose, onTransfer }: ShareDialogP
    * disabled until that item's own grants are actually in hand. A read that
    * failed never resolves them, and its empty list is indistinguishable from
    * "no grants", so it keeps the button disabled rather than letting a save
-   * delete every grant. A folder/bundle/template save only diffs against its
-   * loaded list — an unresolved one adds grants and removes none — so those
-   * types are not gated. */
+   * delete every grant. A folder/bundle/template/connection save only diffs
+   * against its loaded list (an unresolved one adds grants and removes
+   * none), so those types are not gated. */
   const grantsUnresolved = isLayerOrProject && !sharesLoaded;
 
   const handleSave = async () => {
@@ -362,6 +404,37 @@ const ShareDialog = ({ item, space, folders, onClose, onTransfer }: ShareDialogP
         }
         await mutateTemplateGrants();
         refreshTemplates();
+      } else if (isConnection) {
+        // A connection's route takes one grantee at a time, people included:
+        // a new grantee or a changed role is set (a second grant replaces the
+        // role), an unchanged one is not sent again, and each seeded grant
+        // the dialog dropped is removed by its grantee.
+        const keyOf = (grant: { grantee_type: GranteeType; grantee_id: string }) =>
+          `${grant.grantee_type}:${grant.grantee_id}`;
+        const seededRoles = new Map(
+          seededConnectionGrants.current.map((grant) => [keyOf(grant), grant.role])
+        );
+        const kept = (Object.keys(GRANTEE_TYPE) as (keyof SharesState)[]).flatMap((bucket) =>
+          shares[bucket]
+            .filter((entry) => entry.role !== "")
+            .map((entry) => ({
+              grantee_type: GRANTEE_TYPE[bucket],
+              grantee_id: entry.id,
+              role: entry.role as ConnectionShareCreate["role"],
+            }))
+        );
+        const keepKeys = new Set(kept.map(keyOf));
+        for (const grant of kept) {
+          if (seededRoles.get(keyOf(grant)) !== grant.role) await shareConnectionGrant(item.id, grant);
+        }
+        for (const grant of seededConnectionGrants.current) {
+          if (!keepKeys.has(keyOf(grant))) {
+            await deleteConnectionGrant(item.id, grant.grantee_type, grant.grantee_id);
+          }
+        }
+        // The grant list, the connection reads and the Connect data lists all
+        // share this key family; the feed's own keys are refreshed below.
+        await refreshConnections();
       } else {
         const oldGrants = isBundle ? (bundleGrants?.grants ?? []) : (folderGrants?.grants ?? []);
         const newTeams = shares.teams.filter((entry) => entry.role !== "");
@@ -458,6 +531,14 @@ const ShareDialog = ({ item, space, folders, onClose, onTransfer }: ShareDialogP
         closeLabel={t("close")}
         padding="17px 22px 11px"
       />
+
+      {notice && (
+        <Box
+          sx={{ ...bandSx, alignItems: "center", backgroundColor: alpha(theme.palette.primary.main, 0.12) }}>
+          <Icon iconName={ICON_NAME.INFO} style={{ fontSize: 13, color: theme.palette.primary.main }} />
+          <Box component="span">{notice}</Box>
+        </Box>
+      )}
 
       <Box sx={{ padding: "0 22px", borderBottom: `1px solid ${theme.palette.divider}`, flexShrink: 0 }}>
         <Tabs
@@ -601,7 +682,7 @@ const ShareDialog = ({ item, space, folders, onClose, onTransfer }: ShareDialogP
         }}>
         {activeTabValue === "people" && (
           <SharePeopleTab
-            supported={isLayerOrProject || isTemplate}
+            supported={isLayerOrProject || isTemplate || isConnection}
             users={shares.users}
             members={members ?? []}
             organizationName={organization?.name ?? ""}

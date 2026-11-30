@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from . import (
     asset,
     bundle,
+    connection,
     content,
     credits,
     custom_domain_lookup,
@@ -48,6 +49,7 @@ router.include_router(webhooks.router, prefix="/webhooks", tags=["Webhooks"])
 router.include_router(favorite.router, prefix="/favorite", tags=["Favorite"])
 router.include_router(folder.router, prefix="/folder", tags=["Folder"])
 router.include_router(bundle.router, prefix="/bundle", tags=["Bundle"])
+router.include_router(connection.router, prefix="/connection", tags=["Connection"])
 router.include_router(layer.router, prefix="/layer", tags=["Layer"])
 router.include_router(project.router, prefix="/project", tags=["Project"])
 router.include_router(project_layer.router, prefix="/project", tags=["Project Layers"])

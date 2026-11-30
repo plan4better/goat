@@ -28,6 +28,13 @@ from core.core.content import (
     read_content_by_id,
 )
 from core.core.layer_address import shortened_layers
+from core.crud.crud_connection import (
+    LAYER_READ_FIELDS,
+    LayerLink,
+    layer_links,
+    layer_read_fields,
+)
+from core.crud.crud_connection import connection as crud_connection
 from core.crud.crud_folder import folder as crud_folder
 from core.crud.crud_layer import layer as crud_layer
 from core.crud.crud_space import space as crud_space
@@ -50,11 +57,37 @@ from core.schemas.layer import (
     request_examples as layer_request_examples,
 )
 from core.services import geoapi
+from core.services.connection_layers import (
+    SERVICE_KEYS,
+    PlacedSource,
+    drawn_from_a_service,
+    place_layer_source,
+    place_legacy_source,
+    without_service_keys,
+    write_connection_layer,
+)
 from core.services.style import insert_dataset_default
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+#: The fields of `IRasterCreate` that go to the `connection_layer` row, not
+#: to the layer.
+_CONNECTION_FIELDS = {"connection_id", "resource", "legend_urls", "styles"}
+#: The connection kinds a raster layer can be drawn from.
+_RASTER_KINDS = frozenset(kind.value for kind in RasterDataType)
+#: Keys of a `PUT /layer/{id}` body that belong to the layer's link, never
+#: to the layer: dropped at the top level (no layer column has these names).
+_BODY_LINK_KEYS = frozenset({*_CONNECTION_FIELDS, *LAYER_READ_FIELDS})
+#: Keys named after a link, dropped from every layer's `other_properties`.
+_LINK_NAMED_KEYS = frozenset({"connection_id", "resource", *LAYER_READ_FIELDS})
+#: Also dropped from a linked layer's `other_properties`: its connection
+#: layer row holds them.
+_LINKED_LAYER_KEYS = frozenset({*_LINK_NAMED_KEYS, *_CONNECTION_FIELDS, *SERVICE_KEYS})
+SERVER_LAYER_URL = (
+    "A layer shown through GOAT has no address of its own: leave out the url"
+)
 
 
 async def _store_cog_extent(
@@ -101,6 +134,53 @@ async def _store_cog_extent(
         return None
 
 
+async def _write_link(
+    session: AsyncSession, layer_id: UUID, connection_id: UUID, placed: PlacedSource
+) -> None:
+    """The new layer's connection_layer row. The layer is already committed
+    (the engine commits each statement), so if the row cannot be written the
+    layer is deleted again rather than left without its source, and the
+    answer is a neutral 500: the error's own text quotes the statement's
+    values (an address, legend URLs)."""
+    try:
+        await write_connection_layer(
+            session, layer_id=layer_id, connection_id=connection_id, placed=placed
+        )
+    except Exception as error:
+        logger.error(
+            "Raster layer %s deleted again: its connection_layer row could not be "
+            "written (%s)",
+            layer_id,
+            type(error).__name__,
+        )
+        await session.rollback()
+        await session.execute(
+            text(f"DELETE FROM {settings.SCHEMA}.layer WHERE id = :id"),
+            {"id": layer_id},
+        )
+        await session.commit()
+        raise HTTPException(
+            status_code=500, detail="The layer could not be linked to its connection"
+        ) from None
+
+
+async def _drawn_through_goat(
+    session: AsyncSession, layer_id: UUID, link: LayerLink
+) -> bool:
+    """Whether a linked raster layer is shown through GOAT (server delivery),
+    so it has no address of its own: its connection says so, or, once the
+    connection is gone, the layer has no address (a browser delivered layer
+    always has one). A feature or table layer has no url to set."""
+    row = (
+        await session.execute(select(Layer.type, Layer.url).where(Layer.id == layer_id))
+    ).one_or_none()
+    if row is None or row.type != LayerType.raster:
+        return False
+    if link.summary is not None:
+        return link.summary.delivery == "server"
+    return row.url is None
+
+
 @router.post(
     "/raster",
     summary="Create a new raster layer",
@@ -144,17 +224,89 @@ async def create_layer_raster(
     else:
         space_id = (await crud_space.ensure_personal(async_session, user_id)).id
 
+    # Where the layer's source goes (connections spec D21, 11.3), settled
+    # before the layer is written: every refusal happens here, outside
+    # HTTPErrorHandler. The engine commits each statement on its own, so the
+    # layer and its connection_layer row are two commits; whatever could fail
+    # the second (a control character Postgres refuses) is refused here, and
+    # `_write_link` deletes the layer again if the row still cannot be written.
+    values = layer_in.model_dump(exclude=_CONNECTION_FIELDS)
+    data_type = layer_in.data_type.value if layer_in.data_type else None
+    linked: tuple[UUID, PlacedSource] | None = None
+    unlinked = False
+    if layer_in.connection_id is not None:
+        connection = await crud_connection.get_readable(
+            async_session, layer_in.connection_id, user_id, "read"
+        )
+        if connection.kind not in _RASTER_KINDS:
+            raise HTTPException(
+                status_code=400,
+                detail="A raster layer is drawn from a WMS, WMTS, XYZ or COG connection",
+            )
+        try:
+            placed = place_layer_source(
+                connection,
+                data_type=data_type,
+                url=layer_in.url,
+                legend_urls=layer_in.legend_urls,
+                resource=layer_in.resource or {},
+                styles=[style.model_dump() for style in layer_in.styles or []],
+            )
+        except ValueError as error:
+            # The messages are static: they never repeat the url or a key.
+            raise HTTPException(status_code=400, detail=str(error)) from None
+        linked = (layer_in.connection_id, placed)
+    elif (
+        data_type is not None
+        and layer_in.url is not None
+        and drawn_from_a_service(data_type, layer_in.url)
+    ):
+        # An old client: a connection found or created for its address.
+        linked = await place_legacy_source(
+            async_session,
+            user_id=user_id,
+            space_id=space_id,
+            folder_id=layer_in.folder_id,
+            data_type=data_type,
+            url=layer_in.url,
+            other_properties=values.get("other_properties"),
+        )
+        unlinked = linked is None
+    if linked is not None:
+        values["url"] = linked[1].url
+        if values.get("other_properties") is not None:
+            values["other_properties"] = without_service_keys(
+                values["other_properties"]
+            )
+
     with HTTPErrorHandler():
         layer = IRasterLayerRead(
             **(
                 await crud_layer.create(
                     db=async_session,
                     obj_in=Layer(
-                        **layer_in.model_dump(), user_id=user_id, space_id=space_id
+                        **values, user_id=user_id, space_id=space_id
                     ).model_dump(),
                 )
             ).model_dump()
         )
+    # Outside HTTPErrorHandler: its 500 detail would quote the failed
+    # statement's values.
+    if linked is not None:
+        await _write_link(async_session, layer.id, *linked)
+        links = await layer_links(async_session, [layer.id])
+        layer = layer.model_copy(update=layer_read_fields(links.get(layer.id)))
+    elif unlinked:
+        # The layer id only: the address may carry a key.
+        logger.warning(
+            "Raster layer %s created without a connection: no service layer "
+            "could be read from what was sent",
+            layer.id,
+        )
+
+    with HTTPErrorHandler():
+        if linked is not None and layer_in.connection_id is not None:
+            await crud_connection.touch_used(async_session, linked[0], user_id)
         # A map service's extent comes with the request (its capabilities); a
         # COG's from its file.
         if layer.data_type == RasterDataType.cog and layer.extent is None:
@@ -241,7 +393,14 @@ async def read_layer(
         else None
     )
 
-    return ILayerRead.model_validate({**row, "owned_by": owned_by})
+    links = await layer_links(async_session, [layer_id])
+    return ILayerRead.model_validate(
+        {
+            **row,
+            "owned_by": owned_by,
+            **layer_read_fields(links.get(layer_id)),
+        }
+    )
 
 
 @router.post(
@@ -299,6 +458,12 @@ async def read_layers(
             team_id=team_id,
             organization_id=organization_id,
         )
+        # One query for the page's links, never one per layer.
+        links = await layer_links(async_session, [item["id"] for item in layers.items])
+        layers.items = [
+            {**item, **layer_read_fields(links.get(item["id"]))}
+            for item in layers.items
+        ]
 
     return layers
 
@@ -332,6 +497,28 @@ async def update_layer(
             raise HTTPException(
                 status_code=403, detail="Only the owner may change public_read"
             )
+    # The connection_layer row is written by server code only (spec D21):
+    # this route writes the layer, and nothing named after its link reaches
+    # it. A linked layer's service keys live on that row, so they are dropped
+    # from its other_properties too.
+    link = (await layer_links(async_session, [layer_id])).get(layer_id)
+    layer_in = {
+        key: value for key, value in layer_in.items() if key not in _BODY_LINK_KEYS
+    }
+    if isinstance(layer_in.get("other_properties"), dict):
+        dropped = _LINK_NAMED_KEYS if link is None else _LINKED_LAYER_KEYS
+        layer_in["other_properties"] = {
+            key: value
+            for key, value in layer_in["other_properties"].items()
+            if key not in dropped
+        }
+    if (
+        link is not None
+        and layer_in.get("url") is not None
+        and await _drawn_through_goat(async_session, layer_id, link)
+    ):
+        # Static: the url may carry a key.
+        raise HTTPException(status_code=400, detail=SERVER_LAYER_URL)
     target_folder_id = layer_in.get("folder_id")
     if target_folder_id is not None:
         # Outside HTTPErrorHandler below: authz.require raises HTTPException
@@ -370,7 +557,8 @@ async def update_layer(
         await _store_cog_extent(async_session, layer_id, access_token, replace=True)
         await async_session.refresh(result)
 
-    return result
+    # The update cannot change the link, so the one read above is current.
+    return ILayerRead.model_validate({**result.model_dump(), **layer_read_fields(link)})
 
 
 @router.delete(

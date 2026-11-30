@@ -5,10 +5,11 @@ restorable for `retention_days`. This task removes what has aged out for
 good: DuckLake tables first, so a failed data delete never leaves an
 orphaned table behind a vanished metadata row, then the row itself and its
 ``resource_grant`` rows. Children go before parents — layers, templates,
-projects and bundles are purged before folders, and a folder is only removed
-once every live or still-trashed child inside it is gone (a folder with a
-lingering child is simply skipped and picked up on a later run once that
-child has been purged).
+projects, bundles and connections are purged before folders, and a folder
+is only removed once every live or still-trashed child inside it is gone (a
+folder with a lingering child is simply skipped and picked up on a later
+run once that child has been purged). A purged connection's layers stay,
+marked "Source missing".
 """
 
 import asyncio
@@ -39,8 +40,10 @@ DUCKLAKE_LAYER_TYPES = ("feature", "table")
 #: delete their resource_grant rows, then the rows themselves. Templates go
 #: first: a project template's frozen copy is a hidden `project` row the
 #: template still points at, and purging the template releases that project
-#: for the `project` pass in the same run.
-SIMPLE_RESOURCE_TYPES = ("template", "project", "bundle")
+#: for the `project` pass in the same run. A connection's layers are not
+#: purged with it: they are marked "Source missing" first (see
+#: `_purge_simple_resource`).
+SIMPLE_RESOURCE_TYPES = ("template", "project", "bundle", "connection")
 
 #: Extra conditions a row must meet before its type is purged, keyed by
 #: resource type and formatted with `schema`; the row is aliased `r`. A
@@ -91,6 +94,7 @@ class PurgeTrashOutput(BaseModel):
             "template": 0,
             "project": 0,
             "bundle": 0,
+            "connection": 0,
             "folder": 0,
         }
     )
@@ -238,6 +242,22 @@ class PurgeTrashTask:
         if not ids or params.dry_run:
             return
 
+        if resource_type == "connection":
+            # The layers drawn from a purged connection stay. Mark their
+            # links "Source missing" before the row goes: the delete then
+            # sets `connection_layer.connection_id` NULL (ON DELETE SET
+            # NULL), and each user's `connection_user` row goes with it
+            # (ON DELETE CASCADE). Only connections still trashed, like the
+            # row delete's own re-check: one restored since the select keeps
+            # its layers as they are.
+            await conn.execute(
+                f"UPDATE {schema}.connection_layer "  # noqa: S608
+                "SET state = 'source_missing', updated_at = now() "
+                "WHERE connection_id IN ("
+                f"SELECT id FROM {schema}.connection "
+                "WHERE id = ANY($1::uuid[]) AND deleted_at IS NOT NULL)",
+                ids,
+            )
         await conn.execute(
             f"DELETE FROM {schema}.resource_grant "  # noqa: S608
             f"WHERE resource_type = '{resource_type}' "
@@ -282,6 +302,9 @@ class PurgeTrashTask:
                   )
                   AND NOT EXISTS (
                       SELECT 1 FROM {schema}.template t WHERE t.folder_id = f.id
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM {schema}.connection cn WHERE cn.folder_id = f.id
                   )
                   AND NOT EXISTS (
                       SELECT 1 FROM {schema}.folder c WHERE c.parent_id = f.id
@@ -333,8 +356,8 @@ class PurgeTrashTask:
                     conn, settings, resource_type, cutoff, params, out
                 )
             # Folders last: the NOT EXISTS guards mean a folder purges only
-            # once every layer/template/project/bundle/subfolder inside it
-            # is gone.
+            # once every layer/template/project/bundle/connection/subfolder
+            # inside it is gone.
             await self._purge_empty_folders(conn, settings, cutoff, params, out)
         finally:
             await conn.close()

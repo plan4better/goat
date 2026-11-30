@@ -56,6 +56,7 @@ import {
   faClock,
   faClone,
   faClose,
+  faCloud,
   faCode,
   faCoins,
   faComment,
@@ -82,6 +83,7 @@ import {
   faFerry,
   faFile,
   faFileInvoice,
+  faFileLines,
   faFilter,
   faFloppyDisk,
   faFolder,
@@ -150,6 +152,7 @@ import {
   faSuperscript,
   faT,
   faTable,
+  faTableCells,
   faTableColumns,
   faThumbsDown,
   faThumbsUp,
@@ -163,6 +166,7 @@ import {
   faUser,
   faUserPlus,
   faUsers,
+  faVectorSquare,
   faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 import { SvgIcon } from "@mui/material";
@@ -272,6 +276,8 @@ export enum ICON_NAME {
   USERS = "users",
   LANGUAGE = "language",
   FILE = "file",
+  /** A file with lines of text, where FILE is a blank one. */
+  FILE_LINES = "file-lines",
   GLOBE = "globe",
   EXTERNAL_LINK = "external-link",
   HAMBURGER_MENU = "hamburger-menu",
@@ -283,6 +289,7 @@ export enum ICON_NAME {
   EDITPEN = "editpen",
   SAVE = "save",
   DATABASE = "database",
+  CLOUD = "cloud",
   SORT = "sort",
   SORT_ALPHA_ASC = "sort-alpha-asc",
   SORT_ALPHA_DESC = "sort-alpha-desc",
@@ -291,6 +298,8 @@ export enum ICON_NAME {
   DOWNLOAD = "download",
   UPLOAD = "upload",
   TABLE = "table",
+  /** A sheet of rows and columns, a spreadsheet. */
+  TABLE_CELLS = "table-cells",
   TABLE_COLUMNS = "table-columns",
   /** Raster data of any source — a pixel grid, the GIS convention; not a photo. */
   RASTER = "raster",
@@ -406,6 +415,8 @@ export enum ICON_NAME {
   WMS = "wms",
   WFS = "wfs",
   XYZ = "xyz",
+  /** Vector tiles. */
+  VECTOR_SQUARE = "vector-square",
   ARCGIS_FEATURE_SERVICE = "arcgis-feature-service",
   GEOJSON = "geojson",
   PANEL_APPERANCE = "panel-appearance",
@@ -487,6 +498,7 @@ const nameToIcon: { [k in ICON_NAME]: IconDefinition } = {
   [ICON_NAME.USERS]: faUsers,
   [ICON_NAME.LANGUAGE]: faLanguage,
   [ICON_NAME.FILE]: faFile,
+  [ICON_NAME.FILE_LINES]: faFileLines,
   [ICON_NAME.GLOBE]: faGlobe,
   [ICON_NAME.HAMBURGER_MENU]: faBars,
   [ICON_NAME.SHARE]: faShare,
@@ -497,6 +509,7 @@ const nameToIcon: { [k in ICON_NAME]: IconDefinition } = {
   [ICON_NAME.EDITPEN]: faPen,
   [ICON_NAME.SAVE]: faFloppyDisk,
   [ICON_NAME.DATABASE]: faDatabase,
+  [ICON_NAME.CLOUD]: faCloud,
   [ICON_NAME.SORT]: faSort,
   [ICON_NAME.SORT_ALPHA_ASC]: faSortAlphaUp,
   [ICON_NAME.SORT_ALPHA_DESC]: faSortAlphaDown,
@@ -505,6 +518,7 @@ const nameToIcon: { [k in ICON_NAME]: IconDefinition } = {
   [ICON_NAME.DOWNLOAD]: faDownload,
   [ICON_NAME.UPLOAD]: faUpload,
   [ICON_NAME.TABLE]: faTable,
+  [ICON_NAME.TABLE_CELLS]: faTableCells,
   [ICON_NAME.TABLE_COLUMNS]: faTableColumns,
   [ICON_NAME.RASTER]: rasterIcon,
   [ICON_NAME.BARS_PROGRESS]: faBarsProgress,
@@ -617,6 +631,7 @@ const nameToIcon: { [k in ICON_NAME]: IconDefinition } = {
   [ICON_NAME.WMS]: wmsIcon,
   [ICON_NAME.WFS]: wfsIcon,
   [ICON_NAME.XYZ]: xyzIcon,
+  [ICON_NAME.VECTOR_SQUARE]: faVectorSquare,
   [ICON_NAME.ARCGIS_FEATURE_SERVICE]: arcgisFeatureServiceIcon,
   [ICON_NAME.GEOJSON]: geojsonIcon,
   [ICON_NAME.PANEL_POSITION]: faAlignCenter,
@@ -653,14 +668,25 @@ export const brandColors: BrandColors = {
 
 library.add(...Object.values(nameToIcon));
 
+/** Strong, medium and weak: the strengths of a glyph's first, second and third path. */
+const FALLING = [1, 0.55, 0.3];
+
 /** Per-path opacities for the few icons drawn in more than one strength; every other icon's
  * paths are drawn solid. */
 const PATH_OPACITIES: Partial<Record<ICON_NAME, number[]>> = {
-  [ICON_NAME.RASTER]: [1, 0.55, 0.3],
-  [ICON_NAME.ROAD_NETWORK]: [1, 0.55, 0.3],
-  [ICON_NAME.OSM]: [1, 0.55, 0.3],
-  [ICON_NAME.OVERTURE]: [1, 0.55, 0.3],
+  [ICON_NAME.RASTER]: FALLING,
+  [ICON_NAME.ROAD_NETWORK]: FALLING,
+  [ICON_NAME.OSM]: FALLING,
+  [ICON_NAME.OVERTURE]: FALLING,
+  [ICON_NAME.WMS]: FALLING,
+  [ICON_NAME.WFS]: FALLING,
+  [ICON_NAME.XYZ]: FALLING,
+  [ICON_NAME.WMTS]: FALLING,
 };
+
+/** Icon sizes by role, for a glyph's `fontSize`: a marker beside small text, an icon in a row or a button, an
+ * icon standing on its own. */
+export const ICON_SIZE = { tiny: "8px", small: "11px", medium: "14px", large: "18px" } as const;
 
 /** An icon's raw geometry: its own viewBox size and the path data behind it.
  * `null` for a name the map has no icon for. */

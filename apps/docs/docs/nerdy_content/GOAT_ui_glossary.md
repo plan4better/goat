@@ -302,7 +302,17 @@ This glossary lists the English and German labels of the main tools, features an
 | Upload dataset | Datensatz hochladen | Upload a data file as a dataset (Add layer, Add new, Home) |
 | My datasets | Meine Datensätze | Browse your datasets when adding a layer |
 | Create layer | Layer erstellen | Create an empty layer |
-| Fetch / Connect data | Daten abrufen / verbinden | Add a layer from data GOAT provides (OpenStreetMap, Overture Maps, the street network) or from an external web service |
+| Connect data | Daten verbinden | Add a layer from data GOAT provides (OpenStreetMap, Overture Maps, the street network) or from an external web service, through a saved connection |
+| **Connection** | **Verbindung** | A saved way to reach one external source: a web service, a database, a data warehouse, cloud storage, a file by link or a sheet. Holds its address and, if the source needs one, its sign-in |
+| Test connection | Verbindung testen | Checks that GOAT reaches the source with the given address and sign-in, and shows the result |
+| Live | Live | A layer shown straight from the source; nothing is copied into GOAT |
+| Copy | Kopie | A layer whose data is imported into GOAT; it can be kept updated |
+| Keep updated | Aktuell halten | Schedule on which GOAT refreshes a copied layer from its source (Off, Hourly, Daily, Weekly, Monthly) |
+| Paused | Pausiert | Layer status: refreshes stopped after 3 failed attempts; the layer keeps its last copy |
+| Needs review | Prüfung nötig | Layer status: a refresh was held because the source changed, for example a column the style uses is gone |
+| SQL query | SQL-Abfrage | A SELECT query saved in a database or warehouse connection; its result can be added as a layer |
+| Viewer | Betrachter | Connection role: open the connection and add its layers to projects |
+| Editor | Bearbeiter | Connection role: also rename it, change its address and sign-in, and share it |
 | Fetch data | Daten abrufen | Workflow node that fetches OpenStreetMap or Overture Maps data for a study area on every run |
 | **Catalog** | **Katalog** | Data catalog |
 | Metadata | Metadaten | Data information |
@@ -359,7 +369,7 @@ This glossary lists the English and German labels of the main tools, features an
 | New Team | Neues Team | Create a new team |
 | Team name | Teamname | Name of the team |
 | Member | Mitglied | User who belongs to a team |
-| Owner | Eigentümer | User with ownership rights over a team |
+| Owner | Eigentümer | User with ownership rights over a team; as a connection role, may also delete the connection and restore it from the Trash |
 | Leave team | Team verlassen | Remove yourself from a team |
 | Delete team | Team löschen | Permanently remove a team |
 | Manage members | Mitglieder verwalten | Add or remove team members |

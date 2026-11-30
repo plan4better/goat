@@ -270,6 +270,28 @@ SELECT organization_id FROM assistant.organization_settings WHERE data_policy = 
 
 Tell their admins, so they can switch AI off or choose an own connection if they do not want that. Run the query before the upgrade: once an organization saves its AI settings on the new release, its row says `standard`.
 
+## Saved connections {#connections}
+
+Users save [connections](../../data/connections.md) to WMS, WMTS, XYZ, COG and WFS services. Connections without a sign-in need no setting: the viewers' browsers load their maps straight from the service. A COG is the exception: geoapi reads the file and draws it like every raster layer. A COG whose file is on a host in your own network therefore needs that host in `RASTER_PRIVATE_HOSTS` for its tiles, and also in `CONNECTION_PRIVATE_HOSTS` for its extent (zoom to layer), which geoapi reads from the file's header through the connections gateway (see the [configuration reference](./configuration.md#integrations)). Even then, never put GOAT's own object store into `CONNECTION_PRIVATE_HOSTS`.
+
+**Sign-ins and the key.** A connection to a WMS, WMTS, XYZ or WFS service may carry a sign-in: a user name and password, or an API key. Core encrypts it with `CONNECTION_SECRETS_KEY`, which `setup.sh` creates; geoapi and the Windmill tools worker decrypt it with the same value, so the bundle gives the key to these services only: the print and workflows workers run no job that reads a sign-in. Without a key, users see *Sign-in needs a secrets key on this server* instead of the sign-in: no sign-in can be stored, and a service that browsers cannot load cannot be shown through GOAT. Connections the browsers load, COG layers and WFS copies without a sign-in work as before. Keep the key with your backups; [The key of saved connections](./operations.md#connection-key) shows how to replace it.
+
+**Shown through GOAT.** A connection with a sign-in, or a service that does not let browsers load it, is shown through geoapi. The browser asks geoapi once per layer; geoapi checks access and answers with tile and legend addresses signed for 15 minutes, then fetches each tile from the service and adds the sign-in, which never reaches a browser. These addresses go only to members of the organization that owns the connection who may see the layer, and to anyone viewing a published project, provided the connection has *Can be shown in published projects* on. A WFS copy runs in a tools worker, which reads the service the same way.
+
+**Outgoing traffic.** geoapi and the Windmill tools worker connect to the services themselves, so they need outgoing HTTP(S) to the services' hosts. They do not use a proxy from `HTTP_PROXY` or `HTTPS_PROXY`: GOAT checks the address it connects to, and a proxy would connect on its behalf. An installation that reaches the internet only through a proxy can therefore neither show connections through GOAT nor copy WFS layers; connections the browsers load directly still work.
+
+**Company CA.** If a service's certificate comes from a private CA, set `GOAT_CA_BUNDLE` as described under [Company CA](./https.md#company-ca): geoapi and the tools worker then trust it in addition to the public CAs. Without it, GOAT cannot show or copy such a service; connections the browsers load directly still work as long as the browsers trust the CA.
+
+**Services in your own network.** geoapi and the tools worker refuse a host that resolves to a private, loopback or link-local address, so a connection cannot make GOAT read from inside your network. List the hosts they may reach anyway, such as an intranet WMS, in `CONNECTION_PRIVATE_HOSTS`, comma-separated:
+
+```bash
+CONNECTION_PRIVATE_HOSTS=maps.intranet.example.org
+```
+
+A sign-in may then also use plain `http` to these hosts, which core checks when the sign-in is saved; every other sign-in needs `https`. The list is separate from `RASTER_PRIVATE_HOSTS`, the hosts GOAT's own raster files may come from: never list GOAT's own object store in `CONNECTION_PRIVATE_HOSTS`, since every user who can create a connection could then reach it. Without an entry, such a service still works without a sign-in when the viewers' browsers reach it: they load its maps, and they read its list of layers for GOAT.
+
+With `OTEL_ENABLED`, geoapi exports what goes through it per organization, type of service and outcome: requests, bytes sent to browsers and the time the services took. Traffic that browsers load straight from a service never reaches GOAT and is not counted. Apply changes with `docker compose up -d`.
+
 ## Optional integrations {#integrations}
 
 GOAT works without any of these. Each one switches on a feature that needs an outside service.

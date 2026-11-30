@@ -3,6 +3,12 @@
 Imports geospatial data from S3 or WFS into DuckLake storage.
 Supports all formats that goatlib IOConverter handles (GeoPackage, Shapefile, GeoJSON, etc).
 
+A WFS import copies one feature type, from a saved connection (`connection_id`, its
+sign-in decrypted here) or from an address an old client sends (`wfs_url`, no sign-in),
+both through the same copy pipeline (`goatlib.connections.source.run_wfs_copy`). A copy
+from a connection is linked to it by its `connection_layer` row alone, written with the
+layer; the layer row itself is the one a `wfs_url` import writes.
+
 An upload can hold more than one dataset — the layers of a GeoPackage, the files of an
 archive, at any depth — and this imports all of them, as one job. One dataset failing does
 not lose the others: the job reports which arrived and which were skipped.
@@ -13,6 +19,7 @@ import os
 import shutil
 import tempfile
 import uuid as uuid_module
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
@@ -34,10 +41,10 @@ from goatlib.tools.base import (
     drops_unrecorded_tables,
 )
 from goatlib.tools.schemas import ToolInputBase, ToolOutputBase
-from goatlib.utils.layer_address import without_key
+from goatlib.utils.credentials import redact_url
 
 if TYPE_CHECKING:
-    pass
+    from goatlib.connections.source import ConnectionSource, WfsCopy
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +57,7 @@ MAX_DATASETS_PER_IMPORT = 25
 class LayerImportParams(ToolInputBase):
     """Parameters for layer import tool.
 
-    Either s3_key or wfs_url must be provided.
+    One source: s3_key, wfs_url, or connection_id (with type_name).
     """
 
     model_config = ConfigDict(
@@ -88,6 +95,24 @@ class LayerImportParams(ToolInputBase):
             section="wfs_options",
             field_order=1,
             visible_when={"wfs_url": {"$ne": None}},
+        ),
+    )
+    connection_id: str | None = Field(
+        None,
+        description="Saved WFS connection to copy features from",
+        json_schema_extra=ui_field(
+            section="source",
+            field_order=5,
+            hidden=True,
+        ),
+    )
+    type_name: str | None = Field(
+        None,
+        description="Feature type of the connection to copy (None = first)",
+        json_schema_extra=ui_field(
+            section="wfs_options",
+            field_order=4,
+            hidden=True,
         ),
     )
 
@@ -149,6 +174,15 @@ class LayerImportParams(ToolInputBase):
     )
 
 
+@dataclass(frozen=True)
+class _ConnectionLink:
+    """The connection a WFS copy came from and what it copied of it: the
+    new layer's `connection_layer` row."""
+
+    connection_id: str
+    resource: dict[str, Any]
+
+
 class LayerImportRunner(BaseToolRunner[LayerImportParams]):
     """Layer import tool runner for Windmill.
 
@@ -165,6 +199,8 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
         super().__init__()
         self._s3_client = None
         self._converter = None
+        #: The connection this run's WFS copy came from, written with its layer.
+        self._connection_link: _ConnectionLink | None = None
 
     def get_feature_layer_type(self: Self, params: LayerImportParams) -> str:
         """Return 'standard' for imported layers (not 'tool').
@@ -261,50 +297,105 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
         temp_dir: Path,
         output_path: Path,
     ) -> DatasetMetadata:
-        """Import layer from WFS service.
+        """Copy a feature type from an address, without a sign-in.
 
         Args:
             wfs_url: WFS service URL
-            layer_name: Specific layer name (None = first layer)
+            layer_name: Feature type to copy (None = the service's first)
             temp_dir: Temporary directory for intermediate files
             output_path: Path for output parquet file
 
         Returns:
-            Dataset metadata from WFS import
+            Dataset metadata of the copy
         """
-        # A WFS address can carry an access key: logs and errors name the
-        # service without its query, fragment and credentials.
-        service = without_key(wfs_url)
-        logger.info("Importing from WFS: %s (layer=%s)", service, layer_name)
+        from goatlib.connections import source as wfs_source
 
-        # Import lazily to avoid GDAL dependency when not using WFS
-        from goatlib.io.remote_source.wfs import from_wfs
-
-        # Use goatlib WFS reader
-        results = from_wfs(
-            url=wfs_url,
-            out_dir=str(temp_dir),
-            layer=layer_name,
-            target_crs="EPSG:4326",
+        if self.settings is None:
+            raise RuntimeError("Settings not initialized")
+        source = wfs_source.source_from_address(wfs_url, self.settings)
+        logger.info(
+            "Importing from WFS: %s (layer=%s)",
+            redact_url(source.address, source.secrets),
+            layer_name,
         )
+        return self._copy(source, layer_name, temp_dir, output_path).metadata
 
-        if not results or results == (None, None):
-            raise ValueError(f"No data retrieved from WFS: {service}")
+    def _import_from_connection(
+        self: Self,
+        connection_id: str,
+        type_name: str | None,
+        temp_dir: Path,
+        output_path: Path,
+    ) -> DatasetMetadata:
+        """Copy a feature type from a saved connection, with its sign-in; the
+        new layer is linked to the connection when its record is written.
 
-        # Get first result (from_wfs can return list or tuple)
-        if isinstance(results, list):
-            parquet_path, metadata = results[0]
-        else:
-            parquet_path, metadata = results
+        Args:
+            connection_id: Saved WFS connection
+            type_name: Feature type to copy (None = the service's first)
+            temp_dir: Temporary directory for intermediate files
+            output_path: Path for output parquet file
 
-        # Move to expected output path
-        shutil.move(str(parquet_path), str(output_path))
+        Returns:
+            Dataset metadata of the copy
+        """
+        from goatlib.connections import source as wfs_source
 
+        if self.settings is None:
+            raise RuntimeError("Settings not initialized")
+        loop = _get_or_create_event_loop()
+        if self.db_service is None:
+            loop.run_until_complete(self._init_db_service())
+        if self.db_service is None:
+            raise RuntimeError("Database service not initialized")
+        source = loop.run_until_complete(
+            wfs_source.load_connection_source(
+                self.db_service.pool,
+                self.settings.customer_schema,
+                connection_id,
+                self.settings,
+            )
+        )
+        # The id names the source; the connection's address stays out of the
+        # job's log.
+        logger.info(
+            "Importing from WFS: connection %s (layer=%s)", connection_id, type_name
+        )
+        copied = self._copy(source, type_name, temp_dir, output_path)
+        self._connection_link = _ConnectionLink(
+            connection_id=connection_id,
+            resource=copied.resource.model_dump(mode="json", exclude_none=True),
+        )
+        return copied.metadata
+
+    def _copy(
+        self: Self,
+        source: "ConnectionSource",
+        type_name: str | None,
+        temp_dir: Path,
+        output_path: Path,
+    ) -> "WfsCopy":
+        """Run the copy pipeline and put its parquet at `output_path`."""
+        from goatlib.connections import source as wfs_source
+
+        copied = _get_or_create_event_loop().run_until_complete(
+            wfs_source.run_wfs_copy(source, type_name, temp_dir)
+        )
+        shutil.move(str(copied.parquet), str(output_path))
         logger.info(
             "WFS import complete: %d features",
-            metadata.feature_count or 0,
+            copied.metadata.feature_count or 0,
         )
-        return metadata
+        return copied
+
+    def layer_link_fields(self: Self, params: LayerImportParams) -> dict[str, Any]:
+        """A copy from a saved connection writes its layer with its
+        `connection_layer` row, in one transaction; only a run that copied
+        from a connection (`connection_id`) links its layer."""
+        link = self._connection_link
+        if link is None or not params.connection_id:
+            return {}
+        return {"connection_id": link.connection_id, "resource": link.resource}
 
     def process(
         self: Self, params: LayerImportParams, temp_dir: Path
@@ -319,14 +410,23 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
             Tuple of (output_parquet_path, metadata)
 
         Raises:
-            ValueError: If neither s3_key nor wfs_url provided
+            ValueError: If no source is provided
         """
-        if not params.s3_key and not params.wfs_url:
-            raise ValueError("Either s3_key or wfs_url must be provided")
+        if not params.s3_key and not params.wfs_url and not params.connection_id:
+            raise ValueError("One of s3_key, wfs_url or connection_id must be provided")
 
         output_path = temp_dir / "output.parquet"
+        self._connection_link = None
 
-        if params.wfs_url:
+        if params.connection_id:
+            metadata = self._import_from_connection(
+                connection_id=params.connection_id,
+                type_name=params.type_name,
+                temp_dir=temp_dir,
+                output_path=output_path,
+            )
+            metadata.format = "wfs"
+        elif params.wfs_url:
             # Get layer name from wfs_layer_name or other_properties.layers
             layer_name = params.wfs_layer_name
             if not layer_name and params.other_properties:
@@ -375,6 +475,8 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
                 # Extract filename without extension
                 filename = os.path.basename(params.s3_key)
                 params.output_name = os.path.splitext(filename)[0]
+            elif params.connection_id:
+                params.output_name = params.type_name or "WFS Import"
             elif params.wfs_url:
                 params.output_name = params.wfs_layer_name or "WFS Import"
 
@@ -384,7 +486,11 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
 
         # A WFS import is one layer by definition, and a workflow preview writes to temp
         # storage rather than creating layers: both are the base's single-output path.
-        if params.wfs_url or getattr(params, "temp_mode", False):
+        if (
+            params.connection_id
+            or params.wfs_url
+            or getattr(params, "temp_mode", False)
+        ):
             return super().run(params)
 
         return self._run_multi(params)

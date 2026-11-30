@@ -15,9 +15,17 @@ the global OTel TracerProvider:
     AsyncPG instrumentations. They no-op for libraries the running
     process hasn't imported, so it's safe to register all of them
     unconditionally from a shared package.
+  * Outgoing httpx spans name the address as `scheme://host[:port]/path`:
+    no query and no user info, so a key a URL carries (`apikey=`, a
+    signed link, a saved connection's sign-in) never reaches the span's
+    URL attributes. An exception event a span records keeps the
+    exception's own text (an `httpx.HTTPStatusError` names its URL):
+    that is up to the code that records it.
 """
 
 import sys
+from typing import Any
+from urllib.parse import urlsplit
 
 from opentelemetry import trace as otel_trace
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
@@ -52,6 +60,37 @@ from opentelemetry.sdk.trace.export import (
 )
 
 from goatobs.context import get_user_context
+
+# What a span names when its URL could not be shortened.
+_UNREADABLE_URL = "REDACTED"
+
+
+def _url_without_query(span: Any, request: Any) -> None:
+    """httpx request hook: overwrite the span's URL attributes (`url.full`,
+    and `http.url` of the older conventions) with `scheme://host[:port]/path`.
+
+    The instrumentation's own redaction removes user info but keeps every
+    query parameter other than a few cloud signatures. Never raises: it runs
+    inside every outgoing request, and a URL it cannot read is replaced, never
+    kept.
+    """
+    try:
+        parts = urlsplit(str(request.url))
+        host = parts.netloc.rpartition("@")[2]
+        if parts.scheme and host:
+            url = f"{parts.scheme}://{host}{parts.path}"
+        else:
+            url = _UNREADABLE_URL
+    except Exception:  # noqa: BLE001 - must never fail the request
+        url = _UNREADABLE_URL
+    span.set_attribute("url.full", url)
+    span.set_attribute("http.url", url)
+
+
+async def _async_url_without_query(span: Any, request: Any) -> None:
+    """`_url_without_query` for async clients: the instrumentation silently
+    drops an async hook that is not a coroutine function."""
+    _url_without_query(span, request)
 
 
 class UserContextSpanProcessor(SpanProcessor):
@@ -143,7 +182,10 @@ def setup_tracing(
         )
     if HTTPXClientInstrumentor is not None:
         HTTPXClientInstrumentor().instrument(
-            tracer_provider=provider, meter_provider=meter_provider
+            tracer_provider=provider,
+            meter_provider=meter_provider,
+            request_hook=_url_without_query,
+            async_request_hook=_async_url_without_query,
         )
     if AsyncPGInstrumentor is not None:
         AsyncPGInstrumentor().instrument(tracer_provider=provider)

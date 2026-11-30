@@ -11,8 +11,10 @@ Hot path: one cached org/owner lookup and an in-memory count. A background
 task (run_flusher, started with the app) writes the counts to Redis every few
 seconds, so no response waits for Redis. Downloads are not counted here: the
 download route charges their export time and file size itself
-(charge_download). Fail-open everywhere — metering must never break a
-response. See spec §5/§7/§12.
+(charge_download). The connections gateway's tiles and legends are no
+collection routes either: the gateway counts what it delivers itself
+(record_connections), under the service "connections". Fail-open everywhere
+— metering must never break a response. See spec §5/§7/§12.
 """
 
 import asyncio
@@ -24,6 +26,8 @@ from uuid import UUID
 from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from geoapi.config import settings
 
 if TYPE_CHECKING:
     import redis
@@ -39,6 +43,14 @@ _COUNTER_TTL_SECONDS = 7 * 24 * 3600
 _METERED_STATUS = (200, 206)
 # How often the in-memory counts are written to Redis.
 FLUSH_INTERVAL_SECONDS = 5.0
+# What the connections gateway sends the browser (a layer's tiles and legends
+# drawn through GOAT, a connection's preview) has a service of its own, so it
+# can be told apart and priced apart later. It costs what other traffic costs:
+# the rate is per category (egress), not per service.
+CONNECTIONS_SERVICE = "connections"
+# The layer of a count that belongs to no layer (a connection's preview):
+# never a layer id. goatlib's traffic_rollup books it without a layer_id.
+NO_LAYER = "none"
 
 # Counts not yet in Redis: (org, layer, service) -> [bytes, count, anon_count,
 # owner]. One entry per dimension, so it stays small however busy the server.
@@ -106,6 +118,21 @@ def _record(
         entry[2] += 1
     if owner:
         entry[3] = owner
+
+
+def record_connections(
+    org: str, owner: str | None, layer: str | None, size: int, anonymous: bool
+) -> None:
+    """Count a tile or legend the connections gateway delivered (billing on
+    only): to the layer and its owner's organization, as a collection's
+    traffic, or to an organization with no layer (``layer`` None) for a
+    connection's preview."""
+    if not settings.BILLING_ENABLED or size <= 0:
+        return
+    try:
+        _record(org, owner, layer or NO_LAYER, CONNECTIONS_SERVICE, size, anonymous)
+    except Exception as exc:  # noqa: BLE001 — fail-open
+        logger.debug("metering: gateway count failed (%s)", exc)
 
 
 def _write_sync(client: "redis.Redis", batch: dict) -> None:

@@ -293,7 +293,9 @@ async def get_features(
     own settings are set. No `auth_z`: also asked before the caller has an
     organization (the trial note on the setup form)."""
     return FeaturesRead(
-        support=settings.support_enabled, billing=settings.billing_enabled
+        support=settings.support_enabled,
+        billing=settings.billing_enabled,
+        connection_secrets=settings.connection_secret_box() is not None,
     )
 
 

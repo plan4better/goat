@@ -232,9 +232,9 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         name="purge_trash",
         display_name="Purge Trash",
         description=(
-            "Permanently delete folders, layers, templates, projects and "
-            "bundles that have been in the trash past their retention "
-            "period: DuckLake "
+            "Permanently delete folders, layers, templates, projects, "
+            "bundles and connections that have been in the trash past "
+            "their retention period: DuckLake "
             "tables first, then the rows and their resource_grant rows, "
             "children before parents."
         ),

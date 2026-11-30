@@ -15,7 +15,10 @@ from core.core.config import settings
 from core.crud.crud_space import space as crud_space
 from core.db.models.folder import Folder
 from core.db.models.layer import Layer
+from core.db.models.organization import Organization
 from core.db.models.project import Project
+from core.db.models.space import Space, SpaceKind
+from core.db.models.team import Team
 from core.db.models.user import User
 from core.endpoints.v2.bundle import (
     _authorize_bundle_read_or_project_reach,
@@ -27,6 +30,8 @@ from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.authz.conftest import insert_connection
+from tests.authz.test_content_feed import _unverified_bearer
 
 S = settings.SCHEMA
 
@@ -664,3 +669,197 @@ async def test_mutation_routes_404_on_a_trashed_project(
 
     publish = await client.post(f"{settings.API_V2_STR}/project/{pid}/publish")
     assert publish.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_trash_lists_and_restores_connection(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    roles: dict[str, UUID],
+    make_user: Callable[..., Awaitable[User]],
+    make_org: Callable[[], Awaitable[Organization]],
+    make_team: Callable[..., Awaitable[Team]],
+    make_space: Callable[..., Awaitable[Space]],
+) -> None:
+    """A trashed connection is listed for its space owner/admin, never for a
+    plain member, and comes back with `POST /content/restore`. One inside a
+    trashed folder is folded into that folder's entry; restored on its own,
+    it is filed in the space's `home` folder."""
+    me = fixture_create_user
+    org = await make_org()
+    me_user = await db_session.get(User, me)
+    assert me_user is not None
+    member = await make_user(org.id)
+    member_id = member.id
+    team = await make_team(me_user, member, org=org)
+    await db_session.execute(
+        text(
+            f"UPDATE {S}.user_team SET role_id = :r WHERE team_id = :t AND user_id = :u"
+        ),
+        {"r": roles["team-owner"], "t": team.id, "u": me},
+    )
+    space_id = (await make_space(SpaceKind.team, team=team)).id
+    assert space_id is not None
+    home = await crud_space.ensure_root_folder(db_session, space_id)
+    sub = (
+        await db_session.execute(
+            text(
+                f"INSERT INTO {S}.folder (id, name, space_id, parent_id, updated_at) "
+                "VALUES (gen_random_uuid(), 'Old services', :s, :p, now()) RETURNING id"
+            ),
+            {"s": space_id, "p": home},
+        )
+    ).scalar_one()
+    cid = await insert_connection(db_session, space_id, home, me, name="Retired WMS")
+    folded = await insert_connection(db_session, space_id, sub, me, name="Inside")
+    assert (
+        await db_session.execute(
+            text(f"SELECT {S}.effective_role('connection', :c, :u)"),
+            {"c": cid, "u": member_id},
+        )
+    ).scalar() == "editor", "the member reaches it while it is live"
+    # Soft deletes as the delete routes do them: one timestamp for a folder
+    # and everything trashed with it.
+    await db_session.execute(
+        text(f"UPDATE {S}.connection SET deleted_at = now() WHERE id = :c"),
+        {"c": cid},
+    )
+    await db_session.execute(
+        text(f"UPDATE {S}.folder SET deleted_at = now() WHERE id = :f"), {"f": sub}
+    )
+    await db_session.execute(
+        text(
+            f"UPDATE {S}.connection SET deleted_at = "
+            f"(SELECT deleted_at FROM {S}.folder WHERE id = :f) WHERE id = :c"
+        ),
+        {"f": sub, "c": folded},
+    )
+    await db_session.commit()
+
+    trash = await client.get(
+        f"{settings.API_V2_STR}/content/trash", params={"space_id": str(space_id)}
+    )
+    assert trash.status_code == 200, trash.text
+    listed = {(t["type"], t["id"]) for t in trash.json()}
+    assert ("connection", str(cid)) in listed
+    assert ("folder", str(sub)) in listed
+    assert (
+        "connection",
+        str(folded),
+    ) not in listed, "folded into its trashed folder's entry"
+
+    as_member = await client.get(
+        f"{settings.API_V2_STR}/content/trash",
+        params={"space_id": str(space_id)},
+        headers={"Authorization": f"Bearer {_unverified_bearer(member_id)}"},
+    )
+    assert as_member.status_code == 200, as_member.text
+    assert str(cid) not in {t["id"] for t in as_member.json()}
+
+    r = await client.post(
+        f"{settings.API_V2_STR}/content/restore",
+        json={
+            "items": [
+                {"type": "connection", "id": str(cid)},
+                {"type": "connection", "id": str(folded)},
+            ]
+        },
+    )
+    assert r.status_code == 204, r.text
+    restored = dict(
+        (
+            await db_session.execute(
+                text(
+                    f"SELECT id, folder_id FROM {S}.connection "
+                    "WHERE id IN (:a, :b) AND deleted_at IS NULL"
+                ),
+                {"a": cid, "b": folded},
+            )
+        ).all()
+    )
+    assert restored == {
+        cid: home,
+        folded: home,
+    }, "both restored; the one whose folder is still trashed is filed in home"
+
+
+@pytest.mark.asyncio
+async def test_folder_delete_trashes_connection_and_restore_brings_it_back(
+    client: AsyncClient, db_session: AsyncSession, fixture_create_user: UUID
+) -> None:
+    """Deleting a folder trashes the connections in its subtree with the
+    folder's own timestamp, and restoring the folder brings exactly that
+    batch back: a connection trashed on its own before the folder delete
+    keeps its earlier timestamp and stays in the trash."""
+    me = fixture_create_user
+    space_id = (await crud_space.ensure_personal(db_session, me)).id
+    top = await _folder(client, "services")
+    child = await _folder(client, "aerial", top)
+    inside = await insert_connection(db_session, space_id, child, me, name="Live WMS")
+    earlier = await insert_connection(db_session, space_id, top, me, name="Old WMS")
+    # Trashed on its own an hour before the folder goes (there is no
+    # connection delete route yet, so the soft delete is done in SQL).
+    await db_session.execute(
+        text(
+            f"UPDATE {S}.connection SET deleted_at = now() - interval '1 hour' "
+            "WHERE id = :c"
+        ),
+        {"c": earlier},
+    )
+    await db_session.commit()
+    earlier_ts = (
+        await db_session.execute(
+            text(f"SELECT deleted_at FROM {S}.connection WHERE id = :c"),
+            {"c": earlier},
+        )
+    ).scalar_one()
+
+    assert (
+        await client.delete(f"{settings.API_V2_STR}/folder/{top}")
+    ).status_code == 204
+
+    folder_ts = (
+        await db_session.execute(
+            text(f"SELECT deleted_at FROM {S}.folder WHERE id = :f"), {"f": top}
+        )
+    ).scalar_one()
+    stamps = dict(
+        (
+            await db_session.execute(
+                text(f"SELECT id, deleted_at FROM {S}.connection WHERE id IN (:a, :b)"),
+                {"a": inside, "b": earlier},
+            )
+        ).all()
+    )
+    assert folder_ts is not None
+    assert stamps[inside] == folder_ts, "trashed in the folder's batch"
+    assert stamps[earlier] == earlier_ts, "its own earlier timestamp is kept"
+
+    trash = await client.get(
+        f"{settings.API_V2_STR}/content/trash", params={"space_id": str(space_id)}
+    )
+    assert trash.status_code == 200, trash.text
+    listed = {(t["type"], t["id"]) for t in trash.json()}
+    assert ("folder", top) in listed
+    assert not {("connection", str(inside)), ("connection", str(earlier))} & listed
+
+    r = await client.post(
+        f"{settings.API_V2_STR}/content/restore",
+        json={"items": [{"type": "folder", "id": top}]},
+    )
+    assert r.status_code == 204, r.text
+    after = {
+        row[0]: (row[1], row[2])
+        for row in (
+            await db_session.execute(
+                text(
+                    f"SELECT id, deleted_at, folder_id FROM {S}.connection "
+                    "WHERE id IN (:a, :b)"
+                ),
+                {"a": inside, "b": earlier},
+            )
+        ).all()
+    }
+    assert after[inside] == (None, UUID(child)), "back in its own folder"
+    assert after[earlier] == (earlier_ts, UUID(top)), "not part of the batch"

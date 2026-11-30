@@ -1,5 +1,5 @@
 // A report map element in 3D (3D spec 10): a tilted view prints tilted with the project's scene, an atlas page flat.
-// A print waits for its raster layers' values.
+// A print waits for its raster layers' values and for the gateway's answer on layers drawn through GOAT.
 import { ThemeProvider, createTheme } from "@mui/material";
 import { act, render } from "@testing-library/react";
 import { forwardRef, useImperativeHandle } from "react";
@@ -34,14 +34,16 @@ vi.mock("react-map-gl/maplibre", async (importOriginal) => ({
     return <>{props.children as React.ReactNode}</>;
   }),
 }));
-vi.mock("@/hooks/reports/useMapElementRenderLayers", () => ({
-  useMapElementRenderLayers: () => recorded.renderLayers,
-}));
 vi.mock("@/components/map/StyledLayers", () => ({
   StyledLayers: (props: Record<string, unknown>) => {
     recorded.styled = props;
     return null;
   },
+}));
+// Whether the layers drawn through GOAT have their gateway answer.
+const gateway = vi.hoisted(() => ({ answered: true }));
+vi.mock("@/hooks/reports/useMapElementRenderLayers", () => ({
+  useMapElementRenderLayers: () => ({ layers: recorded.renderLayers, accessAnswered: gateway.answered }),
 }));
 vi.mock("@/hooks/map/useScene", () => ({
   useScene: (_map: unknown, inputs: Record<string, unknown>) => {
@@ -62,6 +64,7 @@ beforeEach(() => {
     recorded.maplibre.idle.push(listener)
   );
   recorded.maplibre.triggerRepaint.mockReset();
+  gateway.answered = true;
 });
 
 const idleAfterRepaint = () => act(() => recorded.maplibre.idle.forEach((listener) => listener()));
@@ -179,6 +182,24 @@ describe("MapElementRenderer in 3D", () => {
     act(() => (recorded.styled?.onValuesPending as (pending: boolean) => void)(false));
     expect(ready).not.toHaveBeenCalled();
     idleAfterRepaint();
+    expect(ready).toHaveBeenCalledTimes(1);
+  });
+
+  it("a print with a layer drawn through GOAT is ready once the gateway answered, even after the idle", () => {
+    gateway.answered = false;
+    const ready = vi.fn();
+    const flat = element({ ...TILTED, pitch: 0 });
+    const { rerender } = renderMap({ element: flat, onMapLoaded: ready });
+    act(() => (recorded.map.onLoad as () => void)());
+    act(() => (recorded.map.onIdle as () => void)());
+    expect(ready).not.toHaveBeenCalled();
+    // A refusal changes nothing on the map, so no idle follows: the answer itself makes the print ready.
+    gateway.answered = true;
+    rerender(
+      <ThemeProvider theme={createTheme()}>
+        <MapElementRenderer element={flat} viewOnly onMapLoaded={ready} />
+      </ThemeProvider>
+    );
     expect(ready).toHaveBeenCalledTimes(1);
   });
 });

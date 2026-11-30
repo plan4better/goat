@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.core.config import settings
 from core.db.models.bundle import Bundle
+from core.db.models.connection import Connection
 from core.db.models.folder import Folder
 from core.db.models.layer import Layer
 from core.db.models.project import Project
@@ -253,12 +254,12 @@ class CRUDFolder(CRUDBase[Folder, FolderCreate, FolderUpdate]):
         user_id: UUID,
     ) -> None:
         """Soft delete: the folder, its sub-folders and every layer/project/
-        bundle/template inside get `deleted_at` — rows stay so a restore can
-        undo it, and DuckLake data is left untouched (the purge task removes
-        it once the trash retention window expires). Grants are left alone
-        too (a restore brings the folder back to its previous shared
-        state); a published project inside the subtree is unpublished so
-        its public page stops resolving immediately.
+        bundle/template/connection inside get `deleted_at`: rows stay so a
+        restore can undo it, and DuckLake data is left untouched (the purge
+        task removes it once the trash retention window expires). Grants
+        are left alone too (a restore brings the folder back to its
+        previous shared state); a published project inside the subtree is
+        unpublished so its public page stops resolving immediately.
 
         Authorization (space owner/admin) is the caller's job — see
         ``authz.require(db, "folder", id, user_id, "delete")`` at the
@@ -276,7 +277,7 @@ class CRUDFolder(CRUDBase[Folder, FolderCreate, FolderUpdate]):
 
         ids = await self.subtree_ids(async_session, id)
         now = datetime.now(timezone.utc)
-        for model in (Layer, Project, Bundle, Template):
+        for model in (Layer, Project, Bundle, Template, Connection):
             await async_session.execute(
                 sql_update(model)
                 .where(model.folder_id.in_(ids), model.deleted_at.is_(None))

@@ -56,3 +56,14 @@ with a fake model (`apps/assistant/e2e/fake_openai.py`), which gives the same
 answer on every run. `apps/assistant/e2e/run.sh` starts both and sets
 `E2E_ASSISTANT`; elsewhere, the E2E workflow included (it starts no
 assistant, so no page offers "Ask AI"), the spec is skipped.
+
+## Saved connections
+
+`connections/protected-wms.e2e.ts` signs in to a protected WMS, a local test
+double on 127.0.0.1 (`fixtures/protectedWms.ts`), and checks that GOAT draws
+its layers and that no password or key reaches the browser. It needs auth on
+and a stack whose core, geoapi and tools worker share a
+`CONNECTION_SECRETS_KEY` and list `127.0.0.1` in `CONNECTION_PRIVATE_HOSTS`.
+Without the key the specs skip themselves (the E2E workflow sets neither). A
+stack with the key but without `127.0.0.1` in `CONNECTION_PRIVATE_HOSTS`
+does not skip: its connections to the double are refused, so the specs fail.

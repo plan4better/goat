@@ -12,7 +12,10 @@ entries; a variable the service sets itself in `<svc>.config` or
 {{/*
 S3 env entries (a YAML list, indent with nindent). Params: root, values
 (the service's values block), assets (true for core: its assets bucket and
-the AWS_* key pair it uses for it).
+the AWS_* key pair it uses for it), noKeys (optional, true leaves out the
+key pairs from the Secret: core's migrate hook reads no file, and a
+pre-upgrade hook must not wait for a Secret the same upgrade creates, like
+Garage's generated one).
 */}}
 {{- define "goat.s3.env" -}}
 {{- $s3 := include "goat.s3.settings" .root | fromYaml -}}
@@ -42,7 +45,7 @@ the AWS_* key pair it uses for it).
   value: {{ $value | quote }}
 {{- end -}}
 {{- end -}}
-{{- if $s3.existingSecret -}}
+{{- if and $s3.existingSecret (not .noKeys) -}}
 {{- range $fromSecret -}}
 {{- if not (include "goat.env.userSet" (dict "values" $v "key" (index . 0))) }}
 - name: {{ index . 0 }}
@@ -96,13 +99,19 @@ the GOAT database and DuckLake, S3 (global.s3), the catalog bucket
 (catalog.s3), where materialized catalog layers and their PMTiles go
 (catalog.layersDir / catalog.tilesDir, the directories geoapi, processes and
 core read), the web app the print worker renders (PRINT_BASE_URL) and the
-Keycloak client it logs in with (global.auth). A variable set in the
-worker's `config` or `extraEnv` wins.
+Keycloak client it logs in with (global.auth). The tools worker also gets
+saved connections' secrets key and private hosts (`connections`:
+CONNECTION_SECRETS_KEY from its Secret, CONNECTION_PRIVATE_HOSTS
+comma-separated, each only when set): its jobs (layer_import, layer_update)
+are the only ones that decrypt a sign-in, so the print and workflows workers
+never hold the key. A variable set in the worker's `config` or `extraEnv`
+wins.
 */}}
 
 {{/*
 The GOAT env entries of one worker. Params: root, values (the worker's
-values block).
+values block), connections (true for the tools worker only: the connection
+settings above).
 */}}
 {{- define "goat.worker.appEnv" -}}
 {{- $r := .root -}}
@@ -115,6 +124,10 @@ values block).
 {{- if $cat.bucket -}}
 {{- $plain = concat $plain (list (list "CATALOG_S3_BUCKET" $cat.bucket) (list "CATALOG_S3_ENDPOINT_URL" $cat.endpointUrl) (list "CATALOG_S3_REGION" $cat.region)) -}}
 {{- end -}}
+{{- $conn := $r.Values.connections | default dict -}}
+{{- if .connections -}}
+{{- $plain = append $plain (list "CONNECTION_PRIVATE_HOSTS" (join "," ($conn.privateHosts | default list))) -}}
+{{- end -}}
 {{- range $plain -}}
 {{- $name := index . 0 -}}
 {{- $value := toString (index . 1 | default "") -}}
@@ -126,6 +139,10 @@ values block).
 {{- $secrets := list (list "POSTGRES_USER" (include "goat.postgresql.secretName" $r) (include "goat.postgresql.userKey" $r)) (list "POSTGRES_PASSWORD" (include "goat.postgresql.secretName" $r) (include "goat.postgresql.passwordKey" $r)) -}}
 {{- if and $cat.bucket $cat.existingSecret -}}
 {{- $secrets = concat $secrets (list (list "CATALOG_S3_ACCESS_KEY_ID" $cat.existingSecret $cat.accessKeyIdKey) (list "CATALOG_S3_SECRET_ACCESS_KEY" $cat.existingSecret $cat.secretAccessKeyKey)) -}}
+{{- end -}}
+{{- $connKey := $conn.secretsKey | default dict -}}
+{{- if and .connections $connKey.existingSecret -}}
+{{- $secrets = append $secrets (list "CONNECTION_SECRETS_KEY" $connKey.existingSecret ($connKey.existingSecretKey | default "secrets-key")) -}}
 {{- end -}}
 {{- $auth := dict "values" (dict) "root" $r -}}
 {{- if include "goat.auth.wired" $auth -}}
@@ -176,7 +193,8 @@ rendered goat.worker.appEnv).
 
 {{/*
 The env entries a GOAT worker gets from the chart: goat.worker.appEnv and,
-unless the worker sets it itself, WHITELIST_ENVS. Params: root, values.
+unless the worker sets it itself, WHITELIST_ENVS. Params: root, values,
+connections (as goat.worker.appEnv).
 */}}
 {{- define "goat.worker.env" -}}
 {{- $appEnv := include "goat.worker.appEnv" . -}}

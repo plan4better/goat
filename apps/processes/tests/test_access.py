@@ -221,6 +221,24 @@ class TestLocations:
         inputs = {"wfs_url": "https://example.org/wfs"}
         assert tool_references("layer_import", inputs, USER).entries == []
 
+    def test_connection_id_is_read_checked(self) -> None:
+        """A copy from a saved connection uses its sign-in: the caller must
+        be able to read the connection."""
+        connection = "6b0d3a52-9a51-4f2b-8f0f-3c1d2e4b5a69"
+        inputs = {
+            "folder_id": FOLDER,
+            "connection_id": connection,
+            "type_name": "ave:Flurstueck",
+        }
+        refs = tool_references("layer_import", inputs, USER)
+        assert {"kind": "connection", "id": connection, "action": "read"} in (
+            refs.entries
+        )
+        assert _entries(refs) == {
+            ("connection", connection, "read"),
+            ("folder", FOLDER, "write"),
+        }
+
 
 def test_every_layer_shaped_field_of_every_tool_is_checked() -> None:
     """A tool input that names a layer must be found by the schema walk or

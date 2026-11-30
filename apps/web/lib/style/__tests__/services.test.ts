@@ -188,3 +188,25 @@ describe("blend (spec 4.7)", () => {
     }
   });
 });
+
+describe("gateway sources", () => {
+  const night = { version: "1.0.0", kind: "raster", render: { type: "image", service_style: "night" } };
+  const GATEWAY = "https://geoapi.example.org/layers/d9/proxy/tiles/{z}/{x}/{y}?v=1&style=night&exp=9&sig=s";
+
+  it("a gateway source keeps its tiles; the style is not rewritten", () => {
+    const out = compile(night, { type: "service", id: "s9", service: "wms", tiles: GATEWAY, server: true });
+    expect(out.sources).toEqual({ s9: { type: "raster", tiles: [GATEWAY], tileSize: 256 } });
+  });
+
+  it("browser delivery still rewrites STYLES once per layer", () => {
+    const url = "https://wms.example.org/?LAYERS=a,b&STYLES=&BBOX={bbox-epsg-3857}";
+    const out = compile(night, { type: "service", id: "s9", service: "wms", tiles: url, layers: 2 });
+    expect(out.sources).toEqual({
+      s9: {
+        type: "raster",
+        tiles: ["https://wms.example.org/?LAYERS=a,b&STYLES=night,night&BBOX={bbox-epsg-3857}"],
+        tileSize: 256,
+      },
+    });
+  });
+});

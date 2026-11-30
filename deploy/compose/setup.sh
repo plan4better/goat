@@ -90,7 +90,8 @@ set_if_empty() {
 
 hex() { openssl rand -hex "$1"; }
 password() { openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
-# A Fernet key: 32 random bytes, URL-safe base64 (what the assistant expects).
+# A Fernet key: 32 random bytes, URL-safe base64 (what the assistant and saved
+# connections expect).
 fernet_key() { openssl rand -base64 32 | tr '+/' '-_'; }
 
 ask() {
@@ -253,6 +254,7 @@ set_if_empty GARAGE_ADMIN_TOKEN "$(hex 32)"
 set_if_empty S3_ACCESS_KEY_ID "GK$(hex 12)"
 set_if_empty S3_SECRET_ACCESS_KEY "$(hex 32)"
 set_if_empty ASSISTANT_SECRETS_KEY "$(fernet_key)"
+set_if_empty CONNECTION_SECRETS_KEY "$(fernet_key)"
 
 chmod 600 "$ENV_FILE"
 

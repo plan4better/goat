@@ -36,7 +36,7 @@ from core.main import app
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.authz.conftest import _personal_space
+from tests.authz.conftest import _personal_space, insert_connection
 
 S = settings.SCHEMA
 API = settings.API_V2_STR
@@ -111,6 +111,14 @@ def body(method: str, pattern: str, ids: dict[str, Any], grantee_org: UUID) -> A
         },
         ("POST", "template/{template_id}/use/preview"): {
             "project_id": str(ids["project_id"])
+        },
+        ("PATCH", "connection/{connection_id}"): {"name": "B"},
+        ("PUT", "connection/{connection_id}/pin"): {"pinned": True},
+        ("POST", "connection/{connection_id}/status"): {"status": "ok"},
+        ("POST", "connection/{connection_id}/share"): {
+            "grantee_type": "organization",
+            "grantee_id": org,
+            "role": "connection-editor",
         },
     }
     return bodies.get((method, pattern), {})
@@ -236,6 +244,7 @@ async def build_org_world(
         role_id=roles["template-viewer"],
     )
     db_session.add(grant)
+    connection_id = await insert_connection(db_session, space_id, folder.id, a_owner.id)
     if in_organization_space:
         for table, row_id in (
             ("folder", folder.id),
@@ -243,6 +252,7 @@ async def build_org_world(
             ("project", project.id),
             ("bundle", bundle.id),
             ("template", template.id),
+            ("connection", connection_id),
         ):
             await db_session.execute(
                 text(f"UPDATE {S}.{table} SET space_id = :s WHERE id = :i"),
@@ -259,6 +269,7 @@ async def build_org_world(
         "folder_id": folder.id,
         "bundle_id": bundle.id,
         "template_id": template.id,
+        "connection_id": connection_id,
         "workflow_id": workflow.id,
         "layout_id": layout.id,
         "analytics_id": analytics.id,

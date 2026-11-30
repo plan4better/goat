@@ -4,7 +4,7 @@
  * Selecting a route turns the tab into its summary; picking a station or
  * platform shows it on the map. The operating cost sits below, in CostSection.
  */
-import { Box, InputAdornment, List, ListItemButton, Stack, TextField, Typography } from "@mui/material";
+import { Box, List, ListItemButton, Stack, Typography } from "@mui/material";
 import { type ReactNode, memo, useDeferredValue, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -31,8 +31,9 @@ import {
 } from "@/hooks/explorer/useExplorerData";
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
+import ListToolbar from "@/components/common/ListToolbar";
 import { useExplorer } from "@/components/explorer/ExplorerContext";
-import { ExplorerFilterButton, ExplorerFilterChips } from "@/components/explorer/ExplorerFilter";
+import { useExplorerFilters } from "@/components/explorer/ExplorerFilter";
 import { RouteBadge } from "@/components/explorer/RouteBadge";
 import { RouteSummary } from "@/components/explorer/RouteSummary";
 import { PX, SectionHeader } from "@/components/explorer/SectionHeader";
@@ -143,6 +144,11 @@ export function ExplorerTab() {
   const stops = useStops(db);
   const agencies = useAgencies(db);
   const [query, setQuery] = useState("");
+  const explorerFilters = useExplorerFilters({
+    routes: routes.data ?? [],
+    agencies: agencies.data ?? [],
+    stopCount: stops.data?.length,
+  });
   // One section open at a time, filling the room the other's header leaves:
   // neither list is squeezed on a small screen. Its header folds it again,
   // leaving both folded.
@@ -209,32 +215,15 @@ export function ExplorerTab() {
             {bundleName}
           </Typography>
         </Stack>
-        <TextField
-          size="small"
-          fullWidth
-          // body2, as the rows below: the field's default size outweighs them.
-          sx={{ mt: 1.5, "& .MuiInputBase-input": { fontSize: 14 } }}
-          placeholder={t("explorer_search")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Icon iconName={ICON_NAME.SEARCH} style={{ fontSize: 14 }} />
-              </InputAdornment>
-            ),
-            endAdornment: (
-              <InputAdornment position="end">
-                <ExplorerFilterButton
-                  routes={routes.data ?? []}
-                  agencies={agencies.data ?? []}
-                  stopCount={stops.data?.length}
-                />
-              </InputAdornment>
-            ),
-          }}
-        />
-        <ExplorerFilterChips agencies={agencies.data ?? []} />
+        <Box sx={{ mt: 1.5 }}>
+          {/* The choices open in a portal: the panel would clip them. */}
+          <ListToolbar
+            search={{ value: query, onChange: setQuery, placeholder: t("explorer_search"), size: "field" }}
+            filters={explorerFilters.groups}
+            onClearFilters={explorerFilters.clear}
+            disablePortal={false}
+          />
+        </Box>
       </Box>
 
       {showRoutes && (

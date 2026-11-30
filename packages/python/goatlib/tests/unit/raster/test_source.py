@@ -8,7 +8,7 @@ import pytest
 import rasterio
 import rasterio.shutil
 import rasterio.transform
-from goatlib.io.remote_source.url_guard import UnsafeUrlError
+from goatlib.connections.guard import UnsafeUrlError
 from goatlib.raster.formula import parse_formula
 from goatlib.raster.source import (
     RasterSource,

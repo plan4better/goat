@@ -115,3 +115,62 @@ tests:
           path: spec.template.spec.volumes
       - notExists:
           path: spec.template.spec.containers[0].volumeMounts
+
+  # Saved connections: geoapi decrypts sign-ins (and derives its URL signing
+  # keys) with the same CONNECTION_SECRETS_KEY as core, only from a Secret.
+  - it: reads the connections' secrets key from the Secret, never from values
+    template: geoapi/deployment.yaml
+    set:
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      connections.secretsKey.existingSecret: goat-connections
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: goat-connections
+                key: secrets-key
+  - it: sets no connections' secrets key without a Secret
+    template: geoapi/deployment.yaml
+    set:
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+          any: true
+  - it: a connections' secrets key in geoapi.extraEnv wins and renders once
+    template: geoapi/deployment.yaml
+    set:
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      connections.secretsKey.existingSecret: goat-connections
+      geoapi.extraEnv:
+        - name: CONNECTION_SECRETS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: own-secret
+              key: own-key
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: own-secret
+                key: own-key
+          count: 1
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: goat-connections
+                key: secrets-key

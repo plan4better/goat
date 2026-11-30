@@ -252,6 +252,32 @@ def test_an_address_every_parser_does_not_read_alike_is_refused(url: str):
             )
 
 
+def test_the_character_refusals_say_what_the_web_reads():
+    """The web says "The address contains characters that are not allowed"
+    for these two messages (`addressCharactersRefused`), whether they come
+    as a 400's detail or as a 422's value error: a reword is a web change."""
+    from core.schemas.connection import check_service_url
+    from core.schemas.layer import IRasterCreate
+
+    with pytest.raises(ValidationError) as refused:
+        IRasterCreate(
+            name="Tiles",
+            folder_id=uuid4(),
+            type="raster",
+            data_type="xyz",
+            url="https://tiles.example.org/a\x01b/{z}/{x}/{y}.png",
+        )
+    assert refused.value.errors()[0]["type"] == "value_error"
+    assert refused.value.errors()[0]["msg"] == (
+        "Value error, The service address holds a backslash, a space or a "
+        "control character"
+    )
+    with pytest.raises(
+        ValueError, match=r"^The service address contains a control character$"
+    ):
+        check_service_url("https://geo.example.org/w\x01ms")
+
+
 @pytest.mark.parametrize(
     "url",
     [

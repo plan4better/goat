@@ -168,3 +168,77 @@ tests:
           path: spec.template.spec.volumes
       - notExists:
           path: spec.template.spec.containers[0].volumeMounts
+
+  # Saved connections: core encrypts sign-ins with CONNECTION_SECRETS_KEY,
+  # which only ever comes from a Secret.
+  - it: reads the connections' secrets key from the Secret, never from values
+    template: core/deployment.yaml
+    set:
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      connections.secretsKey.existingSecret: goat-connections
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: goat-connections
+                key: secrets-key
+  - it: takes the connections' secrets key under the key name given
+    template: core/deployment.yaml
+    set:
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      connections.secretsKey.existingSecret: goat-connections
+      connections.secretsKey.existingSecretKey: fernet
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: goat-connections
+                key: fernet
+  - it: sets no connections' secrets key without a Secret (sign-ins cannot be stored)
+    template: core/deployment.yaml
+    set:
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+          any: true
+  - it: a connections' secrets key in core.extraEnv wins and renders once
+    template: core/deployment.yaml
+    set:
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      connections.secretsKey.existingSecret: goat-connections
+      core.extraEnv:
+        - name: CONNECTION_SECRETS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: own-secret
+              key: own-key
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: own-secret
+                key: own-key
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: goat-connections
+                key: secrets-key

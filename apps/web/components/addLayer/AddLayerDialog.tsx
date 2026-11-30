@@ -8,24 +8,38 @@ import { useMap } from "react-map-gl/maplibre";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
+import { useConnection, useConnections } from "@/lib/api/connections";
+import { useSpaces } from "@/lib/api/content";
+import { useFolders } from "@/lib/api/folders";
+import { lastRoleSegment } from "@/lib/utils/content";
+import type { GetContentQueryParams } from "@/lib/validations/common";
+import type { Connection } from "@/lib/validations/connection";
+import type { ContentItem, ContentRole, Space } from "@/lib/validations/content";
+
 import type { FlowController, WorkflowUse } from "@/hooks/addLayer/flow";
 import { useCatalogFlow } from "@/hooks/addLayer/useCatalogFlow";
-import { useConnectFlow } from "@/hooks/addLayer/useConnectFlow";
+import { useConnectionView } from "@/hooks/addLayer/useConnectionView";
 import { useCreateFlow } from "@/hooks/addLayer/useCreateFlow";
 import { useDatasetPickerFlow } from "@/hooks/addLayer/useDatasetPickerFlow";
+import { useEditConnectionFlow } from "@/hooks/addLayer/useEditConnectionFlow";
 import { type FetchSource, useFetchFlow } from "@/hooks/addLayer/useFetchFlow";
+import { useNewConnectionFlow } from "@/hooks/addLayer/useNewConnectionFlow";
 import { useUploadFlow } from "@/hooks/addLayer/useUploadFlow";
 
+import AllConnectionsBody from "@/components/addLayer/AllConnectionsBody";
 import CatalogBody from "@/components/addLayer/CatalogBody";
-import ConnectBody from "@/components/addLayer/ConnectBody";
-import { type ConnectKind, ConnectRail } from "@/components/addLayer/ConnectPicker";
+import { ConnectRail, type ConnectView } from "@/components/addLayer/ConnectPicker";
+import ConnectionDeleteDialog from "@/components/addLayer/ConnectionDeleteDialog";
+import ConnectionViewBody from "@/components/addLayer/ConnectionViewBody";
 import CreateBody from "@/components/addLayer/CreateBody";
 import DatasetPickerBody from "@/components/addLayer/DatasetPickerBody";
 import FetchBody from "@/components/addLayer/FetchBody";
+import NewConnectionBody from "@/components/addLayer/NewConnectionBody";
 import UploadBody from "@/components/addLayer/UploadBody";
 import { type AddLayerSourceId, addLayerSource } from "@/components/addLayer/sources";
 import AppDialog, { AppDialogFooter } from "@/components/common/AppDialog";
 import { SETTINGS_PANE_HEIGHT } from "@/components/map/panels/common/SettingsColumn";
+import ShareDialog from "@/components/modals/content/ShareDialog";
 
 /**
  * The chrome one source is shown in: a title, the body, and the flow's own control.
@@ -43,6 +57,7 @@ const AddLayerFrame = ({
   aside,
   instant,
   titleKey,
+  hideAction,
   onClose,
   children,
 }: {
@@ -54,6 +69,8 @@ const AddLayerFrame = ({
   aside?: ReactNode;
   /** Skips the opening animation, for a frame that replaces one already open. */
   instant?: boolean;
+  /** Leaves the footer with Cancel alone: a body that only browses, or one opened only to look at. */
+  hideAction?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) => {
@@ -92,7 +109,7 @@ const AddLayerFrame = ({
       footer={
         <AppDialogFooter
           onCancel={close}
-          primaryLabel={controller.action.label}
+          primaryLabel={hideAction ? undefined : controller.action.label}
           onPrimary={() => void controller.action.run()}
           primaryDisabled={controller.action.disabled}
           primaryLoading={controller.isBusy}
@@ -177,16 +194,34 @@ type ConnectPaneProps = {
   onClose: () => void;
 };
 
-const ServicePane = ({ projectId, defaultFolderId, rail, instant, onClose }: ConnectPaneProps) => {
-  const controller = useConnectFlow({ projectId, defaultFolderId, onDone: onClose });
+/** The folders query the other Add Layer flows send, so they share one answer. */
+const FOLDER_QUERY: GetContentQueryParams = { order: "descendent", order_by: "updated_at" };
+
+/** A new connection, saved in the project's space, else in the space of the folder the dialog was opened from.
+ * The connection made, or an existing one with the same address, opens in its own view. */
+const NewConnectionPane = ({
+  projectId,
+  defaultFolderId,
+  rail,
+  instant,
+  onClose,
+  onOpen,
+}: ConnectPaneProps & { onOpen: (id: string) => void }) => {
+  const { folders, isLoading } = useFolders(FOLDER_QUERY);
+  // Null while the folder is looked up, so Connect waits for its space as it waits for a project's.
+  const spaceId =
+    defaultFolderId && isLoading ? null : folders?.find((folder) => folder.id === defaultFolderId)?.space_id;
+  const controller = useNewConnectionFlow({ projectId, spaceId, onCreated: onOpen });
   return (
     <AddLayerFrame
       sourceId="connect"
       controller={controller}
       aside={rail}
       instant={instant}
+      // The connectors only lead to a form: Connect belongs to the form.
+      hideAction={!controller.form.kind}
       onClose={onClose}>
-      <ConnectBody controller={controller} />
+      <NewConnectionBody controller={controller} onOpenConnection={onOpen} />
     </AddLayerFrame>
   );
 };
@@ -229,36 +264,278 @@ const OpenDataPane = ({
   );
 };
 
-const WORKFLOW_KINDS: ConnectKind[] = ["osm", "overture"];
+/** What a body that runs nothing hands its frame. */
+const NO_ACTION: FlowController = {
+  action: { label: "", disabled: true, run: () => undefined },
+  isBusy: false,
+  reset: () => undefined,
+};
+
+/** The rail alone while the connections load, so no view opens only to give way to another. */
+const LoadingPane = ({ rail, instant, onClose }: ConnectPaneProps) => (
+  <AddLayerFrame
+    sourceId="connect"
+    controller={NO_ACTION}
+    aside={rail}
+    instant={instant}
+    hideAction
+    onClose={onClose}>
+    <Box />
+  </AddLayerFrame>
+);
+
+/** Opening the share dialog for a connection, offered only for one `canShare` admits. */
+type ShareProps = {
+  onShare: (connection: Connection) => void;
+  canShare: (connection: Connection) => boolean;
+};
+
+/** Every connection as a table, each opening its own view or its edit form. */
+const AllConnectionsPane = ({
+  projectId,
+  onOpen,
+  onShare,
+  canShare,
+  rail,
+  instant,
+  onClose,
+}: ConnectPaneProps & ShareProps & { onOpen: (view: ConnectView) => void }) => (
+  <AddLayerFrame
+    sourceId="connect"
+    controller={NO_ACTION}
+    aside={rail}
+    instant={instant}
+    hideAction
+    onClose={onClose}>
+    <AllConnectionsBody
+      projectId={projectId}
+      onOpen={(id) => onOpen({ kind: "connection", id })}
+      onEdit={(id) => onOpen({ kind: "connection", id, mode: "edit" })}
+      onShare={onShare}
+      canShare={canShare}
+    />
+  </AddLayerFrame>
+);
+
+/** One connection: its layers, a preview and the layer they become. `readOnly` leaves the footer without the
+ * action that adds its layers. */
+const ConnectionPane = ({
+  id,
+  readOnly,
+  projectId,
+  defaultFolderId,
+  rail,
+  instant,
+  onClose,
+  onOpen,
+  onShare,
+  canShare,
+}: ConnectPaneProps &
+  ShareProps & { id: string; readOnly?: boolean; onOpen: (view: ConnectView) => void }) => {
+  const controller = useConnectionView({
+    connectionId: id,
+    projectId,
+    defaultFolderId,
+    readOnly,
+    onDone: onClose,
+  });
+  const [deleting, setDeleting] = useState(false);
+  const { connection } = controller.view;
+  return (
+    <AddLayerFrame
+      sourceId="connect"
+      controller={controller}
+      aside={rail}
+      instant={instant}
+      hideAction={readOnly}
+      onClose={onClose}>
+      <ConnectionViewBody
+        controller={controller}
+        readOnly={readOnly}
+        onShare={connection && canShare(connection) ? () => onShare(connection) : undefined}
+        onEdit={() => onOpen({ kind: "connection", id, mode: "edit" })}
+        onDelete={() => setDeleting(true)}
+      />
+      {deleting && connection && (
+        <ConnectionDeleteDialog
+          connection={connection}
+          projectId={projectId}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => onOpen({ kind: "all" })}
+        />
+      )}
+    </AddLayerFrame>
+  );
+};
+
+/** The form of a saved connection once it is read; saving, or its name in the breadcrumb, leads back to its
+ * view. */
+const EditConnectionPane = ({
+  id,
+  projectId,
+  rail,
+  instant,
+  onClose,
+  onOpen,
+}: ConnectPaneProps & { id: string; onOpen: (view: ConnectView) => void }) => {
+  const { connection, isError } = useConnection(id);
+  // A connection that cannot be read (deleted meanwhile, or access gone) has no form: back to the list.
+  const gone = !connection && !!isError;
+  useEffect(() => {
+    if (gone) onOpen({ kind: "all" });
+  }, [gone, onOpen]);
+  if (!connection) return <LoadingPane rail={rail} instant={instant} onClose={onClose} />;
+  return (
+    <EditConnectionFrame
+      connection={connection}
+      projectId={projectId}
+      rail={rail}
+      instant={instant}
+      onClose={onClose}
+      onBack={() => onOpen({ kind: "connection", id })}
+    />
+  );
+};
+
+const EditConnectionFrame = ({
+  connection,
+  projectId,
+  rail,
+  instant,
+  onClose,
+  onBack,
+}: {
+  connection: Connection;
+  projectId?: string;
+  rail: ReactNode;
+  instant: boolean;
+  onClose: () => void;
+  onBack: () => void;
+}) => {
+  const controller = useEditConnectionFlow({ connection, projectId, onSaved: onBack });
+  return (
+    <AddLayerFrame
+      sourceId="connect"
+      controller={controller}
+      aside={rail}
+      instant={instant}
+      onClose={onClose}>
+      <NewConnectionBody
+        controller={controller}
+        onOpenConnection={onBack}
+        edit={{ connectionName: connection.name, onBack }}
+      />
+    </AddLayerFrame>
+  );
+};
+
+const WORKFLOW_KINDS: ConnectView["kind"][] = ["osm", "overture"];
+
+const CONTENT_ROLES: ContentRole[] = ["owner", "editor", "viewer"];
+
+/** The connection as the Content page lists it, which is what the share dialog takes. Its role is read through
+ * `lastRoleSegment`, as every connection view reads it. */
+const asContentItem = (connection: Connection): ContentItem => {
+  const role = lastRoleSegment(connection.my_role ?? "") as ContentRole;
+  return {
+    type: "connection",
+    id: connection.id,
+    name: connection.name,
+    space_id: connection.space_id ?? "",
+    folder_id: connection.folder_id,
+    created_at: connection.created_at ?? "",
+    updated_at: connection.updated_at ?? "",
+    my_role: CONTENT_ROLES.includes(role) ? role : "viewer",
+    shared_with: connection.shared_with,
+    is_public: false,
+    is_shortcut: false,
+    restricted: connection.restricted,
+    // The connection read does not say whether a folder above restricts it.
+    restricted_inherited: false,
+    connection_kind: connection.kind,
+    connection_status: connection.status,
+  };
+};
+
+/** The share dialog of the Content page for a connection, opened from its view or the table. */
+const ConnectionShareDialog = ({
+  connection,
+  space,
+  onClose,
+}: {
+  connection: Connection;
+  space: Space;
+  onClose: () => void;
+}) => {
+  const { t } = useTranslation("common");
+  // The folders the dialog names a grant inherited from; the query the other flows send, so they share one answer.
+  const { folders } = useFolders(FOLDER_QUERY);
+  return (
+    <ShareDialog
+      item={asContentItem(connection)}
+      space={space}
+      folders={folders ?? []}
+      onClose={onClose}
+      notice={t("connection_share_notice")}
+    />
+  );
+};
 
 /**
- * One dialog for everything that is connected rather than uploaded: a web service, or open
- * data GOAT hosts. The rail stays; only the side beside it changes.
+ * One dialog for everything that is connected rather than uploaded: the user's own connections
+ * to web services, or open data GOAT hosts. The rail stays; only the side beside it changes.
  */
 const ConnectDialog = ({
   projectId,
   defaultFolderId,
   workflow,
+  connectionId,
+  readOnly,
   onClose,
 }: {
   projectId?: string;
   defaultFolderId?: string;
   workflow?: WorkflowUse;
+  connectionId?: string;
+  readOnly?: boolean;
   onClose: () => void;
 }) => {
-  // Opens on services; a workflow node on OpenStreetMap or what it saved.
-  const [kind, setKind] = useState<ConnectKind>(() => {
-    const source = workflow?.initial?.params.source;
-    if (!workflow) return "service";
-    return source === "overture" ? "overture" : "osm";
+  // A workflow takes open data only, so it asks for no connection.
+  const { connections, isLoading } = useConnections(workflow ? null : undefined);
+  const { spaces } = useSpaces();
+  const [sharing, setSharing] = useState<Connection | null>(null);
+  // Sharing needs editor, as the share route does, and the connection's space among the user's own: the dialog
+  // says where it lives, and a connection shared in from a space the user is not in has none to show.
+  const shareSpaceOf = (connection: Connection): Space | undefined => {
+    const role = lastRoleSegment(connection.my_role ?? "");
+    if (role !== "owner" && role !== "editor") return undefined;
+    return spaces.find((space) => space.id === connection.space_id);
+  };
+  const share: ShareProps = { onShare: setSharing, canShare: (connection) => !!shareSpaceOf(connection) };
+  const sharingSpace = sharing ? shareSpaceOf(sharing) : undefined;
+  // A workflow node opens on OpenStreetMap or what it saved; `connectionId` on that connection.
+  const [view, setView] = useState<ConnectView | undefined>(() => {
+    if (workflow) return { kind: workflow.initial?.params.source === "overture" ? "overture" : "osm" };
+    if (connectionId) return { kind: "connection", id: connectionId };
+    return undefined;
   });
+  // Otherwise on all connections, or on a new one for someone who has none yet, chosen once when the list
+  // first answers (a failed list answers none): a later answer never swaps the view under someone typing.
+  if (!view && !isLoading) setView(connections.length ? { kind: "all" } : { kind: "new" });
   // The first frame opens as a dialog does; each one after replaces it in place.
   const opened = useRef(false);
   useEffect(() => {
     opened.current = true;
   });
-  // A workflow takes OpenStreetMap and Overture only.
-  const rail = <ConnectRail kind={kind} onPick={setKind} kinds={workflow ? WORKFLOW_KINDS : undefined} />;
+  const rail = (
+    <ConnectRail
+      view={view}
+      onPick={setView}
+      kinds={workflow ? WORKFLOW_KINDS : undefined}
+      connections={isLoading ? undefined : connections}
+      personalSpaceId={spaces.find((space) => space.kind === "personal")?.id}
+    />
+  );
   const pane = {
     projectId,
     defaultFolderId,
@@ -267,8 +544,35 @@ const ConnectDialog = ({
     workflow,
     onClose,
   };
-  if (kind === "service") return <ServicePane {...pane} />;
-  return <OpenDataPane {...pane} source={kind} />;
+  const renderPane = () => {
+    if (!view) return <LoadingPane {...pane} />;
+    if (view.kind === "new")
+      return <NewConnectionPane {...pane} onOpen={(id) => setView({ kind: "connection", id })} />;
+    if (view.kind === "all") return <AllConnectionsPane {...pane} {...share} onOpen={setView} />;
+    // Keyed, so another connection opens with nothing carried over from the last one.
+    if (view.kind === "connection" && view.mode === "edit")
+      return <EditConnectionPane key={view.id} {...pane} id={view.id} onOpen={setView} />;
+    if (view.kind === "connection")
+      return (
+        <ConnectionPane
+          key={view.id}
+          {...pane}
+          {...share}
+          id={view.id}
+          readOnly={readOnly}
+          onOpen={setView}
+        />
+      );
+    return <OpenDataPane {...pane} source={view.kind} />;
+  };
+  return (
+    <>
+      {renderPane()}
+      {sharing && sharingSpace && (
+        <ConnectionShareDialog connection={sharing} space={sharingSpace} onClose={() => setSharing(null)} />
+      )}
+    </>
+  );
 };
 
 const CatalogDialog = ({ projectId, onClose }: { projectId?: string; onClose: () => void }) => {
@@ -308,6 +612,8 @@ const AddLayerDialog = ({
   initialFile,
   autoOpenSetup,
   workflow,
+  connectionId,
+  readOnly,
   onClose,
 }: {
   /** Which source to show; `null` shows nothing. */
@@ -320,6 +626,10 @@ const AddLayerDialog = ({
   autoOpenSetup?: boolean;
   /** Connect service only: hands an OpenStreetMap or Overture choice to a workflow node, then closes. */
   workflow?: WorkflowUse;
+  /** Connect service only: opens on this connection rather than on the list or a new one. */
+  connectionId?: string;
+  /** Connect service only: shows a connection without the action that adds its layers. */
+  readOnly?: boolean;
   onClose: () => void;
 }) => {
   if (source === "upload")
@@ -340,6 +650,8 @@ const AddLayerDialog = ({
         projectId={projectId}
         defaultFolderId={defaultFolderId}
         workflow={workflow}
+        connectionId={connectionId}
+        readOnly={readOnly}
         onClose={onClose}
       />
     );

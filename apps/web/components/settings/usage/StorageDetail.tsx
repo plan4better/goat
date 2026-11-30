@@ -20,9 +20,9 @@ import {
 } from "@/lib/api/usage";
 import { formatMegabytes } from "@/lib/utils/credits";
 
+import SearchField from "@/components/common/SearchField";
 import MarkBlock from "@/components/dashboard/common/MarkBlock";
 import PillMenu from "@/components/dashboard/common/PillMenu";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import ToolPill from "@/components/dashboard/common/ToolPill";
 import {
   DetailFrame,
@@ -249,8 +249,8 @@ export const StorageDetail = ({ balance }: { balance?: CreditBalance }) => {
       above={above}
       toolbar={
         <>
-          <SearchInput
-            size="toolbar"
+          <SearchField
+            size="list"
             fullWidth={isPhone}
             value={list.query}
             onChange={list.setQuery}

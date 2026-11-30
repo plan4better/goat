@@ -73,6 +73,54 @@ def test_no_read_field_bounds_the_length_of_stored_data(model: type) -> None:
     )
 
 
+def test_layer_read_tolerates_stored_connection_styles() -> None:
+    """`connection_layer.styles` is free JSONB, and the read types its entries
+    as `OfferedStyle`, whose bounds the check above cannot see (they sit one
+    level down). A stored entry that breaks them must not fail the layer: the
+    read keeps what validates and never shows a legend URL that is not a web
+    address."""
+    from core.crud.crud_connection import LayerLink, layer_read_fields
+    from core.schemas.connection import ConnectionSummary
+
+    summary = ConnectionSummary(
+        id=uuid4(),
+        name="c",
+        kind="wms",
+        status="ok",
+        delivery="browser",
+        allow_public=False,
+        trashed=False,
+    )
+    stored = [
+        {"name": "n" * 300, "legend_url": "https://legend.example.org/a.png"},
+        {"name": "long title", "title": "t" * 300},
+        {"name": "kept", "legend_url": "file:///etc/passwd"},
+        {"name": "x\x00y"},
+        ["not", "an", "object"],
+    ]
+    fields = layer_read_fields(
+        LayerLink(
+            connection_id=summary.id,
+            summary=summary,
+            state="from_the_future",
+            legend_urls=["https://legend.example.org/b.png", "u" * 5000],
+            styles=stored,
+        )
+    )
+    read = IRasterLayerRead(
+        id=uuid4(),
+        name="r",
+        type="raster",
+        data_type="wms",
+        folder_id=uuid4(),
+        **fields,
+    )
+    assert read.connection_state == "ok"
+    assert read.connection_legend_urls == ["https://legend.example.org/b.png"]
+    assert [style.name for style in read.connection_styles or []] == ["kept"]
+    assert read.connection_styles[0].legend_url is None  # type: ignore[index]
+
+
 def test_bundle_read_tolerates_stored_shapes_it_cannot_validate() -> None:
     """The length rule above is one case of a broader one: a read model must
     survive a column holding something its type does not describe.

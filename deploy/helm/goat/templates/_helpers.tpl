@@ -419,6 +419,39 @@ RASTER_PRIVATE_HOSTS: {{ $hosts | quote }}
 {{- end }}
 
 {{/*
+CONNECTION_PRIVATE_HOSTS for core and geoapi (the tools worker gets it from
+goat.worker.appEnv): the hosts in `connections.privateHosts`,
+comma-separated, rendered when the list is not empty and the service's own
+config does not set it. Never derived from `global.rasterPrivateHosts`,
+which may list GOAT's own object store. Param: dict with "root" and
+"config" (the service's config map).
+*/}}
+{{- define "goat.connectionPrivateHosts" -}}
+{{- $hosts := join "," ((.root.Values.connections | default dict).privateHosts | default list) -}}
+{{- if and $hosts (not (hasKey .config "CONNECTION_PRIVATE_HOSTS")) }}
+CONNECTION_PRIVATE_HOSTS: {{ $hosts | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+CONNECTION_SECRETS_KEY for core and geoapi, an env entry (indent with
+nindent) from the Secret `connections.secretsKey.existingSecret` names,
+never a literal. Renders nothing without that Secret or when the service
+sets the variable in its `config` or `extraEnv`. Params: root, values (the
+service's values block).
+*/}}
+{{- define "goat.connections.secretsKeyEnv" -}}
+{{- $key := (.root.Values.connections | default dict).secretsKey | default dict -}}
+{{- if and $key.existingSecret (not (include "goat.env.userSet" (dict "values" .values "key" "CONNECTION_SECRETS_KEY"))) }}
+- name: CONNECTION_SECRETS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ $key.existingSecret }}
+      key: {{ $key.existingSecretKey | default "secrets-key" }}
+{{- end }}
+{{- end }}
+
+{{/*
 The AUTH value a service gets: "true" or "false", never empty — no service
 may fall back to its code default (geoapi/processes default to AUTH on).
 */}}
@@ -551,9 +584,10 @@ Params: values, root.
 {{/*
 ──── Company CA ─────────────────────────────────────────────────────────────
 `global.caBundle` names a ConfigMap or a Secret holding a PEM CA certificate.
-Mounted at /etc/goat/ca/ca.pem in core, web, the assistant and the Windmill
-print, tools and workflows workers; each points its own variable at that file.
-geoapi and processes get a file built from it (goat.caBundle.trustInit).
+Mounted at /etc/goat/ca/ca.pem in core, web, geoapi, the assistant and the
+Windmill print, tools and workflows workers; each points its own variable at
+that file. geoapi and processes also get a file built from it
+(goat.caBundle.trustInit).
 */}}
 {{- define "goat.caBundle.enabled" -}}
 {{- $ca := .Values.global.caBundle | default dict -}}

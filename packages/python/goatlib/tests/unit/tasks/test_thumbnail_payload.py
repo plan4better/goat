@@ -1,6 +1,7 @@
 """What the thumbnail job sends the thumbnail page (spec 10): every drawn layer
 with its active style, top first, and a content hash that follows the look."""
 
+import json
 import uuid
 from datetime import datetime, timezone
 from typing import Any
@@ -73,7 +74,8 @@ def test_the_payload_carries_active_styles_visibility_and_tree_order() -> None:
     assert [layer["id"] for layer in layers] == [2, 1, 6]
     assert [layer["style"] for layer in layers[:2]] == [BLUE, RED]
     assert all(layer["visible"] for layer in layers)
-    assert layers[2]["other_properties"] == {"tile_size": 256, "layers": ["a"]}
+    # Only the tile size: a service's layer names travel in its url.
+    assert layers[2]["other_properties"] == {"tile_size": 256}
     assert layers[2]["style"]["kind"] == "raster"
     assert "properties" not in layers[0]
 
@@ -212,3 +214,136 @@ def test_a_layer_thumbnail_stays_flat_without_a_scene() -> None:
     data = thumbnail_data(item)
     assert data["viewState"]["pitch"] == 0
     assert "scene" not in data
+
+
+CONNECTION = uuid.UUID(int=0xC1)
+
+#: The keys of an unlinked layer's payload: what every stored thumbnail hash was
+#: computed from.
+UNLINKED_KEYS = {
+    "id",
+    "layer_id",
+    "name",
+    "type",
+    "feature_layer_geometry_type",
+    "url",
+    "data_type",
+    "other_properties",
+    "extent",
+    "folder_id",
+    "query",
+    "visible",
+    "style",
+}
+
+
+def linked(id: int, delivery: str, **extra: Any) -> dict[str, Any]:
+    """A raster layer drawn from a saved connection, as the queries read it."""
+    fields: dict[str, Any] = dict(
+        type="raster",
+        data_type="wms",
+        feature_layer_geometry_type=None,
+        url=None if delivery == "server" else "https://wms.example.org/?LAYERS=a",
+        other_properties=json.dumps({"tile_size": 512, "layers": ["a"]}),
+        link_layer_id=uuid.UUID(int=id),
+        link_connection_id=CONNECTION,
+        link_state="ok",
+        link_legend_urls=["https://wms.example.org/legend-a.png"],
+        link_styles=json.dumps(
+            [
+                {
+                    "name": "night",
+                    "title": "Night",
+                    "legend_url": "https://wms.example.org/night.png",
+                }
+            ]
+        ),
+        connection_summary_id=CONNECTION,
+        connection_name="Aerial",
+        connection_kind="wms",
+        connection_status="ok",
+        connection_delivery=delivery,
+        connection_allow_public=False,
+        connection_trashed=False,
+    )
+    return link(id, 0, **{**fields, **extra})
+
+
+def test_payload_carries_connection_summary() -> None:
+    """The thumbnail page asks the gateway for a server delivered layer: it gets
+    the connection, and neither an address nor legends of the service."""
+    payload = layer_payload(linked(6, "server"))
+    assert payload["url"] is None
+    assert payload["connection"] == {
+        "id": str(CONNECTION),
+        "name": "Aerial",
+        "kind": "wms",
+        "status": "ok",
+        "delivery": "server",
+        "allow_public": False,
+        "trashed": False,
+    }
+    assert payload["connection_state"] == "ok"
+    assert payload["connection_legend_urls"] is None
+    assert payload["connection_styles"] == [
+        {"name": "night", "title": "Night", "legend_url": None}
+    ]
+    assert payload["other_properties"] == {"tile_size": 512}
+
+
+def test_browser_delivery_keeps_its_legends() -> None:
+    payload = layer_payload(linked(7, "browser"))
+    assert payload["url"] == "https://wms.example.org/?LAYERS=a"
+    assert payload["connection_legend_urls"] == ["https://wms.example.org/legend-a.png"]
+    assert payload["connection_styles"] == [
+        {
+            "name": "night",
+            "title": "Night",
+            "legend_url": "https://wms.example.org/night.png",
+        }
+    ]
+
+
+def test_the_state_follows_the_connection() -> None:
+    assert (
+        layer_payload(linked(8, "server", connection_trashed=True))["connection_state"]
+        == "source_missing"
+    )
+    assert (
+        layer_payload(linked(8, "server", connection_status="needs_sign_in"))[
+            "connection_state"
+        ]
+        == "needs_sign_in"
+    )
+    assert (
+        layer_payload(linked(8, "server", link_state="no_longer_offered"))[
+            "connection_state"
+        ]
+        == "no_longer_offered"
+    )
+    # The connection is gone: no summary, and the source is missing.
+    gone = layer_payload(
+        linked(8, "server", link_connection_id=None, connection_summary_id=None)
+    )
+    assert gone["connection"] is None
+    assert gone["connection_state"] == "source_missing"
+    assert gone["connection_legend_urls"] is None
+
+
+def test_payload_of_unlinked_layer_unchanged() -> None:
+    """No connection keys for a layer without a link, so its thumbnail's hash
+    stays what it was."""
+    payload = layer_payload(link(1, 0, style=RED))
+    assert set(payload) == UNLINKED_KEYS
+    raster = layer_payload(
+        link(
+            2,
+            0,
+            type="raster",
+            data_type="xyz",
+            url="https://tiles.example.org/{z}/{x}/{y}.png",
+            other_properties={"tile_size": 256},
+        )
+    )
+    assert set(raster) == UNLINKED_KEYS
+    assert raster["url"] == "https://tiles.example.org/{z}/{x}/{y}.png"

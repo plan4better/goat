@@ -18,8 +18,8 @@ import { NO_PERIOD, rangeWindow, requestWindow } from "@/lib/utils/usageRange";
 
 import { useLocalList } from "@/hooks/settings/useLocalList";
 
+import SearchField from "@/components/common/SearchField";
 import EmptyState from "@/components/dashboard/common/EmptyState";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import UserAvatar from "@/components/dashboard/common/UserAvatar";
 import { UsageChart, byMonth } from "@/components/settings/usage/UsageChart";
 import {
@@ -371,8 +371,8 @@ export const AiCreditsDetail = ({ balance }: { balance?: CreditBalance }) => {
       toolbar={
         <>
           {group === "member" && (
-            <SearchInput
-              size="toolbar"
+            <SearchField
+              size="list"
               fullWidth={isPhone}
               value={state.query}
               onChange={state.setQuery}

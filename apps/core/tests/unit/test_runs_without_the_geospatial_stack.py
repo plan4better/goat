@@ -21,8 +21,20 @@ from pathlib import Path
 
 import pytest
 
-#: goatlib's `full` extra, as core's image would (not) have it.
-ABSENT = ("pyarrow", "duckdb", "shapely", "geopandas", "pyproj", "osgeo", "routing")
+#: goatlib's `full` and `connections` extras, as core's image would (not) have
+#: them. core uses no httpx itself; hiding it keeps goatlib's connections
+#: modules that core imports free of the extra.
+ABSENT = (
+    "pyarrow",
+    "duckdb",
+    "shapely",
+    "geopandas",
+    "pyproj",
+    "osgeo",
+    "routing",
+    "defusedxml",
+    "httpx",
+)
 
 
 @pytest.fixture
@@ -174,3 +186,63 @@ def test_the_dataset_endpoints_import(
     assert hasattr(module, "request_upload")
     converters = {"goatlib.io.converter", "goatlib.io.ingest", "goatlib.io.discover"}
     assert converters.isdisjoint(sys.modules)
+
+
+def test_connections_import_without_the_extra(
+    without_geospatial_stack: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """core validates a layer's resource and normalises a connection's address
+    with goatlib's connections modules; the adapters behind them need goatlib's
+    `connections` extra (defusedxml, httpx), which core never installs."""
+    for name in list(sys.modules):
+        if name.startswith("goatlib.connections"):
+            monkeypatch.delitem(sys.modules, name)
+    for name in (
+        "goatlib.connections",
+        "goatlib.connections.address",
+        "goatlib.connections.model",
+        "goatlib.connections.resources",
+        "goatlib.connections.base",
+    ):
+        importlib.import_module(name)
+
+    resources = sys.modules["goatlib.connections.resources"]
+    assert resources.parse_resource("wms", {"layers": ["a"]}).layers == ["a"]
+    assert "goatlib.connections.documents" not in sys.modules
+
+
+def test_the_connection_endpoints_import(
+    without_geospatial_stack: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """core's connection routes use goatlib's standard library address and
+    guard modules and `goatlib.secrets` only, never the adapters."""
+    for name in list(sys.modules):
+        if name.startswith("goatlib.connections"):
+            monkeypatch.delitem(sys.modules, name)
+    # Fresh copies, not the loaded modules (a module another test loaded
+    # would hide a module-scope import of the extra), and not reloaded in
+    # place either: models other modules hold must stay the same classes.
+    # monkeypatch puts the real modules back in sys.modules and on their
+    # packages afterwards.
+    connection_modules = (
+        "core.schemas.connection",
+        "core.crud.crud_connection",
+        "core.endpoints.v2.connection",
+    )
+    loaded = {}
+    for name in connection_modules:
+        package, _, attribute = name.rpartition(".")
+        loaded[name] = importlib.import_module(name)
+        monkeypatch.delitem(sys.modules, name)
+        monkeypatch.delattr(sys.modules[package], attribute)
+    endpoints = importlib.import_module("core.endpoints.v2.connection")
+
+    assert hasattr(endpoints, "router")
+    for name in connection_modules:
+        assert sys.modules[name] is not loaded[name], f"{name} was not run afresh"
+    for adapter in (
+        "goatlib.connections.documents",
+        "goatlib.connections.ogc",
+        "goatlib.connections.registry",
+    ):
+        assert adapter not in sys.modules

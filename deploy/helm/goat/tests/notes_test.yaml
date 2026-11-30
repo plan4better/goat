@@ -182,3 +182,32 @@ tests:
     asserts:
       - matchRegexRaw:
           pattern: "reachable for the web app at https://goat\\.example\\.org/assistant\\."
+
+  # Saved connections store sign-ins only with connections.secretsKey.
+  - it: says saved connections cannot store sign-ins without the secrets key
+    asserts:
+      - matchRegexRaw:
+          pattern: "Saved connections cannot store sign-ins yet: set connections\\.secretsKey\\.existingSecret\\."
+  - it: does not mention the secrets key once it names a Secret
+    set:
+      connections.secretsKey.existingSecret: goat-connections
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "Saved connections cannot store sign-ins"
+  - it: does not mention the secrets key when core.extraEnv sets it
+    set:
+      core.extraEnv:
+        - name: CONNECTION_SECRETS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: own-secret
+              key: own-key
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "Saved connections cannot store sign-ins"
+  - it: does not mention the secrets key without core
+    set:
+      core.enabled: false
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "Saved connections cannot store sign-ins"

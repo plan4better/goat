@@ -4,24 +4,150 @@ import {
   Box,
   ButtonBase,
   Checkbox,
-  InputAdornment,
   Radio,
   Stack,
-  TextField,
+  type SxProps,
+  type Theme,
   Tooltip,
   Typography,
   alpha,
   useTheme,
 } from "@mui/material";
-import { useMemo, useState } from "react";
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
+import { ICON_NAME, ICON_SIZE, Icon } from "@p4b/ui/components/Icon";
 
-import type { ConnectedService, UnsupportedReason } from "@/lib/utils/externalService";
 import { serviceLayers } from "@/lib/utils/externalService";
+import type { ServiceDescription, ServiceLayer } from "@/lib/validations/connection";
 
-const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+import SearchField from "@/components/common/SearchField";
+
+type Refusal = NonNullable<ServiceLayer["refusal"]>;
+
+type LayerGroup = { id: string; title: string | null; layers: ServiceLayer[] };
+
+/** What the list draws, one after the other: a group's heading, or a layer. */
+type Entry =
+  | { kind: "group"; id: string; title: string; count: number; collapsed: boolean }
+  | { kind: "layer"; layer: ServiceLayer; indented: boolean };
+
+/** The entries drawn at first, and added each time the end of the drawn ones comes near: a service can offer
+ * hundreds of layers, and drawing every row at once held the dialog up for seconds. */
+const CHUNK = 30;
+
+/** The layers by the group the service nests them in, groups in the order their first layer comes. */
+const groupsOf = (layers: ServiceLayer[]): LayerGroup[] => {
+  const groups = new Map<string, LayerGroup>();
+  for (const layer of layers) {
+    let group = groups.get(layer.group_id);
+    if (!group) {
+      group = { id: layer.group_id, title: layer.group_title, layers: [] };
+      groups.set(layer.group_id, group);
+    }
+    group.layers.push(layer);
+  }
+  return [...groups.values()];
+};
+
+/** The look of every layer row, set once on the list rather than on each row, so a long list stays quick to
+ * draw. */
+const ROWS_SX: SxProps<Theme> = {
+  "& .goat-layer-row": {
+    width: "100%",
+    justifyContent: "flex-start",
+    textAlign: "left",
+    gap: 2,
+    py: 1.25,
+    pr: 4,
+    pl: 3,
+    "&[data-indented='true']": { pl: 7 },
+    "&[data-focused='true']": { backgroundColor: (theme) => alpha(theme.palette.primary.main, 0.07) },
+    "&:hover": { backgroundColor: "action.hover" },
+    "&.Mui-disabled": { opacity: 0.6 },
+    "& .MuiCheckbox-root, & .MuiRadio-root": { p: 0.5 },
+  },
+  "& .goat-layer-text": { minWidth: 0, flex: 1 },
+  "& .goat-layer-title, & .goat-layer-name": {
+    display: "block",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+  },
+  "& .goat-layer-title": { typography: "body2", color: "text.primary" },
+  "& .goat-layer-name": { typography: "caption", color: "text.secondary" },
+  "& .goat-layer-refusal": {
+    typography: "caption",
+    fontWeight: "fontWeightBold",
+    color: "text.secondary",
+    whiteSpace: "nowrap",
+    flexShrink: 0,
+    px: 1.5,
+    py: 0.25,
+    borderRadius: 1,
+    backgroundColor: "action.hover",
+  },
+};
+
+/** One layer to pick: drawn again only when its own state changes, not when another layer is ticked. A layer
+ * GOAT cannot draw is greyed, with the reason beside it and in its tooltip. */
+const LayerRow = memo(function LayerRow({
+  name,
+  title,
+  checked,
+  focused,
+  multiple,
+  indented,
+  refusal,
+  refusalTip,
+  onToggle,
+}: {
+  name: string;
+  title: string;
+  checked: boolean;
+  focused: boolean;
+  multiple: boolean;
+  indented: boolean;
+  /** Why GOAT cannot draw it, in a few words and in full. */
+  refusal?: string;
+  refusalTip?: string;
+  onToggle: (name: string) => void;
+}) {
+  const off = !!refusal;
+  const Control = multiple ? Checkbox : Radio;
+  const item = (
+    <div role="listitem">
+      <ButtonBase
+        className="goat-layer-row"
+        disabled={off}
+        onClick={() => onToggle(name)}
+        aria-pressed={checked}
+        data-focused={focused && !off}
+        data-indented={indented}>
+        <Control
+          size="small"
+          checked={checked && !off}
+          disabled={off}
+          tabIndex={-1}
+          disableRipple
+          inputProps={{ "aria-hidden": true }}
+        />
+        <span className="goat-layer-text">
+          <span className="goat-layer-title">{title}</span>
+          <span className="goat-layer-name">{name}</span>
+        </span>
+        {refusal && <span className="goat-layer-refusal">{refusal}</span>}
+      </ButtonBase>
+    </div>
+  );
+  return refusalTip ? (
+    <Tooltip title={refusalTip} placement="right" disableInteractive>
+      {item}
+    </Tooltip>
+  ) : (
+    item
+  );
+});
 
 /**
  * What a service offers, as a list to pick from: searchable, grouped the way the service
@@ -30,37 +156,84 @@ const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
  * Layers GOAT cannot draw stay in the list, greyed with the reason, rather than vanishing:
  * a layer someone came for and cannot find reads as a bug, one marked "EPSG:25832 only"
  * reads as an answer.
+ *
+ * The rows are drawn a chunk at a time as the list scrolls, and the list follows the search
+ * when it can rather than on every keystroke: a service can offer hundreds of layers.
  */
 const ConnectLayerList = ({
-  service,
+  description,
   selected,
   focusedId,
   onToggle,
 }: {
-  service: ConnectedService;
+  description: ServiceDescription;
   selected: string[];
   focusedId: string | null;
-  onToggle: (id: string) => void;
+  onToggle: (name: string) => void;
 }) => {
   const { t } = useTranslation("common");
   const theme = useTheme();
   const [query, setQuery] = useState("");
+  // The field shows every keystroke at once; the list follows when it can.
+  const searched = useDeferredValue(query);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
-  const all = serviceLayers(service);
-  const hidden = all.filter((layer) => layer.unsupported?.reason === "projection").length;
+  const all = serviceLayers(description);
+  const hidden = useMemo(() => all.filter((layer) => layer.refusal?.reason === "projection").length, [all]);
+  const groups = useMemo(() => groupsOf(all), [all]);
+  const picked = useMemo(() => new Set(selected), [selected]);
 
-  const groups = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    return service.groups
-      .map((group) => ({
-        ...group,
-        layers: needle
-          ? group.layers.filter((layer) => `${layer.title} ${layer.id}`.toLowerCase().includes(needle))
-          : group.layers,
-      }))
-      .filter((group) => group.layers.length);
-  }, [service.groups, query]);
+  const entries = useMemo(() => {
+    const needle = searched.trim().toLowerCase();
+    const list: Entry[] = [];
+    for (const group of groups) {
+      const layers = needle
+        ? group.layers.filter((layer) => `${layer.title} ${layer.name}`.toLowerCase().includes(needle))
+        : group.layers;
+      if (!layers.length) continue;
+      const isCollapsed = collapsed.has(group.id) && !searched;
+      if (group.title)
+        list.push({
+          kind: "group",
+          id: group.id,
+          title: group.title,
+          count: layers.length,
+          collapsed: isCollapsed,
+        });
+      if (!isCollapsed)
+        for (const layer of layers) list.push({ kind: "layer", layer, indented: !!group.title });
+    }
+    return list;
+  }, [groups, searched, collapsed]);
+
+  // A new search starts again from the first chunk. Without an observer to say when the end comes near (no
+  // browser), every row is drawn.
+  const [reveal, setReveal] = useState({ searched, count: CHUNK });
+  if (reveal.searched !== searched) setReveal({ searched, count: CHUNK });
+  const count =
+    typeof IntersectionObserver === "undefined"
+      ? entries.length
+      : reveal.searched === searched
+        ? reveal.count
+        : CHUNK;
+  const more = entries.length > count;
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  // The next chunk is drawn once the end of the drawn rows comes within a page of the list's edge, so a scroll
+  // rarely reaches it; the scroller is the observer's root, as the dialog does not scroll.
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const sentinel = sentinelRef.current;
+    if (!scroller || !sentinel || !more) return;
+    const observer = new IntersectionObserver(
+      (observed) => {
+        if (observed.some((entry) => entry.isIntersecting)) setReveal({ searched, count: count + CHUNK });
+      },
+      { root: scroller, rootMargin: "400px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [more, count, searched]);
 
   const toggleGroup = (id: string) =>
     setCollapsed((previous) => {
@@ -70,12 +243,12 @@ const ConnectLayerList = ({
       return next;
     });
 
-  const unsupportedLabel = (unsupported: UnsupportedReason) => {
-    switch (unsupported.reason) {
+  const refusalLabel = (refusal: Refusal) => {
+    switch (refusal.reason) {
       case "projection":
         return {
-          short: t("connect_service_only_crs", { crs: unsupported.crs[0] ?? "" }),
-          long: t("connect_service_only_crs_tip", { crs: unsupported.crs.join(", ") }),
+          short: t("connect_service_only_crs", { crs: refusal.crs[0] ?? "" }),
+          long: t("connect_service_only_crs_tip", { crs: refusal.crs.join(", ") }),
         };
       case "format":
         return { short: t("connect_service_other_format"), long: t("connect_service_other_format_tip") };
@@ -83,141 +256,76 @@ const ConnectLayerList = ({
         return { short: t("connect_service_other_grid"), long: t("connect_service_other_grid_tip") };
       case "no_tiles":
         return { short: t("connect_service_no_tiles"), long: t("connect_service_no_tiles_tip") };
+      case "other_host":
+        return { short: t("connection_other_host_short"), long: t("connection_other_host") };
     }
   };
 
   return (
     <Stack sx={{ minHeight: 0, height: "100%" }}>
       <Box sx={{ px: 4, py: 3, borderBottom: `1px solid ${theme.palette.divider}` }}>
-        <TextField
+        <SearchField
+          size="field"
           fullWidth
-          size="small"
-          type="search"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={setQuery}
           placeholder={t("connect_service_search", { count: all.length })}
-          inputProps={{ "aria-label": t("connect_service_search", { count: all.length }) }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Icon
-                  iconName={ICON_NAME.SEARCH}
-                  style={{ fontSize: 13 }}
-                  htmlColor={theme.palette.text.secondary}
-                />
-              </InputAdornment>
-            ),
-          }}
         />
       </Box>
 
-      <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", py: 1.5 }} role="list">
-        {groups.map((group) => {
-          const isCollapsed = collapsed.has(group.id) && !query;
+      <Box
+        ref={scrollerRef}
+        sx={{ flex: 1, minHeight: 0, overflowY: "auto", py: 1.5, ...ROWS_SX }}
+        role="list">
+        {entries.slice(0, count).map((entry) => {
+          if (entry.kind === "group")
+            return (
+              <ButtonBase
+                key={`group:${entry.id}`}
+                onClick={() => toggleGroup(entry.id)}
+                aria-expanded={!entry.collapsed}
+                sx={{
+                  width: "100%",
+                  justifyContent: "flex-start",
+                  gap: 1.5,
+                  px: 4,
+                  py: 2,
+                  "&:hover": { backgroundColor: theme.palette.action.hover },
+                }}>
+                <Icon
+                  iconName={entry.collapsed ? ICON_NAME.CHEVRON_RIGHT : ICON_NAME.CHEVRON_DOWN}
+                  style={{ fontSize: ICON_SIZE.small }}
+                  htmlColor={theme.palette.text.secondary}
+                />
+                <Typography variant="caption" fontWeight="fontWeightBold" color="text.primary" noWrap>
+                  {entry.title}
+                </Typography>
+                <Typography variant="caption" color="text.disabled">
+                  {entry.count}
+                </Typography>
+              </ButtonBase>
+            );
+          const { layer } = entry;
+          const label = layer.refusal ? refusalLabel(layer.refusal) : undefined;
           return (
-            <Box key={group.id}>
-              {group.title && (
-                <ButtonBase
-                  onClick={() => toggleGroup(group.id)}
-                  aria-expanded={!isCollapsed}
-                  sx={{
-                    width: "100%",
-                    justifyContent: "flex-start",
-                    gap: 1.5,
-                    px: 4,
-                    py: 2,
-                    "&:hover": { backgroundColor: theme.palette.action.hover },
-                  }}>
-                  <Icon
-                    iconName={isCollapsed ? ICON_NAME.CHEVRON_RIGHT : ICON_NAME.CHEVRON_DOWN}
-                    style={{ fontSize: 11 }}
-                    htmlColor={theme.palette.text.secondary}
-                  />
-                  <Typography variant="caption" fontWeight={700} noWrap>
-                    {group.title}
-                  </Typography>
-                  <Typography variant="caption" color="text.disabled">
-                    {group.layers.length}
-                  </Typography>
-                </ButtonBase>
-              )}
-              {!isCollapsed &&
-                group.layers.map((layer) => {
-                  const checked = selected.includes(layer.id);
-                  const off = !!layer.unsupported;
-                  const label = layer.unsupported ? unsupportedLabel(layer.unsupported) : null;
-                  const Control = service.multiple ? Checkbox : Radio;
-                  return (
-                    <Tooltip key={layer.id} title={label?.long ?? ""} placement="right" disableInteractive>
-                      <Box role="listitem">
-                        <ButtonBase
-                          disabled={off}
-                          onClick={() => onToggle(layer.id)}
-                          aria-pressed={checked}
-                          sx={{
-                            width: "100%",
-                            justifyContent: "flex-start",
-                            textAlign: "left",
-                            gap: 2,
-                            py: 1.25,
-                            pr: 4,
-                            pl: group.title ? 7 : 3,
-                            opacity: off ? 0.6 : 1,
-                            backgroundColor:
-                              focusedId === layer.id && !off
-                                ? alpha(theme.palette.primary.main, 0.07)
-                                : "transparent",
-                            "&:hover": { backgroundColor: theme.palette.action.hover },
-                          }}>
-                          <Control
-                            size="small"
-                            checked={checked && !off}
-                            disabled={off}
-                            tabIndex={-1}
-                            disableRipple
-                            inputProps={{ "aria-hidden": true }}
-                            sx={{ p: 0.5 }}
-                          />
-                          <Box sx={{ minWidth: 0, flex: 1 }}>
-                            <Typography variant="body2" fontWeight={600} noWrap>
-                              {layer.title}
-                            </Typography>
-                            <Typography
-                              variant="caption"
-                              color="text.secondary"
-                              noWrap
-                              component="div"
-                              sx={{ fontFamily: MONO, fontSize: 11.5 }}>
-                              {layer.id}
-                            </Typography>
-                          </Box>
-                          {label && (
-                            <Typography
-                              variant="caption"
-                              fontWeight={700}
-                              color="text.secondary"
-                              noWrap
-                              sx={{
-                                flexShrink: 0,
-                                px: 1.5,
-                                py: 0.25,
-                                borderRadius: 1,
-                                backgroundColor: theme.palette.action.hover,
-                              }}>
-                              {label.short}
-                            </Typography>
-                          )}
-                        </ButtonBase>
-                      </Box>
-                    </Tooltip>
-                  );
-                })}
-            </Box>
+            <LayerRow
+              key={layer.name}
+              name={layer.name}
+              title={layer.title}
+              checked={picked.has(layer.name)}
+              focused={focusedId === layer.name}
+              multiple={description.multiple}
+              indented={entry.indented}
+              refusal={label?.short}
+              refusalTip={label?.long}
+              onToggle={onToggle}
+            />
           );
         })}
-        {!groups.length && (
+        {more && <div ref={sentinelRef} aria-hidden />}
+        {!entries.length && (
           <Typography variant="body2" color="text.secondary" sx={{ textAlign: "center", py: 7, px: 4 }}>
-            {t("connect_service_no_match", { query })}
+            {t("connect_service_no_match", { query: searched })}
           </Typography>
         )}
       </Box>
@@ -227,7 +335,7 @@ const ConnectLayerList = ({
           variant="caption"
           color="text.secondary"
           component="div"
-          sx={{ px: 4, py: 2.5, borderTop: `1px solid ${theme.palette.divider}`, lineHeight: 1.45 }}>
+          sx={{ px: 4, py: 2.5, borderTop: `1px solid ${theme.palette.divider}` }}>
           {t("connect_service_hidden_note", { hidden, total: all.length })}
         </Typography>
       )}
@@ -235,4 +343,6 @@ const ConnectLayerList = ({
   );
 };
 
-export default ConnectLayerList;
+/** Memoised: the connection view draws again whenever any of its requests answers, which leaves the list as it
+ * was. */
+export default memo(ConnectLayerList);

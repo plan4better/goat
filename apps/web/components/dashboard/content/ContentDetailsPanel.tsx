@@ -20,12 +20,13 @@ import {
   spaceIconFor,
   typeLabelKey,
 } from "@/lib/utils/content";
-import { feedSource, sourceLabel } from "@/lib/utils/layerOrigin";
+import { feedSource, originConnection } from "@/lib/utils/layerOrigin";
 import type { ContentItem, ShareEntry, Space } from "@/lib/validations/content";
 import type { Folder } from "@/lib/validations/folder";
 
 import { canActOn, canMoveAll } from "@/hooks/dashboard/content/useContentActions";
 
+import LayerSource from "@/components/common/LayerSource";
 import ContentThumbnail from "@/components/dashboard/common/ContentThumbnail";
 import KindBadges from "@/components/dashboard/common/KindBadges";
 import { surfaceShadows } from "@/components/dashboard/common/surfaceShadows";
@@ -115,9 +116,10 @@ const ContentDetailsPanel = ({
   const grants = item ? shareEntries(item) : [];
   const isRestricted = !!item && (item.restricted || item.restricted_inherited);
 
-  // Where a layer comes from, by the rule and in the words of the dataset detail and the Metadata tab, the host it is
-  // drawn or copied from after it. The feed sends the host alone (a full address can carry a key): the address itself,
-  // with its copy button, is in the opened dataset.
+  // Where a layer comes from, by the rule and in the words of the dataset detail and the Metadata tab, and after it the
+  // connection it is drawn from (named only to a reader who may read it), else the host it is drawn or copied from. The
+  // feed sends the host alone (a full address can carry a key): the address itself, with its copy button, is in the
+  // opened dataset.
   const source = item ? feedSource(item) : undefined;
   // The labelled metadata rows, in the same treatment the catalog's own
   // detail sidebar uses. "Owner" stays a sentence below them, since it names
@@ -132,8 +134,9 @@ const ContentDetailsPanel = ({
                 label: t("source"),
                 value: (
                   <>
-                    {sourceLabel(source, t)}
-                    {item.source_host && (
+                    <LayerSource origin={source} />
+                    {/* The connection's name says where a layer is drawn from; without one, its host. */}
+                    {!originConnection(source) && item.source_host && (
                       <Box component="span" sx={{ color: "text.secondary" }}>
                         {` · ${item.source_host}`}
                       </Box>
@@ -306,6 +309,7 @@ const ContentDetailsPanel = ({
                 <ContentThumbnail
                   kind={markKindOf(item)}
                   geometryType={item.feature_layer_geometry_type}
+                  connectionKind={item.connection_kind}
                   href={item.thumbnail_url ?? undefined}
                   variant="card"
                   height={DETAILS_THUMBNAIL_HEIGHT}
@@ -527,14 +531,17 @@ const ContentDetailsPanel = ({
                     sx={actionPillSx}>
                     {t("share")}
                   </Button>
-                  <Button
-                    variant="outlined"
-                    color="inherit"
-                    onClick={onMove}
-                    startIcon={<Icon iconName={ICON_NAME.FOLDER} style={{ fontSize: 13 }} />}
-                    sx={{ ...actionPillSx, borderColor: alpha(theme.palette.text.primary, 0.24) }}>
-                    {t("move_to")}
-                  </Button>
+                  {/* A connection's folder cannot change, so it has no Move. */}
+                  {canMoveSelection && (
+                    <Button
+                      variant="outlined"
+                      color="inherit"
+                      onClick={onMove}
+                      startIcon={<Icon iconName={ICON_NAME.FOLDER} style={{ fontSize: 13 }} />}
+                      sx={{ ...actionPillSx, borderColor: alpha(theme.palette.text.primary, 0.24) }}>
+                      {t("move_to")}
+                    </Button>
+                  )}
                 </Stack>
               )}
             </Box>

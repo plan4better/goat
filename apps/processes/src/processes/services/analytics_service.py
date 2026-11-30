@@ -32,9 +32,9 @@ from goatlib.analysis.statistics import (
     calculate_unique_values,
     search_layer_features,
 )
+from goatlib.connections.guard import UnsafeUrlError
 from goatlib.filter.normalize import normalize
 from goatlib.filter.validate import over_request_limits
-from goatlib.io.remote_source.url_guard import UnsafeUrlError
 from goatlib.raster.source import RasterSource, RasterUnavailableError
 from goatlib.raster.stats import compute_raster_into, raster_context
 from goatlib.storage import (

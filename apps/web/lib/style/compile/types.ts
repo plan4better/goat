@@ -24,6 +24,8 @@ export type CompileSource =
       tileSize?: number;
       /** How many service layers the URL draws (WMS `LAYERS`). */
       layers?: number;
+      /** A signed path of the gateway (server delivery): it names the service style itself. */
+      server?: boolean;
     }
   /** A raster file served by geoapi: its image tile template (`{z}/{x}/{y}`), the colored tiles' description, its
    * coverage tileset (value tiles), its version (`v=` of the image tiles), the file's bounds where the layer knows them

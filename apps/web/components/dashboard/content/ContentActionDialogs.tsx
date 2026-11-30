@@ -1,11 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
 
+import { ICON_NAME } from "@p4b/ui/components/Icon";
+
+import { detailOf } from "@/lib/api/apiError";
 import { useBundle } from "@/lib/api/bundles";
+import { refreshConnections, updateConnection } from "@/lib/api/connections";
 import { refreshContentFeed } from "@/lib/api/content";
 import { useDataset } from "@/lib/api/layers";
 import { executeProcessAsync } from "@/lib/api/processes";
@@ -17,6 +21,8 @@ import { ContentActions } from "@/types/common";
 
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
+import AppDialog, { AppDialogFooter } from "@/components/common/AppDialog";
+import LabeledField from "@/components/common/LabeledField";
 import ContentDialogWrapper from "@/components/modals/ContentDialogWrapper";
 import FolderModal from "@/components/modals/Folder";
 import MetadataModal from "@/components/modals/Metadata";
@@ -26,6 +32,69 @@ interface ContentActionDialogsProps {
   item: ContentItem;
   onClose: () => void;
 }
+
+/** A connection's Rename: its own name through its own route. The folder
+ * dialog names folders only, and the connection's view renames in place. */
+const ConnectionRenameDialog = ({ item, onClose }: { item: ContentItem; onClose: () => void }) => {
+  const { t } = useTranslation("common");
+  const [name, setName] = useState(item.name);
+  const [busy, setBusy] = useState(false);
+  const next = name.trim();
+
+  const save = async () => {
+    if (!next) return;
+    if (next === item.name) {
+      onClose();
+      return;
+    }
+    setBusy(true);
+    try {
+      await updateConnection(item.id, { name: next });
+    } catch (error) {
+      setBusy(false);
+      toast.error(detailOf(error) ?? t("error"));
+      return;
+    }
+    void refreshConnections();
+    refreshContentFeed();
+    onClose();
+  };
+
+  return (
+    <AppDialog
+      open
+      onClose={onClose}
+      icon={ICON_NAME.EDIT}
+      title={t("rename")}
+      closeDisabled={busy}
+      footer={
+        <AppDialogFooter
+          onCancel={onClose}
+          cancelDisabled={busy}
+          primaryLabel={t("rename")}
+          onPrimary={() => void save()}
+          primaryDisabled={!next}
+          primaryLoading={busy}
+        />
+      }>
+      <LabeledField
+        id="connection-name"
+        label={t("name")}
+        autoFocus
+        autoComplete="off"
+        value={name}
+        inputProps={{ maxLength: 255 }}
+        onChange={(event) => setName(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            void save();
+          }
+        }}
+      />
+    </AppDialog>
+  );
+};
 
 /** Every action this component renders a dialog for — the rest (EXPORT,
  * DUPLICATE) run immediately with no dialog of their own. */
@@ -37,7 +106,8 @@ const DIALOG_ACTIONS = new Set([
 
 /**
  * Bridges the kebab/action-bar picks that reuse today's existing dialogs:
- * a folder's RENAME opens `FolderModal`, and EDIT_METADATA/DOWNLOAD/UPDATE
+ * a folder's RENAME opens `FolderModal` and a connection's its own small
+ * dialog, and EDIT_METADATA/DOWNLOAD/UPDATE
  * for a layer or project load the full object and hand it to
  * `ContentDialogWrapper` exactly as the old datasets/projects pages do.
  * EXPORT and DUPLICATE have no dialog of their own in `ContentDialogWrapper`
@@ -94,6 +164,10 @@ const ContentActionDialogs = ({ action, item, onClose }: ContentActionDialogsPro
       })();
     }
   }, [action, item, onClose, router, t, dispatch, runningJobIds]);
+
+  if (action === ContentActions.RENAME && item.type === "connection") {
+    return <ConnectionRenameDialog item={item} onClose={onClose} />;
+  }
 
   if (action === ContentActions.RENAME && item.type === "folder") {
     return (

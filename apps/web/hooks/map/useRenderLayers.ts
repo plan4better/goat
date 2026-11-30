@@ -1,11 +1,12 @@
 // A map's layers for the renderer, with the page's state around them: the temporary filters (not in the data view),
-// the feature editor's dataset and edits, clustered layers loading their points only once they were shown, and time
-// sliders without a stored value at their latest step.
+// the feature editor's dataset and edits, clustered layers loading their points only once they were shown, time
+// sliders without a stored value at their latest step, and the gateway's signed paths of layers drawn through GOAT.
 import { useMemo, useRef } from "react";
 
 import type { RenderLayer } from "@/lib/style/render/mapLayers";
 import { type RenderOptions, type ViewLayer, renderLayersOf } from "@/lib/style/render/viewLayers";
 
+import { gatewayLayerOf, useGatewayAccess, withGateway } from "@/hooks/map/useGatewayAccess";
 import { useTimeDefaults } from "@/hooks/map/useTimeSteps";
 import { useAppSelector } from "@/hooks/store/ContextHooks";
 
@@ -42,10 +43,12 @@ export function useRenderLayers(
   // Every layer key shown so far; a clustered layer downloads its points once it is first shown and keeps them.
   const revealed = useRef(new Set<string>());
   const timeDefaults = useTimeDefaults(layers);
+  const access = useGatewayAccess(useMemo(() => (layers ?? []).map(gatewayLayerOf), [layers]));
+  const drawn = useMemo(() => withGateway(layers ?? [], access), [layers, access]);
   const { highlight, atlas } = opts;
   return useMemo(() => {
-    for (const layer of layers ?? []) if (layer.visible) revealed.current.add(String(layer.id));
-    return renderLayersOf(layers ?? [], {
+    for (const layer of drawn) if (layer.visible) revealed.current.add(String(layer.id));
+    return renderLayersOf(drawn, {
       temporaryFilters: mapMode === "data" ? [] : temporaryFilters,
       editing,
       highlight,
@@ -53,5 +56,5 @@ export function useRenderLayers(
       revealed: revealed.current,
       timeDefaults,
     });
-  }, [layers, mapMode, temporaryFilters, editing, highlight, atlas, timeDefaults]);
+  }, [drawn, mapMode, temporaryFilters, editing, highlight, atlas, timeDefaults]);
 }

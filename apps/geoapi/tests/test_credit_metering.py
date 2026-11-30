@@ -393,3 +393,39 @@ def test_a_compressed_answer_is_counted_by_the_bytes_sent(monkeypatch):
     sent = r.num_bytes_downloaded
     assert 0 < sent < len(body)
     assert rec == [("org1", "own1", LYR, "features", sent, True)]
+
+
+def test_gateway_counts_go_under_connections_with_billing_on(monkeypatch):
+    monkeypatch.setattr(cm.settings, "BILLING_ENABLED", True)
+    monkeypatch.setattr(cm, "_pending", {})
+    cm.record_connections("org1", "own1", LYR, 30, anonymous=True)
+    # A connection's preview has no layer.
+    cm.record_connections("org1", None, None, 12, anonymous=False)
+    cm.record_connections("org1", None, None, 0, anonymous=False)  # nothing sent
+    assert cm._pending == {
+        ("org1", LYR, "connections"): [30, 1, 1, "own1"],
+        ("org1", "none", "connections"): [12, 1, 0, None],
+    }
+
+
+def test_gateway_counts_nothing_with_billing_off(monkeypatch):
+    monkeypatch.setattr(cm.settings, "BILLING_ENABLED", False)
+    monkeypatch.setattr(cm, "_pending", {})
+    cm.record_connections("org1", "own1", LYR, 30, anonymous=True)
+    assert cm._pending == {}
+
+
+def test_the_key_of_no_layer_is_one_the_rollup_reads(monkeypatch):
+    import asyncio
+
+    from goatlib.tasks.traffic_rollup import NO_LAYER, parse_meter_key
+
+    monkeypatch.setattr(cm.settings, "BILLING_ENABLED", True)
+    monkeypatch.setattr(cm, "_pending", {})
+    cm.record_connections("org1", None, None, 12, anonymous=False)
+    client = _Client()
+    monkeypatch.setattr(cm, "_redis", lambda: client)
+    asyncio.run(cm.flush())
+    key = next(args[0] for name, args in client.calls if name == "hincrby")
+    assert parse_meter_key(key) == ("org1", NO_LAYER, "connections")
+    assert cm.NO_LAYER == NO_LAYER

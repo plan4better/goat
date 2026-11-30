@@ -23,15 +23,18 @@ They bind every new write from here on.
 
 `last_opened_at` needs no backfill — an unopened project simply has none.
 
-This is the head of the chain, so it is also where the authz SQL functions
+This was the head of the chain, so it is also where the authz SQL functions
 that read `resource_grant` (`effective_role`, `layer_write_allowed`,
 `check_layer`, `check_project`) are installed on a database that is still
 running the previous generation of them: their bodies read `layer.space_id`,
-`folder.parent_id`, the `restricted` columns and `customer.template`, so they
-can only be created once the whole chain has run. `env.py` commits each
-revision on its own, so a database that starts below this revision runs
-without `0003`'s dropped share-link tables, on the old function bodies, until
-this revision commits: upgrade such a database while nothing serves it.
+`folder.parent_id`, the `restricted` columns and `customer.template`. The
+install reads the current files, which also name tables later revisions
+create (`customer.connection`, 0026), so it creates them with body checks
+off; `scripts/initial_data.py` recreates every function, checked, once the
+whole chain has run. `env.py` commits each revision on its own, so a database
+that starts below this revision runs without `0003`'s dropped share-link
+tables, on the old function bodies, until this revision commits: upgrade such
+a database while nothing serves it.
 
 A fresh database is built by `init` from the current models, so every column,
 index, constraint and the `template` table already exist and this revision
@@ -178,10 +181,22 @@ def _install_authz_functions(conn: sa.engine.Connection) -> None:
     configured schema exactly the same way (plain string replace, no
     quoting — create_functions.py does not quote it either).
     """
+    # The current files name tables later revisions create (`connection`,
+    # 0026), so SQL bodies are not checked here; initial_data reinstalls and
+    # checks every function after head. Local to this revision's transaction,
+    # and set back right after so the rest of it is checked again.
+    checked = conn.execute(
+        sa.text("SELECT current_setting('check_function_bodies')")
+    ).scalar_one()
+    conn.execute(sa.text("SELECT set_config('check_function_bodies', 'off', true)"))
     for name in AUTHZ_SQL_FILES:
         sql_text = (AUTHZ_SQL_DIR / name).read_text()
         sql_text = sql_text.replace("customer.", f"{S}.")
         conn.execute(sa.text(sql_text))
+    conn.execute(
+        sa.text("SELECT set_config('check_function_bodies', :checked, true)"),
+        {"checked": checked},
+    )
 
 
 def _replace_previous_generation_authz() -> None:

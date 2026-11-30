@@ -17,14 +17,18 @@ import { useDateFnsLocale } from "@/i18n/utils";
 import { useLayerQueryables } from "@/lib/api/layers";
 import type { FieldType } from "@/lib/style/compile/types";
 import { datasetUpdatedAt } from "@/lib/utils/datasetDates";
-import { hasAddress, layerOrigin, sourceLabel } from "@/lib/utils/layerOrigin";
+import { hasAddress, layerOrigin } from "@/lib/utils/layerOrigin";
 import type { ProjectLayer } from "@/lib/validations/project";
 
 import { useCatalogLabels } from "@/hooks/catalog/useCatalogLabels";
 import { fieldsOf } from "@/hooks/style/useStyleData";
 
-import FieldKindIcon, { type FieldIndicatorKind, fieldIndicatorKind } from "@/components/common/FieldKindIcon";
+import FieldKindIcon, {
+  type FieldIndicatorKind,
+  fieldIndicatorKind,
+} from "@/components/common/FieldKindIcon";
 import LayerAddress from "@/components/common/LayerAddress";
+import LayerSource from "@/components/common/LayerSource";
 import MarkdownProse from "@/components/dashboard/common/MarkdownProse";
 import { PanelSection, Row } from "@/components/map/panels/styleEditor/rows";
 
@@ -166,12 +170,16 @@ const PropertiesPanel = ({ activeLayer, showFields = true, canEdit = false }: Pr
       {(facts.length > 0 || origin || updatedAt) && (
         <PanelSection title={t("details")}>
           {/* Where the layer came from: the catalog, or the address a file or a map service was added with or a WFS
-            copy was made from. A catalog layer deliberately gets no link to its entry: the mirror is rebuilt wholesale
-            on every sync, so a promoted layer outlives the entry it came from and the link would eventually 404. */}
+            copy was made from, and the saved connection it is drawn from (the only thing named for a layer shown
+            through GOAT, which has no address of its own). A catalog layer deliberately gets no link to its entry: the
+            mirror is rebuilt wholesale on every sync, so a promoted layer outlives the entry it came from and the link
+            would eventually 404. */}
           {origin && (
             <Row label={t("source")}>
               <Icon iconName={ICON_NAME.GLOBE} sx={{ fontSize: 13, color: "text.secondary" }} />
-              <Value>{sourceLabel(origin, t)}</Value>
+              <Value>
+                <LayerSource origin={origin} />
+              </Value>
             </Row>
           )}
           {hasAddress(origin) && (

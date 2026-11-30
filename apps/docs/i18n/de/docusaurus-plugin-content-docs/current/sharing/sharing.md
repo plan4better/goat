@@ -129,6 +129,7 @@ Jeder Bereich hat einen eigenen Papierkorb. Wählen Sie unter <code>Inhalt</code
 
 - Beim Löschen wird ein Inhalt in den **Papierkorb** verschoben, wo er **30 Tage lang wiederhergestellt** werden kann.
 - Öffnen Sie den Papierkorb, um einen Inhalt <code>Wiederherstellen</code> zu lassen, oder belassen Sie ihn dort: Inhalte werden **30 Tage nach dem Löschen** endgültig entfernt.
+- Auch eine gelöschte [Verbindung](../data/connections.md#delete) steht hier. Solange sie im Papierkorb liegt, zeigen die Layer, die aus ihr gezeichnet werden, <code>Quelle fehlt</code>; nach dem Wiederherstellen laden sie wieder.
 
 :::info
 Wenn Sie die Rechte an einem Ordner übertragen, wandern darin enthaltene, gelöschte Inhalte mit und bleiben im Papierkorb.
@@ -150,3 +151,13 @@ Das Löschen eines Datensatzes aus einem geteilten Projekt, **das Sie besitzen**
 **Als Bearbeiter**: Wenn Sie einen Datensatz oder eine Ebene aus dem Projekt löschen, bleibt dieser *für den Eigentümer weiterhin im persönlichen Datensatz erhalten*.
 
 :::
+
+### Verbindungen {#connections}
+
+Eine gespeicherte [Verbindung](../data/connections.md) teilen Sie im selben Dialog, in den Tabs <code>Personen</code> und <code>Teams</code>; einen öffentlichen Tab hat sie nicht. Ihre Rollen erlauben:
+
+- <code>Betrachter</code>: die Verbindung öffnen, ihre Layer durchsehen und sie Projekten hinzufügen, die Sie bearbeiten dürfen.
+- <code>Bearbeiter</code>: zusätzlich umbenennen, Adresse und Anmeldung ändern, teilen und <code>Darf in veröffentlichten Projekten gezeigt werden</code> setzen.
+- <code>Eigentümer</code>: zusätzlich löschen und aus dem Papierkorb wiederherstellen. In <code>Meine Inhalte</code> sind das Sie, in einem Team- oder Organisationsbereich der Eigentümer des Bereichs oder ein Admin.
+
+Ein gespeichertes Passwort oder einen Schlüssel kann niemand sehen. Siehe [Verbindung teilen](../data/connections.md#share).

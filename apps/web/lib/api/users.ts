@@ -27,13 +27,21 @@ export const useOrganization = (config?: SWRConfiguration<Organization>) => {
   };
 };
 
+/** What `GET /users/me/features` answers: `connection_secrets` is whether saved
+ * connections can hold a sign-in (the installation has a secrets key). */
+export type InstallationFeatures = Features & { connection_secrets: boolean };
+
 // Support and billing are switched on per installation; a self-hosted GOAT
 // runs neither and shows none of their pages. Rarely changes: no revalidation.
 export const useFeatures = () => {
-  const { data, isLoading, error } = useAuthedSWR<Features>(`${USERS_API_BASE_URL}/me/features`, fetcher, {
-    revalidateOnFocus: false,
-    revalidateIfStale: false,
-  });
+  const { data, isLoading, error } = useAuthedSWR<InstallationFeatures>(
+    `${USERS_API_BASE_URL}/me/features`,
+    fetcher,
+    {
+      revalidateOnFocus: false,
+      revalidateIfStale: false,
+    }
+  );
   return { features: data, isLoading, isError: error };
 };
 

@@ -30,7 +30,7 @@ export type ContentOrderBy = "updated_at" | "created_at" | "name";
 export type ContentOrder = "ascendent" | "descendent";
 
 const PAGE_SIZE = 50;
-const ALL_TYPES: ContentType[] = ["folder", "project", "layer", "bundle", "template"];
+const ALL_TYPES: ContentType[] = ["folder", "project", "layer", "bundle", "template", "connection"];
 
 /** What "no type selected" is written as. The key has to stay in the URL to
  * be read back as itself — an empty value is dropped from the query, and an

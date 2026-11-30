@@ -63,6 +63,17 @@ x-env-catalog-s3: &env-catalog-s3
   CATALOG_S3_SECRET_ACCESS_KEY: ${CATALOG_S3_SECRET_ACCESS_KEY:-}
   CATALOG_S3_REGION: ${CATALOG_S3_REGION:-}
 
+# Saved connections, given to core, geoapi and the Windmill tools worker
+# (through x-env-worker-tools; see .env.example): core encrypts their sign-ins
+# with the key, geoapi and the tools jobs (layer_import, layer_update) decrypt
+# them with the same value. The print and workflows workers run no job that
+# decrypts, so they never hold the key. The hosts may be reached although they
+# are private, and a sign-in may use plain http to them; never
+# RASTER_PRIVATE_HOSTS, which names GOAT's own storage.
+x-env-connections: &env-connections
+  CONNECTION_SECRETS_KEY: ${CONNECTION_SECRETS_KEY:-}
+  CONNECTION_PRIVATE_HOSTS: ${CONNECTION_PRIVATE_HOSTS:-}
+
 x-env-service: &env-service
   ENVIRONMENT: prod
   # Only Caddy can reach the services, so its forwarded headers are trusted.
@@ -77,6 +88,8 @@ x-env-service: &env-service
 x-env-windmill-db: &env-windmill-db
   DATABASE_URL: postgres://windmill:${WINDMILL_DB_PASSWORD}@postgres:5432/windmill?sslmode=disable
 
+# The GOAT workers' settings (tools, workflows and print); the tools worker
+# takes x-env-worker-tools, which adds the connection settings.
 x-env-worker: &env-worker
   <<: [*env-windmill-db, *env-db, *env-s3, *env-catalog-s3]
   MODE: worker
@@ -114,6 +127,14 @@ x-env-worker: &env-worker
   # Windmill passes only these variables on to the jobs it runs.
   WHITELIST_ENVS: >-
     MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,POSTGRES_DATABASE_URI,DUCKLAKE_POSTGRES_SERVER,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,BUNDLES_DATA_DIR,DATA_DIR,CATALOG_LAYERS_DIR,CATALOG_TILES_DIR,SCHEMA,ENVIRONMENT,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,CATALOG_S3_BUCKET,CATALOG_S3_ENDPOINT_URL,CATALOG_S3_ACCESS_KEY_ID,CATALOG_S3_SECRET_ACCESS_KEY,CATALOG_S3_REGION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION,GOAT_BASE_DATA_URL,PRINT_BASE_URL,KEYCLOAK_SERVER_URL,REALM_NAME,KEYCLOAK_CLIENT_ID,KEYCLOAK_CLIENT_SECRET,ATLAS_BATCH_SIZE,GOAT_CA_BUNDLE,PMTILES_ENABLED
+
+# The tools worker: x-env-worker plus the connection settings, and its whitelist
+# is x-env-worker's with both names added (tests/config-check.sh keeps the two
+# lists in step).
+x-env-worker-tools: &env-worker-tools
+  <<: [*env-worker, *env-connections]
+  WHITELIST_ENVS: >-
+    MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,POSTGRES_DATABASE_URI,DUCKLAKE_POSTGRES_SERVER,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,BUNDLES_DATA_DIR,DATA_DIR,CATALOG_LAYERS_DIR,CATALOG_TILES_DIR,SCHEMA,ENVIRONMENT,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,CATALOG_S3_BUCKET,CATALOG_S3_ENDPOINT_URL,CATALOG_S3_ACCESS_KEY_ID,CATALOG_S3_SECRET_ACCESS_KEY,CATALOG_S3_REGION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION,GOAT_BASE_DATA_URL,PRINT_BASE_URL,KEYCLOAK_SERVER_URL,REALM_NAME,KEYCLOAK_CLIENT_ID,KEYCLOAK_CLIENT_SECRET,ATLAS_BATCH_SIZE,GOAT_CA_BUNDLE,PMTILES_ENABLED,CONNECTION_SECRETS_KEY,CONNECTION_PRIVATE_HOSTS
 
 x-healthcheck: &healthcheck
   interval: 15s
@@ -382,8 +403,13 @@ services:
     working_dir: /app/apps/core
     command: ["sh", "-c", "alembic upgrade head && python -m core.scripts.initial_data"]
     environment:
-      <<: [*env-db, *env-auth]
+      # The S3 block carries S3_PUBLIC_ENDPOINT_URL: with the two assets URLs
+      # below (core's values) the migration that links existing layers to
+      # saved connections tells GOAT's own files from external services.
+      <<: [*env-db, *env-s3, *env-auth]
       GOAT_ADMIN_EMAIL: ${GOAT_ADMIN_EMAIL:-admin@goat.local}
+      ASSETS_URL: ${ASSETS_URL:-${GOAT_PUBLIC_URL}/goat-assets}
+      STATIC_ASSETS_URL: ${STATIC_ASSETS_URL:-}
     networks: [goat]
     depends_on:
       postgres:
@@ -451,7 +477,7 @@ services:
     <<: *restart
     image: ${GOAT_REGISTRY:-ghcr.io/plan4better/goat}/core:${GOAT_VERSION:-latest}
     environment:
-      <<: [*env-db, *env-s3, *env-auth, *env-service, *env-catalog-s3]
+      <<: [*env-db, *env-s3, *env-auth, *env-service, *env-catalog-s3, *env-connections]
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-goat}
       KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
       # Self-registration is off, so inviting an unknown email creates its
@@ -547,7 +573,7 @@ services:
     environment:
       # The catalog bucket: the catalog page's previews of data that is not a
       # layer yet (published tiles, rasters), for signed-in users.
-      <<: [*env-db, *env-s3, *env-catalog-s3, *env-auth, *env-service]
+      <<: [*env-db, *env-s3, *env-catalog-s3, *env-auth, *env-service, *env-connections]
       ROOT_PATH: /geoapi
       REDIS_URL: redis://redis:6379/0
       # DuckDB spills to disk only at its own budget, so the budgets fit the
@@ -561,7 +587,9 @@ services:
       # Raster layers are COG addresses read over HTTPS; hosts that resolve
       # to a private address are refused unless listed (see .env.example).
       RASTER_PRIVATE_HOSTS: ${RASTER_PRIVATE_HOSTS:-}
-      # Company CA for raster hosts and S3 (see init/ca/ca-bundle.sh)
+      # Company CA for raster hosts and S3 (see init/ca/ca-bundle.sh) and for
+      # the map servers of saved connections, trusted in addition to the public
+      # CAs (GOAT_TLS=internal: Caddy's root)
       GOAT_CA_BUNDLE: ${GOAT_CA_BUNDLE:-}
     # The wrapper builds the CA file GDAL and boto3 trust, then runs the
     # image's own command.
@@ -863,12 +891,16 @@ services:
     <<: *restart
     image: ${GOAT_REGISTRY:-ghcr.io/plan4better/goat}/windmill-worker-tools:${GOAT_VERSION:-latest}
     environment:
-      <<: *env-worker
+      <<: *env-worker-tools
       WORKER_GROUP: tools
       WORKER_TAGS: tools
       JOB_DEFAULT_TIMEOUT: "2500"
     volumes:
       - goat-data:/app/data
+      # GOAT_CA_BUNDLE (a company CA, or Caddy's root) is read by the jobs
+      # that copy a saved connection's service (layer_import, layer_update)
+      - ./certs:/certs:ro
+      - caddy-data:/caddy-data:ro
     networks: [goat]
     depends_on:
       windmill-server:

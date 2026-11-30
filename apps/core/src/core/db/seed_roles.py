@@ -35,6 +35,9 @@ ROLES = [
     {"name": "template-owner", "resource_type": "template"},
     {"name": "template-editor", "resource_type": "template"},
     {"name": "template-viewer", "resource_type": "template"},
+    {"name": "connection-owner", "resource_type": "connection"},
+    {"name": "connection-editor", "resource_type": "connection"},
+    {"name": "connection-viewer", "resource_type": "connection"},
 ]
 
 PERMISSIONS = [
@@ -820,6 +823,52 @@ RESOURCES_PERMISSIONS = [
     },
     {
         "url_pattern": "template/{template_id}/grant/{grant_id}",
+        "method": ["DELETE"],
+    },
+    # ---------------------------------------------------------------
+    # Connections (connections spec section 7). No permissions: any
+    # authenticated user may call these; per-connection access is enforced
+    # in code via `authz.require(db, "connection", ...)`, the same pattern as
+    # the Templates block above.
+    # ---------------------------------------------------------------
+    {
+        "url_pattern": "connection",
+        "method": ["GET", "POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}",
+        "method": ["GET", "PATCH", "DELETE"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/apply",
+        "method": ["POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/layers",
+        "method": ["GET"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/usage",
+        "method": ["GET"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/pin",
+        "method": ["PUT"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/used",
+        "method": ["POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/status",
+        "method": ["POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/share",
+        "method": ["GET", "POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/share/{grantee_type}/{grantee_id}",
         "method": ["DELETE"],
     },
 ]

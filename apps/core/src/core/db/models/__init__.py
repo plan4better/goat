@@ -25,6 +25,7 @@ from .assistant import (
 from .billing_terms import BillingTerms  # noqa: F401
 from .bundle import Bundle
 from .bundle_artifact import BundleArtifact
+from .connection import Connection, ConnectionLayer, ConnectionUser
 from .credit_rate import CreditRate  # noqa: F401
 from .credit_usage import CreditUsage
 from .favorite import Favorite

@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Literal, Union
 from uuid import UUID
 
 # Third party imports
+from goatlib.connections.resources import OFFERED_STYLES_MAX
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -10,6 +11,7 @@ from pydantic import (
     HttpUrl,
     RootModel,
     field_validator,
+    model_validator,
 )
 from shapely import wkt
 
@@ -25,6 +27,15 @@ from core.db.models.layer import (
     LayerType,
     RasterDataType,
     check_layer_url,
+)
+
+# The legend and style types live with the connection schemas, whose apply
+# models use them too.
+from core.schemas.connection import (
+    LEGEND_URLS_MAX,
+    ConnectionSummary,
+    LegendUrl,
+    OfferedStyle,
 )
 from core.schemas.properties_refused import RefusesProperties
 from core.utils import optional
@@ -55,6 +66,12 @@ class ThumbnailUrlMixin(BaseModel):
         )
 
 
+#: What a layer read says about the layer's source: `source_missing` (the
+#: connection is trashed or gone), `needs_sign_in`, `no_longer_offered` (the
+#: service no longer lists the layer) or `ok`.
+ConnectionState = Literal["ok", "source_missing", "needs_sign_in", "no_longer_offered"]
+
+
 class LayerReadBaseAttributes(BaseModel):
     # Reading is not the place to discover that stored data is too long: the
     # value is already in the database and the user can do nothing about it.
@@ -70,6 +87,29 @@ class LayerReadBaseAttributes(BaseModel):
         None, description="List of user IDs the layer is shared with"
     )
     owned_by: Dict[str, Any] | None = Field(None, description="User ID of the owner")
+    # The layer's connection (spec 10.6), all None for a layer without one.
+    # Filled by `crud_connection.layer_read_fields`, which keeps only stored
+    # styles that validate. What the layer shows of the service (its
+    # `resource`) is in no layer read.
+    connection_id: UUID | None = Field(
+        None, description="The saved connection the layer is drawn from"
+    )
+    connection: ConnectionSummary | None = Field(
+        None, description="What the layer read shows of its connection"
+    )
+    connection_state: ConnectionState | None = Field(
+        None, description="Whether the layer can be drawn from its connection"
+    )
+    connection_legend_urls: List[str] | None = Field(
+        None, description="Legend URLs; browser delivery only"
+    )
+    connection_styles: List[OfferedStyle] | None = Field(
+        None,
+        description=(
+            "The styles the service offers for the layer's one service layer; "
+            "their legend URLs for browser delivery only"
+        ),
+    )
 
 
 ################################################################################
@@ -300,9 +340,51 @@ imagery_layer_attributes_example = {
 class IRasterCreate(
     RefusesProperties, LayerBase, GeospatialAttributes, RasterAttributesBase
 ):
-    """Model to create a raster layer."""
+    """Model to create a raster layer.
 
-    pass
+    With `connection_id` the layer is drawn from that saved connection:
+    `resource` names what it shows of the service, and `url` is the template
+    the browser draws (browser delivery) or absent (server delivery, where
+    GOAT builds every request). Without it, `url` is required and the layer
+    is placed on a connection found or created for that address (the
+    compatibility path for clients that send only a url).
+    """
+
+    connection_id: UUID | None = Field(
+        None, description="The saved connection the layer is drawn from"
+    )
+    resource: Dict[str, Any] | None = Field(
+        None,
+        description=(
+            "What the layer shows of the connection's service, per kind "
+            "(WMS layers and styles, a WMTS layer, nothing for XYZ and COG)"
+        ),
+    )
+    legend_urls: List[LegendUrl] | None = Field(
+        None,
+        max_length=LEGEND_URLS_MAX,
+        description="Legend URLs; kept for browser delivery only",
+    )
+    styles: List[OfferedStyle] | None = Field(
+        None,
+        max_length=OFFERED_STYLES_MAX,
+        description="The styles the service offers for a single service layer",
+    )
+
+    @model_validator(mode="after")
+    def _url_or_connection(self) -> "IRasterCreate":
+        if self.connection_id is None:
+            if self.url is None:
+                raise ValueError("Send the layer's url or a connection_id")
+            if (
+                self.resource is not None
+                or self.legend_urls is not None
+                or self.styles is not None
+            ):
+                raise ValueError(
+                    "resource, legend_urls and styles need a connection_id"
+                )
+        return self
 
 
 class RasterRead(

@@ -11,7 +11,7 @@ import type { ContentItem, Space } from "@/lib/validations/content";
 
 import { canAddToProject } from "@/hooks/templates/useUseTemplate";
 
-import { DialogSearchField } from "@/components/modals/content/ContentDialogChrome";
+import SearchField from "@/components/common/SearchField";
 
 export interface TemplateProjectPickerProps {
   /** The caller's projects, last opened first. */
@@ -50,12 +50,15 @@ const TemplateProjectPicker = ({
 
   return (
     <Box sx={{ display: "grid", gap: "10px" }}>
-      <DialogSearchField
-        value={search}
-        onChange={onSearchChange}
-        placeholder={t("search_projects")}
-        clearLabel={t("clear")}
-      />
+      <Box sx={{ display: "flex", flexShrink: 0 }}>
+        <SearchField
+          size="field"
+          fullWidth
+          value={search}
+          onChange={onSearchChange}
+          placeholder={t("search_projects")}
+        />
+      </Box>
       <Box
         role="radiogroup"
         aria-label={t("project")}

@@ -1,17 +1,27 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ICON_NAME } from "@p4b/ui/components/Icon";
 
 import type { Space, TrashItem } from "@/lib/validations/content";
 
-const { useTrashMock, restoreContentMock, refreshContentFeedMock, mutateMock, toastSuccessMock, toastErrorMock } =
-  vi.hoisted(() => ({
-    useTrashMock: vi.fn(),
-    restoreContentMock: vi.fn(),
-    refreshContentFeedMock: vi.fn(),
-    mutateMock: vi.fn(),
-    toastSuccessMock: vi.fn(),
-    toastErrorMock: vi.fn(),
-  }));
+const {
+  useTrashMock,
+  restoreContentMock,
+  refreshContentFeedMock,
+  refreshConnectionsMock,
+  mutateMock,
+  toastSuccessMock,
+  toastErrorMock,
+} = vi.hoisted(() => ({
+  useTrashMock: vi.fn(),
+  restoreContentMock: vi.fn(),
+  refreshContentFeedMock: vi.fn(),
+  refreshConnectionsMock: vi.fn(),
+  mutateMock: vi.fn(),
+  toastSuccessMock: vi.fn(),
+  toastErrorMock: vi.fn(),
+}));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -25,6 +35,12 @@ vi.mock("@/lib/api/content", () => ({
   useTrash: useTrashMock,
   restoreContent: restoreContentMock,
   refreshContentFeed: refreshContentFeedMock,
+}));
+vi.mock("@/lib/api/connections", () => ({ refreshConnections: refreshConnectionsMock }));
+// Each row's icon by name, so a test can tell which glyph a row draws.
+vi.mock("@p4b/ui/components/Icon", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@p4b/ui/components/Icon")>()),
+  Icon: ({ iconName }: { iconName: string }) => <span data-testid="row-icon" data-icon={iconName} />,
 }));
 
 import TrashDialog from "@/components/modals/content/TrashDialog";
@@ -56,6 +72,14 @@ const items: TrashItem[] = [
   },
 ];
 
+const connectionItem: TrashItem = {
+  type: "connection",
+  id: "conn-1",
+  name: "City WMS",
+  deleted_at: "2026-08-06T00:00:00Z",
+  purge_after: "2026-09-05T00:00:00Z",
+};
+
 const noop = () => {};
 
 describe("TrashDialog", () => {
@@ -63,6 +87,7 @@ describe("TrashDialog", () => {
     useTrashMock.mockReset();
     restoreContentMock.mockReset();
     refreshContentFeedMock.mockReset();
+    refreshConnectionsMock.mockReset();
     mutateMock.mockReset();
     toastSuccessMock.mockReset();
     toastErrorMock.mockReset();
@@ -134,5 +159,56 @@ describe("TrashDialog", () => {
 
     await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith("restore_failed"));
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("lists a trashed connection by its name with the connection icon", () => {
+    useTrashMock.mockReturnValue({ items: [...items, connectionItem], isLoading: false, mutate: mutateMock });
+
+    render(<TrashDialog space={space} onClose={noop} />);
+
+    expect(screen.getByText("City WMS")).toBeInTheDocument();
+    const row = screen
+      .getByRole("checkbox", { name: "City WMS" })
+      .closest("div.MuiStack-root") as HTMLElement;
+    // Read off the DOM: the repo's ESLint setup takes `toHaveAttribute` for Playwright's.
+    expect(within(row).getByTestId("row-icon").getAttribute("data-icon")).toBe(ICON_NAME.LINK);
+    expect(within(row).getByRole("button", { name: "restore" })).toBeInTheDocument();
+  });
+
+  it("refreshes the connection lists after restoring a connection, and only then", async () => {
+    useTrashMock.mockReturnValue({ items: [...items, connectionItem], isLoading: false, mutate: mutateMock });
+    restoreContentMock.mockResolvedValue(undefined);
+
+    render(<TrashDialog space={space} onClose={noop} />);
+
+    fireEvent.click(screen.getAllByRole("button", { name: "restore" })[0]);
+    await waitFor(() => expect(toastSuccessMock).toHaveBeenCalledTimes(1));
+    expect(refreshConnectionsMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "restore" })[2]);
+    await waitFor(() =>
+      expect(restoreContentMock).toHaveBeenLastCalledWith([{ type: "connection", id: "conn-1" }])
+    );
+    await waitFor(() => expect(refreshConnectionsMock).toHaveBeenCalled());
+  });
+
+  it("refreshes the connection lists after restoring a folder, which brings back the connections inside it", async () => {
+    const folderItem: TrashItem = {
+      type: "folder",
+      id: "folder-1",
+      name: "Field surveys",
+      deleted_at: "2026-08-07T00:00:00Z",
+      purge_after: "2026-09-06T00:00:00Z",
+    };
+    useTrashMock.mockReturnValue({ items: [folderItem], isLoading: false, mutate: mutateMock });
+    restoreContentMock.mockResolvedValue(undefined);
+
+    render(<TrashDialog space={space} onClose={noop} />);
+    fireEvent.click(screen.getByRole("button", { name: "restore" }));
+
+    await waitFor(() =>
+      expect(restoreContentMock).toHaveBeenCalledWith([{ type: "folder", id: "folder-1" }])
+    );
+    await waitFor(() => expect(refreshConnectionsMock).toHaveBeenCalled());
   });
 });

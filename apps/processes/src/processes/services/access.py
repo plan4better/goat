@@ -2,8 +2,9 @@
 
 Tools and analytics run with service credentials, so they never check the
 caller themselves; this module does it once, before anything is dispatched.
-It collects every layer, project-layer link, project, folder and bundle a
-request refers to and asks Postgres which of them the caller may not use
+It collects every layer, project-layer link, project, folder, bundle and
+saved connection a request refers to and asks Postgres which of them the
+caller may not use
 (`access_sql.access_check_sql`, the rule geoapi applies to reads: a layer in
 a published project, or `customer.can`).
 
@@ -116,6 +117,9 @@ LAYER_PROJECT_FIELDS: tuple[str, ...] = (
     "layer_project_ids[]",
     "source_layer_project_id",
 )
+# Saved connections a tool reads with their sign-in (a WFS copy): the job
+# names only the connection, and the worker decrypts its sign-in.
+CONNECTION_READ_FIELDS: tuple[str, ...] = ("connection_id",)
 BUNDLE_READ_FIELDS: tuple[str, ...] = (
     "street_network_bundle_id",
     "pt_network_bundle_id",
@@ -336,6 +340,9 @@ def tool_references(
         for path in LAYER_PROJECT_FIELDS:
             for value in _values(inputs, path):
                 refs.add("layer_project", value)
+    for path in CONNECTION_READ_FIELDS:
+        for value in _values(inputs, path):
+            refs.add("connection", value, "read")
     for path in BUNDLE_READ_FIELDS:
         for value in _values(inputs, path):
             # The network selectors' answer for the default network, which a

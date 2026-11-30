@@ -87,6 +87,8 @@ spec:
                   key: {{ .existingSecretKey | default "api-key" }}
             {{- end }}
             {{- end }}
+            {{- /* Encrypts saved connections' sign-ins. */}}
+            {{- include "goat.connections.secretsKeyEnv" (dict "root" $ "values" .Values.core) | trim | nindent 12 }}
             {{- with .Values.core.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

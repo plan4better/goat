@@ -150,9 +150,11 @@ tests:
       - lengthEqual:
           path: spec.template.spec.volumes
           count: 2
+      # geoapi's own container also reads the bundle itself (GOAT_CA_BUNDLE,
+      # saved connections), next to the file the CA step builds.
       - lengthEqual:
           path: spec.template.spec.containers[0].volumeMounts
-          count: 1
+          count: 2
 
   - it: the CA step runs beside the DuckLake init and the data volume
     template: processes/deployment.yaml

@@ -30,6 +30,7 @@ from goatlib.tools.core_api import CoreAddressInput, CoreSession
 from goatlib.tools.project_schemas import (
     EXTERNAL_DATA_TYPES,
     FORMAT_VERSION,
+    ExportConnectionIndex,
     ExportManifest,
 )
 from goatlib.tools.schemas import ToolInputBase
@@ -59,10 +60,35 @@ class ProjectExportOutput(BaseModel):
     wm_labels: list[str] = Field(default_factory=list)
 
 
+def connection_index(metadata: dict[str, Any], kept: set[str]) -> dict[str, Any]:
+    """`connections.json`: the links of the exported layers and the
+    connections they draw from, each with the exported fields only (so no
+    sign-in or stored description, whatever the gathered rows held)."""
+    links = [
+        link
+        for link in metadata.get("connection_layers", [])
+        if link.get("layer_id") in kept
+    ]
+    linked = {link.get("connection_id") for link in links}
+    index = ExportConnectionIndex.model_validate(
+        {
+            "connections": [
+                connection
+                for connection in metadata.get("connections", [])
+                if connection.get("id") in linked
+            ],
+            "connection_layers": links,
+        }
+    )
+    return index.model_dump(mode="json")
+
+
 def archive_files(metadata: dict[str, Any]) -> dict[str, Any]:
     """The archive's JSON files, path -> content, from the gathered metadata.
 
     Links of layers that are not exported (system layers) are left out.
+    `connections.json` is always written, empty or not: an archive without
+    it was written before connections.
     """
     layers = [
         {**layer, "is_external": layer.get("data_type") in EXTERNAL_DATA_TYPES}
@@ -80,6 +106,7 @@ def archive_files(metadata: dict[str, Any]) -> dict[str, Any]:
             ]
         },
         "layer_groups.json": {"groups": metadata["layer_groups"]},
+        "connections.json": connection_index(metadata, kept),
     }
     for layer in layers:
         files[f"layers/{layer['id']}/metadata.json"] = layer
@@ -358,6 +385,11 @@ class ProjectExportRunner(SimpleToolRunner):
                         "Excluding system layer from export: %s", layer_data.get("name")
                     )
 
+            # 4b. What the exported layers show of saved connections
+            connection_layers, connections = await self._connection_metadata(
+                conn, schema, [uuid.UUID(lid) for lid in layers_by_id], user_uuid
+            )
+
             # Serialise layer_project_links as a list — multiple links may
             # reference the same layer_id (same dataset rendered with
             # different style/query), so a dict keyed by layer_id would
@@ -490,6 +522,8 @@ class ProjectExportRunner(SimpleToolRunner):
                 "assets": matched_assets,
                 "asset_s3_keys": asset_s3_keys,
                 "thumbnail_s3_key": thumbnail_s3_key,
+                "connections": connections,
+                "connection_layers": connection_layers,
             }
 
         finally:
@@ -569,6 +603,90 @@ class ProjectExportRunner(SimpleToolRunner):
                     )
         finally:
             core.close()
+
+    @staticmethod
+    async def _connection_metadata(
+        conn: Any, schema: str, layer_ids: list[uuid.UUID], user_id: uuid.UUID
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """The `connection_layer` rows of the exported layers and the
+        connections they draw from (connections spec section 12).
+
+        Only a live connection the exporter can read travels: a connection is
+        content with its own access, and its address, settings and the
+        layers' resources are hidden from those who only read the layers. A
+        layer whose connection does not travel (trashed, purged, or not
+        readable) is exported without its link. The connection is read by
+        named columns: never its sign-in (`secret_encrypted`, `secret_hint`)
+        and never its stored service description (`service_description`,
+        `described_at`), which the importer's first opening reads again.
+        """
+        if not layer_ids:
+            return [], []
+        link_rows = await conn.fetch(
+            f"""
+            SELECT cl.layer_id, cl.connection_id, cl.resource, cl.legend_urls,
+                   cl.styles, cl.state
+            FROM {schema}.connection_layer cl
+            WHERE cl.layer_id = ANY($1::uuid[]) AND cl.connection_id IS NOT NULL
+            ORDER BY cl.layer_id
+            """,
+            layer_ids,
+        )
+        wanted = sorted({row["connection_id"] for row in link_rows})
+        if not wanted:
+            return [], []
+        connection_rows = await conn.fetch(
+            f"""
+            SELECT c.id, c.kind, c.name, c.url, c.config, c.delivery, c.auth_kind
+            FROM {schema}.connection c
+            WHERE c.id = ANY($1::uuid[]) AND c.deleted_at IS NULL
+              AND COALESCE({schema}.can('connection', c.id, $2, 'read'), FALSE)
+            ORDER BY c.id
+            """,
+            wanted,
+            user_id,
+        )
+        connections = [
+            {
+                "id": str(row["id"]),
+                "kind": row["kind"],
+                "name": row["name"],
+                "url": row["url"],
+                "config": row["config"] if isinstance(row["config"], dict) else {},
+                "delivery": row["delivery"],
+                "auth_kind": row["auth_kind"],
+            }
+            for row in connection_rows
+        ]
+        carried = {row["id"] for row in connection_rows}
+        links: list[dict[str, Any]] = []
+        for row in link_rows:
+            # Free JSONB a backfill also writes: what does not have the
+            # exported shape is left out rather than failing the export.
+            if row["connection_id"] not in carried or not isinstance(
+                row["resource"], dict
+            ):
+                continue
+            legend_urls, styles = row["legend_urls"], row["styles"]
+            links.append(
+                {
+                    "layer_id": str(row["layer_id"]),
+                    "connection_id": str(row["connection_id"]),
+                    "resource": row["resource"],
+                    "legend_urls": (
+                        [url for url in legend_urls if isinstance(url, str)]
+                        if legend_urls is not None
+                        else None
+                    ),
+                    "styles": (
+                        [style for style in styles if isinstance(style, dict)]
+                        if isinstance(styles, list)
+                        else None
+                    ),
+                    "state": row["state"],
+                }
+            )
+        return links, connections
 
     def _compute_sha256(self: Self, file_path: Path) -> str:
         """Compute SHA-256 hash of a file."""

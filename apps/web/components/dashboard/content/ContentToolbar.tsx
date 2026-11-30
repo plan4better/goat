@@ -1,8 +1,7 @@
 "use client";
 
-import { Box, Checkbox, FormControlLabel, Typography, debounce, useTheme } from "@mui/material";
+import { Box } from "@mui/material";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ICON_NAME } from "@p4b/ui/components/Icon";
@@ -15,10 +14,9 @@ import type {
   ContentOrderBy,
 } from "@/hooks/dashboard/content/useContentPageState";
 
-import { ArrowPopper } from "@/components/ArrowPoper";
-import PopoverPaper from "@/components/common/PopoverPaper";
+import { FilterChips, type FilterGroup, FilterMenu } from "@/components/common/ListToolbar";
+import SearchField from "@/components/common/SearchField";
 import LayoutToggle from "@/components/dashboard/common/LayoutToggle";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import SortMenu from "@/components/dashboard/common/SortMenu";
 import ToolPill from "@/components/dashboard/common/ToolPill";
 
@@ -27,6 +25,7 @@ const FILTER_TYPES: { type: ContentType; labelKey: string }[] = [
   { type: "template", labelKey: "templates" },
   { type: "layer", labelKey: "datasets" },
   { type: "bundle", labelKey: "bundles" },
+  { type: "connection", labelKey: "connections" },
   { type: "folder", labelKey: "folders" },
 ];
 
@@ -78,11 +77,12 @@ export const SORT_ITEMS: {
   { id: "name", labelKey: "name", icon: ICON_NAME.SORT_ALPHA_ASC, by: "name", dir: "ascendent" },
 ];
 
-/** The feed's search pill and the tool row under it (breadcrumb, layout
- * segments, Filter, Sort, Details, Add new). Search debounces 300ms before it
- * reaches the (server-side) `onSearch` so every keystroke doesn't fire a
- * request; everything else — filter, sort, layout, details — takes effect
- * immediately since each is a discrete click rather than free text. */
+/** The feed's search pill, the active type filter under it, and the tool row
+ * under that (breadcrumb, layout segments, Filter, Sort, Details, Add new).
+ * Search debounces 300ms before it reaches the (server-side) `onSearch` so
+ * every keystroke doesn't fire a request; everything else — filter, sort,
+ * layout, details — takes effect immediately since each is a discrete click
+ * rather than free text. */
 const ContentToolbar = ({
   search,
   onSearch,
@@ -103,80 +103,29 @@ const ContentToolbar = ({
   mobile,
 }: ContentToolbarProps) => {
   const { t } = useTranslation("common");
-  const theme = useTheme();
-  const [filterOpen, setFilterOpen] = useState(false);
-
-  // The typed text, so the field answers every keystroke while the query it
-  // stands for is debounced below; the URL is the source of truth and pushes
-  // back in whenever it changes from outside (back/forward, a pasted link).
-  const [searchText, setSearchText] = useState(search);
-  useEffect(() => setSearchText(search), [search]);
-
-  const debouncedSearch = useMemo(() => debounce((next: string) => onSearch(next), 300), [onSearch]);
-
-  const clearSearch = () => {
-    setSearchText("");
-    debouncedSearch.clear();
-    onSearch("");
-  };
-
-  const allTypesSelected = types.length === FILTER_TYPES.length;
-  const activeFilterCount = allTypesSelected ? 0 : types.length;
 
   const selectedSort =
     SORT_ITEMS.find((option) => option.by === orderBy && option.dir === order) ?? SORT_ITEMS[0];
 
-  const toggleType = (type: ContentType) => {
-    onTypes(types.includes(type) ? types.filter((t2) => t2 !== type) : [...types, type]);
-  };
-
-  const groupLabelSx = {
-    px: "10px",
-    pt: "6px",
-    pb: "4px",
-    fontSize: 11,
-    fontWeight: 700,
-    letterSpacing: "0.5px",
-    textTransform: "uppercase" as const,
-    color: theme.palette.text.secondary,
-  };
+  // Every type ticked is no filter at all; none ticked asks the feed for nothing.
+  const filters: FilterGroup[] = [
+    {
+      id: "type",
+      label: t("type"),
+      multiple: true,
+      allMeansNone: true,
+      summaryChip: true,
+      options: FILTER_TYPES.map(({ type, labelKey }) => ({ value: type, label: t(labelKey) })),
+      value: types,
+      onChange: (next) => onTypes(next as ContentType[]),
+    },
+  ];
 
   const controls = actionBar ?? (
     <Box sx={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
       <LayoutToggle value={layout} onChange={onLayout} compact={mobile} />
 
-      <ArrowPopper
-        open={filterOpen}
-        placement="bottom-end"
-        onClose={() => setFilterOpen(false)}
-        arrow={false}
-        content={
-          <PopoverPaper sx={{ minWidth: 230, py: 1 }}>
-            <Typography component="div" sx={groupLabelSx}>
-              {t("type")}
-            </Typography>
-            {FILTER_TYPES.map(({ type, labelKey }) => (
-              <FormControlLabel
-                key={type}
-                sx={{ display: "flex", mx: 0, px: "6px" }}
-                control={
-                  <Checkbox size="small" checked={types.includes(type)} onChange={() => toggleType(type)} />
-                }
-                label={<Typography variant="body2">{t(labelKey)}</Typography>}
-              />
-            ))}
-          </PopoverPaper>
-        }>
-        <ToolPill
-          icon={ICON_NAME.FILTER}
-          label={t("filter")}
-          chevron
-          active={filterOpen || activeFilterCount > 0}
-          badge={activeFilterCount > 0 ? activeFilterCount : undefined}
-          iconOnly={mobile}
-          onClick={() => setFilterOpen((prev) => !prev)}
-        />
-      </ArrowPopper>
+      <FilterMenu groups={filters} iconOnly={mobile} />
 
       <SortMenu
         value={selectedSort.id}
@@ -207,23 +156,23 @@ const ContentToolbar = ({
 
   return (
     <Box>
-      <Box sx={{ padding: mobile ? "10px 14px 0" : "18px 40px 0", display: "flex" }}>
-        <SearchInput
-          value={searchText}
-          onChange={(next) => {
-            setSearchText(next);
-            // A cleared field takes effect at once: waiting 300ms to show the
-            // whole feed again reads as a stuck page.
-            if (next) debouncedSearch(next);
-            else {
-              debouncedSearch.clear();
-              onSearch("");
-            }
-          }}
-          onClear={clearSearch}
-          placeholder={scopeName ? t("search_in", { name: scopeName }) : t("search_items")}
-          fullWidth
-        />
+      <Box
+        sx={{
+          padding: mobile ? "10px 14px 0" : "18px 40px 0",
+          display: "flex",
+          flexDirection: "column",
+          gap: 2.5,
+        }}>
+        <Box sx={{ display: "flex" }}>
+          <SearchField
+            value={search}
+            onChange={onSearch}
+            debounce={300}
+            placeholder={scopeName ? t("search_in", { name: scopeName }) : t("search_items")}
+            fullWidth
+          />
+        </Box>
+        <FilterChips groups={filters} />
       </Box>
       <Box
         sx={{

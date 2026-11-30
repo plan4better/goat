@@ -249,6 +249,33 @@
         }
       }
     },
+    "connections": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secretsKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Secret with the Fernet keys that encrypt saved connections' sign-ins (CONNECTION_SECRETS_KEY), for core, geoapi and the tools worker.",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "existingSecretKey": {
+              "type": "string"
+            }
+          }
+        },
+        "privateHosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^,\\s]+$"
+          },
+          "description": "Hosts saved connections may reach although they resolve to a private address; a sign-in may use plain http to them (CONNECTION_PRIVATE_HOSTS, for core, geoapi and the tools worker). Never GOAT's own object store."
+        }
+      }
+    },
     "data": {
       "type": "object",
       "properties": {

@@ -21,6 +21,7 @@ from core.core.config import settings
 from core.crud.crud_folder import folder as crud_folder
 from core.db.models._link_model import BundleLayerLink
 from core.db.models.bundle import Bundle
+from core.db.models.connection import Connection
 from core.db.models.folder import Folder
 from core.db.models.layer import Layer
 from core.db.models.project import Project
@@ -28,12 +29,14 @@ from core.db.models.template import Template
 from core.schemas.content import ResourceType, TrashItem
 
 _MODEL_BY_TYPE: dict[
-    ResourceType, type[Layer] | type[Project] | type[Bundle] | type[Template]
+    ResourceType,
+    type[Layer] | type[Project] | type[Bundle] | type[Template] | type[Connection],
 ] = {
     "layer": Layer,
     "project": Project,
     "bundle": Bundle,
     "template": Template,
+    "connection": Connection,
 }
 
 # Retention window before the purge task removes a trashed item for good.
@@ -94,6 +97,12 @@ class CRUDTrash:
                    AND NOT EXISTS (
                         SELECT 1 FROM {schema}.folder f
                          WHERE f.id = t.folder_id AND f.deleted_at IS NOT NULL)
+                UNION ALL
+                SELECT 'connection', c.id, c.name, c.deleted_at FROM {schema}.connection c
+                 WHERE c.space_id = :s AND c.deleted_at IS NOT NULL
+                   AND NOT EXISTS (
+                        SELECT 1 FROM {schema}.folder f
+                         WHERE f.id = c.folder_id AND f.deleted_at IS NOT NULL)
                  ORDER BY 4 DESC
                 """
                 ),
@@ -149,7 +158,7 @@ class CRUDTrash:
                     continue
                 batch_ts = folder.deleted_at
                 ids = await crud_folder.subtree_ids(db, rid)
-                for model in (Layer, Project, Bundle, Template):
+                for model in (Layer, Project, Bundle, Template, Connection):
                     await db.execute(
                         sql_update(model)
                         .where(model.folder_id.in_(ids), model.deleted_at == batch_ts)
@@ -239,16 +248,20 @@ class CRUDTrash:
     async def _rehome_if_folder_trashed(
         self,
         db: AsyncSession,
-        model: type[Layer] | type[Project] | type[Bundle] | type[Template],
+        model: type[Layer]
+        | type[Project]
+        | type[Bundle]
+        | type[Template]
+        | type[Connection],
         resource_id: UUID,
     ) -> None:
-        """After restoring a layer/project/bundle/template, detach it from a
-        still-trashed folder — re-homed to the space's `home` root folder,
-        exactly like a project or bundle, rather than losing its folder
-        outright (a layer's `folder_id` is nullable, so that was possible,
-        but it left the restored layer unreachable from any folder
+        """After restoring a layer/project/bundle/template/connection, detach
+        it from a still-trashed folder: re-homed to the space's `home` root
+        folder, exactly like a project or bundle, rather than losing its
+        folder outright (a layer's `folder_id` is nullable, so that was
+        possible, but it left the restored layer unreachable from any folder
         listing)."""
-        obj: Union[Layer, Project, Bundle, Template, None] = await db.get(
+        obj: Union[Layer, Project, Bundle, Template, Connection, None] = await db.get(
             model, resource_id
         )
         if obj is None or obj.folder_id is None:

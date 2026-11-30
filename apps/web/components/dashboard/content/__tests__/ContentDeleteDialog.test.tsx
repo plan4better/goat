@@ -106,4 +106,25 @@ describe("ContentDeleteDialog", () => {
     expect(toastErrorMock).toHaveBeenCalledWith(`delete_partial_failed:${JSON.stringify({ count: 1 })}`);
     expect(onDeleted).not.toHaveBeenCalled();
   });
+
+  it("says that layers from the connections stop loading when the selection holds connections", () => {
+    const connection = (id: string): ContentItem => ({ ...layerItem, type: "connection", id, name: id });
+    render(
+      <ContentDeleteDialog
+        items={[layerItem, connection("c-1"), connection("c-2")]}
+        onClose={vi.fn()}
+        onDeleted={vi.fn()}
+      />
+    );
+
+    expect(
+      screen.getByText(`connection_delete_layers_note:${JSON.stringify({ count: 2 })}`)
+    ).toBeInTheDocument();
+  });
+
+  it("says nothing of connection layers when the selection holds none", () => {
+    render(<ContentDeleteDialog items={[layerItem, folderItem]} onClose={vi.fn()} onDeleted={vi.fn()} />);
+
+    expect(screen.queryByText(/connection_delete_layers_note/)).not.toBeInTheDocument();
+  });
 });

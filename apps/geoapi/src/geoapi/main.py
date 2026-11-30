@@ -10,9 +10,20 @@ from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import (
+    request_validation_exception_handler as default_request_validation_handler,
+)
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from goatlib.api import RootPathMiddleware, mount_api_docs
 from goatlib.auth import JOSEError
+from goatlib.connections.fetch import UpstreamClient
+from goatlib.utils.credentials import (
+    RedactingExceptionFilter,
+    RedactingLogFilter,
+    redact_exception_text,
+)
 from goatobs import build_auth_context_middleware, setup_observability
 from starlette.datastructures import Headers
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -36,18 +47,35 @@ from geoapi.routers import (
     expressions_router,
     features_router,
     features_write_router,
+    gateway_router,
     metadata_router,
     rasters_router,
     tiles_router,
 )
 from geoapi.routers.explorer import cleanup_explorer_dir
+from geoapi.services import gateway_state
+from geoapi.services.description_cache import description_cache_for
 from geoapi.services.layer_service import layer_service
 
-# Configure logging
+# Configure logging. Without OTEL_ENABLED, the root handler's filter redacts
+# the message, its arguments and the traceback (an upstream error names its
+# URL with any key) of every record that reaches it. With OTEL_ENABLED,
+# goatobs replaces this handler and its structlog chain redacts the traceback
+# only (setup_observability below), not messages: code that logs URLs (the
+# connections gateway's upstream client) must redact its own log lines with a
+# filter on its logger, which holds in both modes.
+_log_handler = logging.StreamHandler()
+_log_handler.addFilter(RedactingLogFilter())
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    handlers=[_log_handler],
 )
+# An unhandled route error is logged on uvicorn's error logger, whose own
+# handler bypasses the root one. A filter on the logger, because uvicorn
+# installs its handlers after importing this module, and for the traceback
+# only, because uvicorn's formatters read the message's arguments again.
+logging.getLogger("uvicorn.error").addFilter(RedactingExceptionFilter())
 logger = logging.getLogger(__name__)
 
 
@@ -154,6 +182,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Start the cross-pod catalog-change subscriber (best-effort Redis pub/sub)
     start_subscriber()
 
+    # The connections gateway's upstream client. Connections may reach only
+    # CONNECTION_PRIVATE_HOSTS beyond public addresses, never the raster list
+    # (it names GOAT's own object store).
+    gateway_state.upstream_client = UpstreamClient(
+        private_hosts=settings.connection_private_hosts
+    )
+    gateway_state.description_cache = description_cache_for(
+        gateway_state.upstream_client
+    )
+
     explorer_cleanup = asyncio.create_task(_clean_explorer_hourly())
     # Writes the metering counts to Redis every few seconds (billing on only).
     meter_flusher = (
@@ -174,6 +212,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         meter_flusher.cancel()
         await asyncio.gather(meter_flusher, return_exceptions=True)
     await layer_service.close()
+    gateway_state.description_cache = None
+    if gateway_state.upstream_client is not None:
+        await gateway_state.upstream_client.aclose()
+        gateway_state.upstream_client = None
     stop_subscriber()
     ducklake_pool.close()
     ducklake_write_manager.close()
@@ -203,7 +245,11 @@ app.add_middleware(RootPathMiddleware)
 # OTel auto-instrumentation + structlog. Module-top so middleware is
 # installed before the first request arrives. Env-var-gated — no-op
 # when OTEL_ENABLED is unset/false.
-setup_observability(service_name="geoapi", fastapi_app=app)
+setup_observability(
+    service_name="geoapi",
+    fastapi_app=app,
+    extra_log_processors=[redact_exception_text],
+)
 
 # Bind user_id/email/realm onto logs, spans, and uvicorn access logs
 # for any request carrying a valid Bearer token.
@@ -245,6 +291,31 @@ app.include_router(rasters_router)
 app.include_router(expressions_router)
 app.include_router(download_router)
 app.include_router(explorer_router)
+app.include_router(gateway_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """FastAPI's 422, except under /connections/: there a body carries a
+    password or key, and a missing-field error puts the whole body into its
+    `input` (and a validator's error into `ctx`), so both are left out. The
+    path is compared without the root path, which RootPathMiddleware puts in
+    front of it."""
+    path = request.scope.get("path", "")
+    root_path = request.scope.get("root_path", "")
+    if root_path and (path == root_path or path.startswith(f"{root_path}/")):
+        path = path[len(root_path) :]
+    if path.startswith("/connections/"):
+        errors = [
+            {key: value for key, value in error.items() if key not in ("input", "ctx")}
+            for error in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=422, content={"detail": jsonable_encoder(errors)}
+        )
+    return await default_request_validation_handler(request, exc)
 
 
 @app.get(

@@ -17,6 +17,7 @@ from core.crud.crud_space import space as crud_space
 from core.crud.crud_user import user as crud_user
 from core.db.models._link_model import ResourceGrant, UserTeamLink
 from core.db.models.bundle import Bundle
+from core.db.models.connection import Connection
 from core.db.models.folder import Folder
 from core.db.models.invitation import InvitationStatusEnum
 from core.db.models.layer import Layer
@@ -142,7 +143,7 @@ class CRUDTeam(CRUDBase[Team, TeamCreate, TeamUpdate]):
         ).scalar_one_or_none()
         if team_space_id is not None:
             content_count = 0
-            for model in (Layer, Project, Bundle, Template):
+            for model in (Layer, Project, Bundle, Template, Connection):
                 content_count += int(
                     (
                         await db.execute(
