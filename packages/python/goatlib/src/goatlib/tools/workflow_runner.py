@@ -394,7 +394,8 @@ def mark_skipped_descendants(
     A node reached through any active path (e.g. branches re-converging on the
     same downstream tool) is NOT skipped — that's why we compute the difference
     ``inactive_reached - active_reached`` rather than just collecting the
-    inactive subtree.
+    inactive subtree. Unless one of its inputs is fed only by skipped steps:
+    it would run without that layer, so it and what follows it are skipped too.
 
     Returns the set of node ids newly marked skipped.
     """
@@ -415,8 +416,30 @@ def mark_skipped_descendants(
     active_reached = set(active_starts) | _bfs_downstream(active_starts, edges)
     inactive_reached = set(inactive_starts) | _bfs_downstream(inactive_starts, edges)
 
+    skipped = inactive_reached - active_reached
+    # A step both branches reach still needs each input: one fed only by
+    # skipped steps leaves it without a layer (a join's target, say).
+    feeders: dict[tuple[str, str], set[str]] = {}
+    for e in edges:
+        if e["source"] != if_node_id:
+            handle = e.get("targetHandle") or "input_layer_id"
+            feeders.setdefault((e["target"], handle), set()).add(e["source"])
+    while True:
+        starved = {
+            target
+            for (target, _), sources in feeders.items()
+            if target in active_reached - skipped
+            and all(
+                source in skipped or results.get(source, {}).get("status") == "skipped"
+                for source in sources
+            )
+        }
+        if not starved:
+            break
+        skipped |= starved
+
     newly_skipped: set[str] = set()
-    for node_id in inactive_reached - active_reached:
+    for node_id in skipped:
         # Don't overwrite a node that already produced a real result.
         existing = results.get(node_id)
         if existing and existing.get("status") == "completed":
