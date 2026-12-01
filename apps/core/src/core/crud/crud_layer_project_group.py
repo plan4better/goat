@@ -26,9 +26,21 @@ class CRUDLayerProjectGroup(CRUDBase):
     async def get_groups_by_project(
         self, async_session: AsyncSession, project_id: UUID
     ) -> list[LayerProjectGroup]:
-        """Get all layer groups for a project"""
-        query = select(LayerProjectGroup).where(
-            LayerProjectGroup.project_id == project_id
+        """Get all layer groups for a project.
+
+        A bundle's group is left out while the bundle is in the trash, as a
+        trashed layer is left out of the project's layers: its member layers
+        are hidden already, so the group would show as an empty entry. It
+        comes back with the bundle on restore, and a purge removes it (its
+        foreign key to the bundle cascades).
+        """
+        query = (
+            select(LayerProjectGroup)
+            .outerjoin(Bundle, Bundle.id == LayerProjectGroup.bundle_id)
+            .where(
+                LayerProjectGroup.project_id == project_id,
+                Bundle.deleted_at.is_(None),
+            )
         )
         result = await async_session.execute(query)
         return result.scalars().all()
