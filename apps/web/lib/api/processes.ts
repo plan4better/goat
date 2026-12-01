@@ -90,6 +90,7 @@ export type JobType =
   | "bundle_import"
   | "bundle_artifact_rebuild"
   | "bundle_artifact_delete"
+  | "bundle_export"
   | "layer_create_filtered"
   | "layer_copy";
 

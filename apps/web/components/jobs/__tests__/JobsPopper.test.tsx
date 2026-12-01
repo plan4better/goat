@@ -66,6 +66,46 @@ describe("JobsPopper auto-download", () => {
     expect(toastMock.success).toHaveBeenCalledTimes(1);
   });
 
+  it("opens a link signed to be saved as a file instead of fetching it", async () => {
+    const url = "https://s3.example/feed.zip?response-content-disposition=attachment&X-Amz-Signature=x";
+    const job = (status: Job["status"]) =>
+      ({
+        ...exportJob(status),
+        processID: "bundle_export",
+        result: status === "successful" ? { download_url: url, file_name: "feed_gtfs.zip" } : undefined,
+      }) as unknown as Job;
+    const opened: string[] = [];
+    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push(this.href);
+    });
+    setJobs([job("running")]);
+    const { rerender } = render(<JobsPopper />);
+
+    setJobs([job("successful")]);
+    rerender(<JobsPopper />);
+
+    await waitFor(() => expect(opened).toEqual([url]));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("offers no download once the link has expired, and says why", async () => {
+    // Signed a year ago for a day: the tray lists jobs for longer than that.
+    const expired = "https://s3.example/feed.zip?X-Amz-Date=20251130T120000Z&X-Amz-Expires=86400";
+    setJobs([
+      {
+        ...exportJob("successful"),
+        created: "2025-11-30T12:00:00Z",
+        result: { download_url: expired, file_name: "feed.zip" },
+      } as unknown as Job,
+    ]);
+    render(<JobsPopper />);
+    fireEvent.click(screen.getByRole("button"));
+
+    const download = await screen.findByLabelText("download_link_expired");
+    expect(download.querySelector("button")?.disabled ?? (download as HTMLButtonElement).disabled).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("stays quiet when another tab already announced the export", async () => {
     setJobs([exportJob("running")]);
     const { rerender } = render(<JobsPopper />);

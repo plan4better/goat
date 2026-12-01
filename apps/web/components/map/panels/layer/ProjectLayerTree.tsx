@@ -90,6 +90,7 @@ import { areaOutlineStore, showSavedArea } from "@/components/map/panels/filter/
 import { LayerTimeSlider } from "@/components/map/panels/layer/LayerTimeSlider";
 import { MaskedImageIcon } from "@/components/map/panels/style/other/MaskedImageIcon";
 import ConfirmModal from "@/components/modals/Confirm";
+import BundleDownloadModal from "@/components/modals/BundleDownload";
 import ContentDialogWrapper from "@/components/modals/ContentDialogWrapper";
 import MapLayerChartModal from "@/components/modals/MapLayerChart";
 import ProjectLayerDeleteModal from "@/components/modals/ProjectLayerDelete";
@@ -516,6 +517,11 @@ export const ProjectLayerTree = ({
   }>({ open: false, mode: "create" });
   const [groupInfoDialog, setGroupInfoDialog] = useState<{ id: number; anchorEl: HTMLElement } | null>(null);
 
+  const [bundleDownload, setBundleDownload] = useState<{
+    id: string;
+    name: string;
+    bundle_type: string;
+  } | null>(null);
   const activeLayerId = useAppSelector((state) => state.layers.activeLayerId);
   const activeRightPanel = useAppSelector((state) => state.map.activeRightPanel);
   const selectedLayerIds = useAppSelector((state) => state.layers.selectedLayerIds || []);
@@ -983,6 +989,14 @@ export const ProjectLayerTree = ({
         // nothing the usual menu builder could act on — so the only action
         // offered is removing it from the project, gated exactly like every
         // other layer's DELETE below (view mode, bundle membership, project
+          // After Rename, as on a layer. A bundle downloads in its source format, through the same Download
+          // entry and dialog as a layer. The tree knows a group's type only
+          // for GTFS (from its members, as for the Explorer), so that is the
+          // one offered. Not in a shared view: the file is written by a job,
+          // which a visitor cannot start.
+          ...(item.isBundleGroup && ptBundleGroupIds.has(node.id) && node.bundle_id && isEditMode
+            ? [{ id: ContentActions.DOWNLOAD, label: t("download"), icon: ICON_NAME.DOWNLOAD }]
+            : []),
         // role all still apply through the same filters).
         menuOptions = [
           {
@@ -1264,6 +1278,12 @@ export const ProjectLayerTree = ({
                 <Icon iconName={ICON_NAME.CIRCLEINFO} style={{ fontSize: "15px" }} />
               </IconButton>
             </Tooltip>
+                    } else if (menuItem.id === ContentActions.DOWNLOAD && node.bundle_id) {
+                      setBundleDownload({
+                        id: node.bundle_id,
+                        name: node.name,
+                        bundle_type: "pt_network_gtfs",
+                      });
           )}
 
           {/* Visibility toggle - very right when position is "right".
@@ -1645,6 +1665,9 @@ export const ProjectLayerTree = ({
             setItems(newItems);
             if (!isEditMode) return;
             for (const [id, expanded] of changes.legends)
+            {bundleDownload && (
+              <BundleDownloadModal open bundle={bundleDownload} onClose={() => setBundleDownload(null)} />
+            )}
               void onLayerStateChange?.(id, { legend_expanded: expanded });
             if (changes.tree && onTreeUpdate) void onTreeUpdate(formatDndDataForApi(newItems));
           }}

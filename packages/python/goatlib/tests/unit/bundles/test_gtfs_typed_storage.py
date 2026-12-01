@@ -12,10 +12,8 @@ from typing import Dict
 
 import duckdb
 import pytest
-from goatlib.bundles.artifacts.gtfs import (
-    GtfsArtifactBuilder,
-    _write_feed_from_layers,
-)
+from goatlib.bundles.artifacts.gtfs import GtfsArtifactBuilder
+from goatlib.bundles.exporters.pt_network.gtfs import write_gtfs_feed
 from goatlib.bundles.importers.pt_network.gtfs import GtfsImporter
 
 FEED = {
@@ -178,7 +176,7 @@ def test_write_back_restores_gtfs_text(tmp_path: Path) -> None:
     paths = _extract(tmp_path)
     feed = tmp_path / "feed"
     feed.mkdir()
-    _write_feed_from_layers(paths, str(feed))
+    write_gtfs_feed(paths, str(feed))
 
     stop_times = (feed / "stop_times.txt").read_text().splitlines()
     assert stop_times[1:] == ["T1,07:05:00,07:05:00,007,1", "T1,25:10:00,25:10:00,S2,2"]

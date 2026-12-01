@@ -603,8 +603,9 @@ its zeros), names, colours, unknown and vendor columns, and whole files the
 schema does not describe (fares, pathways, Flex).
 
 The one declaration is `bundles/importers/pt_network/gtfs_schema.py`: the
-import parses with it, the timetable write-back (`_write_feed_from_layers`)
-turns values back into GTFS text with it, and the `gtfs_typed_storage` task
+import parses with it, the GTFS exporter (`bundles/exporters/pt_network/gtfs.py`,
+used by the timetable rebuild and the GTFS download) turns values back into
+GTFS text with it, and the `gtfs_typed_storage` task
 converted the bundles imported before typing with it. Parsing is stricter
 than DuckDB's own casts (no `1.0` as an integer, no negative time). A value
 that does not parse fails the file when the reference requires the field —
@@ -620,6 +621,26 @@ every trip without a usable one, a line through its stops
 (`bundles/importers/pt_network/stop_chains.py`), named after the stops so the
 Explorer's snapshot gives those trips the same line as their shape. Like any
 derived member it is never written back to the feed.
+
+The uploaded zip is not kept, so the member layers are the only copy of the
+feed, and the GTFS download writes it from them: the bundle as it is saved now,
+edits included, with what the import added (geometry, `bbox` columns,
+`shape_lines`) left out.
+
+## Bundle downloads are written from the member layers
+
+A bundle keeps no copy of its upload, so a download is the way back out of the
+layers: `bundles/exporters/` mirrors `bundles/importers/`, one exporter per
+bundle type that writes the layers as files of its source format, registered
+by type. The `bundle_export` tool is the type-agnostic part (read access, one
+read of the layers, packaging, upload) and refuses a type with no exporter, so
+a new download is an exporter plus one line in the web's bundle type list
+(`exportFormats`). The timetable rebuild writes its feed with the GTFS
+exporter too, so what a feed downloads as is what the bundle routes on.
+
+The layers are read in one DuckDB transaction: an editor's save rewrites
+several of them at once, and an export taken from both sides of one would not
+hold together. Reading the bundle is enough to download it.
 
 ## XPlan bundles are decoded at import
 

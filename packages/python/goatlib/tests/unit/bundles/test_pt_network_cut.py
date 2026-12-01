@@ -12,7 +12,7 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from goatlib.bundles.artifacts.gtfs import _write_feed_from_layers
+from goatlib.bundles.exporters.pt_network.gtfs import write_gtfs_feed
 from goatlib.bundles.importers.pt_network import store
 from goatlib.bundles.importers.pt_network.gtfs import GtfsImporter
 from goatlib.io.fetch import pt_network
@@ -365,7 +365,7 @@ def test_every_reference_holds(cut: dict) -> None:
 def test_the_cut_is_a_feed_the_importer_reads(cut: dict, tmp_path: Path) -> None:
     feed_dir = tmp_path / "feed"
     feed_dir.mkdir()
-    _write_feed_from_layers(cut, str(feed_dir))
+    write_gtfs_feed(cut, str(feed_dir))
     archive = tmp_path / "cut_gtfs.zip"
     with zipfile.ZipFile(archive, "w") as zf:
         for path in feed_dir.iterdir():

@@ -3,6 +3,7 @@ import useSWR from "swr";
 
 import { apiRequestAuth, fetcher } from "@/lib/api/fetcher";
 import { LAYERS_API_BASE_URL } from "@/lib/api/layers";
+import { type Job, executeProcessAsync } from "@/lib/api/processes";
 import type { Layer } from "@/lib/validations/layer";
 
 export const BUNDLES_API_BASE_URL = new URL("api/v2/bundle", process.env.NEXT_PUBLIC_API_URL).href;
@@ -130,6 +131,10 @@ export interface BundleTypeDef {
    *  `max_upload_bytes` on the backend, which refuses a larger upload anyway;
    *  checked here so nobody uploads a file only to have it refused. */
   maxSizeMiB?: number;
+  /** Formats a bundle of this type downloads as (i18n keys of their labels).
+   *  Set only where the backend registers an exporter for the type
+   *  (`goatlib.bundles.exporters`): a type without one has no download. */
+  exportFormats?: string[];
 }
 
 /** How much of a `.gml` is read to tell an XPlan plan from other GML: the
@@ -238,6 +243,7 @@ export const BUNDLE_TYPES: BundleTypeDef[] = [
     uploadNoteKey: "bundle_upload_note_pt_network_gtfs",
     // The timetable is built from the whole feed at once.
     maxSizeMiB: 200,
+    exportFormats: ["gtfs"],
   },
   {
     type: "street_network",
@@ -494,3 +500,14 @@ export const deleteBundleGrant = async (
     throw new Error("Failed to remove bundle access");
   }
 };
+
+/** The formats a bundle of this type downloads as; empty when it has no download. */
+export const bundleExportFormats = (bundleType: string): string[] =>
+  BUNDLE_TYPES.find((def) => def.type === bundleType)?.exportFormats ?? [];
+
+/** Queue the job that writes a bundle out in its source format.
+ *
+ *  The upload is not kept, so the file is written from the bundle's layers as
+ *  they are saved now. The job's result carries the download link. */
+export const exportBundle = async (bundleId: string): Promise<Job> =>
+  executeProcessAsync("bundle_export", { source_bundle_id: bundleId });

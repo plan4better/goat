@@ -1,9 +1,6 @@
-import { Box, MenuItem, Select, Stack, Typography } from "@mui/material";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
-
-import { ICON_NAME } from "@p4b/ui/components/Icon";
 
 import { downloadLayerDirect, startDatasetExport } from "@/lib/api/layers";
 import { useJobs } from "@/lib/api/processes";
@@ -19,7 +16,7 @@ import type { ProjectLayer } from "@/lib/validations/project";
 
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
-import AppDialog, { AppDialogFooter } from "@/components/common/AppDialog";
+import DownloadDialog, { DownloadSelect } from "@/components/modals/DownloadDialog";
 
 interface DownloadDatasetDialogProps {
   open: boolean;
@@ -134,85 +131,35 @@ const DatasetDownloadModal: React.FC<DownloadDatasetDialogProps> = ({
     ...crsSuggestions.filter((s) => s.group === "regional"),
   ];
 
+  const formatOptions = (
+    isSpatialLayer ? featureDataExchangeType.options : tableDataExchangeType.options
+  ).map((type: string) => ({ value: type, label: t(type) }));
+
   return (
-    <AppDialog
+    <DownloadDialog
       open={open}
-      onClose={() => onClose?.()}
-      icon={ICON_NAME.DOWNLOAD}
-      title={t("download")}
+      onClose={onClose}
       subtitle={dataset.name}
-      maxWidth={444}
-      closeDisabled={isBusy}
-      footer={
-        // A catalog dataset someone else owns cannot be exported at all, so the
-        // dialog only says so and offers the way out.
-        isCatalogNotOwned ? (
-          <AppDialogFooter primaryLabel={t("close")} onPrimary={() => onClose?.()} />
-        ) : (
-          <AppDialogFooter
-            onCancel={onClose}
-            cancelDisabled={isBusy}
-            primaryLabel={t("download")}
-            onPrimary={() => void handleDownload()}
-            primaryDisabled={disabled}
-            primaryLoading={isBusy}
-          />
-        )
-      }>
-      {isCatalogNotOwned ? (
-        <Typography variant="body2" sx={{ py: 2 }}>
-          {t("catalog_download_not_allowed")}
-        </Typography>
-      ) : (
-        <Stack spacing={2} sx={{ py: 2 }}>
-          <Box>
-            <Typography variant="caption">{t(`download_type`)}</Typography>
-            <Select
-              fullWidth
-              disabled={isBusy}
-              sx={{
-                my: 2,
-              }}
-              id="download-simple-select"
-              value={dataDownloadType}
-              onChange={(e) => setDataDownloadType(e.target.value as FeatureDataExchangeType)}>
-              {isSpatialLayer &&
-                featureDataExchangeType.options.map((type: string) => (
-                  <MenuItem key={type} value={type}>
-                    {t(`${type}`)}
-                  </MenuItem>
-                ))}
-              {!isSpatialLayer &&
-                tableDataExchangeType.options.map((type: string) => (
-                  <MenuItem key={type} value={type}>
-                    {t(`${type}`)}
-                  </MenuItem>
-                ))}
-            </Select>
-          </Box>
-          {isSpatialLayer && (
-            <Box>
-              <Typography variant="caption">{t(`download_crs`)}</Typography>
-              <Select
-                fullWidth
-                disabled={isBusy}
-                sx={{
-                  my: 2,
-                }}
-                id="download-crs-select"
-                value={dataCrs}
-                onChange={(e) => setDataCrs(e.target.value as string)}>
-                {orderedCrs.map((crs) => (
-                  <MenuItem key={crs.code} value={crs.code}>
-                    {crs.label}
-                  </MenuItem>
-                ))}
-              </Select>
-            </Box>
-          )}
-        </Stack>
+      formats={formatOptions}
+      format={dataDownloadType}
+      onFormatChange={(value) => setDataDownloadType(value as FeatureDataExchangeType)}
+      isBusy={isBusy}
+      disabled={disabled}
+      onDownload={() => void handleDownload()}
+      // A catalog dataset someone else owns cannot be exported at all, so the
+      // dialog only says so and offers the way out.
+      blockedMessage={isCatalogNotOwned ? t("catalog_download_not_allowed") : undefined}>
+      {isSpatialLayer && (
+        <DownloadSelect
+          id="download-crs-select"
+          caption={t("download_crs")}
+          value={dataCrs}
+          options={orderedCrs.map((crs) => ({ value: crs.code, label: crs.label }))}
+          disabled={isBusy}
+          onChange={setDataCrs}
+        />
       )}
-    </AppDialog>
+    </DownloadDialog>
   );
 };
 

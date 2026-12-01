@@ -9,7 +9,7 @@ import zipfile
 from pathlib import Path
 
 import duckdb
-from goatlib.bundles.artifacts.gtfs import _write_feed_from_layers
+from goatlib.bundles.exporters.pt_network.gtfs import write_gtfs_feed
 from goatlib.bundles.importers.pt_network.gtfs import GtfsImporter
 
 FEED = {
@@ -72,7 +72,7 @@ def test_every_file_survives_import_and_write_back(tmp_path: Path) -> None:
 
     feed_dir = tmp_path / "feed"
     feed_dir.mkdir()
-    written = _write_feed_from_layers(
+    written = write_gtfs_feed(
         {role: layer.file_path for role, layer in by_role.items()}, str(feed_dir)
     )
 
@@ -80,3 +80,29 @@ def test_every_file_survives_import_and_write_back(tmp_path: Path) -> None:
     for name, text in FEED.items():
         back = (feed_dir / name).read_text()
         assert _rows(back) == _rows(text), name
+
+
+def test_a_copied_bounding_box_is_not_a_column_of_the_feed(tmp_path: Path) -> None:
+    """Stop layers written by older versions carry renamed copies of `bbox`.
+    They are storage detail like the geometry, not a field of `stops.txt`."""
+    stops = tmp_path / "stops.parquet"
+    con = duckdb.connect()
+    con.execute("INSTALL spatial; LOAD spatial")
+    con.execute(
+        f"""
+        COPY (
+            SELECT 'S1' AS stop_id, 'First' AS stop_name,
+                   48.1 AS stop_lat, 11.5 AS stop_lon,
+                   ST_Point(11.5, 48.1) AS geometry,
+                   {{'xmin': 11.5, 'ymin': 48.1, 'xmax': 11.5, 'ymax': 48.1}} AS bbox,
+                   {{'xmin': 11.5, 'ymin': 48.1, 'xmax': 11.5, 'ymax': 48.1}} AS bbox_1
+        ) TO '{stops}' (FORMAT PARQUET)
+        """
+    )
+    feed_dir = tmp_path / "feed"
+    feed_dir.mkdir()
+
+    assert write_gtfs_feed({"stops": str(stops)}, str(feed_dir)) == ["stops.txt"]
+    assert (feed_dir / "stops.txt").read_text().splitlines()[0] == (
+        "stop_id,stop_name,stop_lat,stop_lon"
+    )
