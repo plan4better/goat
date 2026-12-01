@@ -120,6 +120,7 @@ class BundleArtifactBuildMixin:
             row["layers_revision"],
             row.get("storage_path"),
             bool(row.get("dependencies_current", True)),
+            building_since=row.get("updated_at"),
         )
         if state is not BundleArtifactState.ready:
             return None, state

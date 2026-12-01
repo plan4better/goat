@@ -737,7 +737,8 @@ class ToolDatabaseService:
         kind_value = getattr(kind, "value", kind)
         row = await self.pool.fetchrow(
             f"""
-            SELECT a.storage_path, a.build_status, a.revision, b.layers_revision,
+            SELECT a.storage_path, a.build_status, a.revision, a.updated_at,
+                   b.layers_revision,
                    NOT EXISTS (
                        SELECT 1
                        FROM {self.schema}.bundle_dependency d

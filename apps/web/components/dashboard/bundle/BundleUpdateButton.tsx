@@ -50,19 +50,23 @@ const BundleUpdateButton = ({
       startIcon={<Icon iconName={ICON_NAME.REFRESH} style={{ fontSize: 13 }} />}
       onClick={async () => {
         setIsRebuilding(true);
+        let job: Awaited<ReturnType<typeof rebuildBundleArtifact>>;
         try {
-          const job = await rebuildBundleArtifact(bundle.id);
-          if (job?.jobID) {
-            void trackBundleBuild(bundle.id, job.jobID);
-            await mutateJobs();
-            dispatch(setRunningJobIds([...runningJobIds, job.jobID]));
-          }
-          toast.success(t("bundle_update_started"));
+          job = await rebuildBundleArtifact(bundle.id);
         } catch {
           toast.error(t("bundle_update_failed_to_start"));
-        } finally {
           setIsRebuilding(false);
+          return;
         }
+        // Started: from here on nothing may say otherwise. Following the job is
+        // the tray's and the row's, and a failed refresh only delays that.
+        toast.success(t("bundle_update_started"));
+        if (job?.jobID) {
+          dispatch(setRunningJobIds([...runningJobIds, job.jobID]));
+          void trackBundleBuild(bundle.id, job.jobID);
+          await mutateJobs().catch(() => undefined);
+        }
+        setIsRebuilding(false);
       }}>
       {t("update_bundle")}
     </Button>

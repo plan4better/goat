@@ -735,6 +735,12 @@ still rolls the whole bundle back. Only a type whose artifacts are built from
 the uploaded source, which is not kept, would build inside the import job;
 none does today.
 
+A build job killed outright (out of memory, a worker restart) writes nothing on
+its way out, so its artifacts would read as building for good and the bundle
+would offer no rebuild. `artifact_state` therefore reads a row still building
+an hour after it was last written as failed (`BUILD_ABANDONED_AFTER`, longer
+than any build seen), as core does for catalog materialize jobs.
+
 Trip count and ÖV-Güteklassen count departures from the same tables, for one
 date: a bundle's own on the date picked, the default network's on the anchor
 date of the kind of day picked (`analysis/pt_time.py`). The default network is

@@ -66,7 +66,7 @@ describe("JobsPopper auto-download", () => {
     expect(toastMock.success).toHaveBeenCalledTimes(1);
   });
 
-  it("opens a link signed to be saved as a file instead of fetching it", async () => {
+  it("opens a link signed to be saved as a file in a hidden frame, not in place of the app", async () => {
     const url = "https://s3.example/feed.zip?response-content-disposition=attachment&X-Amz-Signature=x";
     const job = (status: Job["status"]) =>
       ({
@@ -74,18 +74,37 @@ describe("JobsPopper auto-download", () => {
         processID: "bundle_export",
         result: status === "successful" ? { download_url: url, file_name: "feed_gtfs.zip" } : undefined,
       }) as unknown as Job;
-    const opened: string[] = [];
-    vi.mocked(HTMLAnchorElement.prototype.click).mockImplementation(function (this: HTMLAnchorElement) {
-      opened.push(this.href);
-    });
+    fetchMock.mockResolvedValue({ ok: true, status: 206 });
     setJobs([job("running")]);
     const { rerender } = render(<JobsPopper />);
 
     setJobs([job("successful")]);
     rerender(<JobsPopper />);
 
-    await waitFor(() => expect(opened).toEqual([url]));
-    expect(fetchMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.querySelector("iframe")?.getAttribute("src")).toBe(url));
+    // Only its first byte was asked for, to see that it answers.
+    expect(fetchMock).toHaveBeenCalledWith(url, { headers: { Range: "bytes=0-0" } });
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    document.querySelector("iframe")?.remove();
+  });
+
+  it("says a link that answers with an error failed, and opens nothing", async () => {
+    const url = "https://s3.example/gone.zip?response-content-disposition=attachment&X-Amz-Signature=x";
+    const job = (status: Job["status"]) =>
+      ({
+        ...exportJob(status),
+        processID: "bundle_export",
+        result: status === "successful" ? { download_url: url, file_name: "gone.zip" } : undefined,
+      }) as unknown as Job;
+    fetchMock.mockResolvedValue({ ok: false, status: 404 });
+    setJobs([job("running")]);
+    const { rerender } = render(<JobsPopper />);
+
+    setJobs([job("successful")]);
+    rerender(<JobsPopper />);
+
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalled());
+    expect(document.querySelector("iframe")).toBeNull();
   });
 
   it("offers no download once the link has expired, and says why", async () => {

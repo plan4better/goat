@@ -87,8 +87,6 @@ export default function JobsPopper() {
         if (!downloadUrl) {
           throw new Error("No download_url in job payload");
         }
-        // Opened directly below, an expired link would take the page to the
-        // storage's error document.
         if (isSignedUrlExpired(downloadUrl)) {
           toast.info(t("download_link_expired"));
           return;
@@ -96,15 +94,22 @@ export default function JobsPopper() {
 
         // A link signed to be saved as a file (S3's response-content-disposition)
         // is opened as it is: the browser streams it to disk under the name the
-        // link carries, with no CORS check and nothing held in memory. A large
-        // export, such as a GTFS feed, fails the fetch below otherwise.
+        // link carries, nothing held in memory. A large export, such as a GTFS
+        // feed, fails the fetch below otherwise. Opened in a hidden frame, so a
+        // link that fails anyway shows its error there rather than in place of
+        // the app; asked for its first byte first, so an error it answers with
+        // is said here.
         if (new URL(downloadUrl).searchParams.has("response-content-disposition")) {
-          const link = document.createElement("a");
-          link.href = downloadUrl;
-          link.rel = "noopener";
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
+          const probe = await fetch(downloadUrl, { headers: { Range: "bytes=0-0" } }).catch(() => undefined);
+          // No answer at all (a network or CORS refusal) says nothing about the
+          // link itself, which the frame may still open.
+          if (probe && !probe.ok) throw new Error(`Download link answered ${probe.status}`);
+          const frame = document.createElement("iframe");
+          frame.style.display = "none";
+          frame.src = downloadUrl;
+          document.body.appendChild(frame);
+          // Long enough for the download to have started; it runs on without the frame.
+          setTimeout(() => frame.remove(), 60000);
           return;
         }
 
