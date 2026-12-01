@@ -165,6 +165,8 @@ class BundleImportResult(BaseModel):
     bundle_id: str
     bundle_type: str
     layers: List[ImportedLayer]
+    #: The job building the bundle's artifacts, when the import queued one.
+    artifact_build_job_id: Optional[str] = None
 
 
 def _as_members(imported: List["ImportedLayer"]) -> List[Dict[str, Any]]:
@@ -489,6 +491,47 @@ class BundleImportRunner(BundleArtifactBuildMixin, BaseToolRunner):
             len(imported),
         )
 
+    async def _ready_with_build_pending(
+        self, db: ToolDatabaseService, *, bundle_id: str, spec: Any
+    ) -> None:
+        """Mark the bundle ready, its artifacts building.
+
+        Building first, so the bundle never reads as one to route on, nor as
+        one with nothing to build: the artifacts' state is what keeps the
+        routing tools off it until the build job has published them.
+        """
+        for kind in spec.artifacts:
+            await db.create_artifact(
+                bundle_id=bundle_id,
+                kind=kind,
+                build_status=BundleArtifactBuildStatus.building,
+            )
+        await db.update_bundle_status(bundle_id=bundle_id, status=BundleStatus.ready)
+
+    async def _start_artifact_build(
+        self, db: ToolDatabaseService, *, bundle_id: str, spec: Any, user_id: str
+    ) -> Optional[str]:
+        """Queue the build of the bundle's artifacts as a job of its own.
+
+        Its own job, so it starts from a fresh process: nothing the ingest
+        held (memory, its DuckDB connection) carries into the build, and a
+        failed build is retried with the bundle's Update instead of a new
+        import. Returns the job's id, or None when there is nothing to build
+        or the job could not be queued.
+        """
+        if not spec.artifacts:
+            return None
+        try:
+            return _queue_artifact_build(bundle_id=bundle_id, user_id=user_id)
+        except Exception as e:  # noqa: BLE001 - the layers are there
+            # Failed, not building: a build nobody started would otherwise
+            # be promised for good, and failed is what offers the rebuild.
+            logger.warning(
+                "Bundle %s created but its build not started: %s", bundle_id, e
+            )
+            await db.mark_bundle_artifacts_failed(bundle_id)
+            return None
+
     async def create_bundle_from_layers(
         self,
         db: ToolDatabaseService,
@@ -544,17 +587,7 @@ class BundleImportRunner(BundleArtifactBuildMixin, BaseToolRunner):
                 bundle_id=bundle_id,
                 layers=layers,
             )
-            # Building before the bundle is ready, so it never reads as one to
-            # route on, nor as one with nothing to build.
-            for kind in spec.artifacts:
-                await db.create_artifact(
-                    bundle_id=bundle_id,
-                    kind=kind,
-                    build_status=BundleArtifactBuildStatus.building,
-                )
-            await db.update_bundle_status(
-                bundle_id=bundle_id, status=BundleStatus.ready
-            )
+            await self._ready_with_build_pending(db, bundle_id=bundle_id, spec=spec)
         except Exception:
             await self._rollback_bundle(
                 db, user_id=user_id, bundle_id=bundle_id, imported=imported
@@ -578,19 +611,9 @@ class BundleImportRunner(BundleArtifactBuildMixin, BaseToolRunner):
                     project_id,
                     e,
                 )
-        build_job_id = None
-        if spec.artifacts:
-            try:
-                build_job_id = _queue_artifact_build(
-                    bundle_id=bundle_id, user_id=user_id
-                )
-            except Exception as e:  # noqa: BLE001 - the layers are there
-                # Failed, not building: a build nobody started would otherwise
-                # be promised for good, and failed is what offers the rebuild.
-                logger.warning(
-                    "Bundle %s created but its build not started: %s", bundle_id, e
-                )
-                await db.mark_bundle_artifacts_failed(bundle_id)
+        build_job_id = await self._start_artifact_build(
+            db, bundle_id=bundle_id, spec=spec, user_id=user_id
+        )
         return {
             "bundle_id": bundle_id,
             "bundle_type": type_value,
@@ -611,6 +634,13 @@ class BundleImportRunner(BundleArtifactBuildMixin, BaseToolRunner):
         """Validate the source, ingest it into an ALREADY-CREATED bundle (member
         layers), then flip the bundle's terminal status.
 
+        Two steps, as a network cut is: this job ingests and marks the bundle
+        ready, its artifacts building, and queues their build as a job of its
+        own (`_start_artifact_build`). A failed build leaves the bundle with
+        failed artifacts, which the bundle offers to rebuild, rather than
+        deleting an import whose layers are fine. Only a type whose artifacts
+        are built from the uploaded source, which is not kept, builds here.
+
         When ``project_id`` is given (upload from within a project), the bundle
         is also added to that project as a locked bundle-backed group.
 
@@ -621,6 +651,8 @@ class BundleImportRunner(BundleArtifactBuildMixin, BaseToolRunner):
         assert self.settings is not None, "init_from_env()/init() must run first"
 
         type_value = BundleTypeName(bundle_type).value
+        spec = get_spec(bundle_type)
+        build_here = bool(spec.artifacts) and not spec.artifacts_build_from_layers
         pool = await self.get_postgres_pool()
         db = ToolDatabaseService(pool, schema=self.settings.customer_schema)
         imported: List[ImportedLayer] = []
@@ -662,25 +694,30 @@ class BundleImportRunner(BundleArtifactBuildMixin, BaseToolRunner):
                     .stated(),
                 )
                 run.done("Metadata")
-                # Artifacts gate readiness: the bundle stays "processing" until
-                # its derived artifacts (e.g. the routing .bin) are built.
-                await self.build_and_store_artifacts(
-                    db,
-                    bundle_id=bundle_id,
-                    bundle_type=bundle_type,
-                    source_path=source_path,
-                    user_id=user_id,
-                    members=_as_members(imported),
-                )
-                run.done("Artifacts")
+                if build_here:
+                    # The source is gone once this job ends, so the build
+                    # cannot wait for a job of its own.
+                    await self.build_and_store_artifacts(
+                        db,
+                        bundle_id=bundle_id,
+                        bundle_type=bundle_type,
+                        source_path=source_path,
+                        user_id=user_id,
+                        members=_as_members(imported),
+                    )
+                    run.done("Artifacts")
+                    await db.update_bundle_status(
+                        bundle_id=bundle_id, status=BundleStatus.ready
+                    )
+                else:
+                    await self._ready_with_build_pending(
+                        db, bundle_id=bundle_id, spec=spec
+                    )
             except Exception:
                 await self._rollback_bundle(
                     db, user_id=user_id, bundle_id=bundle_id, imported=imported
                 )
                 raise
-            await db.update_bundle_status(
-                bundle_id=bundle_id, status=BundleStatus.ready
-            )
             # Add to the originating project (best-effort: the bundle is a valid,
             # ready import even if the project association fails).
             if project_id:
@@ -700,12 +737,21 @@ class BundleImportRunner(BundleArtifactBuildMixin, BaseToolRunner):
                     )
                 else:
                     run.done("Project attach")
+            build_job_id = None
+            if not build_here:
+                build_job_id = await self._start_artifact_build(
+                    db, bundle_id=bundle_id, spec=spec, user_id=user_id
+                )
+                run.done("Build queued", build_job_id or "not started")
             # The peak is the number that matters on the way out: an import that
             # survived but came close is the one the next slightly larger upload
             # gets killed for.
             run.total()
             return BundleImportResult(
-                bundle_id=bundle_id, bundle_type=type_value, layers=imported
+                bundle_id=bundle_id,
+                bundle_type=type_value,
+                layers=imported,
+                artifact_build_job_id=build_job_id,
             )
         finally:
             await pool.close()

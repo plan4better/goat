@@ -719,15 +719,21 @@ Tables written outside `build_store` are indexed on their own with
 `--index`, before the version's manifest is made. Schema 1 tables still cut,
 the slow way.
 
-Both network fetches create their bundle through
-`BundleImportRunner.create_bundle_from_layers`: created and ingested as an
-import is, and in the project as soon as its layers are. Its artifacts (a
-timetable and the stops' links to the streets, or a routable graph) take
-about as long again, so they are built by a `bundle_artifact_rebuild` job of
-their own, started as a top-level job so it shows in the jobs list. Until then
-they read as building, which keeps the routing tools off the bundle; a build
-that fails, or cannot be started, leaves them failed and the bundle offers a
-rebuild. A failed ingest still rolls the whole bundle back.
+A bundle is imported in two steps, whether uploaded
+(`BundleImportRunner.ingest_into_bundle`) or cut from GOAT's own networks
+(`create_bundle_from_layers`, both network fetches): the import job ingests
+the layers, and the bundle is ready and in the project as soon as they are.
+Its artifacts (a timetable and the stops' links to the streets, or a routable
+graph) take about as long again, so they are built by a
+`bundle_artifact_rebuild` job of their own, started as a top-level job so it
+shows in the jobs list. The build so starts from a fresh process: nothing the
+ingest held, its memory or its DuckDB connection, carries into it. Until then
+the artifacts read as building, which keeps the routing tools off the bundle;
+a build that fails, or cannot be started, leaves them failed and the bundle
+offers a rebuild, a feed whose stops reach no street included. A failed ingest
+still rolls the whole bundle back. Only a type whose artifacts are built from
+the uploaded source, which is not kept, would build inside the import job;
+none does today.
 
 Trip count and ÖV-Güteklassen count departures from the same tables, for one
 date: a bundle's own on the date picked, the default network's on the anchor

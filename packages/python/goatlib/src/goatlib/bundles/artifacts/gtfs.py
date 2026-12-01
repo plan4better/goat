@@ -76,13 +76,15 @@ LINKAGE_MAX_MINUTES = 30.0
 class UnlinkableStopsError(ValueError):
     """No stop in the feed could be reached from the linked street network.
 
-    Its own type so the import path can tell it from the ordinary reasons a
-    linkage does not build (nothing linked yet, a graph still building): those
-    leave the timetable published and the artifact marked failed, while this one
-    fails the whole import. A public-transport bundle whose stops connect to no
-    street cannot answer a single accessibility question — publishing it would
-    mean every tool that used it returned empty results with nothing to explain
-    why.
+    Its own type so it can be told from the ordinary reasons a linkage does not
+    build (nothing linked yet, a graph still building): those leave the
+    timetable published and the artifact marked failed, while this one fails
+    the whole build. A public-transport bundle whose stops connect to no street
+    cannot answer a single accessibility question — publishing it would mean
+    every tool that used it returned empty results with nothing to explain why.
+    The bundle's artifacts are marked failed and the build job fails with this
+    message, so the bundle shows the failure and offers a rebuild once a street
+    network covering the feed is linked.
     """
 
 
@@ -462,9 +464,8 @@ class GtfsArtifactBuilder(ArtifactBuilder):
                 # Raised, not reported as a failed artifact: an empty table is
                 # not a stage that failed but a pairing that cannot work, and
                 # the bundle it would belong to is unusable for transit. The
-                # caller fails the import, which deletes the half-built bundle
-                # and leaves the user free to import again against the right
-                # network.
+                # build fails as a whole: every artifact is marked failed, and
+                # the job carries this message.
                 raise UnlinkableStopsError(
                     "No stops could be connected to the linked street network. "
                     "It likely covers a different region — link one that "
