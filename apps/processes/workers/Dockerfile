@@ -187,6 +187,21 @@ ARG APP=/usr/src/app
 COPY --from=windmill /usr/src/app/windmill ${APP}/windmill
 RUN ln -s ${APP}/windmill /usr/local/bin/windmill
 
+# nsjail, which runs each job in its own sandbox when a worker sets
+# DISABLE_NSJAIL=false (the tools worker does). The official image builds it
+# on the same Debian release, so its binary is copied with the libraries it
+# links. Windmill renders the jail's config per job from a template compiled
+# into its binary (run.python3.config.proto, no file to override): it binds
+# /bin, /lib, /usr, /etc, a fresh /tmp and the Python install directory, and
+# the paths in ADDITIONAL_PYTHON_PATHS read-only. The tools worker lists /venv
+# and /python there, the venv and the interpreter its python links to.
+RUN apt-get update && apt-get install --no-install-recommends -y \
+    libprotobuf32 \
+    libnl-route-3-200 \
+    libnl-3-200 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=windmill /bin/nsjail /bin/nsjail
+
 # Copy uv for runtime package management
 COPY --from=uv /uv /usr/local/bin/uv
 

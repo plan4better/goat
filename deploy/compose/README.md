@@ -27,6 +27,10 @@ This file is the short version. The full guide is in the GOAT documentation:
   layers' files (geoapi and processes read each COG where its address points) and
   the optional integrations.
 - `openssl` for `setup.sh`, `curl` and `jq` for `smoke.sh`.
+- The tools worker runs each analysis in its own sandbox (nsjail). Setting one up
+  takes the `SYS_ADMIN` capability and no AppArmor or seccomp profile for that
+  container, which `compose.yaml` grants it; a Docker host that forbids them
+  (rootless Docker, a hardened policy) cannot run it.
 
 The bundle does not install or upgrade Docker: install it from
 [Docker's own packages](https://docs.docker.com/engine/install/) (the

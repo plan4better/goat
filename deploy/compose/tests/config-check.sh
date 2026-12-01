@@ -145,6 +145,12 @@ check_common() {
   for w in windmill-worker-default windmill-worker-tools windmill-worker-workflows windmill-worker-print; do
     jq -e --arg w "$w" '.services[$w].environment.DATABASE_CONNECTIONS | tonumber | . >= 3' <<<"$json" >/dev/null || fail "$w DATABASE_CONNECTIONS below 3 or unset"
   done
+  # The tools worker runs each job in an nsjail sandbox (tests/sandbox-check.sh
+  # runs it); the other workers do not.
+  jq -e '.services["windmill-worker-tools"].environment.DISABLE_NSJAIL == "false"' <<<"$json" >/dev/null || fail "windmill-worker-tools runs jobs outside the sandbox"
+  for w in windmill-worker-default windmill-worker-workflows windmill-worker-print; do
+    jq -e --arg w "$w" '.services[$w].environment.DISABLE_NSJAIL == "true"' <<<"$json" >/dev/null || fail "$w DISABLE_NSJAIL not true"
+  done
 }
 
 variant=auto

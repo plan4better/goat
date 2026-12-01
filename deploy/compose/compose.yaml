@@ -895,6 +895,19 @@ services:
       WORKER_GROUP: tools
       WORKER_TAGS: tools
       JOB_DEFAULT_TIMEOUT: "2500"
+      # Each job runs in its own nsjail sandbox: its own /tmp, process list
+      # and mounts, with the image's runtime read-only (tests/sandbox-check.sh).
+      # Windmill binds the paths in ADDITIONAL_PYTHON_PATHS read-only into it:
+      # the venv and the Python its interpreter links to. The jail is set up
+      # by the worker as root, without a user namespace.
+      DISABLE_NSJAIL: "false"
+      DISABLE_NUSER: "true"
+      ADDITIONAL_PYTHON_PATHS: /venv:/python
+    # Setting up the jail mounts and pivots its root: without SYS_ADMIN nsjail
+    # cannot clone the namespaces, Docker's AppArmor profile refuses the
+    # mount and its seccomp profile refuses pivot_root.
+    cap_add: [SYS_ADMIN]
+    security_opt: [apparmor:unconfined, seccomp:unconfined]
     volumes:
       - goat-data:/app/data
       # GOAT_CA_BUNDLE (a company CA, or Caddy's root) is read by the jobs
