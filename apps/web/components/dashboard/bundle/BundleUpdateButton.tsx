@@ -7,7 +7,7 @@ import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
 import { rebuildBundleArtifact } from "@/lib/api/bundleEdits";
 import { type BundleRead, trackBundleBuild } from "@/lib/api/bundles";
-import { useJobs } from "@/lib/api/processes";
+import { refreshJobLists } from "@/lib/api/processes";
 import { setRunningJobIds } from "@/lib/store/jobs/slice";
 import { bundleIsBuilding, bundleNeedsRebuild } from "@/lib/utils/bundleMeta";
 
@@ -36,7 +36,6 @@ const BundleUpdateButton = ({
   const { t } = useTranslation("common");
   const dispatch = useAppDispatch();
   const runningJobIds = useAppSelector((state) => state.jobs.runningJobIds);
-  const { mutate: mutateJobs } = useJobs({ read: false });
   const [isRebuilding, setIsRebuilding] = useState(false);
 
   if (!bundleNeedsRebuild(bundle)) return null;
@@ -64,7 +63,8 @@ const BundleUpdateButton = ({
         if (job?.jobID) {
           dispatch(setRunningJobIds([...runningJobIds, job.jobID]));
           void trackBundleBuild(bundle.id, job.jobID);
-          await mutateJobs().catch(() => undefined);
+          // Refreshed, not subscribed to: the button shows no job itself.
+          await refreshJobLists().catch(() => undefined);
         }
         setIsRebuilding(false);
       }}>

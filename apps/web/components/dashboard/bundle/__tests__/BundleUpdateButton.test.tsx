@@ -18,7 +18,7 @@ vi.mock("react-toastify", () => ({ toast: toastMock }));
 vi.mock("@/lib/api/bundleEdits", () => ({
   rebuildBundleArtifact: (...args: unknown[]) => rebuildMock(...args),
 }));
-vi.mock("@/lib/api/processes", () => ({ useJobs: () => ({ mutate: mutateJobsMock }) }));
+vi.mock("@/lib/api/processes", () => ({ refreshJobLists: (...args: unknown[]) => mutateJobsMock(...args) }));
 vi.mock("@/lib/api/bundles", () => ({ trackBundleBuild: (...args: unknown[]) => trackMock(...args) }));
 vi.mock("@/hooks/store/ContextHooks", () => ({
   useAppDispatch: () => dispatchMock,
