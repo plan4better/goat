@@ -961,15 +961,6 @@ export const ProjectLayerTree = ({
       let menuOptions: PopperMenuItem[] = [];
       if (node.type === "group") {
         menuOptions = [
-          ...(node.extent || bundleBoundsOf(node)
-            ? [
-                {
-                  id: MapLayerActions.ZOOM_TO,
-                  label: t("zoom_to") || "Zoom To",
-                  icon: ICON_NAME.ZOOM_IN,
-                },
-              ]
-            : []),
           ...(item.isBundleGroup && ptBundleGroupIds.has(node.id) && mapMode === "data"
             ? [
                 // The bundle open in the Explorer offers the way out instead.
@@ -986,6 +977,15 @@ export const ProjectLayerTree = ({
                       // The menu's leading entry, its icon on a tile (board 2).
                       featured: true,
                     },
+              ]
+            : []),
+          ...(node.extent || bundleBoundsOf(node)
+            ? [
+                {
+                  id: MapLayerActions.ZOOM_TO,
+                  label: t("zoom_to") || "Zoom To",
+                  icon: ICON_NAME.ZOOM_IN,
+                },
               ]
             : []),
           { id: MapLayerActions.RENAME, label: t("rename") || "Rename", icon: ICON_NAME.EDIT },

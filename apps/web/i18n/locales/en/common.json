@@ -1227,7 +1227,7 @@
   "get_some_data_in": "Get some data in",
   "getting_started": "Getting started",
   "gpkg": "GeoPackage",
-  "gtfs": "GTFS",
+  "gtfs": "GTFS (.zip)",
   "graph_description_placeholder": "Graph description",
   "grid_based": "Grid-based (systematic coverage)",
   "grid_coverage_hint": "Draw a bounding box on the map to define the grid coverage area",

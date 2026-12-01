@@ -1309,7 +1309,7 @@
   "get_some_data_in": "Daten hereinholen",
   "getting_started": "Erste Schritte",
   "gpkg": "GeoPackage",
-  "gtfs": "GTFS",
+  "gtfs": "GTFS (.zip)",
   "graph_description_placeholder": "Diagrammbeschreibung",
   "grid_based": "Rasterbasiert (systematische Abdeckung)",
   "grid_coverage_hint": "Zeichnen Sie einen Begrenzungsrahmen auf der Karte, um den Rasterabdeckungsbereich zu definieren",

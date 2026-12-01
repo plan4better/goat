@@ -199,7 +199,7 @@ Beim Herunterladen eines räumlichen Datensatzes können Sie im Dialog Folgendes
 - **Download-Typ**: das Exportdateiformat (z. B. GeoPackage, GeoJSON, Shapefile).
 - **Koordinatenreferenzsystem**: das KRS, in das die Daten vor dem Download umprojiziert werden. GOAT schlägt automatisch KRS-Optionen basierend auf der geografischen Ausdehnung des Datensatzes vor: Globale Optionen (WGS 84, Web Mercator) sind immer verfügbar, zusätzlich die passende UTM-Zone sowie relevante nationale oder regionale KRS. Der Standardwert ist **WGS 84 (EPSG:4326)**.
 
-Ein ÖPNV-Netz bietet einen Download-Typ, <code>GTFS</code>: GOAT schreibt die Layer des Datenpakets als GTFS-Feed aus, eine `.zip`, die sich wieder hochladen lässt.
+Ein ÖPNV-Netz bietet einen Download-Typ, <code>GTFS (.zip)</code>: GOAT schreibt die Layer des Datenpakets als GTFS-Feed aus, eine `.zip`, die sich wieder hochladen lässt.
 
 Ein Download wird im Hintergrund vorbereitet: <code>Export gestartet. Überprüfen Sie das Job-Menü für den Fortschritt.</code> erscheint, und die Datei wird heruntergeladen, sobald sie bereit ist. Ihr Link gilt 24 Stunden; danach zeigt das Job-Menü <code>Download-Link abgelaufen. Bitte erneut exportieren.</code>
 
