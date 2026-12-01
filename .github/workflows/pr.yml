@@ -130,13 +130,16 @@ jobs:
       - name: 🧪 compose.yaml and Caddyfile render for every variant
         run: bash deploy/compose/tests/config-check.sh
 
-  # The tools worker's sandbox, in the bundle: its image is built from this
-  # checkout (reusing the release build's registry cache), the other images
-  # are the released ones.
+  # The tools worker's sandbox, in the bundle, with real tools run in it: the
+  # tools image is built from this checkout (reusing the release build's
+  # registry cache), the other images are the released ones.
   compose-sandbox:
     name: compose-sandbox
     needs: file-changes
-    if: ${{ needs.file-changes.outputs.compose-bundle == 'true' || needs.file-changes.outputs.windmill == 'true' }}
+    if: >-
+      ${{ needs.file-changes.outputs.compose-bundle == 'true'
+      || needs.file-changes.outputs.workers == 'true'
+      || needs.file-changes.outputs.windmill == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

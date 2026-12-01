@@ -195,12 +195,17 @@ RUN ln -s ${APP}/windmill /usr/local/bin/windmill
 # /bin, /lib, /usr, /etc, a fresh /tmp and the Python install directory, and
 # the paths in ADDITIONAL_PYTHON_PATHS read-only. The tools worker lists /venv
 # and /python there, the venv and the interpreter its python links to.
+# Windmill runs NSJAIL_PATH, here nsjail-goat.sh, which adjusts that config
+# (limits, read-write data directories, DuckDB extensions; see the script)
+# before it starts nsjail.
 RUN apt-get update && apt-get install --no-install-recommends -y \
     libprotobuf32 \
     libnl-route-3-200 \
     libnl-3-200 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=windmill /bin/nsjail /bin/nsjail
+COPY --chmod=755 apps/processes/workers/nsjail-goat.sh /usr/local/bin/nsjail-goat
+ENV NSJAIL_PATH=/usr/local/bin/nsjail-goat
 
 # Copy uv for runtime package management
 COPY --from=uv /uv /usr/local/bin/uv

@@ -29,4 +29,19 @@ req = urllib.request.Request(
 urllib.request.urlopen(req, timeout=30).read()
 print(f"windmill-sync: sync_catalog schedule enabled={sys.argv[1]}")
 PY
+# The tools worker's jobs run in nsjail, whose /tmp is a RAM disk of 800 MB
+# unless this instance setting puts it on the worker's disk (in the job's
+# directory). Workers pick the setting up while running.
+python - <<'PY'
+import json, os, urllib.request
+
+req = urllib.request.Request(
+    f"{os.environ['WINDMILL_URL']}/api/settings/global/nsjail_tmp_backing",
+    data=json.dumps({"value": "disk"}).encode(),
+    method="POST",
+    headers={"Authorization": f"Bearer {os.environ['TOKEN']}", "Content-Type": "application/json"},
+)
+urllib.request.urlopen(req, timeout=30).read()
+print("windmill-sync: nsjail_tmp_backing=disk")
+PY
 echo "windmill-sync: done"

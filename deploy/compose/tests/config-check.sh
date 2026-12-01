@@ -151,6 +151,12 @@ check_common() {
   for w in windmill-worker-default windmill-worker-workflows windmill-worker-print; do
     jq -e --arg w "$w" '.services[$w].environment.DISABLE_NSJAIL == "true"' <<<"$json" >/dev/null || fail "$w DISABLE_NSJAIL not true"
   done
+  # Its jobs get the data directory read-write, and only that.
+  jq -e '[.services | to_entries[] | select(.value.environment.NSJAIL_RW_BINDS) | [.key, .value.environment.NSJAIL_RW_BINDS]] == [["windmill-worker-tools", "/app/data"]]' <<<"$json" >/dev/null || fail "NSJAIL_RW_BINDS is not /app/data on the tools worker alone"
+  # The Windmill token is on its own volume, mounted only where it is written
+  # and read, so no job of the tools worker finds it on the data volume.
+  jq -e '[.services | to_entries[] | select(any(.value.volumes[]?; .source == "windmill-token")) | .key] | sort == ["processes", "windmill-bootstrap", "windmill-sync"]' <<<"$json" >/dev/null || fail "windmill-token mounted by other services than windmill-bootstrap, windmill-sync and processes"
+  jq -e '.services | [.["windmill-bootstrap"], .["windmill-sync"], .processes] | all(.environment.WINDMILL_TOKEN_FILE == "/app/data/windmill/.token" and any(.volumes[]; .source == "windmill-token" and .target == "/app/data/windmill"))' <<<"$json" >/dev/null || fail "WINDMILL_TOKEN_FILE not on the windmill-token volume"
 }
 
 variant=auto

@@ -151,6 +151,10 @@ volumes:
   garage-meta:
   garage-data:
   goat-data:
+  # The Windmill API token (windmill-bootstrap writes it; windmill-sync and
+  # processes read it). Not on goat-data: the tools worker's jobs can read
+  # all of goat-data.
+  windmill-token:
   caddy-data:
   caddy-config:
 
@@ -390,8 +394,10 @@ services:
     logging: *logging
     # Subdirectories other services mount by subpath must exist first.
     # Only these: the base data sync treats any other existing path as data
-    # it did not install and leaves it alone.
-    command: ["sh", "-c", "mkdir -p /data/catalog /data/geoip /data/windmill"]
+    # it did not install and leaves it alone. The Windmill token moved to its
+    # own volume; a copy left here by an earlier release is removed, since
+    # the tools worker's jobs can read goat-data.
+    command: ["sh", "-c", "mkdir -p /data/catalog /data/geoip && rm -f /data/windmill/.token"]
     volumes:
       - goat-data:/data
     network_mode: none
@@ -444,6 +450,7 @@ services:
       WINDMILL_TOKEN_FILE: /app/data/windmill/.token
     volumes:
       - goat-data:/app/data
+      - windmill-token:/app/data/windmill
     networks: [goat]
     depends_on:
       windmill-server:
@@ -461,6 +468,7 @@ services:
       CATALOG_S3_BUCKET: ${CATALOG_S3_BUCKET:-}
     volumes:
       - goat-data:/app/data
+      - windmill-token:/app/data/windmill
       - ./init/windmill:/init:ro
     networks: [goat]
     depends_on:
@@ -649,6 +657,7 @@ services:
     command: ["fastapi", "run", "apps/processes/src/processes/main.py"]
     volumes:
       - goat-data:/app/data
+      - windmill-token:/app/data/windmill
       - ./init/ca/ca-bundle.sh:/init/ca-bundle.sh:ro
       - ./certs:/certs:ro
       - caddy-data:/caddy-data:ro
@@ -903,6 +912,13 @@ services:
       DISABLE_NSJAIL: "false"
       DISABLE_NUSER: "true"
       ADDITIONAL_PYTHON_PATHS: /venv:/python
+      # The bundle keeps layer data (DuckLake files, tiles, routing networks)
+      # on the local filesystem, so the jail binds /app/data read-write
+      # (apps/processes/workers/nsjail-goat.sh). A deployment with its data on
+      # object storage leaves this empty. NSJAIL_RLIMIT_AS, _CPU and _FSIZE
+      # may cap a job's address space (MiB), CPU time (s) and file size (MiB);
+      # unset, the container's memory limit and the job timeout bound a job.
+      NSJAIL_RW_BINDS: /app/data
     # Setting up the jail mounts and pivots its root: without SYS_ADMIN nsjail
     # cannot clone the namespaces, Docker's AppArmor profile refuses the
     # mount and its seccomp profile refuses pivot_root.

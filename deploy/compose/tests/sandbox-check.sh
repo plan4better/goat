@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # Runs jobs on the bundle's tools worker and checks that each one is sandboxed:
-# it cannot read what an earlier job left behind, nor the worker's process,
-# gets only the whitelisted variables, and sees only the runtime of the image.
+# it cannot read what an earlier job left behind, nor the worker's process or
+# the Windmill token, gets only the whitelisted variables, and sees only the
+# runtime of the image and the data directory. Then runs real tools in the
+# sandbox (layer_create, buffer) against that data directory.
 #
 #   bash deploy/compose/tests/sandbox-check.sh [--keep]
 #
-# Starts the Windmill part of the bundle (Postgres, DuckLake init, the server,
-# the default and one tools worker) from a fresh copy made with setup.sh, under
-# its own compose project, and removes it again unless --keep is given. The
-# tools worker runs SANDBOX_TOOLS_IMAGE; unset, the image is built from this
-# checkout. Needs docker, curl and jq.
+# Starts the Windmill part of the bundle (Postgres, GOAT's and DuckLake's
+# schemas, the server, the default and one tools worker, the tool scripts)
+# from a fresh copy made with setup.sh, with AUTH=False for its default user,
+# under its own compose project, and removes it again unless --keep is given.
+# The tools worker runs SANDBOX_TOOLS_IMAGE; unset, the image is built from
+# this checkout. Needs docker, curl and jq.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 repo=$(cd "$here/../.." && pwd)
@@ -31,7 +34,7 @@ mkdir -p "$dir/certs"
 # One tools worker, so the two probes run in the same container one after the
 # other; the Windmill API on a free port next to any other bundle.
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-printf 'GOAT_TOOLS_WORKERS=1\nWINDMILL_LOCAL_PORT=%s\n' "$port" >> "$dir/.env"
+printf 'GOAT_TOOLS_WORKERS=1\nWINDMILL_LOCAL_PORT=%s\nAUTH=False\n' "$port" >> "$dir/.env"
 project="goat-sandbox-$(basename "$dir" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
 # The bundle names its network "goat"; this copy gets one of its own, apart
 # from any bundle already running on the machine.
@@ -43,6 +46,8 @@ services:
   windmill-worker-tools:
     image: $image
   windmill-bootstrap:
+    image: $image
+  windmill-sync:
     image: $image
 EOF
 compose() { (cd "$dir" && docker compose -p "$project" --env-file .env -f compose.yaml -f sandbox.yaml "$@"); }
@@ -61,8 +66,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-compose up -d --quiet-pull windmill-worker-tools windmill-worker-default >/dev/null
+compose up -d --quiet-pull windmill-worker-default ducklake-init >/dev/null
+compose run --rm --quiet-pull core-migrate >/dev/null
 compose run --rm --quiet-pull windmill-bootstrap >/dev/null
+# The tool scripts and the instance settings, without its storage
+# dependencies. Before the tools worker starts, so that it starts with them.
+compose run --rm --no-deps windmill-sync >/dev/null
+compose up -d windmill-worker-tools >/dev/null
 
 api="http://127.0.0.1:$port/api"
 password=$(grep -E '^WINDMILL_ADMIN_PASSWORD=' "$dir/.env" | tail -n1 | cut -d= -f2-)
@@ -71,17 +81,23 @@ token=$(curl -fsS "$api/auth/login" -H 'Content-Type: application/json' \
 call() { curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' "$@"; }
 w="$api/w/goat"
 
-# Deploy the probe on the tools tag and wait for Windmill's dependency job.
+deployed() {
+  # deployed PATH: waits for the script's dependency job
+  local script
+  for _ in $(seq 1 150); do
+    script=$(call "$w/scripts/get/p/$1")
+    jq -e '.lock_error_logs // "" | length > 0' <<<"$script" >/dev/null && fail "$1 dependency job: $(jq -r .lock_error_logs <<<"$script")"
+    jq -e '.lock != null' <<<"$script" >/dev/null && return
+    sleep 2
+  done
+  fail "$1 never got its lock"
+}
+
+# Deploy the probe on the tools tag.
 path=f/goat/sandbox_probe
 call "$w/scripts/create" -d "$(jq -n --rawfile c "$here/tests/sandbox/probe.py" --arg p "$path" \
   '{path: $p, content: $c, language: "python3", tag: "tools", summary: "Sandbox probe", description: ""}')" >/dev/null
-for _ in $(seq 1 60); do
-  script=$(call "$w/scripts/get/p/$path")
-  jq -e '.lock_error_logs // "" | length > 0' <<<"$script" >/dev/null && fail "probe dependency job: $(jq -r .lock_error_logs <<<"$script")"
-  jq -e '.lock != null' <<<"$script" >/dev/null && break
-  sleep 2
-done
-jq -e '.lock != null' <<<"$script" >/dev/null || fail "probe never got its lock"
+deployed "$path"
 
 run() {
   # run PATH ARGS_JSON -> the job's result; fails on a failed job
@@ -109,9 +125,44 @@ whitelist=$(compose config --format json | jq -c '.services["windmill-worker-too
 extra=$(jq -r --argjson wl "$whitelist" \
   '.env_names - $wl | map(select(test("^(WM_.*|PATH|HOME|TZ|LANG|LC_.*|BASE_URL|BASE_INTERNAL_URL|PYTHONPATH|LD_LIBRARY_PATH)$") | not)) | join(" ")' <<<"$b")
 [ -z "$extra" ] || fail "variables outside the whitelist reach a job: $extra"
-# The root holds the image's runtime and the job's own /tmp, nothing else: no
-# data directory, no /root, /home or /opt of the worker.
-outside=$(jq -r '.can_list_root_outside - ["bin", "dev", "etc", "lib", "lib64", "proc", "python", "tmp", "usr", "venv"] | join(" ")' <<<"$b")
+# The root holds the image's runtime, the job's own /tmp and the data
+# directory (NSJAIL_RW_BINDS), nothing else: no /root, /home or /opt of the
+# worker, and of /app only its data.
+outside=$(jq -r '.can_list_root_outside - ["app", "bin", "dev", "etc", "lib", "lib64", "proc", "python", "tmp", "usr", "venv"] | join(" ")' <<<"$b")
 [ -z "$outside" ] || fail "a job sees more of the worker than its runtime: $outside"
+jq -e '.app_entries == ["data"]' <<<"$b" >/dev/null || fail "a job sees more of /app than its data: $(jq -c .app_entries <<<"$b")"
+# The Windmill API token stays off the data volume the jobs share.
+jq -e '.can_read_windmill_token == false' <<<"$b" >/dev/null || fail "a job reads the Windmill token"
+# The jail's /tmp is on disk (windmill-sync sets nsjail_tmp_backing), not RAM.
+jq -e '.tmp_fstype != "tmpfs" and .tmp_fstype != ""' <<<"$b" >/dev/null || fail "a job's /tmp is $(jq -r .tmp_fstype <<<"$b")"
+# Windmill's limits of 4 GiB, 1000 s and 1000 MB are lifted (nsjail-goat.sh).
+jq -e '.rlimits | [.as, .cpu, .fsize] | flatten | all(. == -1)' <<<"$b" >/dev/null || fail "a job runs under limits: $(jq -c .rlimits <<<"$b")"
+
+# Real tools in the sandbox, writing to the data directory: an empty point
+# layer, one point added outside the sandbox, then a buffer around it.
+# The default user (AUTH=False) and its home folder
+read -r user_id folder_id < <(compose exec -T postgres psql -U goat -d goat -tA -F ' ' \
+  -c "SELECT user_id, id FROM customer.folder WHERE name = 'home' LIMIT 1")
+[ -n "${folder_id:-}" ] || fail "no home folder of the default user"
+deployed f/goat/tools/layer_create
+deployed f/goat/tools/buffer
+created=$(run f/goat/tools/layer_create "$(jq -n --arg u "$user_id" --arg f "$folder_id" \
+  '{user_id: $u, folder_id: $f, name: "sandbox points", geometry_type: "point", fields: []}')")
+layer_id=$(jq -r '.layer_id // empty' <<<"$created")
+[ -n "$layer_id" ] || fail "layer_create returned no layer_id: $created"
+compose run --rm --no-deps -T --entrypoint python windmill-worker-tools - "$layer_id" >/dev/null <<'PY'
+import sys
+
+from goatlib.tools.buffer import BufferToolRunner
+
+runner = BufferToolRunner()
+runner.init_from_env()
+table = runner.resolve_layer_table_path(sys.argv[1])
+runner.duckdb_con.execute(f"INSERT INTO {table} (geometry) VALUES (ST_Point(11.575, 48.137))")
+PY
+buffered=$(run f/goat/tools/buffer "$(jq -n --arg u "$user_id" --arg f "$folder_id" --arg l "$layer_id" \
+  '{user_id: $u, folder_id: $f, input_layer_id: $l, distances: [500], result_layer_name: "sandbox buffer"}')")
+echo "buffer: $buffered"
+jq -e '.feature_count == 1 and (.layer_id // "" | length > 0)' <<<"$buffered" >/dev/null || fail "buffer did not write its layer"
 
 echo "sandbox-check: PASS"
