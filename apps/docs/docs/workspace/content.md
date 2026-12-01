@@ -199,6 +199,10 @@ When downloading a spatial dataset, a dialog lets you choose:
 - **Download Type**: the export file format (e.g. GeoPackage, GeoJSON, Shapefile).
 - **Coordinate Reference System (CRS)**: the CRS to reproject the data into before download. GOAT automatically suggests CRS options based on the dataset's geographic extent: global options (WGS 84, Web Mercator) are always available, plus the matching UTM zone and any relevant national or regional CRS. The default is **WGS 84 (EPSG:4326)**.
 
+A public transport network offers one download type, <code>GTFS</code>: GOAT writes the bundle's layers out as a GTFS feed, a `.zip` that can be uploaded again.
+
+A download is prepared in the background: <code>Export started. Check the jobs menu for progress.</code> appears, and the file downloads once it is ready. Its link stays valid for 24 hours; after that the jobs menu shows <code>Download link expired. Export again.</code>
+
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
   <img src={require('/img/workspace/datasets/managing_datasets.webp').default} alt="Dataset management options" style={{ maxHeight: "auto", maxWidth: "100%"}}/>
 </div>

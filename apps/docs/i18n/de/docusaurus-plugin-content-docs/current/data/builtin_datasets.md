@@ -116,6 +116,8 @@ Das integrierte Netz `Standard` deckt nur Europa ab. Liegen Ihre Fahrplandaten a
 
 Die Verknüpfung mit Ihrem eigenen Straßennetz sorgt außerdem dafür, dass eine Fahrplananalyse die Straßen berücksichtigt, die Sie geändert haben.
 
+Nach dem Hochladen ist das Datenpaket bereit, sobald seine Layer da sind; sein Fahrplan und seine Verknüpfung mit dem Straßennetz werden danach im Hintergrund erstellt (siehe [Datenpakete](../map/layers.md#datenpakete)). Ist vom verknüpften Straßennetz aus keine Haltestelle erreichbar, meist weil es eine andere Region abdeckt, schlägt diese Erstellung fehl, und das Job-Menü meldet es. Das Datenpaket bleibt mit dem Status <code>Erstellung fehlgeschlagen</code> bestehen: Löschen Sie es und laden Sie den Feed erneut hoch, verknüpft mit einem Straßennetz, das ihn abdeckt.
+
 :::tip Ihr Netz erkunden
 Ein importiertes ÖPNV-Netz können Sie über sein Bundle in einem Projekt im [ÖPNV-Netz-Explorer](../toolbox/pt_network_explorer.md) öffnen: Linien, Haltestellen und Fahrpläne durchsuchen, die Fahrzeuge auf der Karte abspielen und die Betriebskosten schätzen.
 :::
