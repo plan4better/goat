@@ -5352,7 +5352,7 @@
   "explorer_network": "Gesamtes Netz",
   "explorer_opening": "Netz wird geöffnet",
   "explorer_step_prepare": "Daten werden vorbereitet",
-  "explorer_step_prepare_building": "Das erste Öffnen dieser Version kann eine Minute dauern.",
+  "explorer_step_prepare_building": "Beim ersten Mal dauert das länger.",
   "explorer_step_download": "Daten werden geladen",
   "explorer_step_download_of": "{{received}} von {{total}} MB",
   "explorer_loading_timetables": "Fahrpläne werden geladen · {{percent}} %",
