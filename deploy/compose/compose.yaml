@@ -915,10 +915,14 @@ services:
       # The bundle keeps layer data (DuckLake files, tiles, routing networks)
       # on the local filesystem, so the jail binds /app/data read-write
       # (apps/processes/workers/nsjail-goat.sh). A deployment with its data on
-      # object storage leaves this empty. NSJAIL_RLIMIT_AS, _CPU and _FSIZE
-      # may cap a job's address space (MiB), CPU time (s) and file size (MiB);
-      # unset, the container's memory limit and the job timeout bound a job.
+      # object storage leaves this empty.
       NSJAIL_RW_BINDS: /app/data
+      # Caps of a job's address space (MiB), CPU time (s) and file size (MiB)
+      # (.env.example); empty, the container's memory limit and the job
+      # timeout bound a job.
+      NSJAIL_RLIMIT_AS: ${NSJAIL_RLIMIT_AS:-}
+      NSJAIL_RLIMIT_CPU: ${NSJAIL_RLIMIT_CPU:-}
+      NSJAIL_RLIMIT_FSIZE: ${NSJAIL_RLIMIT_FSIZE:-}
     # Setting up the jail mounts and pivots its root: without SYS_ADMIN nsjail
     # cannot clone the namespaces, Docker's AppArmor profile refuses the
     # mount and its seccomp profile refuses pivot_root.
@@ -927,7 +931,9 @@ services:
     volumes:
       - goat-data:/app/data
       # GOAT_CA_BUNDLE (a company CA, or Caddy's root) is read by the jobs
-      # that copy a saved connection's service (layer_import, layer_update)
+      # that copy a saved connection's service (layer_import, layer_update).
+      # Their sandbox gets only that one file, read-only (nsjail-goat.sh),
+      # never the rest of these folders: caddy-data holds Caddy's keys.
       - ./certs:/certs:ro
       - caddy-data:/caddy-data:ro
     networks: [goat]

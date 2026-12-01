@@ -284,6 +284,16 @@ jq -e '[.services | (.core, .geoapi, .processes, .catalog) | .environment.AUTH_A
 jq -e '[.services | (.geoapi, .processes) | .environment.RASTER_PRIVATE_HOSTS] | all(. == "garage,files.internal")' <<<"$j" >/dev/null || fail "raster private hosts not passed to geoapi and processes"
 jq -e '.services.core.environment.GOAT_GEOAPI_URL == "http://geoapi.internal:8100"' <<<"$j" >/dev/null || fail "geoapi URL not passed to core"
 
+variant=nsjail-limits
+# The tools jobs' sandbox limits: empty by default (the wrapper's defaults),
+# an operator's value from .env reaches the tools worker.
+d=$(make_variant --public-url https://goat.example.org --tls off)
+j=$(render "$d"); check_common "$j"
+jq -e '.services["windmill-worker-tools"].environment | [.NSJAIL_RLIMIT_AS, .NSJAIL_RLIMIT_CPU, .NSJAIL_RLIMIT_FSIZE] == ["", "", ""]' <<<"$j" >/dev/null || fail "sandbox limits not empty by default"
+printf 'NSJAIL_RLIMIT_AS=65536\nNSJAIL_RLIMIT_CPU=inf\nNSJAIL_RLIMIT_FSIZE=20000\n' >> "$d/.env"
+j=$(render "$d"); check_common "$j"
+jq -e '.services["windmill-worker-tools"].environment | [.NSJAIL_RLIMIT_AS, .NSJAIL_RLIMIT_CPU, .NSJAIL_RLIMIT_FSIZE] == ["65536", "inf", "20000"]' <<<"$j" >/dev/null || fail "sandbox limits not passed to the tools worker"
+
 variant=connection-private-hosts
 # A list of its own: GOAT's object store in RASTER_PRIVATE_HOSTS never becomes
 # reachable for saved connections, which every user who can create one could use.

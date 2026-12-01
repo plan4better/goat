@@ -4,8 +4,10 @@
 sandbox-check.sh deploys this as f/goat/sandbox_probe and runs it twice: the
 first run leaves a marker in a directory of its own under /tmp, outside its
 job directory, and returns that directory as ``tmp``; the second gets it as
-``peer_dir`` and reports whether the marker is still there. Standard library
-only, so Windmill's dependency job has nothing to install.
+``peer_dir`` and reports whether the marker is still there. Given ``ca_url``,
+it also fetches that address with the TLS context goatlib's saved connections
+use (the system CAs plus ``GOAT_CA_BUNDLE``). Standard library at the top
+level, so Windmill's dependency job has nothing to install.
 """
 
 import os
@@ -36,7 +38,24 @@ def _fstype(mountpoint: str) -> str:
     return fstype
 
 
-def main(peer_dir: str = "") -> dict:
+def _ca_fetch(url: str) -> str:
+    """ "ok" when the TLS handshake with ``url`` verifies, whatever the HTTP
+    status; otherwise the error."""
+    import urllib.error
+    import urllib.request
+
+    from goatlib.connections.fetch import _ssl_context
+
+    try:
+        urllib.request.urlopen(url, timeout=20, context=_ssl_context()).close()
+    except urllib.error.HTTPError:
+        pass
+    except Exception as e:  # noqa: BLE001 - reported to the check
+        return repr(e)
+    return "ok"
+
+
+def main(peer_dir: str = "", ca_url: str = "") -> dict:
     tmp = tempfile.mkdtemp(prefix="goat-probe-", dir="/tmp")
     with open(os.path.join(tmp, MARKER), "w") as f:
         f.write("left by an earlier job")
@@ -44,6 +63,7 @@ def main(peer_dir: str = "") -> dict:
     # The worker's own environment holds its Windmill database URL, which is
     # never whitelisted: a job that finds it in any process it can see reads
     # the worker's.
+    ca_bundle = os.environ.get("GOAT_CA_BUNDLE", "")
     environs = [
         _read(f"/proc/{pid}/environ") or ""
         for pid in os.listdir("/proc")
@@ -59,6 +79,12 @@ def main(peer_dir: str = "") -> dict:
         # The Windmill API token, which the bundle keeps off the data volume.
         "can_read_windmill_token": _read("/app/data/windmill/.token") is not None,
         "tmp_fstype": _fstype("/tmp"),
+        # The CA bundle and what else of its folder the job sees
+        "can_read_ca_bundle": bool(ca_bundle) and _read(ca_bundle) is not None,
+        "ca_dir_entries": sorted(os.listdir(os.path.dirname(ca_bundle)))
+        if ca_bundle and os.path.isdir(os.path.dirname(ca_bundle))
+        else [],
+        "ca_fetch": _ca_fetch(ca_url) if ca_url else "",
         "pid1_cmdline": (_read("/proc/1/cmdline") or "").replace("\0", " ").strip(),
         "tmp": tmp,
         # [soft, hard], -1 for unlimited

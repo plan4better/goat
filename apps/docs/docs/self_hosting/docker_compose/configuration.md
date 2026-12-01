@@ -89,6 +89,7 @@ GOAT's services name their database sessions after themselves (`goat-core`, `goa
 |---|---|---|
 | `WINDMILL_ADMIN_PASSWORD` | set by setup.sh | Password of `admin@windmill.dev` in the Windmill interface |
 | `GOAT_TOOLS_WORKERS` | `2` | Number of analysis jobs that run in parallel; each tools worker may use up to 4 GB of RAM |
+| `NSJAIL_RLIMIT_AS`, `NSJAIL_RLIMIT_CPU`, `NSJAIL_RLIMIT_FSIZE` | empty | Limits of each analysis job in its sandbox: address space (MiB), CPU time (seconds), largest file it writes (MiB); a number or `inf`. Empty means no limit beyond the worker's memory limit and the job timeout |
 | `WINDMILL_LOCAL_PORT` | `8110` | Port of the Windmill interface, bound to `127.0.0.1` only; see [Windmill](./operations.md#windmill) |
 | `GOAT_BASE_DATA_URL` | `https://goat-base-data.plan4better.de/` | Source of the routing and public transport base data; see [Routing base data](./operations.md#base-data) |
 

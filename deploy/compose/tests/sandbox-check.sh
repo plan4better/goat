@@ -8,8 +8,9 @@
 #   bash deploy/compose/tests/sandbox-check.sh [--keep]
 #
 # Starts the Windmill part of the bundle (Postgres, GOAT's and DuckLake's
-# schemas, the server, the default and one tools worker, the tool scripts)
-# from a fresh copy made with setup.sh, with AUTH=False for its default user,
+# schemas, the server, the default and one tools worker, the tool scripts) and
+# Caddy, from a fresh copy made with setup.sh (TLS internal: jobs trust Caddy's
+# own root through GOAT_CA_BUNDLE), with AUTH=False for its default user,
 # under its own compose project, and removes it again unless --keep is given.
 # The tools worker runs SANDBOX_TOOLS_IMAGE; unset, the image is built from
 # this checkout. Needs docker, curl and jq.
@@ -30,7 +31,7 @@ dir=$(mktemp -d)
 cp -r "$here/compose.yaml" "$here/.env.example" "$here/setup.sh" "$here/init" "$dir/"
 mkdir -p "$dir/certs"
 (cd "$dir" && SETUP_SKIP_DOCKER_CHECK=1 ./setup.sh --non-interactive --admin-email admin@example.org \
-  --public-url http://localhost --tls off >/dev/null)
+  --public-url https://goat.example.org --tls internal >/dev/null)
 # One tools worker, so the two probes run in the same container one after the
 # other; the Windmill API on a free port next to any other bundle.
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
@@ -43,6 +44,8 @@ networks:
   goat:
     name: $project
 services:
+  caddy:
+    ports: !reset []
   windmill-worker-tools:
     image: $image
   windmill-bootstrap:
@@ -86,6 +89,12 @@ compose run --rm data-init >/dev/null
 # The tool scripts and the instance settings, without its storage
 # dependencies. Before the tools worker starts, so that it starts with them.
 compose run --rm --no-deps windmill-sync >/dev/null
+# Caddy (unpublished) makes its own CA, the one GOAT_CA_BUNDLE names.
+compose up -d --no-deps caddy >/dev/null
+for _ in $(seq 1 60); do
+  compose exec -T caddy test -s /data/caddy/pki/authorities/local/root.crt && break
+  sleep 1
+done
 compose up -d windmill-worker-tools >/dev/null
 code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $legacy" "$api/users/whoami")
 [ "$code" = 401 ] || fail "the earlier bootstrap token still works (HTTP $code)"
@@ -124,23 +133,35 @@ run() {
 }
 
 a=$(run "$path" '{}')
-b=$(run "$path" "$(jq -n --arg d "$(jq -r .tmp <<<"$a")" '{peer_dir: $d}')")
+jq -e '.tmp | startswith("/tmp/goat-probe-")' <<<"$a" >/dev/null || fail "the first probe left no marker: $a"
+config=$(compose config --format json)
+ca_bundle=$(jq -r '.services["windmill-worker-tools"].environment.GOAT_CA_BUNDLE // ""' <<<"$config")
+hostname=$(jq -r '.services.caddy.environment.GOAT_HOSTNAME' <<<"$config")
+b=$(run "$path" "$(jq -n --arg d "$(jq -r .tmp <<<"$a")" --arg u "https://$hostname/" '{peer_dir: $d, ca_url: $u}')")
 echo "probe: $b"
 
 # An earlier job's files are gone with its sandbox.
 jq -e '.can_read_peer == false' <<<"$b" >/dev/null || fail "a job reads the files an earlier job left in $(jq -r .tmp <<<"$a")"
 # The worker's process, and so its environment, is out of sight.
 jq -e '.can_read_worker_proc == false' <<<"$b" >/dev/null || fail "a job reads the worker's environment (pid 1: $(jq -r .pid1_cmdline <<<"$b"))"
+jq -e '.pid1_cmdline | test("windmill") | not' <<<"$b" >/dev/null || fail "a job shares the worker's processes (pid 1: $(jq -r .pid1_cmdline <<<"$b"))"
 # Only whitelisted variables and Windmill's own reach a job.
-whitelist=$(compose config --format json | jq -c '.services["windmill-worker-tools"].environment.WHITELIST_ENVS | split(",")')
+whitelist=$(jq -c '.services["windmill-worker-tools"].environment.WHITELIST_ENVS | split(",")' <<<"$config")
 extra=$(jq -r --argjson wl "$whitelist" \
   '.env_names - $wl | map(select(test("^(WM_.*|PATH|HOME|TZ|LANG|LC_.*|BASE_URL|BASE_INTERNAL_URL|PYTHONPATH|LD_LIBRARY_PATH)$") | not)) | join(" ")' <<<"$b")
 [ -z "$extra" ] || fail "variables outside the whitelist reach a job: $extra"
-# The root holds the image's runtime, the job's own /tmp and the data
-# directory (NSJAIL_RW_BINDS), nothing else: no /root, /home or /opt of the
-# worker, and of /app only its data.
-outside=$(jq -r '.can_list_root_outside - ["app", "bin", "dev", "etc", "lib", "lib64", "proc", "python", "tmp", "usr", "venv"] | join(" ")' <<<"$b")
+# The root holds the image's runtime, the job's own /tmp, the data directory
+# (NSJAIL_RW_BINDS) and the folder of the CA bundle, nothing else: no /root,
+# /home or /opt of the worker, and of /app only its data.
+[ -n "$ca_bundle" ] || fail "the check expects GOAT_CA_BUNDLE to be set (TLS internal)"
+ca_top=$(cut -d/ -f2 <<<"$ca_bundle")
+outside=$(jq -r --arg ca "$ca_top" '.can_list_root_outside - ["app", "bin", "dev", "etc", "lib", "lib64", "proc", "python", "tmp", "usr", "venv", $ca] | join(" ")' <<<"$b")
 [ -z "$outside" ] || fail "a job sees more of the worker than its runtime: $outside"
+# The CA bundle alone, not Caddy's keys next to it, and a fetch from a service
+# behind that CA (Caddy itself) passes its certificate check.
+jq -e '.can_read_ca_bundle' <<<"$b" >/dev/null || fail "a job cannot read GOAT_CA_BUNDLE ($ca_bundle)"
+jq -e --arg f "$(basename "$ca_bundle")" '.ca_dir_entries == [$f]' <<<"$b" >/dev/null || fail "a job sees more next to the CA bundle: $(jq -c .ca_dir_entries <<<"$b")"
+jq -e '.ca_fetch == "ok"' <<<"$b" >/dev/null || fail "a fetch behind the CA fails in a job: $(jq -r .ca_fetch <<<"$b")"
 jq -e '.app_entries == ["data"]' <<<"$b" >/dev/null || fail "a job sees more of /app than its data: $(jq -c .app_entries <<<"$b")"
 # The Windmill API token stays off the data volume the jobs share.
 jq -e '.can_read_windmill_token == false' <<<"$b" >/dev/null || fail "a job reads the Windmill token"
