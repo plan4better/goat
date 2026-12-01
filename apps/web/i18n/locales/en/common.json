@@ -1044,6 +1044,8 @@
   },
   "artifact_building": "Updating",
   "artifact_failed": "Update failed",
+  "bundle_build_running": "Building: {{artifacts}}",
+  "bundle_build_failed": "Build failed: {{artifacts}}",
   "artifact_outdated": "Needs update",
   "favicon": "Favicon",
   "app_icon": "App icon",

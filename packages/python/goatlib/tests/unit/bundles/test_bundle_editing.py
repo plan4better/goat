@@ -113,6 +113,21 @@ async def test_marking_a_row_building_cannot_contradict_a_newer_artifact():
     assert args[-1] == 4
 
 
+async def test_a_failed_row_reads_building_again_when_retried():
+    """The guard protects a working graph, and a failed row is not one: a
+    retry at the same revision (the Update button on a failed bundle) has to
+    read as building, or the bundle shows no build at all while it runs."""
+    svc = _service(FakePool([{"id": ARTIFACT}]))
+    await svc.create_artifact(
+        bundle_id=BUNDLE, kind="street_network_graph", built_revision=4
+    )
+    assert "a.build_status <> 'complete'" in svc.pool.calls[0][0]
+    # And that retry can be marked failed again if it dies.
+    svc = _service(FakePool())
+    await svc.mark_bundle_artifacts_failed(BUNDLE, built_revision=4)
+    assert "build_status <> 'complete'" in svc.pool.calls[0][0]
+
+
 async def test_a_lost_build_cannot_stamp_failed_over_a_newer_one():
     """R1(rev 2) and R2(rev 3) race and R2 wins. R1 then records its own
     failure on the shared row — and without the guard `artifact_state` reports

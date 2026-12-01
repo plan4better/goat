@@ -1080,6 +1080,8 @@
   },
   "artifact_building": "Wird aktualisiert",
   "artifact_failed": "Aktualisierung fehlgeschlagen",
+  "bundle_build_running": "Wird erstellt: {{artifacts}}",
+  "bundle_build_failed": "Erstellung fehlgeschlagen: {{artifacts}}",
   "artifact_outdated": "Aktualisierung erforderlich",
   "feet": "Fuß",
   "field": "Feld",

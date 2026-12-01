@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import useSWR from "swr";
+import useSWR, { type SWRConfiguration, mutate as mutateCache } from "swr";
 
 import { apiRequestAuth, fetcher } from "@/lib/api/fetcher";
 import { LAYERS_API_BASE_URL } from "@/lib/api/layers";
@@ -369,10 +369,11 @@ export const useBundles = (opts?: {
 };
 
 /** Fetch a single bundle for its detail page. */
-export const useBundle = (bundleId: string | null) => {
+export const useBundle = (bundleId: string | null, config?: SWRConfiguration<BundleRead>) => {
   const { data, isLoading, error, mutate } = useSWR<BundleRead>(
     bundleId ? `${BUNDLES_API_BASE_URL}/${bundleId}` : null,
-    fetcher
+    fetcher,
+    config
   );
   return { bundle: data, isLoading, isError: !!error, mutate };
 };
@@ -511,3 +512,12 @@ export const bundleExportFormats = (bundleType: string): string[] =>
  *  they are saved now. The job's result carries the download link. */
 export const exportBundle = async (bundleId: string): Promise<Job> =>
   executeProcessAsync("bundle_export", { source_bundle_id: bundleId });
+
+/** Where a bundle's row finds the build job its Update button just queued.
+ *
+ *  Kept in the client: the job marks the artifacts building only once its
+ *  build is done, so until then the job itself is what says a build is on. */
+export const bundleBuildJobKey = (bundleId: string) => `bundle-build-job/${bundleId}`;
+
+export const trackBundleBuild = (bundleId: string, jobId: string | null) =>
+  mutateCache(bundleBuildJobKey(bundleId), jobId, { revalidate: false });

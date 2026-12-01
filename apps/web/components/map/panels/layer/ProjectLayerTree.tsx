@@ -99,6 +99,7 @@ import ProjectLayerRenameModal from "@/components/modals/ProjectLayerRename";
 
 // Tree Components
 import { DraggableTreeView } from "./DraggableTreeView";
+import BundleBuildStatus from "./BundleBuildStatus";
 import { LockedLayerRow } from "./LockedLayerRow";
 import {
   type ProjectTreeItem,
@@ -1127,6 +1128,19 @@ export const ProjectLayerTree = ({
                 onMouseEnter={() => showSavedArea(BADGE_HOVER, node.query)}
                 onMouseLeave={() => areaOutlineStore.clear(BADGE_HOVER)}
                 onClick={(e) => {
+          {/* A bundle's build: running, or failed. To editors, who can act on it. */}
+          {isEditMode && item.isBundleGroup && node.bundle_id && (
+            <BundleBuildStatus
+              bundleId={node.bundle_id}
+              onOpen={() => {
+                // As clicking the row does: the bundle's properties, where its
+                // build is listed and can be updated.
+                if (!node.bundle_id) return;
+                dispatch(setSelectedBundle(node.bundle_id));
+                dispatch(setActiveRightPanel(MapSidebarItemID.PROPERTIES));
+              }}
+            />
+          )}
                   e.stopPropagation();
                   if (isFilterActive) dispatch(setActiveRightPanel(undefined));
                   else {
