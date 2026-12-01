@@ -69,10 +69,6 @@ trap cleanup EXIT
 compose up -d --quiet-pull windmill-worker-default ducklake-init >/dev/null
 compose run --rm --quiet-pull core-migrate >/dev/null
 compose run --rm --quiet-pull windmill-bootstrap >/dev/null
-# The tool scripts and the instance settings, without its storage
-# dependencies. Before the tools worker starts, so that it starts with them.
-compose run --rm --no-deps windmill-sync >/dev/null
-compose up -d windmill-worker-tools >/dev/null
 
 api="http://127.0.0.1:$port/api"
 password=$(grep -E '^WINDMILL_ADMIN_PASSWORD=' "$dir/.env" | tail -n1 | cut -d= -f2-)
@@ -80,6 +76,21 @@ token=$(curl -fsS "$api/auth/login" -H 'Content-Type: application/json' \
   -d "$(jq -n --arg p "$password" '{email: "admin@windmill.dev", password: $p}')")
 call() { curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' "$@"; }
 w="$api/w/goat"
+
+# An install from an earlier release: a second bootstrap token, with a copy
+# on the data volume. data-init deletes the copy, windmill-sync revokes it.
+legacy=$(call "$api/users/tokens/create" -d '{"label": "goatlib-bootstrap", "expiration": null}' | tr -d '"')
+compose run --rm --no-deps -T --entrypoint sh windmill-worker-tools \
+  -c "mkdir -p /app/data/windmill && echo $legacy > /app/data/windmill/.token" >/dev/null
+compose run --rm data-init >/dev/null
+# The tool scripts and the instance settings, without its storage
+# dependencies. Before the tools worker starts, so that it starts with them.
+compose run --rm --no-deps windmill-sync >/dev/null
+compose up -d windmill-worker-tools >/dev/null
+code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $legacy" "$api/users/whoami")
+[ "$code" = 401 ] || fail "the earlier bootstrap token still works (HTTP $code)"
+compose run --rm --no-deps -T --entrypoint sh windmill-worker-tools -c '! test -e /app/data/windmill/.token' >/dev/null \
+  || fail "the earlier token's copy is still on the data volume"
 
 deployed() {
   # deployed PATH: waits for the script's dependency job

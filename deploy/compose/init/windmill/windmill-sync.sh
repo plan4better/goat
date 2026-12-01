@@ -44,4 +44,28 @@ req = urllib.request.Request(
 urllib.request.urlopen(req, timeout=30).read()
 print("windmill-sync: nsjail_tmp_backing=disk")
 PY
+# Only the token in TOKEN_FILE is in use. Any other token windmill-bootstrap
+# minted is revoked, among them the one earlier releases kept on the data
+# volume, which the tools worker's jobs can read (data-init deletes that copy).
+python - <<'PY'
+import json, os, urllib.request
+
+def call(method, path):
+    req = urllib.request.Request(
+        f"{os.environ['WINDMILL_URL']}/api/users/tokens/{path}",
+        method=method,
+        headers={"Authorization": f"Bearer {os.environ['TOKEN']}"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read().decode()
+
+current = os.environ["TOKEN"][:10]  # Windmill keys tokens by their first 10 characters
+tokens = json.loads(call("GET", "list?exclude_ephemeral=true&per_page=1000"))
+stale = [t["token_prefix"] for t in tokens
+         if t.get("label") == os.environ.get("WINDMILL_TOKEN_LABEL", "goatlib-bootstrap")
+         and t["token_prefix"] != current]
+for prefix in stale:
+    call("DELETE", f"delete/{prefix}")
+print(f"windmill-sync: revoked {len(stale)} earlier bootstrap token(s)")
+PY
 echo "windmill-sync: done"

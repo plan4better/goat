@@ -396,7 +396,7 @@ services:
     # Only these: the base data sync treats any other existing path as data
     # it did not install and leaves it alone. The Windmill token moved to its
     # own volume; a copy left here by an earlier release is removed, since
-    # the tools worker's jobs can read goat-data.
+    # the tools worker's jobs can read goat-data (windmill-sync revokes it).
     command: ["sh", "-c", "mkdir -p /data/catalog /data/geoip && rm -f /data/windmill/.token"]
     volumes:
       - goat-data:/data
