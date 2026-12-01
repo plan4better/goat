@@ -190,11 +190,23 @@ export async function zoomToProjectLayer(
   if (!canZoomTo(layer as ExtentLayer)) return false;
   const bounds = await resolveLayerBounds(layer as ExtentLayer);
   if (!bounds) return false;
+  flyToBounds(map, bounds, styleZooms(layer));
+  return true;
+}
+
+/**
+ * Fly the map to `bounds`, clear of the panels over it: zoom to layer's camera, for an area that is not one
+ * layer's (a bundle's, its member layers' together).
+ */
+export function flyToBounds(
+  map: Pick<MapRef, "getContainer" | "flyTo">,
+  bounds: [number, number, number, number],
+  zooms: { minZoom?: number; maxZoom?: number } = {}
+) {
   const container = map.getContainer();
   const rect = container.getBoundingClientRect();
   const size = { width: rect.width, height: rect.height };
   const padding = zoomPadding(size, panelInsets(container));
-  const { center, zoom } = cameraForBounds(bounds, size, padding, styleZooms(layer));
+  const { center, zoom } = cameraForBounds(bounds, size, padding, zooms);
   map.flyTo({ center, zoom, bearing: 0, duration: 1000, essential: true });
-  return true;
 }

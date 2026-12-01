@@ -11,6 +11,7 @@ import { getBasemapUrl } from "@/lib/constants/basemaps";
 import { DrawProvider } from "@/lib/providers/DrawProvider";
 import type { ViewLayer } from "@/lib/style/render/viewLayers";
 import { basemapTone } from "@/lib/style/tone";
+import { bundleBounds } from "@/lib/utils/map/extentBounds";
 import { globalExtent, wktToGeoJSON } from "@/lib/utils/map/wkt";
 import type { Layer } from "@/lib/validations/layer";
 
@@ -65,19 +66,13 @@ const BundleMapPreview: React.FC<{ layers: Layer[] }> = ({ layers }) => {
     [drawable, styles]
   );
 
-  /** One box around every member that has one. Falls back to the whole world,
-   * which is what a single layer with no extent does. */
-  const boundingBox = useMemo(() => {
-    const extents = drawable.map((layer) => layer.extent).filter((extent): extent is string => !!extent);
-    if (extents.length === 0) return bbox(wktToGeoJSON(globalExtent)) as [number, number, number, number];
-    const boxes = extents.map((extent) => bbox(wktToGeoJSON(extent)));
-    return [
-      Math.min(...boxes.map((b) => b[0])),
-      Math.min(...boxes.map((b) => b[1])),
-      Math.max(...boxes.map((b) => b[2])),
-      Math.max(...boxes.map((b) => b[3])),
-    ] as [number, number, number, number];
-  }, [drawable]);
+  /** The bundle's area, as zoom to in a project frames it (`bundleBounds`).
+   * Falls back to the whole world, which is what a single layer with no
+   * extent does. */
+  const boundingBox = useMemo(
+    () => bundleBounds(drawable) ?? (bbox(wktToGeoJSON(globalExtent)) as [number, number, number, number]),
+    [drawable]
+  );
 
   if (drawable.length === 0) {
     return (

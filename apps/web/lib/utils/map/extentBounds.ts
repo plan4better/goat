@@ -39,3 +39,23 @@ export function storedBounds(layer: { extent?: string | null }): Bounds | undefi
   const box = boundsOfExtent(layer.extent);
   return box && !isWholeWorld(box) ? box : undefined;
 }
+
+/** The box around several: a group of layers' area, a bundle's from its members'. Undefined for none. */
+export function unionBounds(boxes: (Bounds | undefined)[]): Bounds | undefined {
+  const known = boxes.filter((box): box is Bounds => !!box);
+  if (!known.length) return undefined;
+  return [
+    Math.min(...known.map((box) => box[0])),
+    Math.min(...known.map((box) => box[1])),
+    Math.max(...known.map((box) => box[2])),
+    Math.max(...known.map((box) => box[3])),
+  ];
+}
+
+/**
+ * A bundle's area: its member layers' stored extents together. A bundle stores none of its own, and naming one
+ * member to stand for it would need its type's spec and fail where that member is empty (mid-import). Members
+ * without an extent (tables, layers holding nothing yet) are left out.
+ */
+export const bundleBounds = (members: { extent?: string | null }[]): Bounds | undefined =>
+  unionBounds(members.map(storedBounds));
