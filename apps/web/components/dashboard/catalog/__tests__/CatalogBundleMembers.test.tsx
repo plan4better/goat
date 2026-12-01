@@ -73,14 +73,14 @@ describe("CatalogBundleMembers", () => {
   it("still renders every fetched layer, so none can be missed in a picker", () => {
     items.mockReturnValue(members(40));
 
-    const { getByTitle } = withTheme(
+    const { getByLabelText } = withTheme(
       <CatalogBundleMembers
         collectionId="c1"
         selection={{ isSelected: () => false, onToggle: vi.fn() }}
       />
     );
 
-    expect(getByTitle("Layer 0")).toBeDefined();
-    expect(getByTitle("Layer 39")).toBeDefined();
+    expect(getByLabelText("Layer 0")).toBeDefined();
+    expect(getByLabelText("Layer 39")).toBeDefined();
   });
 });
