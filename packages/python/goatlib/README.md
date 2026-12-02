@@ -741,10 +741,20 @@ would offer no rebuild. `artifact_state` therefore reads a row still building
 an hour after it was last written as failed (`BUILD_ABANDONED_AFTER`, longer
 than any build seen), as core does for catalog materialize jobs.
 
-Trip count and ÖV-Güteklassen count departures from the same tables, for one
-date: a bundle's own on the date picked, the default network's on the anchor
-date of the kind of day picked (`analysis/pt_time.py`). The default network is
-cut to the area and the date first (`cut_network_tables` in
+Trip count and ÖV-Güteklassen count departures from the same tables, on a
+typical day of a kind on any network: each line on its own typical date of that
+kind, as the old `stop_times_optimized` counted (`gtfs_tables_for_count` in
+`tools/pt_network.py`). One rule decides those dates
+(`bundles/importers/pt_network/typical_days.py`): the default network's build
+writes them next to its tables (`typical_days.parquet`), and a bundle has them
+worked out when it is counted, from four weeks around today, which costs about
+a second even for all of Germany's DELFI feed. Both keep only the lines running
+on the network's reference date of the kind (`reference_dates`): a service
+under two ids in the window, a next timetable's copy or a replacement bus,
+would otherwise be counted twice. A network built without them takes the first
+day of each kind in the window its timetable covers, and one stating neither
+is refused rather than given a made-up date (`analysis/pt_time.py`). The
+default network is cut to the area and the date first (`cut_network_tables` in
 `tools/pt_network.py`), as a count joined across a continent's stop times
 would not fit a worker; indexed tables are read only in the area's lines.
 The cut keeps each call in the area with the calls around it on its trip,

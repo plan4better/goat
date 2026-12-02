@@ -18,7 +18,11 @@ lines through the stops is also what outgrows the import's memory bound).
 
 ``info.json`` lists the tables with their role, kind and row count, where
 they came from, and the cut's index. It is written last, so its presence means
-the tables are complete.
+the tables are complete. The network's build adds the dates its timetable
+covers (``service_window``: ``start``, ``days``) and its typical days
+(``typical_days``: the per-line ``file``, ``typical_days.parquet``, and its
+reference date of each kind), which the counts and routing read
+(``tools/pt_network.py``, ``analysis/pt_time.py``).
 
 Indexed for the cut
 -------------------

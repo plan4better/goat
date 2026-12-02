@@ -10994,7 +10994,7 @@
     },
     "weekday": {
      "title": "Day",
-     "description": "Type of day for public transport schedule",
+     "description": "Type of day for the analysis. The most common timetable for this day-type is considered per line.",
      "schema": {
       "$ref": "#/$defs/Weekday",
       "default": "weekday",
@@ -11007,48 +11007,10 @@
        },
        "field_order": 1,
        "section": "calculation_time",
-       "visible_when": {
-        "_pt_network_bundle_id_is_custom": false
-       },
        "label": "Day",
-       "description": "Type of day for public transport schedule"
+       "description": "Type of day for the analysis. The most common timetable for this day-type is considered per line."
       },
       "title": "Day"
-     },
-     "minOccurs": 0,
-     "maxOccurs": 1,
-     "keywords": [],
-     "metadata": []
-    },
-    "pt_date": {
-     "title": "Date",
-     "description": "Day to route on, within the timetable the selected bundle covers",
-     "schema": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "Day to route on, within the timetable the selected bundle covers",
-      "title": "Date",
-      "x-ui": {
-       "field_order": 1,
-       "section": "calculation_time",
-       "visible_when": {
-        "_pt_network_bundle_id_is_custom": true
-       },
-       "widget": "date-picker",
-       "widget_options": {
-        "bounds_artifact": "pt_network_graph",
-        "bounds_from": "pt_network_bundle_id"
-       },
-       "label": "Date",
-       "description": "Day to route on, within the timetable the selected bundle covers"
-      }
      },
      "minOccurs": 0,
      "maxOccurs": 1,
@@ -11341,7 +11303,7 @@
      "icon": "clock",
      "id": "calculation_time",
      "order": 1,
-     "label": "Calculation Time"
+     "label": "Calculation"
     },
     {
      "icon": "settings",

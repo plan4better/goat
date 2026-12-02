@@ -46,9 +46,9 @@ def munich_districts_path(test_data_dir: Path) -> Path:
 @pytest.fixture(scope="module")
 def network_tables(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str], dict]:
     """The analysis params' GTFS fields for a kind of day: the default network's
-    tables, cut to the Munich districts on that kind of day's anchor date, as
+    tables, cut to the Munich districts on the network's day of that kind, as
     the tool cuts them. Skipped where no network with tables is installed."""
-    from goatlib.analysis.pt_time import DEFAULT_NETWORK_ANCHORS
+    from goatlib.analysis.pt_time import default_network_day
     from goatlib.bundles.importers.pt_network.store import tables_dir
     from goatlib.config.settings import settings
     from goatlib.tools.pt_network import cut_network_tables
@@ -70,8 +70,10 @@ def network_tables(tmp_path_factory: pytest.TempPathFactory) -> Callable[[str], 
 
     def fields(kind: str) -> dict:
         if kind not in cuts:
-            day = DEFAULT_NETWORK_ANCHORS[kind].isoformat()
-            paths = cut_network_tables(tables, area, day, work / kind)
+            day = default_network_day(
+                kind, settings.routing.pt_network_base_path
+            ).isoformat()
+            paths = cut_network_tables(tables, area, day, work / kind, kind=kind)
             cuts[kind] = {
                 "stops_path": paths["stops"],
                 "stop_times_path": paths["stop_times"],

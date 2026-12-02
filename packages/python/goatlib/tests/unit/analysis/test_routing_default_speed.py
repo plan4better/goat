@@ -149,7 +149,8 @@ def _huff_config(monkeypatch: pytest.MonkeyPatch, **params: Any) -> Any:
 PT = {
     "routing_mode": "pt",
     "transit_modes": ["bus"],
-    "time_window": {"from_time": 25200, "to_time": 32400},
+    # A picked date: these are about speeds, not the default network's days.
+    "time_window": {"from_time": 25200, "to_time": 32400, "on_date": "2026-11-24"},
 }
 
 

@@ -9,7 +9,7 @@ tables they count from: a bundle's own, or the default network's cut to the
 area and the date (``gtfs_tables_for_count``).
 """
 
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,20 +17,30 @@ import duckdb
 from pydantic import Field
 
 from goatlib.analysis.accessibility.base import active_services_sql
-from goatlib.analysis.pt_time import DEFAULT_NETWORK_ANCHORS, parse_pt_date
+from goatlib.analysis.pt_time import default_network_day, parse_pt_date
 from goatlib.analysis.schemas.pt_network import PTNetworkOverride
 from goatlib.analysis.schemas.ui import ui_field
 from goatlib.bundles.artifacts.base import ArtifactSource
 from goatlib.bundles.artifacts.gtfs import fetch_pt_linkage, fetch_pt_timetable
 from goatlib.bundles.importers.base import bound_duckdb
 from goatlib.bundles.importers.pt_network.store import read_store, tables_dir
+from goatlib.bundles.importers.pt_network.typical_days import (
+    KINDS,
+    WINDOW_DAYS,
+    create_day_trips,
+    create_typical_days,
+    feed_span,
+    kind_of,
+    reference_dates,
+    window_around,
+)
 from goatlib.io.config import parquet_copy_options
 from goatlib.io.fetch.pt_network import on_lines
 
 
 def pt_date_field(field_order: int) -> Any:
-    """The date to route on, for a bundle whose timetable the weekday anchors
-    do not fall inside.
+    """The date to route on, for a bundle whose timetable the default network's
+    days do not fall inside.
 
     Replaces the weekday choice, which only means anything for the default
     network, so it is shown exactly when a bundle is chosen. Bounded by the
@@ -148,10 +158,19 @@ def cut_network_tables(
     reference_area_path: "str | Path",
     service_date: str,
     workdir: "str | Path",
+    kind: "str | None" = None,
 ) -> "dict[str, str]":
     """The default network's GTFS tables (``pt_network/gtfs_tables``), cut to
     what a count in ``reference_area_path`` on ``service_date`` reads, as
     parquet by role: the shape ``fetch_gtfs_tables`` gives a bundle's.
+
+    With ``kind`` (weekday, saturday, sunday) and tables that name typical
+    days, each line's trips are those of its own typical date of that kind
+    (``typical_days.parquet``), as the old shipped ``stop_times_optimized``
+    counted each line on its usual day: one date is atypical somewhere (a
+    holiday, a timetable change). A line without a date of that kind does
+    not run on it and keeps no trips. The trips kept are then stated as
+    running on ``service_date``.
 
     The network is a continent's: read whole, the count joins hundreds of
     millions of stop times to every trip and route. So the cut goes first,
@@ -165,7 +184,8 @@ def cut_network_tables(
     lines.
     """
     info = read_store(tables)
-    src = {t["role"]: t["path"].replace("'", "''") for t in info["tables"]}
+    raw = {t["role"]: t["path"] for t in info["tables"]}
+    src = {role: path.replace("'", "''") for role, path in raw.items()}
     missing = [r for r in ("stops", "stop_times", "trips", "routes") if r not in src]
     if missing:
         raise ValueError(
@@ -238,13 +258,35 @@ def cut_network_tables(
                 WHERE coalesce(CAST(parent_station AS VARCHAR), '') <> '')
               AND stop_id NOT IN (SELECT stop_id FROM area_stops)
         """)
-        con.execute(f"""
-            CREATE TEMP TABLE day_trips AS
-            SELECT trip_id, route_id, service_id FROM read_parquet('{src["trips"]}')
-            WHERE service_id IN ({active})
-        """)
-        stop_times = f"read_parquet('{src['stop_times']}')"
+        typical = (info.get("typical_days") or {}).get("file")
         index = info["index"]
+        if kind and typical:
+            # Each line's trips on its own typical date of the kind
+            # (`typical_days`), of the lines at the area's stops where the
+            # index says which those are.
+            create_day_trips(
+                con,
+                typical_days="read_parquet('{}')".format(
+                    str(Path(tables) / typical).replace("'", "''")
+                ),
+                trips=raw["trips"],
+                calendar=raw.get("calendar"),
+                calendar_dates=raw.get("calendar_dates"),
+                kind=kind,
+                routes=(
+                    f"""SELECT route_id FROM read_parquet('{index["stop_lines"]}')
+                        WHERE stop_id IN (SELECT stop_id FROM area_stops)"""
+                    if index
+                    else None
+                ),
+            )
+        else:
+            con.execute(f"""
+                CREATE TEMP TABLE day_trips AS
+                SELECT trip_id, route_id, service_id FROM read_parquet('{src["trips"]}')
+                WHERE service_id IN ({active})
+            """)
+        stop_times = f"read_parquet('{src['stop_times']}')"
         if index:
             # Indexed tables: only the row groups of the lines at the area's
             # stops are read, instead of every stop time of the network.
@@ -326,41 +368,116 @@ def gtfs_tables_for_count(
     *,
     bundle_id: "str | None",
     user_id: str,
-    pt_date: Any,
     weekday: Any,
     reference_area_path: "str | Path",
     pt_network_base_path: str,
     workdir: "str | Path",
+    today: "date | None" = None,
 ) -> "tuple[dict[str, str], str]":
     """The GTFS tables a count reads, by role, and the date it counts on.
 
-    A bundle is counted from its own tables, on the date the user picked. The
-    default network from its tables cut to the area and the date
-    (``cut_network_tables``), on the anchor date of the kind of day picked
-    (``analysis/pt_time.py``): a date picked for a bundle chosen earlier is
-    not this network's, and is left out.
+    Any network is counted on a kind of day: each line on its own typical date
+    of that kind (``typical_days``), stated as one date. The default network's
+    typical days come with its build, cut to the area
+    (``cut_network_tables``); a bundle's are worked out here.
     """
-    if bundle_id:
-        ensure_pt_date(bundle_id, pt_date)
-        return fetch_gtfs_tables(source, bundle_id, user_id), str(pt_date)
     kind = str(getattr(weekday, "value", weekday))
-    day = DEFAULT_NETWORK_ANCHORS.get(kind, DEFAULT_NETWORK_ANCHORS["weekday"])
-    date = day.isoformat()
+    if kind not in KINDS:
+        kind = "weekday"
+    if bundle_id:
+        tables = fetch_gtfs_tables(source, bundle_id, user_id)
+        return bundle_typical_day_tables(tables, kind, workdir, today=today)
+    date_of_kind = default_network_day(kind, pt_network_base_path).isoformat()
     tables = cut_network_tables(
         tables_dir(pt_network_base_path).resolve(),
         reference_area_path,
-        date,
+        date_of_kind,
         workdir,
+        kind=kind,
     )
-    return tables, date
+    return tables, date_of_kind
+
+
+def bundle_typical_day_tables(
+    tables: "dict[str, str]",
+    kind: str,
+    workdir: "str | Path",
+    today: "date | None" = None,
+) -> "tuple[dict[str, str], str]":
+    """A bundle's tables for a kind of day: each line's trips on its own
+    typical date of the kind, stated as running on one date.
+
+    The typical days are read from four weeks around today inside the feed's
+    span (``typical_days.window_around``), by the rule the default network's
+    build uses (``typical_days``), guarded by the bundle's reference date of
+    the kind as the network's by its own (``typical_days.reference_dates``).
+    That date is the one stated: the trips are stated as running on it as the
+    default network's cut states them, through ``calendar_dates``, so the count
+    reads them as that date's service.
+    """
+    out = Path(workdir) / "typical_day_tables"
+    out.mkdir(parents=True, exist_ok=True)
+    con = bound_duckdb(duckdb.connect(), str(out))
+    try:
+        calendar, calendar_dates = tables.get("calendar"), tables.get("calendar_dates")
+        span = feed_span(con, calendar=calendar, calendar_dates=calendar_dates)
+        if span is None:
+            raise ValueError(
+                "This public transport bundle states no service days, so it has "
+                "no typical days to count on."
+            )
+        start, days = window_around(*span, today or date.today(), WINDOW_DAYS)
+        feed = {
+            "trips": tables["trips"],
+            "calendar": calendar,
+            "calendar_dates": calendar_dates,
+            "start": start,
+            "days": days,
+        }
+        # A kind no line runs on keeps no trips, and counts none, as on the
+        # default network: stated as the window's first day of the kind.
+        stated = reference_dates(con, **feed).get(kind) or next(
+            day
+            for day in (start + timedelta(days=offset) for offset in range(days))
+            if kind_of(day) == kind
+        )
+        create_typical_days(con, **feed, reference_dates={kind: stated})
+        create_day_trips(
+            con,
+            typical_days="typical_days",
+            trips=tables["trips"],
+            calendar=calendar,
+            calendar_dates=calendar_dates,
+            kind=kind,
+        )
+        trips_path = str(tables["trips"]).replace("'", "''")
+        written = {
+            "trips": f"""SELECT * FROM read_parquet('{trips_path}')
+                         WHERE trip_id IN (SELECT trip_id FROM day_trips)""",
+            "calendar_dates": f"""SELECT DISTINCT service_id,
+                                         '{stated.strftime("%Y%m%d")}' AS date,
+                                         1 AS exception_type FROM day_trips""",
+        }
+        result = {
+            role: path
+            for role, path in tables.items()
+            if role not in ("trips", "calendar", "calendar_dates")
+        }
+        for role, query in written.items():
+            path = out / f"{role}.parquet"
+            con.execute(f"COPY ({query}) TO '{path}' {parquet_copy_options()}")
+            result[role] = str(path)
+        return result, stated.isoformat()
+    finally:
+        con.close()
 
 
 def ensure_pt_date(bundle_id: "str | None", pt_date: Any) -> None:
     """Refuse a bundle run that carries no usable date.
 
     The date is what picks a day inside the window the feed declares. Without
-    one the default network's weekday anchors stand in, and those fall outside
-    an uploaded feed's window — so every journey comes back "no service" and the
+    one the default network's days stand in, and those fall outside an
+    uploaded feed's window — so every journey comes back "no service" and the
     run returns empty with nothing saying why.
 
     The form already requires the date whenever a bundle is chosen. This is the
@@ -371,7 +488,7 @@ def ensure_pt_date(bundle_id: "str | None", pt_date: Any) -> None:
         raise ValueError(
             "A date is required when routing on an uploaded public transport "
             "bundle: its timetable covers only the window its feed declares, "
-            "which the default network's weekday anchors fall outside of."
+            "which the default network's days fall outside of."
         )
 
 

@@ -37,7 +37,7 @@
       "label": "Zeit"
     },
     "calculation_time": {
-      "label": "Berechnungszeit"
+      "label": "Berechnung"
     },
     "area": {
       "label": "Fläche"
@@ -863,6 +863,9 @@
     "statistic_result_name_operation_first": {
       "label": "Name der Ergebnisspalte",
       "description": "Eigener Name für die Ergebnisspalte. Ohne Angabe wird „{operation}_{field}“ bzw. bei „Anzahl“ „count“ verwendet."
+    },
+    "pt_count_weekday": {
+      "description": "Tagestyp der Analyse. Pro Linie wird der häufigste Fahrplan für diesen Tagestyp berücksichtigt."
     }
   },
   "enums": {
