@@ -23,7 +23,9 @@ import { useBundle } from "@/lib/api/bundles";
 import type { ProcessedInput } from "@/types/map/ogc-processes";
 
 import FormLabelHelper from "@/components/common/FormLabelHelper";
+import { SELECTOR_HEIGHT } from "@/components/map/panels/common/Selector";
 import { DEFAULT_NETWORK_BUNDLE } from "@/components/map/panels/toolbox/generic/inputs/BundleInput";
+import { useFieldLabelColor } from "@/components/common/useFieldLabelColor";
 
 interface DateInputProps {
   input: ProcessedInput;
@@ -45,6 +47,7 @@ const isoToday = (): string => {
 };
 
 export default function DateInput({ input, value, onChange, disabled, formValues }: DateInputProps) {
+  const labelColor = useFieldLabelColor(disabled);
   const dayjsLocale = useDayjsLocale();
   const options = input.uiMeta?.widget_options ?? {};
   const boundsFrom = options.bounds_from as string | undefined;
@@ -82,7 +85,7 @@ export default function DateInput({ input, value, onChange, disabled, formValues
    * Keep the value inside the window.
    *
    * An empty date is not neutral: the engine falls back to the default
-   * network's weekday anchor, which the chosen feed's timetable does not
+   * network's day of the kind, which the chosen feed's timetable does not
    * contain, and the run comes back empty with nothing saying why. So a date
    * stands in until the user picks another, and one left over from a
    * previously chosen bundle is replaced rather than carried into a window it
@@ -102,11 +105,17 @@ export default function DateInput({ input, value, onChange, disabled, formValues
 
   return (
     <Stack>
-      <FormLabelHelper label={input.title} tooltip={input.description} color="inherit" required={input.required} />
+      <FormLabelHelper
+        label={input.title}
+        tooltip={input.description}
+        color={labelColor}
+        required={input.required}
+      />
       <TemporalPicker
         locale={dayjsLocale}
         kind="date"
         bold
+        height={SELECTOR_HEIGHT}
         value={value ?? (input.defaultValue as string) ?? ""}
         onChange={onChange}
         disabled={disabled}

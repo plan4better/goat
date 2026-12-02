@@ -8,6 +8,7 @@ const InputTextField = ({
   max = 100,
   step,
   error,
+  disabled,
   outlineInputSx = {},
 }: {
   value: number | number[];
@@ -17,6 +18,7 @@ const InputTextField = ({
   max?: number;
   step?: number;
   error?: boolean;
+  disabled?: boolean;
   outlineInputSx?: React.CSSProperties;
 }) => {
   return (
@@ -36,6 +38,7 @@ const InputTextField = ({
         ...outlineInputSx,
       }}
       error={error}
+      disabled={disabled}
       inputProps={{
         step: step,
         min: min,

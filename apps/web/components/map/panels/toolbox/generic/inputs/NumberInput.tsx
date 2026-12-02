@@ -15,6 +15,7 @@ import { getDefaultFrom, getEffectiveSchema, getUnitFrom, resolveDefaultFrom } f
 import type { ProcessedInput } from "@/types/map/ogc-processes";
 
 import FormLabelHelper from "@/components/common/FormLabelHelper";
+import { useFieldLabelColor } from "@/components/common/useFieldLabelColor";
 import SliderInput from "@/components/map/panels/common/SliderInput";
 
 const DECIMAL_INPUT_PATTERN = /^-?\d*\.?\d*$/;
@@ -37,6 +38,7 @@ export default function NumberInput({
   formValues = {},
   onValidationChange,
 }: NumberInputProps) {
+  const labelColor = useFieldLabelColor(disabled);
   const { t } = useTranslation("common");
   const effectiveSchema = useMemo(() => getEffectiveSchema(input.schema), [input.schema]);
   const [error, setError] = useState<string | null>(null);
@@ -231,7 +233,7 @@ export default function NumberInput({
         <FormLabelHelper
           label={label}
           tooltip={input.description}
-          color="inherit"
+          color={labelColor}
           truncate={!!input.uiMeta?.inline_group}
           required={input.required}
         />
@@ -242,6 +244,7 @@ export default function NumberInput({
           max={max as number}
           step={effectiveSchema.type === "integer" ? 1 : undefined}
           onChange={handleSliderChange}
+          disabled={disabled}
         />
       </Stack>
     );
@@ -252,7 +255,7 @@ export default function NumberInput({
       <FormLabelHelper
         label={label}
         tooltip={input.description}
-        color="inherit"
+        color={labelColor}
         truncate={!!input.uiMeta?.inline_group}
         required={input.required}
       />

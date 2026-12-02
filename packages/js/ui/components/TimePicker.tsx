@@ -16,6 +16,10 @@ type TimePickerProps = {
   /** Locale to display in: both read the time as 24h (`07:00`), where the
    * adapter's default English locale shows `07:00 AM`. */
   locale?: TemporalLocale;
+  disabled?: boolean;
+  /** The input's height in px, for a form whose other fields are of another
+   * height than the 40 this picker otherwise has. */
+  height?: number;
 };
 
 export default function TimePicker(props: TimePickerProps) {
@@ -23,6 +27,7 @@ export default function TimePicker(props: TimePickerProps) {
   return (
     <LocalizationProvider dateAdapter={AdapterDayjs} adapterLocale={props.locale ?? "en-gb"}>
       <DesktopTimePicker
+        disabled={props.disabled}
         slotProps={{
           actionBar: { actions: [] },
           textField: {
@@ -32,7 +37,7 @@ export default function TimePicker(props: TimePickerProps) {
         }}
         sx={{
           "& .MuiInputBase-root": {
-            height: "40px",
+            height: props.height ?? 40,
             fontWeight: theme.typography.fontWeightBold,
             fontSize: theme.typography.body2.fontSize,
             color: theme.palette.text.secondary,

@@ -10,6 +10,7 @@ import { getEffectiveSchema } from "@/lib/utils/ogc-utils";
 import type { ProcessedInput } from "@/types/map/ogc-processes";
 
 import FormLabelHelper from "@/components/common/FormLabelHelper";
+import { useFieldLabelColor } from "@/components/common/useFieldLabelColor";
 
 interface StringInputProps {
   input: ProcessedInput;
@@ -20,6 +21,7 @@ interface StringInputProps {
 }
 
 export default function StringInput({ input, value, onChange, disabled, formValues }: StringInputProps) {
+  const labelColor = useFieldLabelColor(disabled);
   const effectiveSchema = getEffectiveSchema(input.schema);
 
   const handleChange = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -46,7 +48,12 @@ export default function StringInput({ input, value, onChange, disabled, formValu
 
   return (
     <Stack>
-      <FormLabelHelper label={input.title} tooltip={input.description} color="inherit" required={input.required} />
+      <FormLabelHelper
+        label={input.title}
+        tooltip={input.description}
+        color={labelColor}
+        required={input.required}
+      />
       <TextField
         size="small"
         value={value ?? ""}

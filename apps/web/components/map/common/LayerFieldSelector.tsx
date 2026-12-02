@@ -18,6 +18,7 @@ import type { LayerFieldType } from "@/lib/validations/layer";
 import FieldKindIcon, { fieldIndicatorKind } from "@/components/common/FieldKindIcon";
 import FieldMenu from "@/components/common/FieldMenu";
 import FormLabelHelper from "@/components/common/FormLabelHelper";
+import { useFieldLabelColor } from "@/components/common/useFieldLabelColor";
 
 export type SelectorProps<T extends boolean = false> = {
   selectedField: T extends true ? LayerFieldType[] | undefined : LayerFieldType | undefined;
@@ -45,6 +46,7 @@ const LayerFieldSelector = <T extends boolean = false>(props: SelectorProps<T>) 
   const theme = useTheme();
   const { selectedField, fields, setSelectedField } = props;
   const [focused, setFocused] = useState(false);
+  const labelColor = useFieldLabelColor(props.disabled, focused);
   // The field list opens under the select (the app's FieldMenu); the select itself only shows the value.
   const root = useRef<HTMLDivElement | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -77,9 +79,7 @@ const LayerFieldSelector = <T extends boolean = false>(props: SelectorProps<T>) 
       {props.label && (
         <FormLabelHelper
           label={props.label}
-          color={
-            props.disabled ? theme.palette.secondary.main : focused ? theme.palette.primary.main : "inherit"
-          }
+          color={labelColor}
           tooltip={props.tooltip}
           required={props.required}
         />
