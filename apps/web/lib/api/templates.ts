@@ -8,6 +8,7 @@ import type {
   TemplateGrantCreate,
   TemplateGrantRead,
   TemplateGrantsResponse,
+  TemplateInput,
   TemplateKind,
   TemplatePage,
   TemplatePreview,
@@ -234,8 +235,12 @@ export const readTemplate = async (id: string, includeConfig = false): Promise<T
   return templateReadSchema.parse(await response.json());
 };
 
-export const refreshTemplate = async (id: string): Promise<TemplateRead> => {
-  const response = await requestJson(`${TEMPLATE_API_BASE_URL}/${id}/refresh`, "POST");
+export const refreshTemplate = async (id: string, inputs?: TemplateInput[]): Promise<TemplateRead> => {
+  const response = await requestJson(
+    `${TEMPLATE_API_BASE_URL}/${id}/refresh`,
+    "POST",
+    inputs ? { inputs } : undefined
+  );
   if (!response.ok) await readError(response, "Failed to refresh template");
   return templateReadSchema.parse(await response.json());
 };

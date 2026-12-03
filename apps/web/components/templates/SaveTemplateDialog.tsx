@@ -433,6 +433,18 @@ const SaveTemplateDialog = ({
     };
   }, [editing, sourceKey, targetFolderId]);
 
+  useEffect(() => {
+    if (!preview || !updateTarget) return;
+    setInputModes((prev) => {
+      const next = { ...prev };
+      updateTarget.inputs.forEach((input) => {
+        if (input.key in next) next[input.key] = inputChoiceOf(input);
+      });
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview, updateTarget?.id]);
+
   const modeFor = (key: string): TemplateInputMode => inputModes[key] ?? "ask";
 
   const keysForLayer = (layerId: string): string[] =>
@@ -606,7 +618,7 @@ const SaveTemplateDialog = ({
         // Updating an existing template: the payload is re-snapshotted from
         // the source, then the metadata is written; location and shares
         // stay as they are. The thumbnail keeps the template's own picture.
-        const refreshed = await refreshTemplate(updateTarget.id);
+        const refreshed = await refreshTemplate(updateTarget.id, preview ? switchInputs : undefined);
         const patched = await updateTemplate(updateTarget.id, {
           name: name.trim(),
           description: description.trim() || null,
