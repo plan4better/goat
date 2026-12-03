@@ -1,5 +1,5 @@
 ---
-description: "Ask GOAT AI, the AI assistant, about your projects and data: it finds datasets in your workspace and the catalog, reads layers and statistics, styles layers and changes the map, builds, changes and runs workflows, and explains GOAT itself from this documentation. Answers of GOAT AI use AI credits."
+description: "Ask GOAT AI, the AI assistant, about your projects and data: it finds datasets in your workspace and the catalog, reads layers, statistics and attached PDFs and images, styles layers and changes the map, builds, changes and runs workflows, and explains GOAT itself from this documentation. Answers of GOAT AI use AI credits."
 sidebar_position: 2.5
 ---
 
@@ -39,7 +39,8 @@ Type your question into <code>Ask a question</code> and press `Enter` or click <
 - **Context.** Below the text, small chips show what the message tells the assistant about the page, for example the project and view, <code>Selected layer</code>, <code>Map view</code>, <code>Selected workflow</code> or, on the Catalog page, the search and filters. Remove a chip if the assistant should not use it.
 - **Other projects as sources.** Click <code>@ Add source</code>, or type `@`, and pick another project you can open. The assistant may then read that project too, for example to compare it with the open one. A message can use up to 10 sources.
 - **While an answer runs.** <code>Stop</code> ends the answer. You can also write your next message while the assistant is still answering: it waits above the message field as <code>Queued</code> and goes out once the answer ends. <code>Send now</code> stops the running answer and sends it at once; <code>Remove</code> puts its text back into the message field.
-- **Data files.** If you drop a data file onto the dock, GOAT opens the usual upload dialog. Files are never attached to a message.
+- **PDFs and images.** Click <code>Attach a PDF or image</code> (the paper clip) to attach PDFs and images (PNG, JPEG, WebP, GIF) to the conversation, several at once. You can also drop them onto the dock. Each file shows as a chip with its name and, for a PDF, its number of pages, for example <code>Plan.pdf · 12 pages</code>. Pages with scanned text are read by text recognition (OCR) when the assistant opens them. A file may be at most 50 MB, and a conversation can hold at most 10 files (see [Read attached files](#attached-files)).
+- **Data files.** If you drop a data file onto the dock, GOAT opens the usual upload dialog: a data file is uploaded as a dataset, not attached to the message.
 
 The assistant answers in the language you write in.
 
@@ -103,6 +104,18 @@ The numbers come from GOAT, not from the model: statistics, shares and totals ar
 
 Outside a project, you can ask about any project you can open, or add it as a source with <code>@ Add source</code>.
 
+### Read attached files, look up addresses and create layers {#attached-files}
+
+Attach a PDF or an image to your message and ask about it, for example <code>Summarize the conditions in this development plan</code> or <code>Put the five sites from the PDF on the map as points</code>. The assistant:
+
+- **reads attached files**: the outline of a PDF, the pages that contain some words, or pages by number. It reads scanned pages and images when it opens them. Its steps show this as <code>Read an attached PDF</code>;
+- **looks up an address or a place** and can move the map there. Its steps show this as <code>Looked up an address</code>;
+- **creates a layer in the project** from features it names, for example sites from a PDF or rows from a table, in the `Map` view of a project you can edit. Its steps show this as <code>Created a layer in the project</code>. The layer's description says that GOAT AI made it and from which source.
+
+The assistant places features by address only where your organization has set up its own geocoder (Pelias). With Mapbox's place search alone, it can show you where an address is, but it does not create features from addresses. An address it cannot find is left out, and the answer names it.
+
+An attached file belongs to its conversation: it is not saved in your content. It is deleted with the conversation, or after 30 days in which it was not read.
+
 ### Style layers and change the map {#style-and-map}
 
 In the `Map` view of a project you can edit, the assistant changes how layers look and what the map shows. Ask, for example, <code>Color the districts by population density</code>, <code>Label the stations with their name from zoom 13</code> or <code>Show only the schools in Pasing</code>. It can:
@@ -157,7 +170,7 @@ A conversation started in a project belongs to that project and can only be cont
 ## 6. Permissions and data
 
 - **Your permissions.** The assistant uses your sign-in for every step. It finds only content you can open, never reads a locked layer, and changes styles, the map and workflows, creates workflows and adds datasets only in a project you may edit. It never deletes a project, dataset or workflow. It removes a layer from a project only after you confirm.
-- **What reaches the model.** Your messages and the data the assistant reads to answer them are sent to the AI model your organization uses: anything you can see in GOAT, including sample rows and query results. An organization whose data should not go to GOAT AI's model switches AI off, or uses a connection of its own without the fallback to GOAT AI, under [AI settings](./workspace/settings.md#ai).
+- **What reaches the model.** Your messages and the data the assistant reads to answer them are sent to the AI model your organization uses: anything you can see in GOAT, including sample rows and query results, and the content of the files you attach. An organization whose data should not go to GOAT AI's model switches AI off, or uses a connection of its own without the fallback to GOAT AI, under [AI settings](./workspace/settings.md#ai).
 - **Which model.** <code>GOAT AI (included)</code> is GOAT's own model connection. An organization can instead use a connection of its own, with its own provider and key; requests to it are covered by the organization's agreement with that provider. If that provider fails and the organization allows it, an answer can fall back to GOAT AI, and the answer then says so.
 
 ## 7. AI credits {#ai-credits}
