@@ -3,9 +3,9 @@
 import { Box, Stack, Typography, useTheme } from "@mui/material";
 import bboxOf from "@turf/bbox";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Layer as MapLayer, Map as MapLibre, Source } from "react-map-gl/maplibre";
+import { Layer as MapLayer, Map as MapLibre, type MapRef, Source } from "react-map-gl/maplibre";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
@@ -34,6 +34,7 @@ const CatalogSpatialSection = ({
   const theme = useTheme();
   const basemapStyle = useCatalogBasemapStyle();
   const [open, setOpen] = useState(false);
+  const map = useRef<MapRef | null>(null);
 
   const regionIds = filter?.kind === "region" ? filter.nutsIds : [];
   const { geometries, names } = useCatalogNutsGeometries(regionIds);
@@ -44,6 +45,14 @@ const CatalogSpatialSection = ({
     const box = bboxOf(features) as number[];
     return [box[0], box[1], box[2], box[3]] as [number, number, number, number];
   }, [features]);
+
+  // Follow the filter: the map stays mounted once one is set, and its initial view is read only once.
+  const boundsKey = bounds?.join(",");
+  useEffect(() => {
+    if (!bounds) return;
+    map.current?.fitBounds(bounds, { padding: 12, maxZoom: 11, duration: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boundsKey]);
 
   /** What the filter says it is. */
   const label = useMemo(() => {
@@ -103,6 +112,7 @@ const CatalogSpatialSection = ({
               {bounds ? (
                 <MapLibre
                   {...MAPLIBRE_MAP_OPTIONS}
+                  ref={map}
                   // See the dialog: an id of its own, so this and the project map
                   // never both register as "default".
                   id="catalog-spatial-preview"
