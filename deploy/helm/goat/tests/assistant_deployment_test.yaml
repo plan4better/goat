@@ -13,7 +13,7 @@ tests:
           value: RELEASE-NAME-goat-assistant
       - equal:
           path: spec.template.spec.containers[0].image
-          value: ghcr.io/plan4better/goat/assistant:v3.2.1
+          value: ghcr.io/plan4better/goat/assistant:v3.2.2
       - equal:
           path: spec.template.spec.containers[0].ports[0].containerPort
           value: 8500

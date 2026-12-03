@@ -270,18 +270,18 @@ class BundleImportRunner(BundleArtifactBuildMixin, BaseToolRunner):
         bundle_name = await db.get_bundle_name(bundle_id)
         stages = _Stages("Import")
         with tempfile.TemporaryDirectory() as workdir:
-            # The converter's and the lake connection's DuckDB share the
-            # worker with everything else the import holds, so both are
-            # bounded and spill into the workdir.
+            # The converter's DuckDB shares the worker with everything else the
+            # import holds, so it is bounded and spills into the workdir. Not
+            # the lake connection: it outlives the workdir (the artifact build
+            # reads the layers back on it), and a connection that spilled into
+            # a directory since removed fails its next spill. It keeps the
+            # runner's bound and DuckDB's spill location in the job's folder.
             bound_duckdb(converter.con, workdir)
             if layers is None:
                 layers = get_importer(bundle_type).extract_layers(source_path, workdir)
             stages.done("Extract", f"{len(layers)} layer(s)")
             try:
                 for i, extracted in enumerate(layers):
-                    # Before every layer, since the connection is recycled
-                    # every few of them and a fresh one is unbounded.
-                    bound_duckdb(self.duckdb_con, workdir)
                     layer_id = str(uuid4())
                     # Tracked before ingest so a table created by a failing step
                     # is still dropped during cleanup.

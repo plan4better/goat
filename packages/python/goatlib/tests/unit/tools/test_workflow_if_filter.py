@@ -398,6 +398,38 @@ def test_an_export_on_the_branch_not_taken_copies_nothing() -> None:
     assert run.jobs == []
 
 
+def test_a_step_missing_an_input_from_the_branch_not_taken_is_skipped() -> None:
+    """A join whose target comes through the branch not taken does not run,
+    nor what follows it, though its join layer comes through the taken one. A
+    step fed on one input from either branch still runs."""
+    run = _Run()
+    false = "false"
+
+    run(
+        [
+            _dataset(),
+            _if("n-if"),
+            _tool("n-sql", "custom_sql", {}),
+            BUFFER,
+            _tool("n-join", "join", {}),
+            _tool("n-after", "buffer", {"distances": [50]}),
+            _tool("n-merge", "buffer", {"distances": [10]}),
+        ],
+        [
+            _edge("n-data", "n-if", "input"),
+            _edge("n-if", "n-sql", "input_layer_1_id", source_handle=false),
+            _true("n-if", "n-buffer"),
+            _edge("n-sql", "n-join", "target_layer_id"),
+            _edge("n-buffer", "n-join", "join_layer_id"),
+            _edge("n-join", "n-after"),
+            _edge("n-sql", "n-merge"),
+            _edge("n-buffer", "n-merge"),
+        ],
+    )
+
+    assert sorted(run.jobs) == [("n-buffer", "buffer"), ("n-merge", "buffer")]
+
+
 def test_an_export_behind_an_if_on_a_tool_saves_the_tools_result() -> None:
     """The temp layer id an If passes on from a tool names that tool's step,
     whose temp folder finalize_layer reads: nothing is copied."""

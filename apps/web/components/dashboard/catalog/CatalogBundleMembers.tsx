@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Checkbox, Skeleton, Stack, Typography, useTheme } from "@mui/material";
+import { Box, Checkbox, Skeleton, Stack, Tooltip, Typography, useTheme } from "@mui/material";
 import { useTranslation } from "react-i18next";
 
 import { Icon } from "@p4b/ui/components/Icon";
@@ -35,6 +35,12 @@ const serviceHost = (item: CatalogItem): string | undefined => {
  * layers the user can tick.
  */
 const MAX_VISIBLE_MEMBERS = 5;
+
+/** Lines a layer name may take: bundle layers often repeat the dataset name first, so one line cuts off the part that tells them apart. */
+const MAX_TITLE_LINES = 2;
+
+/** Height a tile's layer list scrolls at: about four rows of a two-line name. */
+const DENSE_LIST_HEIGHT = 320;
 
 const CatalogBundleMembers = ({
   collectionId,
@@ -97,7 +103,8 @@ const CatalogBundleMembers = ({
       sx={
         scrolls
           ? {
-              maxHeight: `calc(${MAX_VISIBLE_MEMBERS} * (${rowHeight}))`,
+              // A tile's rows carry a wrapped name and the count beneath it.
+              maxHeight: dense ? DENSE_LIST_HEIGHT : `calc(${MAX_VISIBLE_MEMBERS} * (${rowHeight}))`,
               overflowY: "auto",
               overscrollBehavior: "contain",
             }
@@ -108,6 +115,11 @@ const CatalogBundleMembers = ({
         const kind = catalogKindOf(member, true);
         const service = kind === "wms" || kind === "wmts";
         const picked = selection?.isSelected(member.id) ?? false;
+        const detail = service
+          ? serviceHost(member)
+          : typeof rows === "number"
+            ? t("catalog_row_count_short", { count: rows })
+            : "";
         return (
           <Box
             key={member.id}
@@ -126,8 +138,8 @@ const CatalogBundleMembers = ({
               // Fixed tracks, right-aligned: ragged `flex` columns put each row's geometry and count at a different x, so the numbers could not be read down the list.
               gridTemplateColumns: dense
                 ? selection
-                  ? "28px 16px minmax(0, 1fr) auto"
-                  : "16px minmax(0, 1fr) auto"
+                  ? "28px 16px minmax(0, 1fr)"
+                  : "16px minmax(0, 1fr)"
                 : selection
                   ? "28px 16px minmax(0, 1fr) 88px 96px"
                   : "16px minmax(0, 1fr) 88px 96px",
@@ -155,21 +167,36 @@ const CatalogBundleMembers = ({
               style={{ fontSize: 13 }}
               htmlColor={theme.palette.text.secondary}
             />
-            <Typography variant="body2" noWrap title={member.properties.title}>
-              {member.properties.title}
-            </Typography>
+            <Box sx={{ minWidth: 0 }}>
+              <Tooltip title={member.properties.title} placement="top-start" disableInteractive>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    display: "-webkit-box",
+                    WebkitBoxOrient: "vertical",
+                    WebkitLineClamp: MAX_TITLE_LINES,
+                    overflow: "hidden",
+                    overflowWrap: "anywhere",
+                  }}>
+                  {member.properties.title}
+                </Typography>
+              </Tooltip>
+              {dense && detail && (
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                  {detail}
+                </Typography>
+              )}
+            </Box>
             {!dense && (
               <Typography variant="caption" color="text.secondary" noWrap>
                 {service ? labels.kindLabel(kind) : labels.geometryLabel(member.properties["goat:geometryType"])}
               </Typography>
             )}
-            <Typography variant="caption" color="text.secondary" align="right" noWrap>
-              {service
-                ? serviceHost(member)
-                : typeof rows === "number"
-                  ? t("catalog_row_count_short", { count: rows })
-                  : ""}
-            </Typography>
+            {!dense && (
+              <Typography variant="caption" color="text.secondary" align="right" noWrap>
+                {detail}
+              </Typography>
+            )}
           </Box>
         );
       })}
