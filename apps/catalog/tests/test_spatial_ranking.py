@@ -255,8 +255,8 @@ def _scaled(box: list[float], factor: float) -> list[list[float]]:
 
 
 def test_the_fit_to_the_place(tmp_path: Path) -> None:
-    """The place's own size leads, then a tenth of it (fit 0.1), then ten times
-    it (0.01), then a single point inside it (its smallest-place share), whatever
+    """The place's own size leads, then a tenth of it (fit 0.3), then ten times
+    it (0.1), then a single point inside it (its smallest-place share), whatever
     the score, the date or the size say. A rectangle stretched by a far piece
     counts only the share of its footprint inside, and one stretched by a far
     island is sized by its main piece."""
@@ -373,7 +373,7 @@ def _broken_rows(frame: list[float], place_area: float) -> list[Row]:
             },
         ),
         # The whole rectangle and its half outside the place, overlapping: the
-        # pieces' summed share is 1/3 (fit 0.1), the rectangle's 1/2 (fit 0.2).
+        # pieces' summed share is 1/3 (fit 0.3), the rectangle's 1/2 (fit 0.4).
         _shaped(
             _row("overlapping", "Ebene", rect, month(3)),
             {
