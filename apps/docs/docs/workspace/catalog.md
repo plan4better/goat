@@ -32,7 +32,7 @@ The sidebar narrows the list, in this order:
 - **Show my favourites**: only the datasets you have starred
 - **Location**: `Set spatial filter` restricts the catalog to datasets covering an area, described in one of [three ways](#spatial-filter)
 - **Data Category**: the dataset's theme, such as transportation, environment, people, land use or hazards. The sidebar shows every category the catalog currently holds
-- **Data type**: whether the dataset is a feature layer, a table, a raster, a map service (WMS or WMTS) or a bundle
+- **Data type**: whether the dataset is a feature layer, a table, a raster, a map service (WMS or WMTS) or a bundle. Bundles of a known kind are listed by their name, such as `XPlan`
 - **Geometry**: the kind of shape its features have
 - **Publisher**: who distributes the dataset
 - **License**: the terms it is published under
@@ -116,7 +116,11 @@ A map service (WMS or WMTS) is not copied. GOAT adds it as a link to the publish
 A layer added from the catalog is marked `Catalog · read-only`. You can style, filter, analyse and download it like any other layer, but its rows and columns cannot be edited, because the data belongs to the publisher and stays as they released it.
 :::
 
-When a newer version of a dataset is published, a layer already in your project shows `Update available in the catalog`, so you can decide whether to bring in the new data.
+When a newer version of a dataset is published, a layer already in your project shows `Update available in the catalog`, so you can decide whether to bring in the new data. To bring it in, open the layer's <img src={require('/img/icons/3dots.png').default} alt="Options" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> `More options` menu and click `Update to the new version`. Only editors of the project see this option.
+
+- The layer switches to the new version in place. It keeps its place in the layer list, its filter and the style you gave it. If you never changed its style, it takes the new version's default style.
+- The project's workflows follow it and use the new version.
+- If the new version is another kind of layer, for example another layer type or another geometry, the update is refused: add the dataset to the project again instead.
 
 :::tip Hint
 After adding the layer, you can apply [Filters](../map/filter.md "Filter dataset") to constrain large datasets to specific geographic extents or attributes needed for your analysis

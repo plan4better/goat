@@ -32,7 +32,7 @@ Die Seitenleiste schränkt die Liste ein, in dieser Reihenfolge:
 - **Meine Favoriten anzeigen**: nur die Datensätze, die Sie mit einem Stern gespeichert haben
 - **Ort**: `Räumlichen Filter setzen` schränkt den Katalog auf Datensätze ein, die ein Gebiet abdecken, beschrieben auf [drei Wegen](#raeumlicher-filter)
 - **Kategorie**: das Thema des Datensatzes, etwa Verkehr, Umwelt, Bevölkerung oder Landnutzung. Die Seitenleiste zeigt alle Kategorien, die der Katalog derzeit enthält
-- **Datenart**: ob der Datensatz ein Feature-Layer, eine Tabelle, ein Raster, ein Kartendienst (WMS oder WMTS) oder ein Datenpaket ist
+- **Datenart**: ob der Datensatz ein Feature-Layer, eine Tabelle, ein Raster, ein Kartendienst (WMS oder WMTS) oder ein Datenpaket ist. Datenpakete einer bekannten Art stehen unter ihrem Namen, etwa `XPlan`
 - **Geometrie**: welche Art von Form seine Objekte haben
 - **Datengeber**: wer den Datensatz bereitstellt
 - **Lizenz**: zu welchen Bedingungen er veröffentlicht ist
@@ -116,7 +116,11 @@ Ein Kartendienst (WMS oder WMTS) wird nicht kopiert. GOAT fügt ihn als Verknüp
 Ein aus dem Katalog hinzugefügter Layer ist mit `Katalog · schreibgeschützt` gekennzeichnet. Sie können ihn wie jeden anderen Layer gestalten, filtern, analysieren und herunterladen, seine Zeilen und Spalten lassen sich jedoch nicht bearbeiten, denn die Daten gehören dem Datengeber und bleiben so, wie er sie veröffentlicht hat.
 :::
 
-Sobald eine neuere Fassung eines Datensatzes veröffentlicht ist, zeigt ein Layer in Ihrem Projekt `Aktualisierung im Katalog verfügbar`. So entscheiden Sie selbst, wann Sie die neuen Daten übernehmen.
+Sobald eine neuere Fassung eines Datensatzes veröffentlicht ist, zeigt ein Layer in Ihrem Projekt `Aktualisierung im Katalog verfügbar`. So entscheiden Sie selbst, wann Sie die neuen Daten übernehmen. Dazu öffnen Sie das Menü <img src={require('/img/icons/3dots.png').default} alt="Optionen" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> `Weitere Optionen` des Layers und klicken auf `Auf die neue Version aktualisieren`. Diese Option sehen nur Bearbeiter des Projekts.
+
+- Der Layer wechselt an Ort und Stelle auf die neue Version. Er behält seinen Platz in der Layerliste, seinen Filter und den Stil, den Sie ihm gegeben haben. Haben Sie seinen Stil nie geändert, übernimmt er den Standardstil der neuen Version.
+- Die Workflows des Projekts folgen ihm und nutzen die neue Version.
+- Ist die neue Version eine andere Art von Layer, etwa ein anderer Layertyp oder eine andere Geometrie, wird die Aktualisierung abgelehnt: Fügen Sie den Datensatz dann erneut zum Projekt hinzu.
 
 :::tip Hinweis
 Nach dem Hinzufügen des Layers können Sie [Filter](../map/filter.md "Datensatz filtern") anwenden, um große Datensätze auf die für Ihre Analyse benötigten Gebiete oder Attribute einzuschränken.
