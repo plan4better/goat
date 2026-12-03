@@ -45,7 +45,7 @@ Jeder Abschnitt zeigt die Werte, die der Katalog tatsächlich enthält, die häu
 
 `Räumlichen Filter setzen` schränkt den Katalog auf Datensätze ein, die ein bestimmtes Gebiet abdecken. Unter `Zum Gebiet hinzufügen` gibt es dafür drei Wege:
 
-- **Regionen**: nach Land, Bundesland oder Bezirk suchen und in der Liste ankreuzen. Mehrere lassen sich kombinieren; ein Datensatz passt, sobald er eine davon abdeckt.
+- **Regionen**: nach Land, Bundesland oder Bezirk suchen und in der Liste ankreuzen. Mehrere lassen sich kombinieren; ein Datensatz passt, sobald er eine davon abdeckt. Eine Suche umfasst höchstens 100 Regionen, und ihre Grenzen haben zusammen eine begrenzte Zahl von Punkten. Darüber bittet GOAT Sie, weniger Regionen oder eine Region auf einer höheren Ebene zu wählen.
 - **Punkt und Umkreis**: auf die Karte klicken, um einen Punkt zu setzen, dann den Umkreis unter seiner Zeile festlegen (unter 1 km in m, ab 1 km in km). Über sein Stiftsymbol lässt sich der Mittelpunkt ziehen, um den Kreis zu verschieben, oder der Punkt am Rand, um den Umkreis zu ändern.
 - **Polygon zeichnen**: auf die Karte klicken, um die Eckpunkte eines Gebiets zu setzen, und mit Doppelklick abschließen
 
@@ -61,7 +61,7 @@ Tippen Sie die ersten Buchstaben und wählen Sie aus den Vorschlägen; das geht 
 
 ### Sortierung und Ansichten
 
-Sortieren Sie nach **Relevanz**, **Zuletzt aktualisiert** oder Titel **A–Z** / **Z–A**, und wechseln Sie zwischen **Liste** und **Kacheln**. Die Relevanz stellt Datensätze mit deutschen Metadaten nach vorn, da der Katalog überwiegend deutschsprachig ist.
+Sortieren Sie nach **Relevanz**, **Zuletzt aktualisiert** oder Titel **A–Z** / **Z–A**, und wechseln Sie zwischen **Liste** und **Kacheln**. Unter gleich relevanten Datensätzen stellt die **Relevanz** die nach vorn, deren Metadaten in der Sprache der Oberfläche von GOAT sind: deutsche Metadaten, wenn GOAT auf Deutsch ist, sonst die Sprachen, die Ihr Browser anfragt. Die Sprache hebt nie einen Datensatz über einen relevanteren, und sie spielt keine Rolle, wenn Sie nach einem Wort suchen oder eine andere Sortierung wählen.
 
 ### Häufig genutzte Datensätze speichern
 

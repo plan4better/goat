@@ -95,7 +95,7 @@ You can add layers from [different sources](../data/dataset_types) to your map:
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Search and filter the [Catalog](../workspace/catalog) for the dataset you need. The same filters as the Catalog page are available here.</div>
+  <div class="content">Search and filter the [Catalog](../workspace/catalog) for the dataset you need. The same filters as the Catalog page are available here. The datasets that touch the current map view come first. When only some of them do, the list shows them under <code>In this area (n)</code> and the others under <code>Elsewhere (n)</code>.</div>
 </div>
 
 <div class="step">

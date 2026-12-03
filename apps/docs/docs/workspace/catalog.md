@@ -45,7 +45,7 @@ Each section lists the values the catalog actually holds, commonest first, with 
 
 `Set spatial filter` narrows the catalog to datasets covering an area you care about. Under `Add to area` there are three ways to describe it:
 
-- **Regions**: search for a country, state or district by name and tick it in the list. Several can be combined, and a dataset covering any of them matches.
+- **Regions**: search for a country, state or district by name and tick it in the list. Several can be combined, and a dataset covering any of them matches. A search takes at most 100 regions, and their boundaries together have a limited number of points. Above that, GOAT asks you to choose fewer regions, or one region at a higher level.
 - **Point and radius**: click the map to place a point, then set the radius around it under its row (in m below 1 km, in km from 1 km). Its pen icon lets you drag the centre to move the circle, or the point on its edge to change the radius.
 - **Draw polygon**: click the map to place the corners of an area, and double-click to finish
 
@@ -61,7 +61,7 @@ Type the first few letters and pick from the suggestions, which is usually quick
 
 ### Sorting and views
 
-Sort by **Relevance**, **Last updated**, or title **A–Z** / **Z–A**, and switch between a list and a grid of cards. Relevance ranks datasets with German metadata first, since most of the catalog is German.
+Sort by **Relevance**, **Last updated**, or title **A–Z** / **Z–A**, and switch between a list and a grid of cards. Among datasets that are equally relevant, **Relevance** puts those first whose metadata is in the language of GOAT's interface: German metadata when GOAT is in German, otherwise the languages your browser asks for. The language never moves a dataset above a more relevant one, and it plays no part when you search for a word or pick another sort order.
 
 ### Saving datasets you use often
 

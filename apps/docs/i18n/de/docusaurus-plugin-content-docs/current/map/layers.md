@@ -96,7 +96,7 @@ Sie können Layer aus [verschiedenen Quellen](../data/dataset_types) zu Ihrer Ka
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Durchsuchen und filtern Sie den [Katalog](../workspace/catalog) nach dem passenden Datensatz. Es stehen dieselben Filter wie auf der Katalog-Seite zur Verfügung.</div>
+  <div class="content">Durchsuchen und filtern Sie den [Katalog](../workspace/catalog) nach dem passenden Datensatz. Es stehen dieselben Filter wie auf der Katalog-Seite zur Verfügung. Die Datensätze, die den aktuellen Kartenausschnitt berühren, stehen vorn. Berühren ihn nur einige, zeigt die Liste sie unter <code>In diesem Gebiet (n)</code> und die übrigen unter <code>Außerhalb (n)</code>.</div>
 </div>
 
 <div class="step">
