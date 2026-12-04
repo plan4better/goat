@@ -44,6 +44,13 @@ Catchment areas around the places, then the residents inside them:
   transport; then `max_cost` is minutes, `pt_day` sets the day, and
   `pt_start_time` and `pt_end_time`, in seconds after midnight, set when people
   travel).
+- Separated shapes: `origin` holds the value of the reference field of the
+  starting point (the point's number without one), so join back on `origin`,
+  never on the field's own name. To avoid the join, set
+  `carry_starting_point_fields` true on every new separated catchment of a
+  starting points layer: the result then holds the reference field and a name
+  field under their own names, or the fields in `starting_point_fields`
+  (`_2` on a clash with `id`, `cost_step` or `origin`).
 - A distance instead of a time: `cost_type` `distance` and `max_cost` in meters.
 - Bands, such as 5, 10 and 15 minutes: one catchment with `steps` 3 and `max_cost`
   15, never one catchment per band: the steps after it then run once, and each
@@ -51,8 +58,9 @@ Catchment areas around the places, then the residents inside them:
   (`[5, 10, 15]`), not the width of each band, and come from `steps`.
 - Bands per district: connect the catchment to an intersection with the districts
   and the intersection to the aggregation as its area layer: one row per band,
-  district and separate area; group_by the district (its name field as
-  `intersection_<field>`), then_by the band, to read them, and share_of the
+  district and separate area; group_by the district (its name field under
+  its own name, `<field>_2` when the catchment carries one of that name),
+  then_by the band, to read them, and share_of the
   residents per district: all census points summed per district (heatmap.md,
   Shares per district) with a second aggregate_points, the districts as its
   area layer.

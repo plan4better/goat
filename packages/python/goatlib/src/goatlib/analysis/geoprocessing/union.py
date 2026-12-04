@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any, List, Optional, Self, Tuple
 
 from goatlib.analysis.core.base import AnalysisTool
+from goatlib.analysis.core.field_names import FieldNaming, numbered_names
 from goatlib.analysis.schemas.geoprocessing import UnionParams
 from goatlib.analysis.statistics.columns import quote_identifier
 from goatlib.io.parquet import write_optimized_parquet
@@ -266,10 +267,23 @@ class UnionTool(AnalysisTool):
         input_cols = self._attribute_columns(input_table, input_geom)
         overlay_cols = self._attribute_columns(overlay_table, overlay_geom)
         prefix = params.overlay_fields_prefix or ""
+        if params.field_naming == FieldNaming.original:
+            # Keep each name; number one the input (or the geometry) has.
+            overlay_names = numbered_names(
+                [*input_cols, input_geom], overlay_cols, prefix
+            )
+        else:
+            # Legacy: a clash is left to the database, which numbers it _1.
+            overlay_names = [f"{prefix}{col}" for col in overlay_cols]
         input_fields = [f'i."{col}"' for col in input_cols]
         null_input_fields = [f'NULL AS "{col}"' for col in input_cols]
-        overlay_fields = [f'o."{col}" AS "{prefix}{col}"' for col in overlay_cols]
-        null_overlay_fields = [f'NULL AS "{prefix}{col}"' for col in overlay_cols]
+        overlay_fields = [
+            f'o."{col}" AS {quote_identifier(name)}'
+            for col, name in zip(overlay_cols, overlay_names)
+        ]
+        null_overlay_fields = [
+            f"NULL AS {quote_identifier(name)}" for name in overlay_names
+        ]
 
         # Every part tests rows against small pieces of the other layer and
         # runs one ST_Intersection or ST_Difference per row with the union of

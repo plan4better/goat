@@ -121,6 +121,8 @@ def _names_only(schema: dict[str, str]) -> dict[str, str]:
     }
 
 
+ORIGINAL = {"field_naming": "original"}
+
 INTERSECTION_CASES = [
     ("default prefix", {}),
     ("prefix set to None", {"overlay_fields_prefix": None}),
@@ -131,6 +133,19 @@ INTERSECTION_CASES = [
     ("overlay fields in the list's order", {"overlay_fields": ["pop", "name"]}),
     ("overlay fields naming only the geometry", {"overlay_fields": ["geom"]}),
     ("empty field lists take every field", {"input_fields": [], "overlay_fields": []}),
+    ("original names", {"field_naming": "original"}),
+    ("original names, own prefix", {**ORIGINAL, "overlay_fields_prefix": "o_"}),
+    ("original names, empty prefix", {**ORIGINAL, "overlay_fields_prefix": ""}),
+    ("original names, input fields picked", {**ORIGINAL, "input_fields": ["name"]}),
+    (
+        "original names, overlay fields in the list's order",
+        {**ORIGINAL, "overlay_fields": ["pop", "name", "id"]},
+    ),
+    (
+        "original names, input fields naming the geometry",
+        {**ORIGINAL, "input_fields": ["geometry", "id"]},
+    ),
+    ("stored with legacy names", {"field_naming": "legacy"}),
 ]
 
 
@@ -262,6 +277,9 @@ UNION_CASES = [
     ("no prefix by default", {}),
     ("prefix set to None", {"overlay_fields_prefix": None}),
     ("own prefix", {"overlay_fields_prefix": "o_"}),
+    ("original names", ORIGINAL),
+    ("original names, own prefix", {**ORIGINAL, "overlay_fields_prefix": "o_"}),
+    ("stored with legacy names", {"field_naming": "legacy"}),
 ]
 
 
@@ -325,3 +343,184 @@ def test_clip_and_difference_predictions_match_the_written_columns(
     predicted = runner.predict_output_schema(_schemas(layers, INPUT, OVERLAY), {})
 
     assert list(predicted.items()) == written
+
+
+def _written_names(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    layers: dict[str, Path],
+    runner: Any,
+    params: Any,
+) -> list[str]:
+    return [name for name, _ in _run(monkeypatch, tmp_path, runner(), params, layers)]
+
+
+# The fixture's input holds id, name, score and intersection_name; the overlay
+# id, name and pop.
+
+
+def test_intersection_keeps_original_names_and_numbers_the_clashes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, layers: dict[str, Path]
+) -> None:
+    names = _written_names(
+        monkeypatch,
+        tmp_path,
+        layers,
+        IntersectionToolRunner,
+        IntersectionToolParams(**TWO_LAYERS, **ORIGINAL),
+    )
+    assert names == [
+        "id",
+        "name",
+        "score",
+        "intersection_name",
+        "id_2",
+        "name_2",
+        "pop",
+        "geometry",
+    ]
+
+
+def test_intersection_free_overlay_names_stay_as_they_are(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, layers: dict[str, Path]
+) -> None:
+    names = _written_names(
+        monkeypatch,
+        tmp_path,
+        layers,
+        IntersectionToolRunner,
+        IntersectionToolParams(**TWO_LAYERS, **ORIGINAL, overlay_fields=["pop"]),
+    )
+    assert names[-2:] == ["pop", "geometry"]
+
+
+def test_intersection_own_prefix_goes_before_every_overlay_field(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, layers: dict[str, Path]
+) -> None:
+    names = _written_names(
+        monkeypatch,
+        tmp_path,
+        layers,
+        IntersectionToolRunner,
+        IntersectionToolParams(**TWO_LAYERS, **ORIGINAL, overlay_fields_prefix="zone_"),
+    )
+    assert names[4:] == ["zone_id", "zone_name", "zone_pop", "geometry"]
+
+
+@pytest.mark.parametrize("naming", ["original", "legacy"])
+@pytest.mark.parametrize(
+    "tool",
+    [
+        (IntersectionToolRunner, IntersectionToolParams),
+        (UnionToolRunner, UnionToolParams),
+    ],
+)
+def test_a_prefix_with_a_quote_a_space_and_a_hyphen_runs_and_is_predicted(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    layers: dict[str, Path],
+    tool: Any,
+    naming: str,
+) -> None:
+    """Stored steps may hold any prefix: it is quoted, so it only names the
+    columns, and the prediction names them the same."""
+    runner, params_class = tool
+    prefix = 'z"o ne-'
+    params = params_class(
+        **TWO_LAYERS, field_naming=naming, overlay_fields_prefix=prefix
+    )
+    written = _run(monkeypatch, tmp_path, runner(), params, layers)
+    predicted = runner.predict_output_schema(
+        _schemas(layers, INPUT, OVERLAY), params.model_dump(mode="json")
+    )
+    assert [n for n, _ in written] == list(predicted)
+    assert f"{prefix}pop" in predicted
+
+
+def test_intersection_without_the_setting_keeps_the_intersection_prefix(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, layers: dict[str, Path]
+) -> None:
+    """A step saved before the setting existed, with or without a prefix of
+    its own."""
+    stored = {"input_fields": None, "overlay_fields_prefix": "intersection_"}
+    assert "field_naming" not in stored
+    for config in ({}, stored):
+        out = tmp_path / str(len(config))
+        out.mkdir()
+        names = _written_names(
+            monkeypatch,
+            out,
+            layers,
+            IntersectionToolRunner,
+            IntersectionToolParams(**TWO_LAYERS, **config),
+        )
+        # The input already has an intersection_name: the database numbers it.
+        assert names[4:] == [
+            "intersection_id",
+            "intersection_name_1",
+            "intersection_pop",
+            "geometry",
+        ]
+
+
+def test_union_keeps_original_names_and_numbers_the_clashes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, layers: dict[str, Path]
+) -> None:
+    names = _written_names(
+        monkeypatch,
+        tmp_path,
+        layers,
+        UnionToolRunner,
+        UnionToolParams(**TWO_LAYERS, **ORIGINAL),
+    )
+    assert names == [
+        "id",
+        "name",
+        "score",
+        "intersection_name",
+        "id_2",
+        "name_2",
+        "pop",
+        "geometry",
+    ]
+
+
+def test_union_own_prefix_goes_before_every_overlay_field(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, layers: dict[str, Path]
+) -> None:
+    names = _written_names(
+        monkeypatch,
+        tmp_path,
+        layers,
+        UnionToolRunner,
+        UnionToolParams(**TWO_LAYERS, **ORIGINAL, overlay_fields_prefix="zone_"),
+    )
+    assert names[4:] == ["zone_id", "zone_name", "zone_pop", "geometry"]
+
+
+def test_union_without_the_setting_keeps_the_databases_numbering(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, layers: dict[str, Path]
+) -> None:
+    """A field in both layers is not lost: the second one is numbered _1."""
+    names = _written_names(
+        monkeypatch, tmp_path, layers, UnionToolRunner, UnionToolParams(**TWO_LAYERS)
+    )
+    assert names == [
+        "id",
+        "name",
+        "score",
+        "intersection_name",
+        "id_1",
+        "name_1",
+        "pop",
+        "geometry",
+    ]
+
+
+@pytest.mark.parametrize(
+    "params", [IntersectionToolParams, UnionToolParams], ids=["intersection", "union"]
+)
+def test_the_form_starts_new_steps_at_original_names(params: Any) -> None:
+    schema = params.model_json_schema()["properties"]["field_naming"]
+    assert schema["default"] == "original"
+    assert params(**TWO_LAYERS).field_naming == "legacy"

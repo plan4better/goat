@@ -747,6 +747,21 @@ def test_a_cut_field_list_keeps_the_fields_the_run_added_first() -> None:
     assert first_added(["a", "join_b"], frozenset()) == ["join_b", "a"]
 
 
+def test_fields_carried_under_original_names_lead_a_cut_list() -> None:
+    from assistant.workflows.runs import _result_names
+
+    config = {
+        "field_naming": "original",
+        "join_fields": ["population"],
+        "join_fields_prefix": "j_",
+    }
+    added = _result_names(config)
+    assert added == {"j_population"}
+    names = ["a", "b", "j_population", "j_population_2"]
+    assert first_added(names, added) == ["j_population", "j_population_2", "a", "b"]
+    assert _result_names({"overlay_fields": ["x"]}) == {"x"}
+
+
 def test_a_refused_run_lists_its_issues() -> None:
     summary = refused_summary(WF, [{"message": "Walk: bad band edges."}, {"code": "x"}])
     assert summary.status == "refused" and summary.job_id is None

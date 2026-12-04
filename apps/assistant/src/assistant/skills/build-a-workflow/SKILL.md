@@ -459,7 +459,8 @@ workflow for it.
   about 1.3 ha", "the areas end slightly short of 15 minutes"). State only
   what the steps fix: one row only after a dissolve (one per band when it
   dissolves by the band field), while a catchment alone can hold several rows
-  per band, one per separate area; a field a join added as `join_<field>`;
+  per band, one per separate area; a field a join added (under its own name,
+  `join_<field>` in older steps);
   classes and scales only as the tool's description defines them. Never put
   data values or personal data in a note, nor counts that come from the data
   (rows, classes or features). Shorten an over-long note yourself; never ask
@@ -521,12 +522,12 @@ with the step's name.
   (project_get_fields).
 - `field_maybe_missing`: a warning; the step before may not produce that field:
   compare with what that step outputs.
-- `field_renamed_by_join`: a join names each field it adds `join_<field>`; use
-  the name the message gives.
+- `field_renamed_by_join`: this join names each field it adds `join_<field>` (a
+  step saved earlier); use the name the message gives.
 - `field_not_produced`: a join matches on a field the step before does not
   produce, and its run would fail. Match on one of the fields the message lists:
   tools write their ids under their own names (a travel-time matrix as `origin`
-  and `destination`, separated catchments the reference field as `origin`).
+  and `destination`, separated catchments the reference field as `origin`, which holds its value).
 - `too_many_destinations`: the heatmap's opportunity layers without a filter have
   more features than it takes. Give their dataset steps `filter.area`, the
   region one level up (The draft, dataset), or a `where`, or connect a polygon

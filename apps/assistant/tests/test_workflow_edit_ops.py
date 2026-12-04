@@ -238,6 +238,20 @@ def _node(config: dict[str, Any], node: str) -> dict[str, Any]:
 # -- add_step ---------------------------------------------------------------------
 
 
+def test_an_added_step_stores_the_settings_a_new_step_starts_with() -> None:
+    raw = {"id": "j", "kind": "tool", "tool": "aggregate_polygon"}
+    context = _context(
+        new_step_settings={"aggregate_polygon": {"field_naming": "original"}}
+    )
+    planned = plan(STORED, _ops({"op": "add_step", "step": raw}), context)
+    assert planned.operations[0]["node"]["data"]["config"] == {
+        "field_naming": "original"
+    }
+    # a step already in the workflow is not touched by an edit of another
+    plain = plan(STORED, _ops({"op": "add_step", "step": raw}), _context())
+    assert plain.operations[0]["node"]["data"]["config"] == {}
+
+
 def test_add_step_builds_the_node_as_the_draft_converter_does() -> None:
     raw = {
         "id": "count",

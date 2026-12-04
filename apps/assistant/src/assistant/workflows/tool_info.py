@@ -491,6 +491,31 @@ def _is_setting(ui: Mapping[str, Any]) -> bool:
     )
 
 
+def _absent_value(schema: Mapping[str, Any]) -> Any:
+    """What a saved step runs with for a setting its config lacks: the
+    setting's ``when_absent`` where it has one, else its default."""
+    options = _ui(schema).get("widget_options")
+    absent = options.get("when_absent") if isinstance(options, dict) else None
+    return schema["default"] if absent is None else absent
+
+
+def new_step_settings(description: Mapping[str, Any]) -> dict[str, Any]:
+    """The settings a new step stores so it does not run as a saved one: each
+    setting that has a ``when_absent`` value, at its default (the web editor
+    writes the same into a step it creates)."""
+    found: dict[str, Any] = {}
+    for name, described in _inputs(description).items():
+        schema = _schema(described)
+        options = _ui(schema).get("widget_options")
+        if (
+            isinstance(options, dict)
+            and options.get("when_absent") is not None
+            and schema.get("default") is not None
+        ):
+            found[name] = schema["default"]
+    return found
+
+
 def form_values(
     description: Mapping[str, Any], config: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -502,7 +527,7 @@ def form_values(
     here, so a setting shown only through one of them counts as hidden."""
     inputs = _inputs(description)
     values: dict[str, Any] = {
-        name: _schema(described)["default"]
+        name: _absent_value(_schema(described))
         for name, described in inputs.items()
         if "default" in _schema(described)
     }
@@ -522,7 +547,8 @@ def static_defaults(
 ) -> list[tuple[str, Any, dict[str, Any]]]:
     """Each setting's static default with the setting's ``x-ui``, in the
     form's order: the value the tool applies when a step leaves the setting
-    out. Not listed: a default of None, and a setting whose form value
+    out (a setting's ``when_absent``, where it has one: the tool keeps what
+    steps saved before the setting did). Not listed: a default of None, and a setting whose form value
     follows other settings (``DERIVED_DEFAULTS``)."""
     found: list[tuple[str, Any, dict[str, Any]]] = []
     for name, described in _inputs(description).items():
@@ -531,7 +557,9 @@ def static_defaults(
         options = ui.get("widget_options")
         derived = isinstance(options, dict) and not DERIVED_DEFAULTS.isdisjoint(options)
         if _is_setting(ui) and not derived and schema.get("default") is not None:
-            found.append((name, schema["default"], ui))
+            # `when_absent`: a step saved without the setting runs with this,
+            # not with the default the form starts new steps at.
+            found.append((name, _absent_value(schema), ui))
     return found
 
 

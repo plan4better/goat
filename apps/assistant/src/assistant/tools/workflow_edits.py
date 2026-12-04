@@ -41,6 +41,7 @@ from assistant.tools.workflows import (
     describe_tools,
     layer_fields,
     named_steps,
+    new_step_settings,
     open_project,
     project_layers,
     read_regions,
@@ -557,6 +558,7 @@ async def _update(env: ToolEnv, args: UpdateInput) -> WorkflowUpdated:
                 locked=locked,
                 regions=regions,
                 titles=tool_titles(descriptions),
+                new_step_settings=new_step_settings(descriptions),
                 layer_inputs=_layer_inputs(descriptions),
                 toolbox=toolbox,
                 # A fresh salt: two workflows edited alike share no node id.

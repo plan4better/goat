@@ -40,7 +40,7 @@ async function fetchProcessList(language: string): Promise<OGCProcessList> {
   return response.json();
 }
 
-async function fetchProcessDescription(processId: string, language: string): Promise<OGCProcessDescription> {
+export async function fetchProcessDescription(processId: string, language: string): Promise<OGCProcessDescription> {
   const response = await apiRequestAuth(`${PROCESSES_API_URL}/${processId}`, {
     method: "GET",
     headers: {

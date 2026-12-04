@@ -385,19 +385,44 @@ def _result_names(value: Any) -> set[str]:
             found.add("count")
         elif isinstance(column, str) and column:
             found |= {f"{column}_{operation}", f"{operation}_{column}"}
+    for key, prefix_key in (
+        ("join_fields", "join_fields_prefix"),
+        ("overlay_fields", "overlay_fields_prefix"),
+    ):
+        # The fields a join, intersection or union carries keep their names
+        # under ``original`` field naming, after the user's own prefix.
+        carried = value.get(key)
+        prefix = value.get(prefix_key)
+        if isinstance(carried, list):
+            found |= {
+                f"{prefix if isinstance(prefix, str) else ''}{name}"
+                for name in carried
+                if isinstance(name, str) and name
+            }
     for item in value.values():
         if isinstance(item, (list, Mapping)):
             found |= _result_names(item)
     return found
 
 
+_NUMBERED = re.compile(r"_\d+$")
+
+
 def first_added(names: Sequence[str], added: Collection[str]) -> list[str]:
     """A saved layer's field ``names`` as a summary lists them: the ones the
-    run added first (joined fields, ``JOINED_PREFIX``, and the ``added``
-    result names), then the rest, each in their order, at most
+    run added first (joined fields named by the legacy ``JOINED_PREFIX``, the
+    ``added`` result names and the fields a step carries under its original
+    names, numbered or not), then the rest, each in their order, at most
     ``MAX_SAVED_FIELDS``. A join adds its fields after the target layer's,
     so a cut in the layer's own order would drop them first."""
-    lead = [name for name in names if name.startswith(JOINED_PREFIX) or name in added]
+    lead = [
+        name
+        for name in names
+        if name.startswith(JOINED_PREFIX)
+        or name in added
+        # A carried field that met a taken name is numbered: ``name_2``.
+        or _NUMBERED.sub("", name) in added
+    ]
     chosen = set(lead)
     rest = [name for name in names if name not in chosen]
     return (lead + rest)[:MAX_SAVED_FIELDS]

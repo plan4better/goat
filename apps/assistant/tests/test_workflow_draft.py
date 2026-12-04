@@ -832,3 +832,63 @@ def test_the_viewport_shows_the_notes_too() -> None:
         assert top * view["zoom"] + view["y"] >= 0
         assert right * view["zoom"] + view["x"] <= CANVAS_WIDTH
         assert bottom * view["zoom"] + view["y"] <= CANVAS_HEIGHT
+
+
+# -- settings a new step stores -----------------------------------------------------
+
+
+def _descriptions() -> dict[str, Any]:
+    return json.loads(
+        (Path(__file__).parent / "fixtures" / "process_descriptions.json").read_text(
+            encoding="utf-8"
+        )
+    )["descriptions"]
+
+
+def test_a_new_overlay_step_stores_original_field_naming() -> None:
+    from assistant.workflows import tool_info
+
+    descriptions = _descriptions()
+    new = {
+        tool: found
+        for tool, described in descriptions.items()
+        if (found := tool_info.new_step_settings(described))
+    }
+    assert new["join"] == {"field_naming": "original"}
+    assert new["intersection"]["field_naming"] == "original"
+    assert new["union"]["field_naming"] == "original"
+    assert new["catchment_area_v2"]["carry_starting_point_fields"] is True
+    draft = _draft(
+        [
+            {"id": "a", "kind": "tool", "tool": "join", "settings": {"x": 1}},
+            {
+                "id": "b",
+                "kind": "tool",
+                "tool": "join",
+                "settings": {"field_naming": "legacy"},
+            },
+            {"id": "c", "kind": "tool", "tool": "buffer"},
+        ]
+    )
+    nodes = to_config(
+        draft, layers=LAYERS, regions={}, titles=TITLES, new_step_settings=new
+    ).config["nodes"]
+    assert nodes[0]["data"]["config"] == {"field_naming": "original", "x": 1}
+    # what the draft sets wins; a tool without such a setting gets none
+    assert nodes[1]["data"]["config"] == {"field_naming": "legacy"}
+    assert nodes[2]["data"]["config"] == {}
+
+
+def test_a_saved_step_without_the_setting_is_read_as_legacy() -> None:
+    from assistant.workflows import tool_info
+
+    join = _descriptions()["join"]
+    assert tool_info.form_values(join, {})["field_naming"] == "legacy"
+    assert (
+        tool_info.form_values(join, {"field_naming": "original"})["field_naming"]
+        == "original"
+    )
+    assert (
+        dict((n, d) for n, d, _ in tool_info.static_defaults(join))["field_naming"]
+        == "legacy"
+    )

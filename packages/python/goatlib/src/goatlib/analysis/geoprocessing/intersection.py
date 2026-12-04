@@ -3,7 +3,9 @@ from pathlib import Path
 from typing import List, Self, Tuple
 
 from goatlib.analysis.core.base import AnalysisTool
+from goatlib.analysis.core.field_names import FieldNaming, numbered_names
 from goatlib.analysis.schemas.geoprocessing import IntersectionParams
+from goatlib.analysis.statistics.columns import quote_identifier
 from goatlib.io.parquet import write_optimized_parquet
 from goatlib.models.io import DatasetMetadata
 
@@ -100,13 +102,26 @@ class IntersectionTool(AnalysisTool):
         input_fields = [
             f'i."{col}"' for col in input_names if col not in (input_geom, "bbox")
         ]
-        # Overlay fields carry a prefix to avoid conflicts with the input's.
-        overlay_prefix = params.overlay_fields_prefix or "intersection_"
-        overlay_names = params.overlay_fields or [col[0] for col in overlay_cols]
-        overlay_fields = [
-            f'o."{col}" AS "{overlay_prefix}{col}"'
-            for col in overlay_names
+        # Overlay fields: legacy naming prefixes each with 'intersection_'.
+        # Original naming keeps the name under the user's own prefix and
+        # numbers one the input (or the geometry) already has.
+        overlay_names = [
+            col
+            for col in (params.overlay_fields or [col[0] for col in overlay_cols])
             if col not in (overlay_geom, "bbox")
+        ]
+        if params.field_naming == FieldNaming.legacy:
+            overlay_prefix = params.overlay_fields_prefix or "intersection_"
+            overlay_result = [f"{overlay_prefix}{col}" for col in overlay_names]
+        else:
+            overlay_result = numbered_names(
+                [col for col in input_names if col != "bbox"] + [input_geom],
+                overlay_names,
+                params.overlay_fields_prefix or "",
+            )
+        overlay_fields = [
+            f'o."{col}" AS {quote_identifier(name)}'
+            for col, name in zip(overlay_names, overlay_result)
         ]
         select_list = ",\n                ".join(
             [

@@ -846,9 +846,20 @@ def _joined_then_summed(group_by: list[str]) -> dict[str, Any]:
 
 
 def test_the_fixture_check_names_a_field_the_join_before_renamed() -> None:
-    """As processes does: a join names the fields it adds join_<field>, so a
-    step reading the join's result by the join layer's name is refused."""
-    [issue] = fixture_check(_config(_joined_then_summed(["name"])))
+    """As processes does: a join saved under the legacy rule names the fields
+    it adds join_<field>, so a step reading the join's result by the join
+    layer's name is refused. A step under the new rule keeps the name."""
+    legacy = {"field_naming": "legacy"}
+    draft = _joined_then_summed(["name"])
+    new_rule = next(step for step in draft["steps"] if step["id"] == "join")
+    new_rule["settings"] = {**JOIN_SETTINGS, "field_naming": "original"}
+    assert fixture_check(_config(draft)) == []
+    draft = _joined_then_summed(["name"])
+    next(step for step in draft["steps"] if step["id"] == "join")["settings"] = {
+        **JOIN_SETTINGS,
+        **legacy,
+    }
+    [issue] = fixture_check(_config(draft))
     assert (issue["code"], issue["level"], issue["field"]) == (
         "field_renamed_by_join",
         "error",
@@ -856,7 +867,12 @@ def test_the_fixture_check_names_a_field_the_join_before_renamed() -> None:
     )
     assert issue["message"].endswith("the join names it join_name.")
     assert issue["params"]["joined_field"] == "join_name"
-    assert fixture_check(_config(_joined_then_summed(["join_name"]))) == []
+    draft = _joined_then_summed(["join_name"])
+    next(step for step in draft["steps"] if step["id"] == "join")["settings"] = {
+        **JOIN_SETTINGS,
+        **legacy,
+    }
+    assert fixture_check(_config(draft)) == []
 
 
 @pytest.mark.parametrize(

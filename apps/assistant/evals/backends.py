@@ -2206,11 +2206,16 @@ class _StepCheck:
         if set(schemas) != {"target_layer_id", "join_layer_id"}:
             return None
         described = PROCESSES["descriptions"]["join"]["inputs"]
-        defaults = {
-            name: _schema(entry)["default"]
-            for name, entry in described.items()
-            if "default" in _schema(entry)
-        }
+        defaults = {}
+        for name, entry in described.items():
+            schema = _schema(entry)
+            if "default" in schema:
+                # A step saved without the setting runs with its `when_absent`.
+                options = _ui(schema).get("widget_options")
+                absent = (
+                    options.get("when_absent") if isinstance(options, dict) else None
+                )
+                defaults[name] = schema["default"] if absent is None else absent
         settings = {**defaults, **(data.get("config") or {})}
         runner = get_tool("join").get_runner_class()
         if runner is None:

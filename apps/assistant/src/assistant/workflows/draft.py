@@ -805,6 +805,7 @@ def _data(
     regions: Mapping[str, Region],
     titles: Mapping[str, str],
     salt: str,
+    new_step_settings: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     if isinstance(step, DatasetStep):
         return _dataset_data(step, layers, regions, salt)
@@ -813,7 +814,13 @@ def _data(
             "type": "tool",
             "processId": step.tool,
             "label": step.label or titles.get(step.tool, step.tool),
-            "config": dict(step.settings),
+            # A new step stores the settings whose absence means the old
+            # behaviour (``tool_info.new_step_settings``), as the editor does;
+            # what the draft sets wins.
+            "config": {
+                **(new_step_settings or {}).get(step.tool, {}),
+                **step.settings,
+            },
             "status": "idle",
         }
     return {
@@ -832,11 +839,12 @@ def step_data(
     regions: Mapping[str, Region],
     titles: Mapping[str, str],
     salt: str = "",
+    new_step_settings: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """The ``data`` of the step's node, as ``to_config`` writes it: for a
     step added to a stored workflow (``assistant.workflows.edits``). Raises
     ``DraftError`` for a layer or a region that is not given."""
-    return _data(step, layers, regions, titles, salt)
+    return _data(step, layers, regions, titles, salt, new_step_settings)
 
 
 def _edge(
@@ -897,12 +905,14 @@ def to_config(
     regions: Mapping[str, Region],
     titles: Mapping[str, str],
     salt: str = "",
+    new_step_settings: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> Converted:
     """The editor's workflow config for ``draft``: its steps' nodes, then its
     notes'. ``layers`` by layer_project_id, ``regions`` by nuts_id,
     ``titles`` (the tools' titles in the user's language) by tool id;
     ``salt`` enters every derived id (node, edge, filter condition,
-    variable). Raises ``DraftError`` for a layer or a region that is not
+    variable); ``new_step_settings`` (tool id -> settings) is what a tool
+    step starts with besides its own settings. Raises ``DraftError`` for a layer or a region that is not
     given. The ``Converted`` maps name the steps only, the check skips
     notes; ``note_ids`` names the notes."""
     by_id: dict[str, Step] = {step.id: step for step in draft.steps}
@@ -914,7 +924,7 @@ def to_config(
                 "id": node_id(step, salt),
                 "type": step.kind,
                 "position": positions[step.id],
-                "data": _data(step, layers, regions, titles, salt),
+                "data": _data(step, layers, regions, titles, salt, new_step_settings),
             }
         )
     note_boxes = note_layout(draft, positions)

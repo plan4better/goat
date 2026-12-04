@@ -16,8 +16,10 @@ from goatlib.analysis.accessibility.heatmap_v2 import MAX_SEED_POINTS_TOTAL
 from goatlib.tools.if_node import IF_FALSE_HANDLE, IF_TRUE_HANDLE
 from goatlib.workflows.checks import Issue
 
+from processes.models.processes import InputDescription, ProcessDescription
 from processes.services.workflow_checks import (
     MAX_LISTED_FIELDS,
+    _form_values,
     check_workflow,
     step_name,
 )
@@ -916,6 +918,17 @@ def joined_then_grouped(
 JOIN_FIELDS = FakeFields({LAYER: ["residents"], OTHER: ["district_name"]})
 
 
+async def test_a_join_under_the_original_rule_keeps_the_field_name() -> None:
+    """A step saved with `field_naming` original keeps the join layer's name,
+    so naming the field as it is is no issue (a step without the setting runs
+    as legacy, which the tests above cover)."""
+    nodes, edges = joined_then_grouped(["district_name"])
+    join = next(node for node in nodes if node["id"] == "join")
+    join["data"]["config"]["field_naming"] = "original"
+
+    assert await check(nodes, edges, fields=JOIN_FIELDS) == []
+
+
 async def test_a_field_the_join_renamed_is_an_error_naming_the_joined_field() -> None:
     """A join names the fields it adds join_<field>; a step after it that
     names the field as the join layer has it fails when it runs."""
@@ -1781,3 +1794,30 @@ async def test_the_size_of_an_unreadable_layer_is_never_looked_up() -> None:
 
     assert "too_many_destinations" not in codes(issues)
     assert counts.asked == []
+
+
+def test_form_values_read_a_saved_step_without_the_setting_as_the_tool_does() -> None:
+    """The visibility of a setting follows `when_absent` for a step that does
+    not store the setting, the default for one that does."""
+    description = ProcessDescription(
+        id="t",
+        title="T",
+        version="1",
+        inputs={
+            "field_naming": InputDescription(
+                title="Naming",
+                schema={
+                    "type": "string",
+                    "default": "original",
+                    "x-ui": {"widget_options": {"when_absent": "legacy"}},
+                },
+            ),
+            "distance": InputDescription(title="D", schema={"default": 5}),
+        },
+    )
+    assert _form_values(description, {}, set()) == {
+        "field_naming": "legacy",
+        "distance": 5,
+    }
+    stored = _form_values(description, {"field_naming": "original"}, set())
+    assert stored["field_naming"] == "original"

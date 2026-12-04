@@ -14,7 +14,8 @@ by location or by a shared field.
     {"id": "join", "kind": "tool", "tool": "join", "label": "District of each school",
      "settings": {"use_spatial_relationship": true, "use_attribute_relationship": false,
                   "spatial_relationship": "intersects", "join_type": "inner",
-                  "join_operation": "one_to_one", "add_join_fields": true, "join_fields": ["name"]}},
+                  "join_operation": "one_to_one", "add_join_fields": true, "join_fields": ["name"],
+                  "field_naming": "original"}},
     {"id": "save", "kind": "export", "name": "Schools with district"}
   ],
   "connections": [
@@ -33,6 +34,13 @@ by location or by a shared field.
   the rows whose `join_` fields are empty, or whose `match_count` is 0) and
   say so, since a missing value is not a zero.
 - `join_fields` are fields of the join layer (project_get_fields).
+- Field names: set `field_naming` to `original` on every new join, intersection
+  and union step (a step without it keeps the old `join_` and `intersection_`
+  prefixes). The added fields then keep their names; one the result has
+  already gets `_2` (`name`, then `name_2`), also in a chain of joins. A prefix
+  of the user's own goes in `join_fields_prefix` (join) or
+  `overlay_fields_prefix` (intersection, union). Name a field in a later step
+  as the tool's output lists it.
 
 ## Counting within a distance
 
