@@ -30,6 +30,7 @@ from goatlib.connections.auth import UpstreamAuth
 from goatlib.connections.fetch import UpstreamClient
 from goatlib.connections.model import ServiceRefused
 from goatlib.connections.resources import WfsResource
+from goatlib.connections.schedule import Schedule, next_refresh_at
 from goatlib.connections.source import ConnectionSource, WfsCopy, source_from_address
 from goatlib.grants import DbLogin, GrantBundle, SignIn
 from goatlib.models.io import ConversionReport, ConvertedDataset, DatasetMetadata
@@ -38,7 +39,9 @@ from goatlib.tools.db import ToolDatabaseService
 from goatlib.tools.layer_import import (
     LayerImportParams,
     LayerImportRunner,
+    _ConnectionLink,
 )
+from pydantic import ValidationError
 
 
 class TestLayerImportParams:
@@ -99,6 +102,48 @@ class TestLayerImportParams:
             LayerImportParams(
                 folder_id="00000000-0000-0000-0000-000000000002",
                 s3_key="uploads/test.gpkg",
+            )
+
+    def test_schedule_of_a_copy(self):
+        """A copy can be imported with the schedule it keeps (Import as new
+        layer keeps the old layer's), checked as strictly as a person's."""
+        params = LayerImportParams(
+            **self.BASE_PARAMS,
+            connection_id="6b0d3a52-9a51-4f2b-8f0f-3c1d2e4b5a69",
+            schedule={"freq": "weekly", "weekday": 3, "tz": "Europe/Berlin"},
+        )
+        assert params.schedule == {
+            "freq": "weekly",
+            "time": None,
+            "weekday": 3,
+            "monthday": None,
+            "tz": "Europe/Berlin",
+        }
+
+    @pytest.mark.parametrize(
+        "schedule",
+        [
+            {"freq": "weekly"},
+            {"freq": "daily", "time": "07:00"},
+            {"freq": "daily", "tz": "Mars/Phobos"},
+            {"freq": "yearly"},
+        ],
+    )
+    def test_broken_schedule_refused(self, schedule):
+        with pytest.raises(ValidationError):
+            LayerImportParams(
+                **self.BASE_PARAMS,
+                connection_id="6b0d3a52-9a51-4f2b-8f0f-3c1d2e4b5a69",
+                schedule=schedule,
+            )
+
+    def test_schedule_only_for_a_copy(self):
+        """Only a copy from a saved connection can be kept updated."""
+        with pytest.raises(ValidationError):
+            LayerImportParams(
+                **self.BASE_PARAMS,
+                s3_key="uploads/test.gpkg",
+                schedule={"freq": "daily"},
             )
 
     def test_folder_id_optional_with_s3(self):
@@ -1006,6 +1051,37 @@ def test_a_connection_import_is_named_after_its_feature_type() -> None:
     assert params.output_name == "ave:Flurstueck"
 
 
+def test_the_schedule_reaches_create_layer() -> None:
+    """A copy imported with a schedule hands `create_layer` that schedule; one
+    imported without hands it none."""
+    runner = LayerImportRunner()
+    runner._connection_link = _ConnectionLink(
+        connection_id="6b0d3a52-9a51-4f2b-8f0f-3c1d2e4b5a69",
+        resource={"type_name": "ave:Flurstueck"},
+        source_version="3:7:abc",
+    )
+    base = {
+        "user_id": USER_ID,
+        "folder_id": FOLDER_ID,
+        "connection_id": "6b0d3a52-9a51-4f2b-8f0f-3c1d2e4b5a69",
+    }
+    plain = runner.layer_link_fields(LayerImportParams(**base))
+    assert "schedule" not in plain
+    kept = runner.layer_link_fields(
+        LayerImportParams(**base, schedule={"freq": "daily", "time": "06:00"})
+    )
+    assert kept == {
+        **plain,
+        "schedule": {
+            "freq": "daily",
+            "time": "06:00",
+            "weekday": None,
+            "monthday": None,
+            "tz": None,
+        },
+    }
+
+
 _DDL = f"""
 CREATE SCHEMA {SCRATCH};
 CREATE TABLE {SCRATCH}.folder (id uuid PRIMARY KEY, space_id uuid NOT NULL);
@@ -1058,7 +1134,13 @@ CREATE TABLE {SCRATCH}.connection_layer (
     state text NOT NULL DEFAULT 'ok',
     updated_at timestamptz NOT NULL DEFAULT now(),
     last_success_at timestamptz,
-    source_version text
+    source_version text,
+    schedule_freq text NOT NULL DEFAULT 'off',
+    schedule_time time,
+    schedule_weekday smallint,
+    schedule_monthday smallint,
+    schedule_tz text,
+    next_refresh_at timestamptz
 );
 """
 # The layer columns compared between the two imports (`extent` as text).
@@ -1136,6 +1218,87 @@ def test_a_linked_copy_always_gets_its_last_good_read(scratch_db) -> None:
         assert stamps["source_version"] == fingerprint
         assert stamps["last_success_at"] is not None
         assert stamps["last_success_at"] == stamps["updated_at"]
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    ("schedule", "zone"),
+    [
+        ({"freq": "daily", "time": "06:00", "tz": "Europe/Berlin"}, None),
+        ({"freq": "weekly", "weekday": 2}, "America/New_York"),
+        ({"freq": "off"}, None),
+    ],
+)
+def test_a_copy_keeps_the_schedule_it_was_imported_with(
+    scratch_db, monkeypatch, schedule, zone
+) -> None:
+    """The schedule goes to the copy's `connection_layer` row with its first
+    slot after the import, by the database clock, in the schedule's zone or
+    else the worker's `TZ`, as the refresh job computes it. Off has no slot."""
+    conn, loop = scratch_db
+    if zone is None:
+        monkeypatch.delenv("TZ", raising=False)
+    else:
+        monkeypatch.setenv("TZ", zone)
+    connection_id = add_wfs_connection(conn, loop)
+    layer_id = str(uuid.uuid4())
+    loop.run_until_complete(
+        ToolDatabaseService(conn, schema=SCRATCH).create_layer(
+            layer_id=layer_id,
+            user_id=USER_ID,
+            folder_id=FOLDER_ID,
+            name="Parcels",
+            feature_layer_type="standard",
+            geometry_type="polygon",
+            connection_id=str(connection_id),
+            resource={"type_name": "ave:Flurstueck"},
+            schedule=schedule,
+        )
+    )
+    row = loop.run_until_complete(
+        conn.fetchrow(
+            f"SELECT cl.*, l.updated_at FROM {SCRATCH}.connection_layer cl "
+            f"JOIN {SCRATCH}.layer l ON l.id = cl.layer_id WHERE l.id = $1",
+            uuid.UUID(layer_id),
+        )
+    )
+    stored = Schedule.model_validate(schedule)
+    assert row["schedule_freq"] == stored.freq
+    assert (
+        row["schedule_time"].strftime("%H:%M") if row["schedule_time"] else None
+    ) == stored.time
+    assert row["schedule_weekday"] == stored.weekday
+    assert row["schedule_monthday"] == stored.monthday
+    assert row["schedule_tz"] == stored.tz
+    assert row["next_refresh_at"] == next_refresh_at(
+        stored, uuid.UUID(layer_id), after=row["updated_at"], default_tz=zone
+    )
+    if stored.freq == "off":
+        assert row["next_refresh_at"] is None
+    else:
+        assert row["next_refresh_at"] > row["updated_at"]
+
+
+def test_create_layer_refuses_a_broken_schedule(runner_event_loop) -> None:
+    """`create_layer` checks the schedule before anything is written."""
+    pool = MagicMock()
+    pool.fetchrow = AsyncMock(return_value={"space_id": uuid.uuid4()})
+    pool.acquire = MagicMock(side_effect=AssertionError("nothing is written"))
+    db = ToolDatabaseService(pool, schema="customer")
+    with pytest.raises(ValueError):
+        runner_event_loop.run_until_complete(
+            db.create_layer(
+                layer_id=str(uuid.uuid4()),
+                user_id=USER_ID,
+                folder_id=FOLDER_ID,
+                name="Parcels",
+                geometry_type="POINT",
+                connection_id="6b0d3a52-9a51-4f2b-8f0f-3c1d2e4b5a69",
+                resource={"type_name": "ave:Flurstueck"},
+                schedule={"freq": "weekly"},
+            )
+        )
+    pool.acquire.assert_not_called()
 
 
 def add_wfs_connection(conn: asyncpg.Connection, loop: Any) -> uuid.UUID:

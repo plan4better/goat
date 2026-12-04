@@ -48,7 +48,13 @@ from core.deps.auth import auth, auth_z
 from core.endpoints.deps import get_db, get_user_id
 from core.schemas.common import OrderEnum
 from core.schemas.error import FolderNotFoundError, HTTPErrorHandler
-from core.schemas.keep_updated import ScheduleIn, ScheduleOut
+from core.schemas.keep_updated import (
+    ColumnsInUseRead,
+    ReviewIn,
+    ReviewResult,
+    ScheduleIn,
+    ScheduleOut,
+)
 from core.schemas.layer import (
     ILayerGet,
     ILayerRead,
@@ -68,6 +74,7 @@ from core.services.connection_layers import (
     without_service_keys,
     write_connection_layer,
 )
+from core.services.processes import execute_process
 from core.services.style import insert_dataset_default
 
 logger = logging.getLogger(__name__)
@@ -96,6 +103,11 @@ SERVER_LAYER_URL = (
 NOT_A_COPY = "Only copies can be kept updated"
 #: `detail.code` of the 409 asking before a schedule replaces edits (P7).
 EDITS_SINCE_REFRESH = "edits_since_refresh"
+#: `detail.code` of the 409 of a review action for another review than the
+#: copy holds: a run ended since the dialog opened.
+REVIEW_CHANGED = "review_changed"
+#: The most columns one columns-in-use request names.
+MAX_COLUMNS = 100
 
 
 async def _store_cog_extent(
@@ -675,3 +687,145 @@ async def set_layer_schedule(
         now = await crud_keep_updated.database_now(conn)
         row = await crud_keep_updated.set_schedule(conn, copy, schedule, now=now)
     return ScheduleOut.of(row)
+
+
+@router.post(
+    "/{layer_id}/review",
+    summary="Answer a copy's held refresh",
+    response_model=ReviewResult,
+    response_model_exclude_unset=True,
+    status_code=200,
+    dependencies=[Depends(auth_z)],
+)
+async def review_layer(
+    async_session: AsyncSession = Depends(get_db),
+    user_id: UUID4 = Depends(get_user_id),
+    access_token: str = Depends(auth),
+    layer_id: UUID4 = Path(..., description="The ID of the copy"),
+    review_in: ReviewIn = Body(...),
+) -> ReviewResult:
+    """Needs write on the layer, which must be a copy. Each action answers one
+    review (`review.reason`), Turn off any:
+
+    - `keep_empty` (zero_rows), `refresh_anyway` (column_removed): the next
+      run skips that check, and runs now; answers the schedule.
+    - `turn_off`: Keep updated Off, the copy kept, the review gone; answers
+      the schedule.
+    - `import_as_new` (geometry_changed): imports the feature type again as
+      a new layer with the same schedule, in the old layer's folder and in no
+      project, and turns the old layer off; answers the import's `job_id`.
+    - `apply_replacements` (column_removed): `replacements` maps each removed
+      column the review names to the column that replaces it in the layer's
+      and its project layers' styles, labels, popups and filters (None turns
+      that use off), then runs now; answers `projects_changed` and
+      `published_project_ids`: every published project the caller can read
+      whose published version still shows a replaced column (until it is
+      published again, the next refresh holds on it).
+
+    An action for another review than the copy holds (a run ended since)
+    answers 409 `{"code": "review_changed"}`."""
+    await authz.require(async_session, "layer", layer_id, user_id, "write")
+    action = review_in.action
+    changed = HTTPException(
+        status_code=status.HTTP_409_CONFLICT, detail={"code": REVIEW_CHANGED}
+    )
+    async with session_manager.transaction() as conn:
+        copy = await crud_keep_updated.copy_of_layer(conn, layer_id, lock=True)
+        if copy is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=NOT_A_COPY
+            )
+        if not crud_keep_updated.answers_review(copy, action):
+            raise changed
+        if action in crud_keep_updated.WAIVES:
+            row = await crud_keep_updated.waive_and_queue(conn, copy, action)
+            return ReviewResult(schedule=ScheduleOut.of(row))
+        if action == "turn_off":
+            now = await crud_keep_updated.database_now(conn)
+            row = await crud_keep_updated.turn_off(conn, copy, now=now)
+            return ReviewResult(schedule=ScheduleOut.of(row))
+        if action == "import_as_new":
+            # Submitted with the row locked: a refused import leaves the
+            # copy held, and a run cannot end in between.
+            try:
+                inputs = await crud_keep_updated.import_inputs(conn, copy)
+            except crud_keep_updated.NoFeatureTypeError:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="The copy names no feature type to import",
+                )
+            job_id = await execute_process(
+                process_id="layer_import", inputs=inputs, access_token=access_token
+            )
+            now = await crud_keep_updated.database_now(conn)
+            await crud_keep_updated.turn_off(conn, copy, now=now)
+            return ReviewResult(job_id=job_id)
+        replacements = review_in.replacements or {}
+        if not set(replacements) <= set(crud_keep_updated.review_columns(copy)):
+            raise changed
+        try:
+            replaced = await crud_keep_updated.apply_replacements(
+                conn, copy, replacements, user_id=user_id
+            )
+        except crud_keep_updated.BreaksStyleError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="The replacement would leave a style that is not valid",
+            )
+        return ReviewResult(
+            projects_changed=replaced.projects_changed,
+            published_project_ids=replaced.published_project_ids,
+        )
+
+
+@router.get(
+    "/{layer_id}/columns-in-use",
+    summary="Where a layer's columns are used",
+    response_model=ColumnsInUseRead,
+    response_model_exclude_unset=True,
+    status_code=200,
+    dependencies=[Depends(auth_z)],
+)
+async def read_columns_in_use(
+    async_session: AsyncSession = Depends(get_db),
+    user_id: UUID4 = Depends(get_user_id),
+    layer_id: UUID4 = Path(..., description="The ID of the layer"),
+    columns: str | None = Query(
+        None,
+        description=(
+            "Comma-separated column names; by default the columns the copy's "
+            "review names"
+        ),
+        examples=["betreiber,name"],
+    ),
+) -> ColumnsInUseRead:
+    """Needs read on the layer. For each column something uses, the places
+    using it (the Review dialog's list, read as the refresh job reads it). A
+    place in a project the caller cannot open shows only its kind and "In a
+    project you cannot open"."""
+    await authz.require(async_session, "layer", layer_id, user_id, "read")
+    if columns is None:
+        review = (
+            await async_session.execute(
+                text(
+                    f"SELECT review FROM {settings.SCHEMA}.connection_layer "
+                    "WHERE layer_id = :l"
+                ),
+                {"l": layer_id},
+            )
+        ).scalar_one_or_none()
+        detail = review.get("detail") if isinstance(review, dict) else None
+        named = detail.get("columns") if isinstance(detail, dict) else None
+        names = [c for c in named or [] if isinstance(c, str)]
+    else:
+        names = list(dict.fromkeys(c.strip() for c in columns.split(",") if c.strip()))
+    if len(names) > MAX_COLUMNS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"At most {MAX_COLUMNS} columns",
+        )
+    return ColumnsInUseRead(
+        columns=await crud_keep_updated.columns_in_use_read(
+            async_session, layer_id, names, user_id
+        )
+    )

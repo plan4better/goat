@@ -1,5 +1,6 @@
 """Request and response shapes of Keep updated: schedules (connectors phase 2
-spec 12.1), the Keep updated tab and the refresh log (12.7, 14).
+spec 12.1), the Keep updated tab and the refresh log (12.7, 14), and the
+review of a held refresh with the columns it is about (12.5, 12.6).
 
 What people send is checked with goatlib's ``Schedule``, the one rule the
 dispatcher and the refresh job compute slots with: a weekly schedule needs a
@@ -9,7 +10,7 @@ it is.
 """
 
 from datetime import datetime, time
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
 from goatlib.connections.schedule import (
@@ -18,7 +19,13 @@ from goatlib.connections.schedule import (
     Schedule,
     ScheduleFreq,
 )
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
 
 def _checked(fields: dict[str, Any]) -> Schedule:
@@ -217,3 +224,73 @@ class RefreshBatch(BaseModel):
     started_by_me: bool
     #: Newest first; only runs of layers the caller can read.
     runs: list[RefreshRunRead]
+
+
+# --- reviewing a held refresh (spec 12.5, 12.6) -------------------------------
+
+#: What `POST /layer/{id}/review` can do. Turn into table (a geometry gone)
+#: comes with table layers (2b).
+ReviewAction = Literal[
+    "keep_empty", "refresh_anyway", "turn_off", "import_as_new", "apply_replacements"
+]
+#: A column name as a replacement names it.
+ColumnName = Annotated[str, StringConstraints(min_length=1, max_length=255)]
+
+
+class ReviewIn(BaseModel):
+    """`POST /layer/{id}/review`: the copy's review answered."""
+
+    action: ReviewAction
+    #: Apply only: each removed column the review names and what replaces it
+    #: where it is used (None turns that use off, e.g. "Labels off").
+    replacements: dict[ColumnName, ColumnName | None] | None = None
+
+    @model_validator(mode="after")
+    def _replacements_with_apply(self) -> Self:
+        if self.action == "apply_replacements":
+            if not self.replacements:
+                raise ValueError("Apply needs at least one replacement")
+        elif self.replacements is not None:
+            raise ValueError("Replacements go with apply_replacements only")
+        return self
+
+
+class ReviewResult(BaseModel):
+    """What a review action did; each action answers its own fields."""
+
+    #: Keep it empty, Refresh anyway, Turn off: the copy's schedule after it.
+    schedule: ScheduleOut | None = None
+    #: Import as new layer: the import job.
+    job_id: str | None = None
+    #: Apply: the projects whose layer, style, filter or report changed.
+    projects_changed: int | None = None
+    #: Apply: every published project the caller can read whose published
+    #: version still shows a replaced column, changed by Apply or not: each
+    #: keeps the next refresh holding until it is published again.
+    published_project_ids: list[UUID] | None = None
+
+
+class ColumnPlaceRead(BaseModel):
+    """A place that uses a column. A place in a project the caller cannot
+    open has its kind and the label "In a project you cannot open" only."""
+
+    #: style, labels, filter, popup, table, project_filter, widget, report or
+    #: workflow.
+    kind: str
+    #: e.g. "Labels of Spielplätze in project Grünflächenplan".
+    label: str
+    project_id: UUID | None = None
+    project_name: str | None = None
+    workflow_id: UUID | None = None
+    #: In the published version of the project.
+    published: bool = False
+    #: Whether Apply can point it at another column (labels, popup, style,
+    #: filter of the live project); the others get a link only.
+    replaceable: bool = False
+
+
+class ColumnsInUseRead(BaseModel):
+    """`GET /layer/{id}/columns-in-use`: the places using each column that
+    something uses; columns nothing uses are left out."""
+
+    columns: dict[str, list[ColumnPlaceRead]]

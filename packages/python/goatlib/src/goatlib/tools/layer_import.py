@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 import duckdb
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from goatlib.analysis.schemas.ui import (
     SECTION_OUTPUT,
@@ -32,6 +32,7 @@ from goatlib.analysis.schemas.ui import (
     ui_field,
     ui_sections,
 )
+from goatlib.connections.schedule import Schedule
 from goatlib.io.converter import IOConverter
 from goatlib.io.formats import RASTER_EXTS, refuse_unsupported_format
 from goatlib.io.ingest import convert_all, first_line
@@ -117,6 +118,19 @@ class LayerImportParams(ToolInputBase):
         ),
     )
 
+    schedule: dict[str, Any] | None = Field(
+        None,
+        description=(
+            "Keep updated schedule of a copy from a connection "
+            "(freq, time, weekday, monthday, tz); None leaves it Off"
+        ),
+        json_schema_extra=ui_field(
+            section="wfs_options",
+            field_order=5,
+            hidden=True,
+        ),
+    )
+
     # External layer properties (for WFS/external services)
     data_type: str | None = Field(
         None,
@@ -173,6 +187,22 @@ class LayerImportParams(ToolInputBase):
         description="Tags for categorizing the layer",
         json_schema_extra=ui_field(section="metadata", field_order=3, widget="tags"),
     )
+
+    @field_validator("schedule")
+    @classmethod
+    def _a_schedule(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Checked as strictly as a schedule a person sets: it comes from a
+        stored row (Import as new layer keeps the old layer's), and a broken
+        one fails here, before anything is read or written."""
+        if value is None:
+            return None
+        return Schedule.model_validate(value).model_dump(mode="json")
+
+    @model_validator(mode="after")
+    def _schedule_of_a_copy(self) -> "LayerImportParams":
+        if self.schedule is not None and not self.connection_id:
+            raise ValueError("Only a copy from a saved connection has a schedule")
+        return self
 
 
 @dataclass(frozen=True)
@@ -400,15 +430,19 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
     def layer_link_fields(self: Self, params: LayerImportParams) -> dict[str, Any]:
         """A copy from a saved connection writes its layer with its
         `connection_layer` row, in one transaction; only a run that copied
-        from a connection (`connection_id`) links its layer."""
+        from a connection (`connection_id`) links its layer, with the
+        schedule it was given."""
         link = self._connection_link
         if link is None or not params.connection_id:
             return {}
-        return {
+        fields: dict[str, Any] = {
             "connection_id": link.connection_id,
             "resource": link.resource,
             "source_version": link.source_version,
         }
+        if params.schedule is not None:
+            fields["schedule"] = params.schedule
+        return fields
 
     def process(
         self: Self, params: LayerImportParams, temp_dir: Path

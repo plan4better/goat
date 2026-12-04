@@ -607,7 +607,9 @@ share this package, so a rule exists once.
   pydantic, so core can validate schedules with it on its slim image. Each
   layer gets its own minute inside its window (from a hash of the layer id),
   so the copies of one server spread over the night instead of starting
-  together. A schedule's zone is the one the browser sent, else the
+  together. An import with a schedule (Import as new layer keeps the old
+  layer's) writes it and its first slot with the new copy's row. A
+  schedule's zone is the one the browser sent, else the
   deployment's `TZ`, else UTC: an empty `TZ` counts as unset and an unknown
   one as UTC (logged once per process). processes and the tools worker
   (whitelisted for its jobs) read `TZ`, so every place that computes a slot
@@ -618,7 +620,14 @@ share this package, so a rule exists once.
   is conservative: a column counts as used when its name occurs in a document
   of the layer (styles, labels, popups, filters, table settings, reports,
   workflows; the module's docstring lists them), so a false positive asks a
-  person and a direct reference is never missed.
+  person and a direct reference is never missed. Replacing a column
+  (`rewrite_fields`, core's Review dialog) is the opposite: it changes only
+  the places the style checker reads a field (`field` and `property` keys,
+  template placeholders and Liquid blocks), never a value or name spelled
+  like the column, and turning a use off removes that use so the part falls
+  back to its default. Both sit in one module so they read templates alike.
+  The caller passes an asyncpg connection or anything with its `fetch`,
+  `fetchrow` and `fetchval`: core passes an adapter over its own connection.
 - **Safe refresh** (`refresh_job.py`, the `run_id` branch of
   `tools/layer_update.py`). A refresh never replaces the last good copy
   before the new read is validated: Unchanged, zero rows, another geometry

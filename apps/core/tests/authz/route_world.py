@@ -99,6 +99,7 @@ def body(method: str, pattern: str, ids: dict[str, Any], grantee_org: UUID) -> A
         },
         ("PUT", "layer/{layer_id}/style"): {"document": STYLE},
         ("PUT", "layer/{layer_id}/schedule"): {"freq": "daily"},
+        ("POST", "layer/{layer_id}/review"): {"action": "turn_off"},
         ("PATCH", "project/{project_id}/layer/{layer_project_id}/map-state"): {
             "visible": False
         },

@@ -22,27 +22,53 @@ status. Rows are locked in `layer_id` order, the order every writer of
 copies locks them in (goatlib's `refresh_store`), so two writers of an
 overlapping set never deadlock; callers get them by name.
 
+A review action (spec 12.5, 12.6) reads the copy with its row locked too, so
+it acts on the review the copy holds, not on one a run replaced since the
+dialog opened. Keep it empty and Refresh anyway only set the check the next
+run skips (`waive_check`, which that run consumes) and queue it now; Turn
+off goes through Off as a schedule does and also drops the review. Apply
+rewrites the field references of the layer and of every project layer of it
+(goatlib's `rewrite_fields`, the places `columns_in_use` calls replaceable,
+locked report styles included) and queues a run; a published project keeps
+its snapshot until it is published again, and Apply names every one the
+caller can read that still shows a replaced column.
+
 The reads (the Keep updated tab, the refresh log) take no lock and run on
 the request's session. They show only the copies, and the runs of copies,
 the caller can read. A copy the import made keeps `refresh_status` NULL until
 its first run; every read shows it as Updated (`shown_status`).
 """
 
+import dataclasses
 import functools
+import json
 import logging
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, time
 from typing import Any
 from uuid import UUID
 
+from goatlib.connections.columns_in_use import (
+    ColumnPlace,
+    columns_in_use,
+    replaceable,
+    rewrite_fields,
+)
 from goatlib.connections.refresh import (
     PAUSE_AFTER,
     STOPS_SCHEDULE,
     RefreshStatus,
     ReviewReason,
 )
-from goatlib.connections.schedule import CONNECTOR_DEFAULTS, Schedule, next_refresh_at
+from goatlib.connections.schedule import (
+    CONNECTOR_DEFAULTS,
+    Schedule,
+    next_refresh_at,
+    schedule_from_row,
+)
+from goatlib.style.parse import parse_for_write
 from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
@@ -52,6 +78,7 @@ from core.schemas.connection import ConnectionStatus
 from core.schemas.keep_updated import (
     Banner,
     BannerKind,
+    ColumnPlaceRead,
     KeptUpdatedRead,
     KeptUpdatedRow,
     RefreshBatch,
@@ -59,6 +86,7 @@ from core.schemas.keep_updated import (
     ScheduleDefault,
     ScheduleOut,
 )
+from core.services.style import store_document
 
 logger = logging.getLogger(__name__)
 
@@ -309,14 +337,18 @@ def schedule_columns(
     }
 
 
-async def set_schedule(
-    db: Db, copy: CopyRow, schedule: Schedule, *, now: datetime
-) -> Any:
-    """Store `schedule` on `copy` in one statement (`schedule_columns`);
-    returns the row's schedule columns. `copy` is read with its row locked
-    in the same transaction."""
-    values = schedule_columns(copy, schedule, now=now)
-    assignments = ", ".join(f"{column} = :{column}" for column in values)
+#: The database's `now()` as a value `_write` sets.
+NOW: Any = object()
+
+
+async def _write(db: Db, layer_id: UUID, values: Mapping[str, Any]) -> Any:
+    """Set `values` on the copy's `connection_layer` row in one statement
+    (`now()` for a value of `NOW`); returns the row's schedule columns."""
+    assignments = ", ".join(
+        f"{column} = now()" if value is NOW else f"{column} = :{column}"
+        for column, value in values.items()
+    )
+    params = {column: value for column, value in values.items() if value is not NOW}
     return (
         await db.execute(
             text(
@@ -324,9 +356,416 @@ async def set_schedule(
                 "WHERE layer_id = :layer_id RETURNING schedule_freq, schedule_time, "
                 "schedule_weekday, schedule_monthday, schedule_tz, next_refresh_at"
             ),
-            {**values, "layer_id": copy.layer_id},
+            {**params, "layer_id": layer_id},
         )
     ).one()
+
+
+async def set_schedule(
+    db: Db, copy: CopyRow, schedule: Schedule, *, now: datetime
+) -> Any:
+    """Store `schedule` on `copy` in one statement (`schedule_columns`);
+    returns the row's schedule columns. `copy` is read with its row locked
+    in the same transaction."""
+    return await _write(db, copy.layer_id, schedule_columns(copy, schedule, now=now))
+
+
+# --- reviewing a held refresh (spec 12.5, 12.6) -------------------------------
+
+#: The review each action answers. Turn off answers any, and a copy without
+#: a review too: it is the way out of every hold.
+ACTION_REVIEW: dict[str, ReviewReason] = {
+    "keep_empty": "zero_rows",
+    "refresh_anyway": "column_removed",
+    "import_as_new": "geometry_changed",
+    "apply_replacements": "column_removed",
+}
+#: The check the next run skips, per action (`waive_check`).
+WAIVES: dict[str, str] = {
+    "keep_empty": "zero_rows",
+    "refresh_anyway": "column_removed",
+}
+
+
+def answers_review(copy: CopyRow, action: str) -> bool:
+    """Whether `action` answers the review `copy` holds now."""
+    reason = ACTION_REVIEW.get(action)
+    return reason is None or copy.review_reason == reason
+
+
+def review_columns(copy: CopyRow) -> list[str]:
+    """The columns a `column_removed` review names (`detail.columns`)."""
+    detail = copy.review.get("detail") if isinstance(copy.review, Mapping) else None
+    columns = detail.get("columns") if isinstance(detail, Mapping) else None
+    if not isinstance(columns, list):
+        return []
+    return [column for column in columns if isinstance(column, str)]
+
+
+def stored_schedule(copy: CopyRow) -> Schedule:
+    """The copy's schedule as the dispatcher reads it (`schedule_from_row`):
+    a row that is no valid schedule reads as Off."""
+    return schedule_from_row(dataclasses.asdict(copy))
+
+
+async def waive_and_queue(db: Db, copy: CopyRow, action: str) -> Any:
+    """Keep it empty, Refresh anyway: the next run skips the check, and it is
+    due now (the dispatcher takes a due copy whatever its status). The review
+    stays until that run ends, which clears the waived check."""
+    return await _write(
+        db, copy.layer_id, {"waive_check": WAIVES[action], "next_refresh_at": NOW}
+    )
+
+
+def turn_off_columns(copy: CopyRow, *, now: datetime) -> dict[str, Any]:
+    """Turn off: Keep updated Off as `schedule_columns` sets it (the count
+    and the pause reset), the review and a waived check gone, the copy
+    Updated; a running run's status stays until it ends. The stored zone is
+    kept."""
+    values = schedule_columns(
+        copy, Schedule(freq="off", tz=stored_schedule(copy).tz), now=now
+    )
+    values.update(
+        review=None,
+        waive_check=None,
+        refresh_status="refreshing"
+        if copy.refresh_status == "refreshing"
+        else "updated",
+    )
+    return values
+
+
+async def turn_off(db: Db, copy: CopyRow, *, now: datetime) -> Any:
+    return await _write(db, copy.layer_id, turn_off_columns(copy, now=now))
+
+
+async def import_inputs(db: Db, copy: CopyRow) -> dict[str, Any]:
+    """Import as new layer: the `layer_import` inputs of a new copy of the
+    same feature type from the same connection, with the same schedule and
+    name, in the old layer's folder and in no project (P24)."""
+    folder_id = (
+        await db.execute(
+            text(f"SELECT folder_id FROM {settings.SCHEMA}.layer WHERE id = :l"),
+            {"l": copy.layer_id},
+        )
+    ).scalar_one()
+    type_name = _source_item(copy.resource)
+    if type_name is None:
+        # Without one the import would copy the service's first feature type.
+        raise NoFeatureTypeError
+    return {
+        "connection_id": str(copy.connection_id),
+        "type_name": type_name,
+        "folder_id": str(folder_id),
+        "name": copy.name,
+        "schedule": stored_schedule(copy).model_dump(mode="json"),
+    }
+
+
+class NoFeatureTypeError(Exception):
+    """The copy's resource names no feature type to import again."""
+
+
+class BreaksStyleError(Exception):
+    """A replacement would leave a style that no longer reads as one."""
+
+
+@dataclass(frozen=True)
+class Replaced:
+    projects_changed: int
+    published_project_ids: list[UUID]
+
+
+def _jsonb(value: Any) -> str | None:
+    """A document as a JSONB parameter; None stays SQL NULL."""
+    return None if value is None else json.dumps(value)
+
+
+def _errors(document: Any) -> set[str]:
+    return {i.code for i in parse_for_write(document)[1] if i.level == "error"}
+
+
+def _rewritten_style(document: Any, replacements: Mapping[str, str | None]) -> Any:
+    """A style document with the replacements; raises `BreaksStyleError` when a
+    GOAT Style would break a structural rule it kept before."""
+    rewritten = rewrite_fields(document, replacements)
+    if (
+        isinstance(document, Mapping)
+        and "version" in document
+        and rewritten != document
+        and not _errors(rewritten) <= _errors(document)
+    ):
+        raise BreaksStyleError
+    return rewritten
+
+
+def _rewritten_properties(
+    properties: Any, replacements: Mapping[str, str | None]
+) -> Any:
+    """A layer's or project layer's `properties` (a style document, or the
+    pre-GOAT-Style one) with the replacements, checked as a style; a rewrite
+    that would leave no document at all keeps the stored one (a filter may go
+    whole, a style may not)."""
+    rewritten = _rewritten_style(properties, replacements)
+    return properties if rewritten is None else rewritten
+
+
+def _rewritten_report(
+    config: Any, lp_ids: Sequence[int], replacements: Mapping[str, str | None]
+) -> Any:
+    """A report layout's config with the replacements in the styles its maps
+    locked for the layer's project layers."""
+    if not isinstance(config, Mapping) or not isinstance(config.get("elements"), list):
+        return config
+    keys = {str(i) for i in lp_ids}
+    elements = []
+    for element in config["elements"]:
+        locked = (
+            element.get("config", {}).get("locked_layer_styles")
+            if isinstance(element, Mapping)
+            and isinstance(element.get("config"), Mapping)
+            else None
+        )
+        if isinstance(locked, Mapping):
+            locked = {
+                key: _rewritten_style(style, replacements) if key in keys else style
+                for key, style in locked.items()
+            }
+            element = {
+                **element,
+                "config": {**element["config"], "locked_layer_styles": locked},
+            }
+        elements.append(element)
+    return {**config, "elements": elements}
+
+
+#: An asyncpg parameter, with the cast that may follow it.
+_POSITIONAL = re.compile(r"\$(\d+)(?:::([a-z_][a-z0-9_]*(?:\[\])?)(?![\w\"]))?")
+#: What the translation leaves of a parameter it does not support: a cast it
+#: did not take into its `CAST` (a quoted type). Every `$n` itself becomes a
+#: bind, so none is left.
+_UNTRANSLATED = re.compile(r":p\d+::")
+
+
+class _Reads:
+    """The reads goatlib's `columns_in_use` makes of an asyncpg connection
+    (`fetch`, `fetchrow`, `fetchval`, `$n` parameters), on core's SQLAlchemy
+    connection, whichever driver it runs on: in its transaction, with what it
+    locked. It supports `$n` alone or with a one-word cast (`$1::text`,
+    `$2::int4[]`), the forms goatlib's queries use; a quoted type raises
+    instead of reaching the database half translated, and a two-word one
+    fails there as a syntax error."""
+
+    def __init__(self, db: Db) -> None:
+        self.db = db
+
+    async def _run(self, sql: str, args: Sequence[Any]) -> Any:
+        def bind(m: re.Match[str]) -> str:
+            name = f":p{m.group(1)}"
+            return f"CAST({name} AS {m.group(2)})" if m.group(2) else name
+
+        translated = _POSITIONAL.sub(bind, sql)
+        if _UNTRANSLATED.search(translated):
+            raise ValueError("A query parameter the adapter cannot translate")
+        return await self.db.execute(
+            text(translated),
+            {f"p{i}": value for i, value in enumerate(args, 1)},
+        )
+
+    async def fetch(self, sql: str, *args: Any) -> list[Mapping[str, Any]]:
+        return [row._mapping for row in await self._run(sql, args)]
+
+    async def fetchrow(self, sql: str, *args: Any) -> Mapping[str, Any] | None:
+        row = (await self._run(sql, args)).first()
+        return row._mapping if row is not None else None
+
+    async def fetchval(self, sql: str, *args: Any) -> Any:
+        return (await self._run(sql, args)).scalar()
+
+
+async def apply_replacements(
+    db: AsyncConnection,
+    copy: CopyRow,
+    replacements: Mapping[str, str | None],
+    *,
+    user_id: UUID,
+) -> Replaced:
+    """Apply (spec 12.6): each replaced column's field references in the
+    layer's own style and properties and in every project layer of it (its
+    properties, filter and named styles, and the styles report maps locked
+    for it), then a run now. Rewritten styles get a new revision, as a save
+    gives them, so an editor that read the old one merges. Raises
+    `BreaksStyleError` before anything is kept when a style would break.
+
+    Published snapshots are left as they are. The places of the replaced
+    columns are read again after the rewrite: every published project
+    `user_id` can read whose snapshot still shows one of them, changed by
+    Apply or not, is in `published_project_ids`, since each of them keeps the
+    next run holding until it is published again."""
+    s = settings.SCHEMA
+    changed: set[UUID] = set()
+
+    layer = (
+        await db.execute(
+            text(f"SELECT properties FROM {s}.layer WHERE id = :l FOR UPDATE"),
+            {"l": copy.layer_id},
+        )
+    ).one()
+    properties = _rewritten_properties(layer.properties, replacements)
+    if properties != layer.properties:
+        await db.execute(
+            text(f"UPDATE {s}.layer SET properties = CAST(:p AS jsonb) WHERE id = :l"),
+            {"p": _jsonb(properties), "l": copy.layer_id},
+        )
+
+    project_layers = (
+        await db.execute(
+            text(
+                f"SELECT id, project_id, properties, query FROM {s}.layer_project "
+                "WHERE layer_id = :l ORDER BY id FOR UPDATE"
+            ),
+            {"l": copy.layer_id},
+        )
+    ).all()
+    project_of = {row.id: row.project_id for row in project_layers}
+    for row in project_layers:
+        properties = _rewritten_properties(row.properties, replacements)
+        query = rewrite_fields(row.query, replacements)
+        if (properties, query) != (row.properties, row.query):
+            await db.execute(
+                text(
+                    f"UPDATE {s}.layer_project SET properties = CAST(:p AS jsonb), "
+                    "query = CAST(:q AS jsonb), updated_at = now() WHERE id = :id"
+                ),
+                {"p": _jsonb(properties), "q": _jsonb(query), "id": row.id},
+            )
+            changed.add(row.project_id)
+
+    styles = (
+        await db.execute(
+            text(
+                f"SELECT id, layer_project_id, document FROM {s}.layer_style "
+                "WHERE layer_id = :l OR layer_project_id = ANY(:lps) "
+                "ORDER BY id FOR UPDATE"
+            ),
+            {"l": copy.layer_id, "lps": list(project_of)},
+        )
+    ).all()
+    for row in styles:
+        document = _rewritten_style(row.document, replacements)
+        if document == row.document:
+            continue
+        await store_document(
+            db,
+            row.id,
+            document,
+            user_id,
+            named=row.layer_project_id is not None,
+            read=None,
+        )
+        if row.layer_project_id is not None:
+            changed.add(project_of[row.layer_project_id])
+
+    if project_of:
+        reports = (
+            await db.execute(
+                text(
+                    f"SELECT id, project_id, config FROM {s}.report_layout "
+                    "WHERE project_id = ANY(:projects) ORDER BY id FOR UPDATE"
+                ),
+                {"projects": list(set(project_of.values()))},
+            )
+        ).all()
+        for row in reports:
+            config = _rewritten_report(row.config, list(project_of), replacements)
+            if config == row.config:
+                continue
+            await db.execute(
+                text(
+                    f"UPDATE {s}.report_layout SET config = CAST(:c AS jsonb), "
+                    "revision = revision + 1, updated_at = now(), updated_by = :u "
+                    "WHERE id = :id"
+                ),
+                {"c": _jsonb(config), "u": user_id, "id": row.id},
+            )
+            changed.add(row.project_id)
+
+    await _write(db, copy.layer_id, {"next_refresh_at": NOW})
+    places = await columns_in_use(_Reads(db), s, copy.layer_id, list(replacements))
+    published = {
+        place.project_id
+        for found in places.values()
+        for place in found
+        if place.published and place.project_id is not None
+    }
+    return Replaced(
+        projects_changed=len(changed),
+        published_project_ids=sorted(await _readable_projects(db, published, user_id)),
+    )
+
+
+async def _readable_projects(
+    db: Db, project_ids: Collection[UUID], user_id: UUID
+) -> set[UUID]:
+    """Those of `project_ids` that `user_id` can read."""
+    if not project_ids:
+        return set()
+    rows = await db.execute(
+        text(
+            f"SELECT id FROM {settings.SCHEMA}.project WHERE id = ANY(:ids) "
+            f"AND {settings.SCHEMA}.can('project', id, :u, 'read')"
+        ),
+        {"ids": list(project_ids), "u": user_id},
+    )
+    return set(rows.scalars())
+
+
+#: What a place in a project the caller cannot open shows of itself.
+HIDDEN_PLACE = "In a project you cannot open"
+
+
+async def columns_in_use_read(
+    db: AsyncSession, layer_id: UUID, columns: Sequence[str], user_id: UUID
+) -> dict[str, list[ColumnPlaceRead]]:
+    """The places that use each of `columns` (goatlib's `columns_in_use`, the
+    refresh job's own reading), as `user_id` may see them (authorize read on
+    the layer first): a place in a project they cannot open shows only its
+    kind and "In a project you cannot open", once per kind and column."""
+    if not columns:
+        return {}
+    found = await columns_in_use(_Reads(db), settings.SCHEMA, layer_id, columns)
+    projects = {
+        place.project_id
+        for places in found.values()
+        for place in places
+        if place.project_id is not None
+    }
+    readable = await _readable_projects(db, projects, user_id)
+    return {column: _shown_places(places, readable) for column, places in found.items()}
+
+
+def _shown_places(
+    places: Sequence[ColumnPlace], readable: set[UUID]
+) -> list[ColumnPlaceRead]:
+    shown: list[ColumnPlaceRead] = []
+    hidden: set[str] = set()
+    for place in places:
+        if place.project_id is None or place.project_id in readable:
+            shown.append(
+                ColumnPlaceRead(
+                    kind=place.kind,
+                    label=place.label,
+                    project_id=place.project_id,
+                    project_name=place.project_name,
+                    workflow_id=place.workflow_id,
+                    published=place.published,
+                    replaceable=replaceable(place),
+                )
+            )
+        elif place.kind not in hidden:
+            hidden.add(place.kind)
+            shown.append(ColumnPlaceRead(kind=place.kind, label=HIDDEN_PLACE))
+    return shown
 
 
 # --- reads: the Keep updated tab and the refresh log --------------------------

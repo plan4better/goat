@@ -42,7 +42,8 @@ The documents read, per place kind (table and column):
   ``feature.<name>`` placeholders of every element count too (text elements
   print the page's feature). A map's locked style of the layer
   (``config.locked_layer_styles[<id>]``) is split like any style document
-  into ``style``, ``labels`` and ``popup`` places named after the report.
+  into ``style``, ``labels`` and ``popup`` places named after the report;
+  the locked basemap (``config.locked_basemap_url``) is not read.
 - ``workflow``: ``workflow.config`` nodes reading the layer (``data.layerId``,
   ``data.projectLayerId`` one of its project layers, or an entry of
   ``data.config.additional_layers``), their settings, and every node
@@ -71,8 +72,12 @@ come back.
 
 Standard library and ``goatlib.style.data_check`` (which core already loads)
 only: core imports this on its slim image. The caller passes an asyncpg
-connection (core its SQLAlchemy session's driver connection) and the schema
-(core's ``customer``; tests a scratch one).
+connection, or anything with its ``fetch``, ``fetchrow`` and ``fetchval``
+taking ``$n`` parameters (core an adapter over its SQLAlchemy connection),
+and the schema (core's ``customer``; tests a scratch one).
+
+:func:`rewrite_fields` is the other way round: the Review dialog's
+replacements, applied only where the style checker reads a field.
 """
 
 from __future__ import annotations
@@ -109,6 +114,10 @@ _PLACEHOLDER = re.compile(r"\{+([^{}]*)\}+")
 _LIQUID_BLOCK = re.compile(r"\{\{(.*?)\}\}|\{%(.*?)%\}", re.DOTALL)
 #: A report's feature placeholder: `{feature.name}`, `{{@feature.name}}`.
 _FEATURE = re.compile(r"\{+\s*@?feature\.([^{}|]+?)\s*\}+")
+#: What a locked report map keeps of other things than its own settings: every
+#: locked layer's style (the layer's own is read on its own) and the basemap,
+#: possibly a whole MapLibre style whose keys and values name no column.
+_LOCKED_SNAPSHOT = frozenset({"locked_layer_styles", "locked_basemap_url"})
 #: Keys of a workflow node's data that describe the node, not its settings.
 _NODE_META = frozenset(
     {
@@ -253,6 +262,172 @@ def _feature_fields(node: Any) -> list[str]:
         elif isinstance(item, list):
             stack.extend(item)
     return sorted(names)
+
+
+# Rewriting: the Review dialog's replacements
+
+#: Keys whose string value is a field the style reads: value forms,
+#: classifications, order, time, a label's priority, popup attributes and
+#: blocks, the legacy ``text_label`` (``field``), and CQL2-JSON (``property``).
+_FIELD_KEYS = frozenset({"field", "property"})
+#: Keys whose string value is a template that names fields: a label's text, a
+#: popup's or block's HTML, an image block's address.
+_TEMPLATE_KEYS = frozenset({"text", "html", "url_template"})
+#: CQL2 operators that combine conditions: what is left of them after one of
+#: their conditions goes.
+_LOGICAL = frozenset({"and", "or"})
+#: Keys whose loss takes their object with it: a rule without its condition
+#: would apply to every feature.
+_HOLDS = frozenset({"when"})
+#: Lists that mean nothing with an item less: a value by zoom whose stops
+#: lose one goes as a whole.
+_WHOLE_LISTS = frozenset({"zoom"})
+_GONE: Any = object()
+
+
+def _legacy_holder(parent_key: str | None) -> bool:
+    """Whether an object under ``parent_key`` names its field by ``name``: a
+    pre-GOAT-Style ``<part>_field`` or an ``attributes`` entry of a legacy
+    popup (``interaction``)."""
+    return parent_key is not None and (
+        parent_key.endswith("_field") or parent_key == "attributes"
+    )
+
+
+def _identifiers(columns: Collection[str]) -> re.Pattern[str]:
+    """The columns as identifiers (the rule of :func:`_identifier_in`, a
+    quoted string left out), longest first."""
+    names = "|".join(re.escape(c) for c in sorted(columns, key=len, reverse=True))
+    return re.compile(rf"(?<![\w\"])({names})(?![\w\"])")
+
+
+def _template_reads(text: str, columns: re.Pattern[str]) -> bool:
+    return any(
+        columns.search(m.group(0)) is not None for m in _PLACEHOLDER.finditer(text)
+    )
+
+
+def _renamed_template(text: str, renames: Mapping[str, str]) -> str:
+    """``text`` with the placeholders and Liquid blocks naming a renamed
+    column naming its replacement; the text around them is left alone."""
+    if not renames:
+        return text
+    columns = _identifiers(renames)
+    return _PLACEHOLDER.sub(
+        lambda block: columns.sub(lambda m: renames[m.group(1)], block.group(0)),
+        text,
+    )
+
+
+def _rename(node: Any, renames: Mapping[str, str], parent_key: str | None) -> Any:
+    if isinstance(node, Mapping):
+        legacy = _legacy_holder(parent_key)
+        out: dict[Any, Any] = {}
+        for key, value in node.items():
+            reads = key in _FIELD_KEYS or (legacy and key == "name")
+            if reads and isinstance(value, str) and value in renames:
+                out[key] = renames[value]
+            elif key in _TEMPLATE_KEYS and isinstance(value, str):
+                out[key] = _renamed_template(value, renames)
+            else:
+                out[key] = _rename(value, renames, key)
+        return out
+    if isinstance(node, list):
+        return [_rename(item, renames, parent_key) for item in node]
+    return node
+
+
+def _reads(
+    node: Mapping[Any, Any],
+    offs: Collection[str],
+    columns: re.Pattern[str],
+    parent_key: str | None,
+) -> bool:
+    """Whether the object itself reads one of ``offs``, at one of its own keys."""
+    legacy = _legacy_holder(parent_key)
+    for key, value in node.items():
+        if not isinstance(value, str):
+            continue
+        if (key in _FIELD_KEYS or (legacy and key == "name")) and value in offs:
+            return True
+        if key in _TEMPLATE_KEYS and _template_reads(value, columns):
+            return True
+    return False
+
+
+def _off(
+    node: Any, offs: Collection[str], columns: re.Pattern[str], parent_key: str | None
+) -> Any:
+    """``node`` without the uses of ``offs``, or ``_GONE`` when it is one."""
+    if isinstance(node, Mapping):
+        if _reads(node, offs, columns, parent_key):
+            return _GONE
+        out: dict[Any, Any] = {}
+        for key, value in node.items():
+            kept = _off(value, offs, columns, key)
+            if kept is _GONE:
+                if key in _HOLDS:
+                    return _GONE
+                continue
+            if (
+                key in _WHOLE_LISTS
+                and isinstance(value, list)
+                and len(kept) < len(value)
+            ):
+                return _GONE
+            out[key] = kept
+        args = node.get("args")
+        if "op" in node and isinstance(args, list) and len(out["args"]) < len(args):
+            # A CQL2 condition lost an argument.
+            if node["op"] not in _LOGICAL or not out["args"]:
+                return _GONE
+            if len(out["args"]) == 1:
+                return out["args"][0]
+        return out
+    if isinstance(node, list):
+        items = []
+        for item in node:
+            kept = _off(item, offs, columns, parent_key)
+            if kept is _GONE:
+                continue
+            if isinstance(item, list) and len(kept) < len(item):
+                # A pair (a zoom stop) without one of its halves is none.
+                continue
+            items.append(kept)
+        return items
+    return node
+
+
+def rewrite_fields(document: Any, replacements: Mapping[str, str | None]) -> Any:
+    """``document`` (a style, legacy properties, a CQL2-JSON filter) with the
+    fields of ``replacements`` replaced where the document reads them, as a
+    new document; ``document`` is not changed.
+
+    A field is replaced where the style checker reads it
+    (``goatlib.style.data_check``): at a ``field`` or ``property`` key, in the
+    placeholders and Liquid blocks of a label's text, a popup's HTML and an
+    image's address, and by ``name`` in a legacy ``<part>_field`` or popup
+    attribute. A value, a class name or a style name spelled like the column
+    stays.
+
+    A replacement of None turns each use off: the label, popup attribute,
+    popup block, classification, value form, order or time that reads the
+    field goes (a popup whose HTML shows it, the popup), so the part falls
+    back to its default; a filter condition goes, an ``and`` or ``or`` left
+    with one condition becomes it, and a style rule whose condition goes
+    goes with it. A document that is only such a use (a filter of one
+    condition) becomes None. Uses turned off go first, then renames.
+    """
+    offs = {old for old, new in replacements.items() if new is None}
+    renames = {old: new for old, new in replacements.items() if new is not None}
+    result = _rename(document, {}, None)
+    if offs:
+        result = _off(result, offs, _identifiers(offs), None)
+        if result is _GONE:
+            return None
+    if renames:
+        result = _rename(result, renames, None)
+    return result
 
 
 # Splitting documents into places
@@ -425,9 +600,7 @@ def _report_parts(
             element = {
                 **element,
                 "config": {
-                    k: v
-                    for k, v in element_config.items()
-                    if k != "locked_layer_styles"
+                    k: v for k, v in element_config.items() if k not in _LOCKED_SNAPSHOT
                 },
             }
         parts.append(_own(element, ids))

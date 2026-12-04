@@ -142,6 +142,11 @@ WRITES: dict[str, dict[str, tuple[str, ...] | None]] = {
             "state",
             "refresh_status",
             "updated_at",
+            "schedule_freq",
+            "schedule_time",
+            "schedule_weekday",
+            "schedule_monthday",
+            "schedule_tz",
         ),
         "UPDATE": (
             "refresh_status",
@@ -639,6 +644,13 @@ async def test_goat_job_writes_exactly_the_measured_write_set(
         f"UPDATE {S}.layer SET size = size, extent = extent WHERE false",
         f"DELETE FROM {S}.layer WHERE false",
         f"UPDATE {S}.connection_layer SET failure_count = 0 WHERE false",
+        # An import's copy with its schedule and first slot (`create_layer`).
+        f"INSERT INTO {S}.connection_layer (layer_id, connection_id, resource, "
+        "schedule_freq, schedule_time, schedule_weekday, schedule_monthday, "
+        "schedule_tz) SELECT gen_random_uuid(), NULL, '{}', 'daily', NULL, NULL, "
+        "NULL, NULL WHERE false",
+        f"UPDATE {S}.connection_layer SET source_version = NULL, "
+        "last_success_at = now(), next_refresh_at = now() WHERE false",
         f"UPDATE {S}.connection_refresh_run SET outcome = 'ok' WHERE false",
     ):
         await goat_job_login.execute(statement)
@@ -648,6 +660,12 @@ async def test_goat_job_writes_exactly_the_measured_write_set(
     await _refused(
         goat_job_login,
         f"UPDATE {S}.connection_layer SET connection_id = NULL WHERE false",
+        "connection_layer",
+    )
+    # A new copy gets its schedule with its row; an existing one keeps its.
+    await _refused(
+        goat_job_login,
+        f"UPDATE {S}.connection_layer SET schedule_freq = 'off' WHERE false",
         "connection_layer",
     )
 
@@ -938,6 +956,36 @@ async def test_goat_job_grants_refuses_to_list_a_guarded_table(
             await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
         assert not await admin.fetchval(
             "SELECT has_table_privilege($1, $2, 'SELECT')", GROUP, f"{S}.{table}"
+        )
+    finally:
+        await admin.execute(original)
+        await admin.close()
+
+
+async def test_goat_job_grants_refuses_to_list_the_public_password(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """An edit that adds the password to project_public's column list fails
+    the run before anything is granted."""
+    admin = await _superuser()
+    function = f"{S}.goat_job_grants(text)"
+    original = await admin.fetchval(
+        "SELECT pg_get_functiondef($1::regprocedure)", function
+    )
+    listed = "ARRAY['project_id', 'config']"
+    assert original.count(listed) == 1
+    try:
+        await admin.execute(
+            original.replace(listed, "ARRAY['project_id', 'config', 'password']")
+        )
+        with pytest.raises(
+            asyncpg.RaiseError, match="would reach a public project's password"
+        ):
+            await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+        assert not await admin.fetchval(
+            "SELECT has_column_privilege($1, $2, 'password', 'SELECT')",
+            GROUP,
+            f"{S}.project_public",
         )
     finally:
         await admin.execute(original)

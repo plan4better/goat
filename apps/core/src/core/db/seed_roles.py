@@ -433,6 +433,16 @@ RESOURCES_PERMISSIONS = [
         "permissions": ["update-layer"],
     },
     {
+        "url_pattern": "layer/{layer_id}/review",
+        "method": ["POST"],
+        "permissions": ["update-layer"],
+    },
+    {
+        "url_pattern": "layer/{layer_id}/columns-in-use",
+        "method": ["GET"],
+        "permissions": ["read-layer"],
+    },
+    {
         "url_pattern": "project/{project_id}/bundle/{bundle_id}",
         "method": ["POST"],
         "permissions": ["update-project"],

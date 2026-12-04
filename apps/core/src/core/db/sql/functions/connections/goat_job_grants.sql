@@ -40,7 +40,8 @@ AS $$
     -- - It ends by checking what the role can do in the end, PUBLIC
     --   included, and fails rather than warns: CREATE on a schema, a write on
     --   ducklake_metadata, setval on a sequence, the sign-in columns, a
-    --   function kept back, a guard trigger missing or disabled.
+    --   public project's password, a function kept back, a guard trigger
+    --   missing or disabled.
     --
     -- Run by the schemas' owner, at migration and at every processes start.
     -- It first takes back everything the role holds in both schemas, so each
@@ -163,9 +164,13 @@ AS $$
                 ('connection', 'UPDATE', ARRAY[
                     'status', 'status_detail', 'checked_at', 'failing_since',
                     'reached_at']),
+                -- A new copy's schedule (Import as new layer keeps the old
+                -- layer's), never the schedule of an existing one.
                 ('connection_layer', 'INSERT', ARRAY[
                     'layer_id', 'connection_id', 'resource', 'legend_urls', 'styles',
-                    'state', 'refresh_status', 'updated_at']),
+                    'state', 'refresh_status', 'updated_at', 'schedule_freq',
+                    'schedule_time', 'schedule_weekday', 'schedule_monthday',
+                    'schedule_tz']),
                 ('connection_layer', 'UPDATE', ARRAY[
                     'refresh_status', 'failure_count', 'last_refresh_at',
                     'last_success_at', 'next_refresh_at', 'review', 'source_version',
