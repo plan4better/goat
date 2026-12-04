@@ -2650,6 +2650,7 @@
   "workflow_issue_run_failed": "The last run failed at this step: {{error}}",
   "workflow_issue_setting_invalid": "The value of {{label}} is not accepted: {{reason}}",
   "workflow_issue_setting_invalid_step": "The settings of this step are not accepted: {{reason}}",
+  "workflow_issue_sql_invalid": "The SQL query does not run: {{reason}}",
   "workflow_issue_setting_required": "{{label}} needs a value.",
   "workflow_issue_step_not_connected": "This step is not connected to any other step.",
   "workflow_issue_too_many_destinations": "The opportunity layers without a filter have {{features, number}} features together, more than the {{limit, number}} this heatmap takes. Limit them to an area or with a filter in their dataset steps.",

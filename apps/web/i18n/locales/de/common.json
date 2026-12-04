@@ -2785,6 +2785,7 @@
   "workflow_issue_run_failed": "Der letzte Lauf ist bei diesem Schritt fehlgeschlagen: {{error}}",
   "workflow_issue_setting_invalid": "Der Wert von {{label}} wird nicht akzeptiert: {{reason}}",
   "workflow_issue_setting_invalid_step": "Die Einstellungen dieses Schritts werden nicht akzeptiert: {{reason}}",
+  "workflow_issue_sql_invalid": "Die SQL-Abfrage läuft nicht: {{reason}}",
   "workflow_issue_setting_required": "{{label}} braucht einen Wert.",
   "workflow_issue_step_not_connected": "Dieser Schritt ist mit keinem anderen Schritt verbunden.",
   "workflow_issue_too_many_destinations": "Die Ziel-Layer ohne Filter haben zusammen {{features, number}} Objekte, mehr als die {{limit, number}}, die diese Heatmap verarbeitet. Beschränken Sie sie in ihren Datensatz-Schritten auf ein Gebiet oder mit einem Filter.",

@@ -14,7 +14,7 @@ DDL/DML statements are rejected.
 import logging
 import re
 import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Self
@@ -38,6 +38,11 @@ from goatlib.utils.sql_validation import validate_sql_query
 
 logger = logging.getLogger(__name__)
 
+#: The aliases a step's connected inputs have in its SQL.
+INPUT_ALIASES = ("input_1", "input_2", "input_3")
+#: The most characters of DuckDB's message a check reports.
+_MAX_ERROR_CHARS = 400
+_MISSING_TABLE = re.compile(r'Table with name "?(\w+)"? does not exist')
 _ALIAS = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
 #: A column type a mock table takes; any other text becomes VARCHAR, so a type
 #: string can never carry a second statement.
@@ -105,6 +110,17 @@ def _create_mock_tables(
         con.execute(
             f"CREATE TABLE {_quoted(alias)} ({', '.join(defs) or '_placeholder INTEGER'})"
         )
+
+
+def _plain_message(error: duckdb.Error) -> str:
+    """DuckDB's message without its error class and the echo of the query:
+    the first paragraph, plus the candidate columns or functions it names."""
+    text = str(error)
+    text = re.sub(r"^\w+ Error:\s*", "", text)
+    paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]
+    kept = [p for p in paragraphs if not p.startswith("LINE ")]
+    message = " ".join((kept[0] if kept else text).split())
+    return message[:_MAX_ERROR_CHARS]
 
 
 class CustomSqlToolParams(ToolInputBase):
@@ -277,13 +293,9 @@ class CustomSqlToolRunner(BaseToolRunner[CustomSqlToolParams]):
 
         try:
             with _mock_connection() as (con, has_spatial):
+                # The inputs by the alias the runner gives them (numbered from 1).
                 _create_mock_tables(
-                    con,
-                    {
-                        cls._resolve_input_alias(key, idx): columns
-                        for idx, (key, columns) in enumerate(input_schemas.items())
-                    },
-                    has_spatial,
+                    con, cls._compact_inputs(input_schemas), has_spatial
                 )
                 # Execute the user's SQL with LIMIT 0 to get column types
                 limited_sql = f"SELECT * FROM ({sql_query}) _pred LIMIT 0"
@@ -311,6 +323,113 @@ class CustomSqlToolRunner(BaseToolRunner[CustomSqlToolParams]):
         except Exception as e:
             logger.warning(f"Schema prediction failed for custom SQL: {e}")
             return {}
+
+    @classmethod
+    def check_query(
+        cls: type["CustomSqlToolRunner"],
+        input_schemas: Mapping[str, Mapping[str, str] | None],
+        sql_query: str,
+        extra_aliases: Iterable[str] = (),
+    ) -> str | None:
+        """What is wrong with a query before it runs, in DuckDB's words; None
+        when nothing is, when it cannot be told, or when the query is empty
+        (an unfilled step is the editor's to complete).
+
+        ``input_schemas`` maps each connected input (as ``predict_output_schema``
+        takes them) to its columns, or to None while they are not known.
+        ``extra_aliases`` are the additional layers a step reads (editor
+        workflows only): the query may read them, and neither their tables nor
+        any column is judged while there are some. The query must be a single
+        SELECT that reads only ``input_1`` to ``input_3`` and those aliases
+        (``validate_sql_query``), and bind against the mock tables the columns
+        make, the way ``predict_output_schema`` runs it. Only what the
+        columns' names decide is reported: a syntax error, a table or function
+        that does not exist, a column the inputs do not have (only when every
+        input's columns are known), a column missing from the GROUP BY. The
+        mock tables know only names, so an error that depends on a column's
+        type (``No function matches``) is left to the run. ``{{@name}}``
+        variables stand in as the number 1. The check runs on a locked
+        connection without file access, and stops after ``CHECK_SECONDS``
+        (then nothing is judged).
+        """
+        if not sql_query or not sql_query.strip():
+            return None
+        sql_query = re.sub(r"\{\{@\w+\}\}", "1", sql_query)
+        extras = [alias for alias in extra_aliases if _ALIAS.fullmatch(alias)]
+        try:
+            validate_sql_query(sql_query, [*INPUT_ALIASES, *extras])
+        except ValueError as exc:
+            return str(exc)
+
+        compact = cls._compact_inputs(input_schemas)
+        columns_known = not extras and all(
+            columns is not None for columns in compact.values()
+        )
+        tables: dict[str, Mapping[str, str] | None] = {
+            **{alias: None for alias in extras},
+            **compact,
+        }
+        try:
+            with _mock_connection() as (con, has_spatial):
+                try:
+                    _create_mock_tables(con, tables, has_spatial)
+                except (duckdb.Error, ValueError):
+                    # Inputs the mock tables cannot be made of: nothing to judge.
+                    return None
+                try:
+                    con.execute(f"SELECT * FROM ({sql_query}) _check LIMIT 0")
+                except duckdb.ParserException as exc:
+                    return _plain_message(exc)
+                except duckdb.CatalogException as exc:
+                    missing = _MISSING_TABLE.search(str(exc))
+                    if missing:
+                        alias = missing.group(1)
+                        if alias in INPUT_ALIASES:
+                            return (
+                                f"The query reads {alias}, but no layer is connected "
+                                f"to it. Connected: {', '.join(compact) or 'nothing'}."
+                            )
+                        return _plain_message(exc)
+                    # Spatial functions only exist with the extension.
+                    return _plain_message(exc) if has_spatial else None
+                except duckdb.BinderException as exc:
+                    text = str(exc)
+                    if "must appear in the GROUP BY" in text:
+                        return _plain_message(exc)
+                    column_error = (
+                        "not found in FROM clause" in text
+                        or "Ambiguous reference" in text
+                        or re.search(r'Referenced table ".*" not found', text)
+                    )
+                    if column_error and columns_known:
+                        return _plain_message(exc)
+                    return None
+                except duckdb.Error:
+                    # Also an interrupt: a query that takes too long is not judged.
+                    return None
+        except Exception:
+            logger.warning("Checking a custom SQL query failed", exc_info=True)
+        return None
+
+    @classmethod
+    def _compact_inputs(
+        cls: type["CustomSqlToolRunner"],
+        input_schemas: Mapping[str, Mapping[str, str] | None],
+    ) -> dict[str, Mapping[str, str] | None]:
+        """The inputs by the alias the SQL sees: the workflow runner numbers
+        the connected inputs from 1 in handle order, so a step with only
+        ``input_layer_2_id`` connected reads it as ``input_1``."""
+        numbered = sorted(
+            key
+            for key in input_schemas
+            if key.startswith("input_layer_") and key.endswith("_id")
+        )
+        others = [key for key in input_schemas if key not in numbered]
+        aliases = {key: f"input_{index}" for index, key in enumerate(numbered, 1)}
+        aliases.update(
+            {key: cls._resolve_input_alias(key, i) for i, key in enumerate(others)}
+        )
+        return {aliases[key]: input_schemas[key] for key in input_schemas}
 
     def _register_layer_as_view(
         self: Self,

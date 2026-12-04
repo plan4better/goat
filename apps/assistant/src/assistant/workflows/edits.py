@@ -62,6 +62,7 @@ from assistant.workflows.draft import (
     viewport,
 )
 from assistant.workflows.runs import Setting, step_settings
+from assistant.workflows.sql_steps import sql_settings_problem
 
 MAX_OPERATIONS = 30
 #: The characters of a name or a condition's text value the view shows.
@@ -472,6 +473,9 @@ class _Planner:
     def _refuse_layer_settings(
         self, tool: str | None, settings: Mapping[str, Any]
     ) -> None:
+        problem = sql_settings_problem(tool, settings)
+        if problem:
+            raise EditError(f"{problem}.")
         handles = self.context.layer_inputs.get(tool or "", frozenset())
         named = [key for key in settings if key in handles]
         if named:

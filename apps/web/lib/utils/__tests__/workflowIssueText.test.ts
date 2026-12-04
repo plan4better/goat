@@ -29,6 +29,7 @@ const SAMPLE_PARAMS: Record<string, Record<string, unknown>> = {
   setting_required: { step: "Buffer", label: "Distance" },
   setting_invalid: { step: "Buffer", label: "Distance", reason: "Input should be greater than 0" },
   field_not_in_layer: { step: "Join", label: "Join field", field_name: "school_id" },
+  sql_invalid: { step: "Custom SQL", reason: "Referenced column population not found" },
   layer_not_chosen: { step: "Dataset" },
   layer_not_readable: { step: "Schools" },
   if_input_count: { step: "Conditional", count: 2 },

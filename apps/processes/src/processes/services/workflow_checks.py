@@ -25,6 +25,7 @@ from goatlib.tools._opportunity_handles import (
     NUMBERED_OPPORTUNITY_ID_FIELDS,
     NumberedOpportunityLayersMixin,
 )
+from goatlib.tools.custom_sql import CustomSqlToolRunner
 from goatlib.tools.heatmap_v2 import HeatmapV2WindmillParams
 from goatlib.tools.if_node import (
     IF_FALSE_HANDLE,
@@ -110,6 +111,11 @@ JOINED_FIELD_PREFIX = "join_"
 # The join's settings holding the fields it matches on, a target and a join
 # field per item, which its run names in SQL.
 JOIN_KEYS_SETTING = "attribute_relationships"
+# The custom SQL tool and the setting that holds its query.
+CUSTOM_SQL_TOOL = "custom_sql"
+SQL_QUERY_SETTING = "sql_query"
+# The extra layers an editor workflow's query reads by alias: not judged.
+ADDITIONAL_LAYERS_SETTING = "additional_layers"
 # The most fields `field_not_produced` names; the rest it counts.
 MAX_LISTED_FIELDS = 20
 
@@ -832,7 +838,66 @@ class _WorkflowCheck:
         issues += self._invalid_settings(node, description, step, values, issues)
         issues += await self._field_issues(node, description, step, values, handles)
         issues += await self._destination_issues(node, description, step, handles)
+        if process_id == CUSTOM_SQL_TOOL:
+            issues += await self._sql_issues(node, step)
         return issues
+
+    async def _sql_issues(self, node: dict[str, Any], step: str) -> list[Issue]:
+        """`sql_invalid`: the query of a custom SQL step does not pass
+        `validate_sql_query` or does not bind against the columns of the
+        steps feeding it (`CustomSqlToolRunner.check_query`, the LIMIT 0 run
+        the prediction uses). An input whose columns are not known, or that a
+        tool predicts only by passing columns through, is not judged on its
+        columns: such a prediction may miss a column the run writes. A
+        variable stands in as the number 1. The additional layers of an
+        editor workflow may be read by their aliases and are not judged, nor
+        are any columns while a step has some. An empty query is not judged."""
+        arguments = self._arguments_of(node)
+        config = _config(node)
+        sql = (arguments or config).get(SQL_QUERY_SETTING)
+        if not isinstance(sql, str):
+            sql = ""
+        inputs: dict[str, dict[str, str] | None] = {}
+        for edge in self.incoming[str(node["id"])]:
+            origin = self._origin(self.by_id.get(str(edge["source"])))
+            columns = (
+                await self._output_columns(origin)
+                if origin is not None and self._predicted_by_own_tools(origin)
+                else None
+            )
+            inputs[_handle(edge)] = (
+                None
+                if columns is None
+                else {
+                    name: "GEOMETRY" if name in GEOMETRY_COLUMNS else "VARCHAR"
+                    for name in sorted(columns)
+                }
+            )
+        extras = (arguments or config).get(ADDITIONAL_LAYERS_SETTING)
+        aliases = (
+            [
+                str(layer["alias"])
+                for layer in extras
+                if isinstance(layer, dict) and layer.get("alias")
+            ]
+            if isinstance(extras, list)
+            else []
+        )
+        reason = await asyncio.to_thread(
+            CustomSqlToolRunner.check_query, inputs, sql, aliases
+        )
+        if reason is None:
+            return []
+        return [
+            Issue(
+                "sql_invalid",
+                "error",
+                f"{step}: the SQL query does not run: {reason}",
+                (str(node["id"]),),
+                SQL_QUERY_SETTING,
+                {"step": step, "reason": reason},
+            )
+        ]
 
     # -- valid values ----------------------------------------------------------
 

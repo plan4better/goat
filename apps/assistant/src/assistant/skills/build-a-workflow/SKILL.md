@@ -13,7 +13,7 @@ Workflows page to build or change it there.
 
 ## Recipe files
 
-GOAT's common analysis chains are in four reference files of this skill, with
+GOAT's common analysis chains are in five reference files of this skill, with
 drafts that use real tool ids, inputs and settings. Load the one file the
 question needs with skills_load (name build-a-workflow, file its name), never
 all of them: a file loaded stays in the conversation and is sent again with
@@ -38,6 +38,9 @@ you use them.
 - `joins-and-distances.md`: fields of one layer joined to another, by location
   or by a shared field; what lies within a straight-line distance of places
   (buffer).
+- `custom-sql.md`: a custom SQL step, the last resort: when SQL is right (scoring,
+  ranking, window functions, computed columns), when a standard tool does the
+  step, and how to write the query.
 
 ## Steps
 
@@ -231,10 +234,11 @@ you use them.
    project_get_fields cannot read the layer for another reason.
 5. **Pick the tools.** workflow_tools lists the tools and their layer inputs. Read
    the settings of the ones you use with one workflow_describe_tool call. Use only
-   the tools, inputs and settings these list. A step they do not list, such as a
-   custom SQL step, does not go into your draft; the user can add it in the editor
-   later. The recipe file for the question (Recipe files) holds its common
-   chain; once loaded, it stays in the conversation.
+   the tools, inputs and settings these list. A custom SQL step (`custom_sql`) is
+   the last resort: use it only for a step no other tool in the list does, and
+   load custom-sql.md before you write any SQL. The recipe file for the question
+   (Recipe files) holds its common chain; once loaded, it stays in the
+   conversation.
 6. **Write, check, fix.** Write the draft, check it with workflow_check_draft, fix
    every issue you can (Reading issues) and check again, at most three times. Then
    create it with workflow_create. The same draft created again returns the first
@@ -259,7 +263,9 @@ workflow for it.
 3. workflow_update checks the changed workflow as workflow_create checks a draft. An
    edit that adds an issue that stops a run is not saved: fix the operations and
    send them again. When the workflow was changed elsewhere, read it again and send
-   the operations for what it holds now.
+   the operations for what it holds now. A SQL step you add needs an add_note or
+   set_note_text in the same edit that says why no standard tool does it; one you
+   rewrite gets the `sql_replaceable` warning as a new SQL step does (custom-sql.md).
 4. Then say what changed (each step and setting, before and after) and any issue
    left, and that the dock's undo button on the change's line takes it back. A
    rename shows on the canvas only on If steps; other steps show it in their
@@ -555,6 +561,12 @@ with the step's name.
 - `too_many_matrix_pairs`: a travel cost matrix gets more origin and destination
   pairs than one run takes (at most 10,000); its message says how to use fewer,
   or a heatmap instead.
+- `sql_invalid`: the SQL does not run; the message is DuckDB's. Fix the query
+  (custom-sql.md, Writing the query).
+- `sql_note_missing`: name the SQL step in the `near` of a note that says why no
+  standard tool does the step.
+- `sql_replaceable`: a warning; a standard tool does this SQL step. Replace it
+  with the tool the message names (custom-sql.md, When a standard tool does it).
 - `more_than_one_note`: a warning; keep one note unless the user asked for more.
 - `catchment_bands_split`: a warning; replace those catchments with the one its message
   names (the largest budget, one band per budget) and connect the steps after it once.

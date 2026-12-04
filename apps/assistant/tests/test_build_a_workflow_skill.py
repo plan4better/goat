@@ -27,9 +27,12 @@ from assistant.workflows.draft import DatasetStep, Draft, ExportStep, ToolStep
 from assistant.workflows.tool_info import SettingInfo
 
 FIXTURE = Path(__file__).parent / "fixtures" / "process_descriptions.json"
-DESCRIPTIONS: dict[str, Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))[
-    "descriptions"
-]
+SQL_FIXTURE = Path(__file__).parent / "fixtures" / "custom_sql_description.json"
+DESCRIPTIONS: dict[str, Any] = {
+    **json.loads(FIXTURE.read_text(encoding="utf-8"))["descriptions"],
+    # Hidden from the web toolbox, offered to the assistant as the last resort.
+    "custom_sql": json.loads(SQL_FIXTURE.read_text(encoding="utf-8"))["description"],
+}
 SKILL = BUILT_IN["build-a-workflow"]
 TEXTS = {"SKILL.md": SKILL.instructions, **SKILL.files}
 NUMBERED = re.compile(r"^opportunity_[123]_(?P<name>[a-z_]+)$")
@@ -46,10 +49,16 @@ RECIPE_SECTIONS = {
         "Access everywhere: a heatmap",
     ],
     "joins-and-distances.md": ["Join attributes", "Counting within a distance"],
+    "custom-sql.md": [
+        "When SQL fits",
+        "When a standard tool does it",
+        "Writing the query",
+        "SQL step examples",
+    ],
     "transit-service.md": ["Public transport service of a place"],
 }
-#: The drafts the recipes held as one file.
-RECIPE_DRAFTS = 8
+#: The drafts the recipes hold, in all files but SKILL.md.
+RECIPE_DRAFTS = 10
 MD_FILE = re.compile(r"\b[\w-]+\.md\b")
 #: "(heatmap.md, Shares per district)": a section or bullet of a recipe file.
 SECTION_REFERENCE = re.compile(r"\(([a-z-]+\.md), ([A-Z][^)]*)\)")
@@ -1654,3 +1663,9 @@ def test_nothing_the_model_reads_names_the_english_undo_label() -> None:
 
     assert "Undo in the dock" not in SKILL_TEXT
     assert "Undo in the dock" not in UPDATE.description
+
+
+def test_the_sql_recipe_says_the_spheroid_distance_takes_points_only() -> None:
+    text = _plain(SKILL.files["custom-sql.md"])
+    assert "ST_Distance_Spheroid takes points only" in text
+    assert "ST_Centroid" in text

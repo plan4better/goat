@@ -169,6 +169,13 @@ def _parse(sql: str) -> dict[str, Any]:
     return node
 
 
+def parse_select(sql: str) -> dict[str, Any]:
+    """DuckDB's parse tree (`json_serialize_sql`) of exactly one SELECT, for
+    callers that inspect the shape of a query. Raises `ValueError` for SQL
+    that is not one SELECT; the tree is not checked against the inputs."""
+    return _parse(sql)
+
+
 def _check_function(node: dict[str, Any]) -> None:
     name = str(node.get("function_name") or "").lower()
     # Built-ins and list/struct literals resolve to `main` or `system.main`;

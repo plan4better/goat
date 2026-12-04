@@ -30,6 +30,11 @@ MAX_DESCRIBED = 6
 #: ``GET /processes`` cuts its list at ``limit`` (100 unless asked) and has no
 #: paging; this is the largest limit it takes, so the toolbox is never cut.
 PROCESS_LIST_LIMIT = 1000
+#: Tools hidden from the web toolbox that the assistant still builds into
+#: workflows. Custom SQL is the one exception: the web editor has its own
+#: entry for it, and the assistant uses it as the last resort when no
+#: standard tool does the step (``build-a-workflow/custom-sql.md``).
+HIDDEN_BUT_OFFERED: frozenset[str] = frozenset({"custom_sql"})
 NOT_OFFERED = (
     "No tool with this id is offered to the user; pick one from workflow_tools."
 )
@@ -69,7 +74,8 @@ async def description(env: ToolEnv, tool_id: str) -> dict[str, Any] | None:
 
 async def offered(env: ToolEnv) -> list[dict[str, Any]]:
     """The tools of the user's toolbox: ``GET /processes`` for this user,
-    without the ones hidden from the toolbox (the sync analytics, imports).
+    without the ones hidden from the toolbox (the sync analytics, imports),
+    except those in ``HIDDEN_BUT_OFFERED``.
     An answer without a list of tools fails like an unreachable processes:
     read as an empty toolbox, it would refuse every tool."""
     listing = await env.call(
@@ -87,7 +93,7 @@ async def offered(env: ToolEnv) -> list[dict[str, Any]]:
         for row in rows
         if isinstance(row, dict)
         and isinstance(row.get("id"), str)
-        and not row.get("x-ui-toolbox-hidden")
+        and (not row.get("x-ui-toolbox-hidden") or row["id"] in HIDDEN_BUT_OFFERED)
     ]
 
 
