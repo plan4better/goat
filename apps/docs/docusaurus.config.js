@@ -91,6 +91,17 @@ const config = {
         // Troubleshooting page the Support page replaced.
         redirects: [
           { from: "/troubleshooting", to: "/support" },
+          // Layer style pages merged into Style, Rules and Layer settings.
+          {
+            from: [
+              "/map/layer_style/style/styling",
+              "/map/layer_style/style/attribute_based_styling",
+              "/map/layer_style/labels",
+              "/category/style",
+            ],
+            to: "/map/layer_style/style",
+          },
+          { from: "/map/layer_style/zoom", to: "/map/layer_style/layer_settings" },
           { from: "/tutorials/goat-first-steps", to: "/tutorials/first-steps" },
           ...[
             "start-here",

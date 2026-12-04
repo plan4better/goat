@@ -184,7 +184,7 @@ Die Formel für die durchschnittliche Reisezeit lautet:
 Für jede Zelle (**i**) summiert das Tool die Reisezeiten (**tij**) zu allen erreichbaren Gelegenheiten (**j**), bis zu **n** davon, und teilt durch **n**, um die durchschnittliche Reisezeit zu erhalten.
 
 ### Klassifizierung
-Um die berechneten Erreichbarkeitswerte für jede Rasterzelle zu klassifizieren, wird standardmäßig eine Klassifizierung auf Basis von [Quantilen](https://www.plan4better.de/de/glossar/quantilklassifizierung) verwendet. Es können jedoch auch verschiedene andere Klassifizierungsmethoden eingesetzt werden. Weitere Informationen finden Sie im Abschnitt **[Datenklassifizierungsmethoden](../../map/layer_style/style/attribute_based_styling#datenklassifizierungsmethoden)** auf der Seite *Attributbasiertes Styling*.
+Um die berechneten Erreichbarkeitswerte für jede Rasterzelle zu klassifizieren, wird standardmäßig eine Klassifizierung auf Basis von [Quantilen](https://www.plan4better.de/de/glossar/quantilklassifizierung) verwendet. Es können jedoch auch verschiedene andere Klassifizierungsmethoden eingesetzt werden. Weitere Informationen finden Sie im Abschnitt **[Klassifizierungsmethoden](../../map/layer_style/style.md#data-classification-methods)** auf der Seite *Stil*.
 
 ### Visualisierung
 

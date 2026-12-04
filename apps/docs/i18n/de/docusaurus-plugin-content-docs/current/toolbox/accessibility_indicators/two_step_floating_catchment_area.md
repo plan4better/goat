@@ -269,7 +269,7 @@ Durch Klicken auf eine hexagonale Zelle wird deren berechneter Erreichbarkeitswe
 
 :::tip Tipp
 
-Möchten Sie visuell ansprechende Karten erstellen, die eine klare Geschichte erzählen? Erfahren Sie, wie Sie Farben, Legenden und Stile in unserem Abschnitt [Styling](../../map/layer_style/style/styling) anpassen können.
+Möchten Sie visuell ansprechende Karten erstellen, die eine klare Geschichte erzählen? Erfahren Sie, wie Sie Farben, Legenden und Stile in unserem Abschnitt [Styling](../../map/layer_style/style.md) anpassen können.
 
 :::
 
@@ -447,7 +447,7 @@ Die kumulative Funktion wendet **keinen Distanzabfall** an und verwendet den Par
 ### Klassifizierung
 
 Um die berechneten Erreichbarkeitsniveaus für jede Rasterzelle zu klassifizieren, wird standardmäßig eine Klassifizierung basierend auf [Quantilen](https://www.plan4better.de/de/glossar/quantilklassifizierung) verwendet. 
-Es können jedoch auch verschiedene andere Klassifizierungsmethoden verwendet werden. Lesen Sie mehr im Abschnitt **[Datenklassifizierungsmethoden](../../map/layer_style/style/attribute_based_styling#datenklassifizierungsmethoden)** auf der Seite *Attributbasiertes Styling*.
+Es können jedoch auch verschiedene andere Klassifizierungsmethoden verwendet werden. Lesen Sie mehr im Abschnitt **[Klassifizierungsmethoden](../../map/layer_style/style.md#data-classification-methods)** auf der Seite *Stil*.
 
 ### Visualisierung 
 

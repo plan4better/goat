@@ -24,5 +24,5 @@ Jetzt passen wir das Erscheinungsbild beider Layer an, um eine klare Karte zu er
 4. **Wählen Sie Schwarz als `Farbe`** und stellen Sie die **`Breite` auf 1** ein
 
 :::info Zusätzliche Ressourcen
-Falls Sie tiefer in die Gestaltung von Layern eintauchen möchten, lesen Sie [Basis-Styling](/map/layer_style/style/styling) und [Attributbasiertes Styling](/map/layer_style/style/attribute_based_styling) in der Dokumentation.
+Falls Sie tiefer in die Gestaltung von Layern eintauchen möchten, lesen Sie [Stil](/map/layer_style/style) in der Dokumentation, einschließlich [Nach Daten gestalten](/map/layer_style/style#style-by-data).
 :::
