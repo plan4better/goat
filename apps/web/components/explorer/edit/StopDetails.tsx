@@ -67,31 +67,46 @@ import { StopMarker } from "@/components/explorer/StopMarker";
 /** The label column, as wide as the longest label ("Description"). */
 const LABEL_W = 88;
 
-/** A field as the Explorer's settings have them: 32 px, 13 px text. */
-export const FIELD_SX = {
-  "& .MuiOutlinedInput-root": {
-    minHeight: 32,
-    borderRadius: 1,
-    bgcolor: "background.paper",
-    fontSize: "0.8125rem",
-  },
-  "& .MuiOutlinedInput-root:not(.MuiAutocomplete-inputRoot)": { height: 32 },
-  // Text 10 px in from the border, where a dropdown's value starts too.
-  "& .MuiInputBase-input": { px: "10px", py: 0 },
-  // A mark at the start (a colour's swatch) brings its own room: none of
-  // MUI's 14 px before it.
-  "& .MuiInputBase-adornedStart": { pl: 0 },
-  // The search fields' own padding off: their text starts where the other
-  // fields' does.
-  "&& .MuiAutocomplete-inputRoot": { py: 0, pl: 0 },
-  "&& .MuiAutocomplete-inputRoot .MuiAutocomplete-input": { px: "10px", py: 0, height: 32 },
-  // Its arrow where the dropdowns' is (MUI puts it 2 px further in).
-  "&& .MuiAutocomplete-endAdornment": { right: "7px" },
-  "& .MuiSelect-select": { display: "flex", alignItems: "center" },
-  "& .MuiFormHelperText-root": { mx: 0, mt: 0.5, fontSize: "0.6875rem", lineHeight: 1.4 },
-  // A locked field's note (why its type stays) is read, not greyed out.
-  "& .MuiFormHelperText-root.Mui-disabled": { color: "text.secondary" },
-};
+/** The height of the Explorer's edit fields, text, dropdown and search alike. */
+export const FIELD_HEIGHT = 32;
+/** A field among small text, a figure in a line: as tall as the Explorer's
+ * pills (the date and the speed). */
+export const COMPACT_FIELD_HEIGHT = 28;
+
+/** A field's note or error under it: small, close. */
+export const HELPER_TEXT_SX = { mx: 0, mt: 0.5, fontSize: "0.6875rem", lineHeight: 1.4 };
+
+/** A field as the Explorer's settings have them, `height` px tall (text,
+ * dropdown and search alike), 13 px text. */
+export function fieldSx(height: number = FIELD_HEIGHT) {
+  return {
+    "& .MuiOutlinedInput-root": {
+      minHeight: height,
+      borderRadius: 1,
+      bgcolor: "background.paper",
+      fontSize: "0.8125rem",
+    },
+    "& .MuiOutlinedInput-root:not(.MuiAutocomplete-inputRoot)": { height },
+    // Text 10 px in from the border, where a dropdown's value starts too.
+    "& .MuiInputBase-input": { px: "10px", py: 0 },
+    // A mark at the start (a colour's swatch) brings its own room: none of
+    // MUI's 14 px before it.
+    "& .MuiInputBase-adornedStart": { pl: 0 },
+    // The search fields' own padding off: their text starts where the other
+    // fields' does.
+    "&& .MuiAutocomplete-inputRoot": { py: 0, pl: 0 },
+    "&& .MuiAutocomplete-inputRoot .MuiAutocomplete-input": { px: "10px", py: 0, height },
+    // Its arrow where the dropdowns' is (MUI puts it 2 px further in).
+    "&& .MuiAutocomplete-endAdornment": { right: "7px" },
+    "& .MuiSelect-select": { display: "flex", alignItems: "center" },
+    "& .MuiFormHelperText-root": HELPER_TEXT_SX,
+    // A locked field's note (why its type stays) is read, not greyed out.
+    "& .MuiFormHelperText-root.Mui-disabled": { color: "text.secondary" },
+  };
+}
+
+/** A field as the Explorer's settings have them: FIELD_HEIGHT, 13 px text. */
+export const FIELD_SX = fieldSx();
 /** Every dropdown's options, and the list they open in: one row height
  * and inset, and the Explorer's popup card (the line chooser's). */
 export const OPTION_SX = { minHeight: 32, px: "10px", py: "6px" };
@@ -221,6 +236,7 @@ export function NearestPicker({
   noOptions,
   error,
   onBlur,
+  sx,
 }: {
   options: LocationRow[];
   loading: boolean;
@@ -234,6 +250,8 @@ export function NearestPicker({
   noOptions: string;
   error?: string;
   onBlur?: () => void;
+  /** Added to the field's look (`FIELD_SX`), as where it is in focus. */
+  sx?: Record<string, unknown>;
 }) {
   const { i18n } = useTranslation("common");
   const { options, away } = useMemo(() => {
@@ -287,7 +305,7 @@ export function NearestPicker({
           }}
         />
       )}
-      sx={FIELD_SX}
+      sx={{ ...FIELD_SX, ...sx }}
     />
   );
 }

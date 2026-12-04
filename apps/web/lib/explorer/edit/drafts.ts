@@ -6,7 +6,7 @@
  */
 import type { LineEnd } from "@/lib/explorer/edit/ops/extendLine";
 import type { DayTypeGroup, HeadwayPeriod } from "@/lib/explorer/edit/ops/headway";
-import type { CutEnd, LineScope } from "@/lib/explorer/edit/ops/lineStops";
+import type { CutEnd, InsertTiming, LineScope } from "@/lib/explorer/edit/ops/lineStops";
 import type { RouteValues } from "@/lib/explorer/edit/ops/routes";
 import type { ServiceSpan } from "@/lib/explorer/edit/ops/span";
 import type { StopTimeInput } from "@/lib/explorer/edit/ops/trips";
@@ -109,7 +109,18 @@ export type EditDraft =
   | { kind: "line-cut"; stop_idx: number; end: CutEnd; scope: LineScope }
   /** 3.1: a stop added to a line between `a` and `b`, for the trips its
    * scope takes; picked on the map (null until then). */
-  | { kind: "line-stop-add"; a: number; b: number; stop_idx: number | null; scope: LineScope }
+  | {
+      kind: "line-stop-add";
+      a: number;
+      b: number;
+      /** Where on the line it was asked for (lon, lat): the stops to pick
+       * are measured from here. */
+      at: [number, number];
+      stop_idx: number | null;
+      scope: LineScope;
+      /** How it is timed; automatic until the planner says otherwise. */
+      timing?: InsertTiming;
+    }
   /** 1.2: the path from `a` to `b` (stops called back to back, drawn from
    * `ends`) dragged through `via`, for the trips its scope takes. */
   | {

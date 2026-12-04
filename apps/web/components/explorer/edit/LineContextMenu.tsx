@@ -157,7 +157,7 @@ export function LineContextMenu() {
             if (shown.kind === "selection") selection?.actions.find((a) => a.id === item.id)?.run();
             else if (shown.kind === "segment")
               if (item.id === "create") createBetween(shown.a, shown.b, shown.at[0], shown.at[1]);
-              else insertBetween(shown.a, shown.b);
+              else insertBetween(shown.a, shown.b, shown.at);
             else if (item.id === "extend-end" || item.id === "extend-start")
               extend(shown.stop.stop_idx, item.id === "extend-end" ? "end" : "start");
             else if (item.id === "cut-end" || item.id === "cut-start")

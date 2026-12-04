@@ -319,7 +319,7 @@ export function useTripCost(
 /** A pattern's line diagram for the Stops tab, on the Explorer's date. */
 export function useStopsLine(
   db: SqlRunner | undefined,
-  route: RouteRow,
+  route: RouteRow | undefined,
   direction: Direction | undefined,
   pattern_idx: number | undefined,
   date: string | null,
@@ -327,12 +327,12 @@ export function useStopsLine(
   periods: Period[]
 ) {
   return useQuery(
-    direction && pattern_idx !== undefined && date ? db : undefined,
-    `line:${route.route_idx}:${pattern_idx}:${date}:${periods.map((p) => p.start_s).join(",")}`,
+    route && direction && pattern_idx !== undefined && date ? db : undefined,
+    `line:${route?.route_idx}:${pattern_idx}:${date}:${periods.map((p) => p.start_s).join(",")}`,
     (d) =>
       stopsLine(
         d,
-        route,
+        route as RouteRow,
         direction as Direction,
         pattern_idx as number,
         date as string,

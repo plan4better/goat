@@ -9,18 +9,28 @@ import { Box } from "@mui/material";
 export const RAIL = 24;
 
 /** The rail through a row: a line above and below the marker, as it runs. */
-export function Rail({ color, top, bottom }: { color: string; top: boolean; bottom: boolean }) {
+export function Rail({
+  color,
+  top,
+  bottom,
+  dashed = false,
+}: {
+  color: string;
+  top: boolean;
+  bottom: boolean;
+  /** Dashed: a stretch not run yet, such as one an edit is adding. */
+  dashed?: boolean;
+}) {
+  const paint = dashed
+    ? { backgroundImage: `repeating-linear-gradient(to bottom, ${color} 0 6px, transparent 6px 10px)` }
+    : { bgcolor: color };
   return (
     <>
       {top && (
-        <Box
-          sx={{ position: "absolute", left: RAIL / 2 - 2, top: 0, height: "50%", width: 4, bgcolor: color }}
-        />
+        <Box sx={{ position: "absolute", left: RAIL / 2 - 2, top: 0, height: "50%", width: 4, ...paint }} />
       )}
       {bottom && (
-        <Box
-          sx={{ position: "absolute", left: RAIL / 2 - 2, top: "50%", bottom: 0, width: 4, bgcolor: color }}
-        />
+        <Box sx={{ position: "absolute", left: RAIL / 2 - 2, top: "50%", bottom: 0, width: 4, ...paint }} />
       )}
     </>
   );

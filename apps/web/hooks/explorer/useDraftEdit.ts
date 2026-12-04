@@ -399,7 +399,12 @@ export function useDraftEdit(): DraftEdit | null {
         // Placed on a line: added to it next, its own edit to apply.
         if (draft.onLine)
           dispatch(
-            setEditDraft({ kind: "line-stop-add", ...draft.onLine, stop_idx: now.built.facts.stop_idx })
+            setEditDraft({
+              kind: "line-stop-add",
+              ...draft.onLine,
+              at: [draft.lon, draft.lat],
+              stop_idx: now.built.facts.stop_idx,
+            })
           );
         else dispatch(setExplorerStopTab("details"));
       }
@@ -549,7 +554,8 @@ async function build(
           draft.b,
           draft.scope,
           shapeDistUnit,
-          roads
+          roads,
+          draft.timing
         ),
       };
     case "line-new":
@@ -759,9 +765,21 @@ function wordsFor(
     case "line-stop-add": {
       const f = b.built.facts;
       const scope = reach;
+      // How it was timed: minutes after the stop before, one figure or a
+      // range; the trips it could not time said apart.
+      const after = f?.after_min;
+      const timed = !after
+        ? t("explorer_added_untimed")
+        : t(f?.timing === "manual" ? "explorer_timed_manual" : "explorer_timed_auto", {
+            minutes:
+              after[0] === after[1]
+                ? t("explorer_minutes_after", { count: after[0] })
+                : t("explorer_minutes_after_range", { lo: after[0], hi: after[1] }),
+          });
       const impact = [
         f?.trips ? t("explorer_trips", { count: f.trips }) : null,
-        t("explorer_added_untimed"),
+        timed,
+        after && f?.untimed ? t("explorer_trips_untimed", { count: f.untimed }) : null,
         f?.paths.length ? t("explorer_paths_redrawn", { count: f.paths.length }) : null,
       ]
         .filter(Boolean)

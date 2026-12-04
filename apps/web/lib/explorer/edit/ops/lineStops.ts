@@ -17,6 +17,7 @@
  */
 import type { SqlRunner } from "@/lib/explorer/db/types";
 import { STOP_CHAIN_PREFIX } from "@/lib/explorer/edit/ops/chains";
+import { gtfsTime } from "@/lib/explorer/edit/ops/deleteLine";
 import { type DeleteStopFacts, removeStops, tripFiguresSql } from "@/lib/explorer/edit/ops/deleteStop";
 import { metres } from "@/lib/explorer/edit/ops/geo";
 import {
@@ -189,6 +190,13 @@ export async function addScopeOptions(
   );
 }
 
+/** How a stop added to a line is timed (3.1), as minutes after the stop
+ * before it: worked out per trip from its times at the stops either side
+ * and how far along the path between them the stop lies (`auto`), or the
+ * same for every trip (`manual`, `after_s`). Chosen by the planner: a trip
+ * with no time at a stop either side stays untimed, nothing made up. */
+export type InsertTiming = { kind: "auto" } | { kind: "manual"; after_s: number };
+
 export interface AddToLineFacts {
   stop_id: string;
   name: string;
@@ -201,6 +209,20 @@ export interface AddToLineFacts {
   off_path_m: number;
   /** The paths drawn anew through it, for the map to preview (a move's). */
   paths: MoveStopFacts["paths"];
+  timing: InsertTiming["kind"];
+  /** Trips timed at the stop, and those left untimed (no time either side). */
+  timed: number;
+  untimed: number;
+  /** The fewest and most minutes after the stop before, over the trips
+   * timed; null for none. */
+  after_min: [number, number] | null;
+  /** Per pattern (pattern_idx): metres along its path from the stop before
+   * to the new one, and on to the stop after; as the Stops tab's hops. */
+  split_m: Record<number, [number, number]>;
+  /** Per pattern: the minutes after the stop before its trips are timed at,
+   * the median over them (as the Stops tab's figures are); for the panel to
+   * show what applying gives. */
+  after_by_pattern: Record<number, number>;
 }
 
 /** Where `x` is nearest the path `pts` between `lo` and `hi` metres along it:
@@ -234,8 +256,9 @@ function nearestOn(
   return best;
 }
 
-/** 3.1: `stop_idx` added between `a` and `b` for the trips `scope` takes:
- * untimed (6 Nov 2026: no time is made up), the trips' other times kept.
+/** 3.1: `stop_idx` added between `a` and `b` for the trips `scope` takes,
+ * timed as the planner chose (`timing`, 3 Dec 2026: automatic or manual,
+ * minutes after the stop before), the trips' other times kept.
  * Within ON_PATH_M of the path it is placed where the path passes it; else
  * the path between `a` and `b` is drawn anew through it, straight or with
  * Snap along the streets, as a stop moved there from that point is (a
@@ -247,7 +270,8 @@ export async function addToLine(
   b: number,
   scope: LineScope,
   shapeDistUnit: string | null,
-  route?: Router
+  route?: Router,
+  timing: InsertTiming = { kind: "auto" }
 ): Promise<Built<AddToLineFacts>> {
   const x = sqlNumber(stop_idx);
   const [stop] = await db.all<{
@@ -274,10 +298,16 @@ export async function addToLine(
     trip_idxs: [],
     off_path_m: 0,
     paths: [],
+    timing: timing.kind,
+    timed: 0,
+    untimed: 0,
+    after_min: null,
+    split_m: {},
+    after_by_pattern: {},
   };
-  const refuse = (code: string): Built<AddToLineFacts> => ({
+  const refuse = (code: string, count?: number): Built<AddToLineFacts> => ({
     ok: false,
-    refused: { code, severity: "error" },
+    refused: { code, severity: "error", ...(count === undefined ? {} : { params: { count } }) },
     facts,
     checks: [],
   });
@@ -352,6 +382,9 @@ export async function addToLine(
     WHERE trip_idx IN (${tripList}) AND shape_idx IS NOT NULL ORDER BY 1, 2`);
   const off: { pattern: number; from: LonLat }[] = [];
   let chained = false;
+  // How far along the path between its neighbours the stop lies, as a share,
+  // per pattern and path: what automatic timing divides the time by.
+  const share = new Map<string, number>();
   for (const c of changed) {
     for (const { shape_idx } of shapes.filter((s) => s.pattern_idx === c.pattern_idx)) {
       const s = sqlNumber(shape_idx);
@@ -371,6 +404,10 @@ export async function addToLine(
         if (lo === null || hi === null) return [];
         const near = nearestOn(pts, to, Math.min(lo, hi), Math.max(lo, hi));
         if (!near) return [];
+        if (i === Math.min(...c.after) && hi !== lo) {
+          share.set(`${c.pattern_idx}|${shape_idx}`, Math.max(0, Math.min(1, (near.d - lo) / (hi - lo))));
+          facts.split_m[c.pattern_idx] ??= [Math.abs(near.d - lo), Math.abs(hi - near.d)];
+        }
         facts.off_path_m = Math.max(facts.off_path_m, near.off);
         if (near.off > ON_PATH_M) off.push({ pattern: c.to, from: near.at });
         return [
@@ -386,21 +423,29 @@ export async function addToLine(
     }
   }
 
-  // The stop times: one at the stop, untimed and with no distance along the
-  // path (neither is made up), after the call at its neighbour; room made
-  // where the two are numbered one apart.
+  // The stop times: one at the stop, after the call at its neighbour, timed
+  // as chosen and with no distance along the path (none is made up); room
+  // made where the two are numbered one apart.
   const calls = await db.all<{
     trip_idx: number;
     trip_id: string;
+    pattern_idx: number;
+    shape_idx: number | null;
     seq: number;
     next_seq: number;
     dist: number | null;
     next_dist: number | null;
+    /** The time leaving the stop before, and reaching the stop after. */
+    from_s: number | null;
+    to_s: number | null;
   }>(`
-    SELECT trip_idx, trip_id, seq, next_seq, dist, next_dist FROM (
-      SELECT st.trip_idx, t.trip_id, st.stop_sequence AS seq, st.shape_dist AS dist, st.stop_idx,
+    SELECT trip_idx, trip_id, pattern_idx, shape_idx, seq, next_seq, dist, next_dist, from_s, to_s FROM (
+      SELECT st.trip_idx, t.trip_id, t.pattern_idx, t.shape_idx, st.stop_sequence AS seq,
+             st.shape_dist AS dist, st.stop_idx,
              lead(st.stop_idx) OVER w AS next_stop, lead(st.stop_sequence) OVER w AS next_seq,
-             lead(st.shape_dist) OVER w AS next_dist
+             lead(st.shape_dist) OVER w AS next_dist,
+             COALESCE(st.departure_s, st.arrival_s) AS from_s,
+             lead(COALESCE(st.arrival_s, st.departure_s)) OVER w AS to_s
       FROM stop_times st JOIN trips t USING (trip_idx)
       WHERE st.trip_idx IN (${tripList})
       WINDOW w AS (PARTITION BY st.trip_idx ORDER BY st.stop_sequence)
@@ -409,6 +454,72 @@ export async function addToLine(
        ${eitherWay ? `OR (stop_idx = ${sqlNumber(b)} AND next_stop = ${sqlNumber(a)})` : ""}
     QUALIFY row_number() OVER (PARTITION BY trip_idx ORDER BY seq) = 1
     ORDER BY trip_idx`);
+  // Each trip's time there: the share of its time between the stops either
+  // side the stop lies along the path (straight between them where the trip
+  // has no path placed), to the minute; or the minutes asked after the stop
+  // before. None where either side is untimed.
+  const pos = new Map(
+    (
+      await db.all<{ stop_idx: number; lon: number; lat: number }>(`
+        SELECT s.stop_idx, coalesce(s.lon, p.lon) AS lon, coalesce(s.lat, p.lat) AS lat
+        FROM stops s LEFT JOIN stops p ON p.stop_idx = s.parent_idx
+        WHERE s.stop_idx IN (${list([a, b])})`)
+    ).map((r) => [r.stop_idx, [r.lon, r.lat] as LonLat])
+  );
+  const straight = (() => {
+    const [pa, pb] = [pos.get(a), pos.get(b)];
+    if (!pa || !pb) return 0.5;
+    const [da, db_] = [metres(pa, to), metres(to, pb)];
+    return da + db_ > 0 ? da / (da + db_) : 0.5;
+  })();
+  const timeAt = new Map<number, number>();
+  const late: number[] = [];
+  for (const c of calls) {
+    if (c.from_s === null || c.to_s === null) continue;
+    const span = c.to_s - c.from_s;
+    let after: number;
+    if (timing.kind === "manual") {
+      after = timing.after_s;
+      if (after > span) {
+        late.push(c.trip_idx);
+        continue;
+      }
+    } else {
+      // A trip running the stretch the other way round has it from b.
+      const f = share.get(`${c.pattern_idx}|${c.shape_idx}`) ?? straight;
+      after = Math.min(span, Math.round((span * f) / 60) * 60);
+    }
+    timeAt.set(c.trip_idx, c.from_s + after);
+  }
+  // Said on the minutes field, not as a toast: the number typed is the problem.
+  if (late.length)
+    return {
+      ok: false,
+      refused: {
+        code: "goat_insert_after_next",
+        severity: "error",
+        params: { count: late.length },
+        field: "after_s",
+      },
+      facts,
+      checks: [],
+    };
+  facts.timed = timeAt.size;
+  facts.untimed = calls.length - timeAt.size;
+  const afters = calls.flatMap((c) =>
+    timeAt.has(c.trip_idx) ? [((timeAt.get(c.trip_idx) as number) - (c.from_s as number)) / 60] : []
+  );
+  facts.after_min = afters.length ? [Math.min(...afters), Math.max(...afters)] : null;
+  const byPattern = new Map<number, number[]>();
+  for (const c of calls) {
+    const t = timeAt.get(c.trip_idx);
+    if (t === undefined || c.from_s === null) continue;
+    byPattern.set(c.pattern_idx, [...(byPattern.get(c.pattern_idx) ?? []), (t - c.from_s) / 60]);
+  }
+  for (const [p, xs] of byPattern) {
+    const sorted = [...xs].sort((x, y) => x - y);
+    facts.after_by_pattern[p] = sorted[Math.floor((sorted.length - 1) / 2)];
+  }
   const tight = calls.filter((c) => c.next_seq - c.seq < 2);
   if (tight.length) {
     const room = `CASE trip_idx ${tight.map((c) => `WHEN ${c.trip_idx} THEN ${c.seq}`).join(" ")} END`;
@@ -420,7 +531,11 @@ export async function addToLine(
   }
   sql.push(
     `INSERT INTO stop_times (trip_idx, stop_sequence, stop_idx, arrival_s, departure_s, shape_dist) VALUES ${calls
-      .map((c) => `(${c.trip_idx}, ${c.seq + 1}, ${x}, NULL, NULL, NULL)`)
+      .map((c) => {
+        const at = timeAt.get(c.trip_idx);
+        const time = at === undefined ? "NULL" : sqlNumber(at);
+        return `(${c.trip_idx}, ${c.seq + 1}, ${x}, ${time}, ${time}, NULL)`;
+      })
       .join(", ")}`
   );
   const gtfs: GtfsRowOp[] = calls.flatMap((c): GtfsRowOp[] => [
@@ -431,7 +546,15 @@ export async function addToLine(
       role: "stop_times",
       op: "insert",
       key: { trip_id: c.trip_id, stop_sequence: c.seq + 1 },
-      values: { stop_id: stop.stop_id },
+      values: {
+        stop_id: stop.stop_id,
+        ...(timeAt.has(c.trip_idx)
+          ? {
+              arrival_time: gtfsTime(timeAt.get(c.trip_idx) as number),
+              departure_time: gtfsTime(timeAt.get(c.trip_idx) as number),
+            }
+          : {}),
+      },
     },
   ]);
   // The trips onto the pattern they now run as; one left with none goes.

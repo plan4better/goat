@@ -29,6 +29,7 @@ import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 import AppDialog, { AppDialogFooter } from "@/components/common/AppDialog";
 import { useExplorer } from "@/components/explorer/ExplorerContext";
 import { CHECKBOX_SX, ICON_GAP } from "@/components/explorer/SectionHeader";
+import { COMPACT_FIELD_HEIGHT, fieldSx } from "@/components/explorer/edit/StopDetails";
 
 /** A time as the fields show it: with its seconds only where it has some. */
 function timeText(s: number | null): string {
@@ -36,9 +37,31 @@ function timeText(s: number | null): string {
   return s % 60 ? `${clock(s)}:${String(s % 60).padStart(2, "0")}` : clock(s);
 }
 
-const TIME_FIELD = {
+/** A field of minutes or a time: narrow, its figures right-aligned. */
+export const TIME_FIELD = {
   width: 96,
   "& .MuiInputBase-input": { textAlign: "right", fontVariantNumeric: "tabular-nums" },
+};
+
+/** The inset of a minutes field's figures (`TIME_FIELD_COMPACT`) from its
+ * border. */
+const MINUTES_INSET = "8px";
+
+/** A field of minutes among the Explorer's edit fields (`fieldSx`), as tall
+ * as a pill: narrow, its figures right-aligned and its unit inside after
+ * them, the field's inset at either end. */
+export const TIME_FIELD_COMPACT = {
+  ...fieldSx(COMPACT_FIELD_HEIGHT),
+  // Room for three figures and the unit.
+  width: 60,
+  "& .MuiInputBase-input": {
+    pl: MINUTES_INSET,
+    pr: 0,
+    py: 0,
+    textAlign: "right",
+    fontVariantNumeric: "tabular-nums",
+  },
+  "& .MuiInputBase-adornedEnd": { pr: MINUTES_INSET },
 };
 
 export function TripDialogs() {

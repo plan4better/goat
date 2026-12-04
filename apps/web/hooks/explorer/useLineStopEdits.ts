@@ -62,11 +62,12 @@ export function useLineStopEdits() {
     return lineScope(route.route_idx, drawing, choice);
   }, [route, drawing, choice]);
 
-  /** 3.1: a stop to add between `a` and `b`, picked on the map next. */
+  /** 3.1: a stop to add between `a` and `b`, where the line was clicked
+   * (`at`), picked on the map next. */
   const insertBetween = useCallback(
-    (a: number, b: number) => {
+    (a: number, b: number, at: [number, number]) => {
       const s = scope();
-      if (s) dispatch(setEditDraft({ kind: "line-stop-add", a, b, stop_idx: null, scope: s }));
+      if (s) dispatch(setEditDraft({ kind: "line-stop-add", a, b, at, stop_idx: null, scope: s }));
     },
     [scope, dispatch]
   );
