@@ -63,22 +63,26 @@ class ProjectExportOutput(BaseModel):
 def connection_index(metadata: dict[str, Any], kept: set[str]) -> dict[str, Any]:
     """`connections.json`: the links of the exported layers and the
     connections they draw from, each with the exported fields only (so no
-    sign-in or stored description, whatever the gathered rows held)."""
+    sign-in or stored description, whatever the gathered rows held, and no
+    schedule, run or review of a link). An OGC service entry keeps the
+    services these links name."""
     links = [
         link
         for link in metadata.get("connection_layers", [])
         if link.get("layer_id") in kept
     ]
     linked = {link.get("connection_id") for link in links}
+    connections = []
+    for connection in metadata.get("connections", []):
+        children = [
+            child
+            for child in connection.get("children") or []
+            if child.get("id") in linked
+        ]
+        if connection.get("id") in linked or children:
+            connections.append({**connection, "children": children})
     index = ExportConnectionIndex.model_validate(
-        {
-            "connections": [
-                connection
-                for connection in metadata.get("connections", [])
-                if connection.get("id") in linked
-            ],
-            "connection_layers": links,
-        }
+        {"connections": connections, "connection_layers": links}
     )
     return index.model_dump(mode="json")
 
@@ -609,16 +613,24 @@ class ProjectExportRunner(SimpleToolRunner):
         conn: Any, schema: str, layer_ids: list[uuid.UUID], user_id: uuid.UUID
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """The `connection_layer` rows of the exported layers and the
-        connections they draw from (connections spec section 12).
+        connections they draw from (connections spec section 12; OGC service
+        entries, connectors spec 14.1).
 
-        Only a live connection the exporter can read travels: a connection is
+        A link of a service of an OGC service entry names the service; the
+        entry travels as one connection with the services the links name
+        nested (kind, address, protocol), never as entries of their own.
+
+        Only a live entry the exporter can read travels: a connection is
         content with its own access, and its address, settings and the
         layers' resources are hidden from those who only read the layers. A
-        layer whose connection does not travel (trashed, purged, or not
-        readable) is exported without its link. The connection is read by
-        named columns: never its sign-in (`secret_encrypted`, `secret_hint`)
-        and never its stored service description (`service_description`,
-        `described_at`), which the importer's first opening reads again.
+        service resolves both through its entry (its own `deleted_at` and
+        grants are not read). A layer whose connection does not travel
+        (trashed, purged, or not readable) is exported without its link.
+        Connections are read by named columns: never the sign-in
+        (`secret_encrypted`, `secret_hint`) and never the stored service
+        description (`service_description`, `described_at`), which the
+        importer's first opening reads again. A link is read by its link
+        columns: no schedule, run or review crosses an archive.
         """
         if not layer_ids:
             return [], []
@@ -637,27 +649,52 @@ class ProjectExportRunner(SimpleToolRunner):
             return [], []
         connection_rows = await conn.fetch(
             f"""
-            SELECT c.id, c.kind, c.name, c.url, c.config, c.delivery, c.auth_kind
+            SELECT c.id, c.parent_id, c.kind, c.url, c.config,
+                   e.kind AS entry_kind, e.url AS entry_url,
+                   e.config AS entry_config, e.name, e.delivery, e.auth_kind
             FROM {schema}.connection c
-            WHERE c.id = ANY($1::uuid[]) AND c.deleted_at IS NULL
-              AND COALESCE({schema}.can('connection', c.id, $2, 'read'), FALSE)
+            JOIN {schema}.connection e ON e.id = COALESCE(c.parent_id, c.id)
+            WHERE c.id = ANY($1::uuid[]) AND e.deleted_at IS NULL
+              AND COALESCE({schema}.can('connection', e.id, $2, 'read'), FALSE)
             ORDER BY c.id
             """,
             wanted,
             user_id,
         )
-        connections = [
-            {
-                "id": str(row["id"]),
-                "kind": row["kind"],
-                "name": row["name"],
-                "url": row["url"],
-                "config": row["config"] if isinstance(row["config"], dict) else {},
-                "delivery": row["delivery"],
-                "auth_kind": row["auth_kind"],
-            }
-            for row in connection_rows
-        ]
+
+        def config_of(value: Any) -> dict[str, Any]:
+            return value if isinstance(value, dict) else {}
+
+        entries: dict[uuid.UUID, dict[str, Any]] = {}
+        for row in connection_rows:
+            entry_id = row["parent_id"] or row["id"]
+            entry = entries.setdefault(
+                entry_id,
+                {
+                    "id": str(entry_id),
+                    "kind": row["entry_kind"],
+                    "name": row["name"],
+                    "url": row["entry_url"],
+                    "config": config_of(row["entry_config"]),
+                    "delivery": row["delivery"],
+                    "auth_kind": row["auth_kind"],
+                    "children": [],
+                },
+            )
+            if row["parent_id"] is not None:
+                entry["children"].append(
+                    {
+                        "id": str(row["id"]),
+                        "kind": row["kind"],
+                        "url": row["url"],
+                        "config": config_of(row["config"]),
+                    }
+                )
+        connections = []
+        for entry_id in sorted(entries):
+            entry = entries[entry_id]
+            entry["children"].sort(key=lambda child: child["id"])
+            connections.append(entry)
         carried = {row["id"] for row in connection_rows}
         links: list[dict[str, Any]] = []
         for row in link_rows:

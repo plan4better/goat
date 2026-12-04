@@ -236,6 +236,20 @@ class ExportAssetManifest(BaseModel):
     assets: list[ExportAssetEntry]
 
 
+class ExportConnectionChild(BaseModel):
+    """One service of an OGC service entry (format 1.3): the connection its
+    layers are linked to. Its sign-in, delivery, owner and access are the
+    entry's. `config` holds the protocol a Features service reads with.
+    The kind is any service kind the entry may hold."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    kind: str
+    url: str
+    config: dict[str, Any]
+
+
 class ExportConnection(BaseModel):
     """A saved connection the archive's layers draw from (format 1.2).
 
@@ -243,6 +257,10 @@ class ExportConnection(BaseModel):
     stored service description (`service_description`, `described_at`):
     derived data, read again when the importer first opens the connection.
     `config` holds no secret, only the kind specific settings.
+
+    An OGC service entry (format 1.3) carries the services the exported
+    layers draw from in `children`, never as entries of their own; a 1.2
+    entry has none. No schedule, run or review of a layer is exported.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -254,6 +272,7 @@ class ExportConnection(BaseModel):
     config: dict[str, Any]
     delivery: str
     auth_kind: str
+    children: list[ExportConnectionChild] = []
 
 
 class ExportConnectionLayer(BaseModel):
@@ -289,5 +308,6 @@ class ExportConnectionIndex(BaseModel):
 EXTERNAL_DATA_TYPES = {"wms", "wfs", "xyz", "cog", "wmts", "mvt"}
 # 1.2 brought style documents and connections.json; neither was released
 # apart, so they share the version, and an archive before connections is told
-# apart by the missing connections.json.
-FORMAT_VERSION = "1.2"
+# apart by the missing connections.json. 1.3 nests an OGC service entry's
+# services in its entry; a 1.2 entry reads as one without services.
+FORMAT_VERSION = "1.3"

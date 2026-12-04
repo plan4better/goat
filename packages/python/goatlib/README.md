@@ -656,7 +656,16 @@ share this package, so a rule exists once.
   each layer's link with its resource. The import checks every entry by core's
   own rules (`resources.py`), reuses a connection the importer can read with
   the same normalised address, kind, sign-in kind and delivery, or creates one
-  (status `needs_sign_in` when it has a sign-in kind). An archive written
+  (status `needs_sign_in` when it has a sign-in kind). An OGC service entry
+  travels as one entry with the services its layers draw from nested (format
+  1.3; a 1.2 entry reads as one without services). The import reuses a
+  readable entry and makes the services through core's `connection_child`; it
+  never creates an entry, because a tools job may not write one (only the
+  server writes the offers that decide where an entry's sign-in may go), so
+  with no readable entry each service becomes a connection of its own kind.
+  No archive's offers are written. No schedule, run or review crosses an
+  archive: an imported copy starts Off and Updated, with the import as its
+  last good read. An archive written
   before connections carries its layers' service keys in `other_properties`,
   which the import places the way core places an old client's layer.
 
@@ -794,7 +803,7 @@ documents goatlib built or upgraded:
 - **Catalog items** promote with their published style asset upgraded for the
   item's geometry (`catalog/item.py`, shared with the catalog service's asset
   route), stamped `catalog:<version>`, else the default style.
-- **Project archives** (format 1.2) carry every layer's default style, every
+- **Project archives** (format 1.2 and later) carry every layer's default style, every
   project layer's named styles with the active one, the map state of layers and
   groups, and the uploaded icons the styles name (`asset:<id>`, remapped to the
   imported assets); archives before 1.2 carry `properties`, which the import

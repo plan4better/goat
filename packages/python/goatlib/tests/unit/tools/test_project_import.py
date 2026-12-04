@@ -26,6 +26,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import asyncpg
 import pytest
 from goatlib.models.project import DEFAULT_INITIAL_VIEW_STATE
 from goatlib.style import version as versions
@@ -36,6 +37,7 @@ from goatlib.tools.project_connections import (
     goat_storage_hosts,
     imported_connection,
     legacy_source,
+    load_connection_index,
     place_link,
 )
 from goatlib.tools.project_import import (
@@ -2765,7 +2767,8 @@ async def test_import_reuses_readable_connection(tmp_path: Path) -> None:
     assert records.inserts("connection") == []
     (link,) = records.inserts("connection_layer")
     assert link[:2] == (uuid.UUID(id_map[LAYER]), uuid.UUID(EXISTING))
-    assert link[2:] == ({"layers": ["a"], "styles": []}, [LEGEND], STYLES, "ok")
+    # A live layer: no schedule and no refresh status.
+    assert link[2:] == ({"layers": ["a"], "styles": []}, [LEGEND], STYLES, "ok", None)
     (layer,) = records.inserts("layer")
     assert layer[10] == GETMAP
     assert layer[11] == {"tile_size": 512}
@@ -2823,6 +2826,7 @@ async def test_import_creates_needs_sign_in_and_links_layers(tmp_path: Path) -> 
         None,
         [{"name": "default", "title": "Default", "legend_url": None}],
         "ok",
+        None,
     )
     (layer,) = records.inserts("layer")
     assert layer[10] is None
@@ -2874,6 +2878,7 @@ async def test_import_old_archive_places_service_keys(tmp_path: Path) -> None:
         [LEGEND],
         STYLES,
         "ok",
+        None,
     )
     (layer,) = records.inserts("layer")
     assert layer[10] == GETMAP
@@ -2899,3 +2904,410 @@ async def test_new_archive_layer_without_link_is_not_placed(tmp_path: Path) -> N
     assert not any("connection" in q for q, _ in records.statements)
     (layer,) = records.inserts("layer")
     assert layer[11] == OLD_KEYS
+
+
+# --- OGC service entries (format 1.3, connectors spec 14.1) -------------------
+
+PARENT = "66666666-6666-6666-6666-666666666666"
+WMS_SERVICE = "77777777-7777-7777-7777-777777777777"
+WFS_SERVICE = "88888888-8888-8888-8888-888888888888"
+COPY = "99999999-9999-9999-9999-999999999999"
+EXISTING_PARENT = "aaaaaaaa-0000-0000-0000-000000000000"
+OGC_ADDRESS = "https://geo.example.org/geoserver/ows"
+WMS_ADDRESS = "https://geo.example.org/geoserver/wms"
+WFS_ADDRESS = "https://geo.example.org/geoserver/wfs"
+OFFERS = [
+    {"kind": "wms", "url": WMS_ADDRESS, "version": "1.3.0", "count": 2},
+    {"kind": "wfs", "url": WFS_ADDRESS, "version": "2.0.0", "count": 1},
+]
+
+
+def _wms_service(**extra: Any) -> dict[str, Any]:
+    return {"id": WMS_SERVICE, "kind": "wms", "url": WMS_ADDRESS, "config": {}, **extra}
+
+
+def _wfs_service(**extra: Any) -> dict[str, Any]:
+    return {
+        "id": WFS_SERVICE,
+        "kind": "wfs",
+        "url": WFS_ADDRESS,
+        "config": {"protocol": "wfs"},
+        **extra,
+    }
+
+
+def _ogc_entry(**extra: Any) -> dict[str, Any]:
+    return {
+        "id": PARENT,
+        "kind": "ogc",
+        "name": "Geoserver",
+        "url": OGC_ADDRESS,
+        "config": {"offers": OFFERS},
+        "delivery": "browser",
+        "auth_kind": "none",
+        "children": [_wms_service(), _wfs_service()],
+        **extra,
+    }
+
+
+def _copy_layer() -> dict[str, Any]:
+    return {"id": COPY, "name": "Flurstuecke", "type": "feature"}
+
+
+def _ogc_files(
+    entry: dict[str, Any] | None = None,
+    *,
+    copy_link: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """A 1.3 archive: a WMS layer and a WFS copy of one OGC service entry."""
+    layers = [_layer().model_dump(), _copy_layer()]
+    return {
+        "project.json": {"name": "Imported"},
+        "layers/index.json": {"layers": layers},
+        "layer_project_links.json": {
+            "links": [
+                {"id": index + 1, "layer_id": layer["id"], "name": layer["name"]}
+                for index, layer in enumerate(layers)
+            ]
+        },
+        "connections.json": {
+            "connections": [entry if entry is not None else _ogc_entry()],
+            "connection_layers": [
+                _exported_link(connection_id=WMS_SERVICE),
+                copy_link
+                or {
+                    "layer_id": COPY,
+                    "connection_id": WFS_SERVICE,
+                    "resource": {"type_name": "ave:Flurstueck"},
+                    "legend_urls": None,
+                    "styles": None,
+                    "state": "ok",
+                },
+            ],
+        },
+    }
+
+
+def _index_of(tmp_path: Path, entry: dict[str, Any]) -> ConnectionIndex:
+    (tmp_path / "connections.json").write_text(
+        json.dumps({"connections": [entry], "connection_layers": []})
+    )
+    index = load_connection_index(tmp_path)
+    assert index is not None
+    return index
+
+
+def test_ogc_entry_validates_with_its_services(tmp_path: Path) -> None:
+    """Each service is read as the connection a layer draws from: its own
+    kind and address, its entry's delivery, sign-in kind and name."""
+    index = _index_of(tmp_path, _ogc_entry(delivery="server", auth_kind="basic"))
+    assert set(index.children) == {WMS_SERVICE, WFS_SERVICE}
+    wfs = index.children[WFS_SERVICE]
+    assert wfs.parent.kind == "ogc"
+    assert wfs.parent.address == OGC_ADDRESS
+    assert wfs.protocol == "wfs"
+    assert (wfs.connection.kind, wfs.connection.url) == ("wfs", WFS_ADDRESS)
+    assert wfs.connection.address == WFS_ADDRESS
+    assert wfs.connection.host == "geo.example.org"
+    assert (wfs.connection.delivery, wfs.connection.auth_kind) == ("server", "basic")
+    assert wfs.connection.name == "Geoserver"
+    assert index.children[WMS_SERVICE].protocol is None
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"url": "https://geo.example.org/wms\u0000"},
+        {"url": "ftp://geo.example.org/wms"},
+        {"url": "https://ann:pw@geo.example.org/wms"},
+        {"url": None},
+        {"kind": "ogc"},
+        {"kind": "gopher"},
+        {"config": {"title": "a\u0000b"}},
+        {"config": {"protocol": "gopher"}},
+        {"config": ["protocol"]},
+        {"id": 7},
+    ],
+)
+def test_service_that_does_not_validate_is_left_out(
+    tmp_path: Path, fields: dict[str, Any]
+) -> None:
+    """Only the service is left out (its layers import unlinked); the
+    entry's other services stay."""
+    index = _index_of(
+        tmp_path, _ogc_entry(children=[_wms_service(**fields), _wfs_service()])
+    )
+    assert set(index.children) == {WFS_SERVICE}
+
+
+def test_services_of_a_single_kind_entry_are_ignored(tmp_path: Path) -> None:
+    """Only an OGC service entry holds services."""
+    index = _index_of(tmp_path, _exported_connection(children=[_wfs_service()]))
+    assert index.children == {}
+    assert set(index.connections) == {CONNECTION}
+
+
+def test_offers_never_reach_an_imported_config(tmp_path: Path) -> None:
+    """An entry's offers decide where its sign-in may go, so only the server
+    writes them (a job's insert with offers is refused and would end the
+    import): neither an entry, a service nor a single kind connection keeps
+    them from the archive."""
+    standalone = imported_connection(
+        _exported_connection(kind="wfs", config={"offers": OFFERS, "title": "t"})
+    )
+    assert standalone is not None and standalone.config == {"title": "t"}
+    index = _index_of(
+        tmp_path,
+        _ogc_entry(
+            config={"offers": OFFERS, "api_key_in": "header"},
+            children=[_wfs_service(config={"protocol": "wfs", "offers": OFFERS})],
+        ),
+    )
+    service = index.children[WFS_SERVICE]
+    assert service.parent.config == {"api_key_in": "header"}
+    assert service.connection.config == {"api_key_in": "header", "protocol": "wfs"}
+
+
+def test_an_entry_whose_offers_are_too_large_keeps_its_services(
+    tmp_path: Path,
+) -> None:
+    """Offers are not imported, so their size does not count."""
+    offers = [{"kind": "wms", "url": WMS_ADDRESS, "title": "x" * 200}] * 100
+    index = _index_of(tmp_path, _ogc_entry(config={"offers": offers}))
+    assert set(index.children) == {WMS_SERVICE, WFS_SERVICE}
+
+
+class _OgcRecords(_Records):
+    """`_Records` with OGC service entries: the lookups of an entry (kind
+    `ogc`) answer `parents`, any other lookup `candidates`;
+    `connection_child` answers one id per entry and kind, or is refused for
+    the kinds in `refuse` as the function refuses (an error)."""
+
+    def __init__(
+        self,
+        parents: list[dict[str, Any]] | None = None,
+        candidates: list[dict[str, Any]] | None = None,
+        refuse: frozenset[str] = frozenset(),
+    ) -> None:
+        super().__init__(candidates)
+        self.parents = parents or []
+        self.refuse = refuse
+
+    async def _fetch(self, query: str, *args: object) -> list[dict[str, Any]]:
+        self.statements.append((query, args))
+        if "FROM customer.connection c" in query:
+            return self.parents if args[0] == "ogc" else self.candidates
+        return []
+
+    async def _fetchval(self, query: str, *args: object) -> object:
+        if "connection_child(" in query:
+            self.statements.append((query, args))
+            if args[1] in self.refuse:
+                raise asyncpg.InvalidParameterValueError(
+                    "connection_child: the address is not on the server"
+                )
+            return uuid.uuid5(uuid.NAMESPACE_URL, f"{args[0]}/{args[1]}")
+        return await super()._fetchval(query, *args)
+
+    def child_calls(self) -> list[tuple[object, ...]]:
+        return [a for q, a in self.statements if "connection_child(" in q]
+
+    def stamps(self) -> list[tuple[object, ...]]:
+        return [
+            a
+            for q, a in self.statements
+            if "UPDATE customer.connection_layer" in q and "last_success_at" in q
+        ]
+
+
+def _service_id(parent: str, kind: str) -> uuid.UUID:
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"{uuid.UUID(parent)}/{kind}")
+
+
+async def test_import_reuses_readable_ogc_entry_and_makes_its_services(
+    tmp_path: Path,
+) -> None:
+    """A readable entry with the same normalised address, sign-in kind and
+    delivery is reused; the services the layers need are made through
+    `connection_child` (never inserted directly), each in a savepoint. The
+    copy starts Off and Updated, with the import as its last good read; the
+    live layer has no refresh status."""
+    records = _OgcRecords(
+        parents=[{"id": uuid.UUID(EXISTING_PARENT), "url": OGC_ADDRESS + "#x"}]
+    )
+    id_map = await _insert_records(tmp_path, _ogc_files(), records)
+
+    lookup, lookup_args = next(
+        (q, a) for q, a in records.statements if "FROM customer.connection c" in q
+    )
+    assert "parent_id IS NULL" in lookup
+    assert lookup_args[:3] == ("ogc", "none", "browser")
+    assert records.inserts("connection") == []
+    assert records.child_calls() == [
+        (uuid.UUID(EXISTING_PARENT), "wms", WMS_ADDRESS, None),
+        (uuid.UUID(EXISTING_PARENT), "wfs", WFS_ADDRESS, "wfs"),
+    ]
+    # The outer transaction, then one savepoint per service.
+    assert records.conn.transaction.call_count == 3
+    links = {link[0]: link for link in records.inserts("connection_layer")}
+    live = links[uuid.UUID(id_map[LAYER])]
+    assert live[1] == _service_id(EXISTING_PARENT, "wms")
+    assert live[5:] == ("ok", None)
+    copy = links[uuid.UUID(id_map[COPY])]
+    assert copy[1] == _service_id(EXISTING_PARENT, "wfs")
+    assert copy[2:] == ({"type_name": "ave:Flurstueck"}, None, None, "ok", "updated")
+    (query,) = {
+        q for q, _ in records.statements if "INSERT INTO customer.connection_layer" in q
+    }
+    assert "'off'" in query
+    for column in ("failure_count", "review", "waive_check", "next_refresh_at"):
+        assert column not in query
+    assert records.stamps() == [(uuid.UUID(id_map[COPY]),)]
+
+
+async def test_import_without_a_readable_ogc_entry_makes_single_kind_ones(
+    tmp_path: Path,
+) -> None:
+    """A tools job may not write an OGC service entry (only the server
+    writes offers), so without a readable one each service becomes a
+    connection of its own kind, as phase 1 stores them, and no statement
+    carries an entry or offers."""
+    records = _OgcRecords()
+    id_map = await _insert_records(
+        tmp_path,
+        _ogc_files(
+            _ogc_entry(
+                config={"offers": OFFERS},
+                children=[
+                    _wms_service(config={"offers": OFFERS}),
+                    _wfs_service(),
+                ],
+            )
+        ),
+        records,
+    )
+
+    assert records.child_calls() == []
+    created = {args[2]: args for args in records.inserts("connection")}
+    assert set(created) == {"wms", "wfs"}
+    for args in created.values():
+        assert args[1] == "Geoserver"
+        assert args[5:8] == ("browser", "none", "unknown")
+        assert "offers" not in args[4]
+    assert created["wms"][3] == WMS_ADDRESS
+    assert created["wfs"][3:5] == (WFS_ADDRESS, {"protocol": "wfs"})
+    for query, args in records.statements:
+        if "INSERT" in query or "UPDATE" in query:
+            assert "ogc" not in args
+            assert not any(isinstance(a, dict) and "offers" in a for a in args)
+    links = {link[0]: link for link in records.inserts("connection_layer")}
+    assert links[uuid.UUID(id_map[LAYER])][1] == created["wms"][0]
+    assert links[uuid.UUID(id_map[COPY])][1] == created["wfs"][0]
+    assert links[uuid.UUID(id_map[COPY])][6] == "updated"
+    assert records.stamps() == [(uuid.UUID(id_map[COPY]),)]
+
+
+async def test_a_refused_service_leaves_its_layer_unlinked(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`connection_child` refuses an address on another server: the
+    savepoint keeps the import going, that layer is imported unlinked and
+    logged by its id, the other one is linked."""
+    caplog.set_level("WARNING", logger="goatlib.tools.project_connections")
+    records = _OgcRecords(
+        parents=[{"id": uuid.UUID(EXISTING_PARENT), "url": OGC_ADDRESS}],
+        refuse=frozenset({"wms"}),
+    )
+    id_map = await _insert_records(tmp_path, _ogc_files(), records)
+
+    (link,) = records.inserts("connection_layer")
+    assert link[0] == uuid.UUID(id_map[COPY])
+    assert LAYER in caplog.text
+    assert "not on the server" not in caplog.text
+
+
+async def test_single_kind_lookup_never_matches_a_service(tmp_path: Path) -> None:
+    """A service row has the service's kind and address but no sign-in kind
+    of its own: a single kind connection of the archive is matched only
+    against entries."""
+    records = _OgcRecords()
+    await _insert_records(
+        tmp_path,
+        _files(
+            _layer().model_dump(),
+            {
+                "connections": [_exported_connection()],
+                "connection_layers": [_exported_link()],
+            },
+        ),
+        records,
+    )
+    lookup = next(q for q, _ in records.statements if "FROM customer.connection c" in q)
+    assert "parent_id IS NULL" in lookup
+
+
+async def test_archive_without_services_imports_a_wfs_copy_off_and_updated(
+    tmp_path: Path,
+) -> None:
+    """A 1.2 archive (no `children`) with a single kind WFS connection: as
+    before, plus the copy starts Off and Updated with its last good read."""
+    records = _OgcRecords()
+    wfs = _exported_connection(kind="wfs", url=WFS_ADDRESS)
+    id_map = await _insert_records(
+        tmp_path,
+        _files(
+            _copy_layer(),
+            {
+                "connections": [wfs],
+                "connection_layers": [
+                    {
+                        "layer_id": COPY,
+                        "connection_id": CONNECTION,
+                        "resource": {"type_name": "ave:Flurstueck"},
+                        "legend_urls": None,
+                        "styles": None,
+                        "state": "source_missing",
+                    }
+                ],
+            },
+        ),
+        records,
+    )
+    ((connection_args),) = records.inserts("connection")
+    assert connection_args[2:4] == ("wfs", WFS_ADDRESS)
+    (link,) = records.inserts("connection_layer")
+    assert link == (
+        uuid.UUID(id_map[COPY]),
+        connection_args[0],
+        {"type_name": "ave:Flurstueck"},
+        None,
+        None,
+        "ok",
+        "updated",
+    )
+    assert records.stamps() == [(uuid.UUID(id_map[COPY]),)]
+
+
+async def test_service_under_a_reused_entry_takes_the_entrys_offer_address(
+    tmp_path: Path,
+) -> None:
+    """A service's address is the one its entry's server-written offers
+    give for its kind (spec 7.2); the archive's only where the entry offers
+    no such kind."""
+    offered_wfs = "https://geo.example.org/geoserver/ows?service=WFS"
+
+    class _Offering(_OgcRecords):
+        async def _fetchval(self, query: str, *args: object) -> object:
+            if "SELECT config FROM customer.connection" in query:
+                self.statements.append((query, args))
+                return {"offers": [{"kind": "wfs", "url": offered_wfs}, "junk"]}
+            return await super()._fetchval(query, *args)
+
+    records = _Offering(
+        parents=[{"id": uuid.UUID(EXISTING_PARENT), "url": OGC_ADDRESS}]
+    )
+    await _insert_records(tmp_path, _ogc_files(), records)
+    assert records.child_calls() == [
+        (uuid.UUID(EXISTING_PARENT), "wms", WMS_ADDRESS, None),
+        (uuid.UUID(EXISTING_PARENT), "wfs", offered_wfs, "wfs"),
+    ]

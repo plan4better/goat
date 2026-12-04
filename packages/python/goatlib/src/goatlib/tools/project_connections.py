@@ -14,6 +14,16 @@ NUL character in text and jsonb, so such a value must not reach a statement
 inside the import's transaction. Log lines name ids only (pydantic's messages
 quote the input).
 
+An OGC service entry (format 1.3) travels as one entry with the services
+its layers draw from nested; a link names the service. The import reuses a
+readable entry and makes the services through core's `connection_child`, or,
+since a tools job may not write an entry (only the server writes the offers
+that decide where its sign-in may go), makes connections of the services'
+own kinds where none is readable. No archive's offers are ever written.
+
+Imported links start without a schedule; a copy starts Updated with the
+import as its last good read. No schedule, run or review crosses an archive.
+
 `project_import` calls `load_connection_index` before its transaction, then
 for each layer `connection_source` and, after the layer row,
 `insert_connection_layer`, all on the transaction's connection.
@@ -25,12 +35,13 @@ import json
 import logging
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+import asyncpg
 from pydantic import ValidationError
 
 from goatlib.connections.address import host_of, normalize_address, one_subdomain
@@ -50,16 +61,24 @@ from goatlib.connections.resources import (
     valid_connection_config,
     web_legend_url,
 )
+from goatlib.connections.schedule import CONNECTOR_DEFAULTS
 from goatlib.tools.project_schemas import (
     ExportConnection,
+    ExportConnectionChild,
     ExportConnectionLayer,
     ExportLayerMetadata,
 )
 
 logger = logging.getLogger(__name__)
 
-# Core's `ConnectionKind`, `Delivery` and `AuthKind`.
+# Core's `ConnectionKind`, `Delivery` and `AuthKind`: the kinds a layer is
+# linked to.
 _CONNECTION_KINDS = frozenset(RESOURCE_MODELS)
+#: An OGC service entry: it holds services (`connection_child` takes no other
+#: parent) and no layer of its own.
+_ENTRY_KINDS = frozenset({"ogc"})
+#: The protocols a Features service reads with (`connection_child`'s).
+_PROTOCOLS = frozenset({"wfs", "ogcapi_features"})
 _DELIVERIES = frozenset({"browser", "server"})
 _AUTH_KINDS = frozenset({"none", "basic", "api_key"})
 #: A link's state as exported, and as it is imported: the connection is live
@@ -99,6 +118,21 @@ def _service_address(value: Any) -> str | None:
     if parts.scheme not in ("http", "https") or not host or "@" in parts.netloc:
         return None
     return url
+
+
+def _without_offers(config: dict[str, Any]) -> dict[str, Any]:
+    """The settings without `offers`: an entry's offers decide where its
+    sign-in may go, so only the server writes them (a tools job's insert
+    with offers is refused, which would end the import)."""
+    return {key: value for key, value in config.items() if key != "offers"}
+
+
+def _is_copy(kind: str) -> bool:
+    """Whether a layer of this kind is a copy that can be kept updated: the
+    connector has a schedule for new layers (`CONNECTOR_DEFAULTS`; live kinds
+    have none)."""
+    default = CONNECTOR_DEFAULTS.get(kind)
+    return default is not None and default.freq != "off" and kind not in _ENTRY_KINDS
 
 
 def _loggable(value: Any, position: int) -> str:
@@ -163,22 +197,26 @@ def imported_connection(entry: Any) -> ImportedConnection | None:
     of CONNECTION_PRIVATE_HOSTS, the secrets key, where an API key travels
     and that it is not in the address) run when an editor adds the sign-in
     through apply, which checks the stored address with them. Fields beyond
-    the exported ones are not read.
+    the exported ones are not read, and neither are its services
+    (`imported_child`) or offers (never imported).
     """
+    if isinstance(entry, Mapping):
+        entry = {key: value for key, value in entry.items() if key != "children"}
     try:
         connection = ExportConnection.model_validate(entry)
     except ValidationError:
         return None
     url = _service_address(connection.url)
+    config = _without_offers(connection.config)
     if (
         url is None
-        or connection.kind not in _CONNECTION_KINDS
+        or connection.kind not in _CONNECTION_KINDS | _ENTRY_KINDS
         or connection.delivery not in _DELIVERIES
         or connection.auth_kind not in _AUTH_KINDS
         or (connection.auth_kind != "none" and connection.kind == "cog")
         or not 0 < len(connection.name) <= CONNECTION_NAME_MAX
         or not is_plain(connection.name)
-        or not valid_connection_config(connection.config)
+        or not valid_connection_config(config)
     ):
         return None
     host = host_of(url)
@@ -194,9 +232,72 @@ def imported_connection(entry: Any) -> ImportedConnection | None:
         url=url,
         address=address,
         host=host,
-        config=dict(connection.config),
+        config=config,
         delivery="server" if connection.auth_kind != "none" else connection.delivery,
         auth_kind=connection.auth_kind,
+    )
+
+
+@dataclass(frozen=True)
+class ImportedChild:
+    """A service of an archive's OGC service entry that passed the checks."""
+
+    #: The entry, as `imported_connection` read it.
+    parent: ImportedConnection
+    #: The service as the connection its layers draw from: its own kind,
+    #: address and settings, the entry's name, sign-in kind, delivery and
+    #: key placement. What a layer is placed by, and the connection of its
+    #: own kind the import makes when no entry is readable.
+    connection: ImportedConnection
+    #: The protocol a Features service reads with, else None.
+    protocol: str | None
+
+
+def imported_child(parent: ImportedConnection, entry: Any) -> ImportedChild | None:
+    """The service an archive entry's `children` item describes, or None
+    when core would not store it: a kind a layer can be linked to (not an
+    entry), the address rules of `imported_connection`, settings
+    `ConnectionConfig` stores (with the entry's, offers left out), and a
+    protocol `connection_child` takes. Whether the address is on the entry's
+    server is `connection_child`'s check, against the entry it is made
+    under."""
+    try:
+        child = ExportConnectionChild.model_validate(entry)
+    except ValidationError:
+        return None
+    url = _service_address(child.url)
+    own = _without_offers(child.config)
+    config = {**parent.config, **own}
+    protocol = own.get("protocol")
+    if (
+        url is None
+        or child.kind not in _CONNECTION_KINDS
+        or (parent.auth_kind != "none" and child.kind == "cog")
+        or (protocol is not None and protocol not in _PROTOCOLS)
+        or not valid_connection_config(own)
+        or not valid_connection_config(config)
+    ):
+        return None
+    host = host_of(url)
+    try:
+        address = normalize_address(child.kind, url)
+    except ValueError:
+        return None
+    if not host:
+        return None
+    return ImportedChild(
+        parent=parent,
+        connection=ImportedConnection(
+            kind=child.kind,
+            name=parent.name,
+            url=url,
+            address=address,
+            host=host,
+            config=config,
+            delivery=parent.delivery,
+            auth_kind=parent.auth_kind,
+        ),
+        protocol=protocol,
     )
 
 
@@ -213,6 +314,8 @@ class Placement:
     legend_urls: list[str] | None
     #: For a resource naming one service layer, else None.
     styles: list[dict[str, Any]] | None
+    #: A copy that can be kept updated (`_is_copy`), not a live layer.
+    copy: bool = False
 
 
 def _legend_urls(values: Any) -> list[str] | None:
@@ -272,7 +375,11 @@ def place_link(
         if layer.type != "feature" or not is_plain(layer.url):
             return None
         return Placement(
-            url=layer.url, resource=resource_data, legend_urls=None, styles=None
+            url=layer.url,
+            resource=resource_data,
+            legend_urls=None,
+            styles=None,
+            copy=_is_copy(connection.kind),
         )
     if layer.type != "raster" or layer.data_type != connection.kind:
         return None
@@ -367,10 +474,12 @@ def legacy_source(
 @dataclass(frozen=True)
 class ConnectionIndex:
     """`connections.json` as the import reads it: the connections that pass
-    the checks by their archive id, the links by archive layer id."""
+    the checks by their archive id, the links by archive layer id, and the
+    services of OGC service entries by their archive id (format 1.3)."""
 
     connections: dict[str, ImportedConnection]
     links: dict[str, ExportConnectionLayer]
+    children: dict[str, ImportedChild] = field(default_factory=dict)
 
 
 def load_connection_index(archive_dir: Path) -> ConnectionIndex | None:
@@ -385,6 +494,7 @@ def load_connection_index(archive_dir: Path) -> ConnectionIndex | None:
     if not isinstance(data, dict):
         data = {}
     connections: dict[str, ImportedConnection] = {}
+    children: dict[str, ImportedChild] = {}
     entries = data.get("connections")
     for position, entry in enumerate(entries if isinstance(entries, list) else []):
         imported = imported_connection(entry)
@@ -397,6 +507,22 @@ def load_connection_index(archive_dir: Path) -> ConnectionIndex | None:
             )
             continue
         connections.setdefault(archive_id, imported)
+        # A 1.2 entry has no services; only an OGC service entry holds any.
+        services = entry.get("children") if imported.kind in _ENTRY_KINDS else None
+        for number, service in enumerate(
+            services if isinstance(services, list) else []
+        ):
+            child = imported_child(imported, service)
+            child_id = service.get("id") if isinstance(service, dict) else None
+            if child is None or not isinstance(child_id, str):
+                logger.warning(
+                    "Service %s of connection %s of the archive does not pass "
+                    "the checks; its layers are imported unlinked",
+                    _loggable(child_id, number),
+                    _loggable(archive_id, position),
+                )
+                continue
+            children.setdefault(child_id, child)
     links: dict[str, ExportConnectionLayer] = {}
     entries = data.get("connection_layers")
     for position, entry in enumerate(entries if isinstance(entries, list) else []):
@@ -411,7 +537,7 @@ def load_connection_index(archive_dir: Path) -> ConnectionIndex | None:
             )
             continue
         links.setdefault(link.layer_id, link)
-    return ConnectionIndex(connections=connections, links=links)
+    return ConnectionIndex(connections=connections, links=links, children=children)
 
 
 # --- finding or creating the connections, inside the transaction -------------
@@ -424,9 +550,20 @@ class ConnectionTargets:
     Reuse: the oldest live connection the importer can read, with the same
     normalised address, kind, sign-in kind and delivery, one in the target
     space first (delivery too: a browser layer has an address of its own, a
-    server delivered one has none). An archive before connections reuses
-    only browser connections without sign-in in the target space, as core's
+    server delivered one has none). Only entries are matched, never a
+    service of an OGC service entry (its access and sign-in are its
+    entry's). An archive before connections reuses only browser connections
+    without sign-in in the target space, as core's
     `crud_connection.find_or_create_browser` does for an old client's layer.
+
+    A service of an archive's OGC service entry: under a readable entry
+    matched by the same rule, made (or found) by core's `connection_child`,
+    which checks that its address is on that entry's server; a refused one
+    leaves its layers unlinked. The import never creates an entry: a tools
+    job may not write one (only the server writes the offers that decide
+    where its sign-in may go), so with no readable entry the service is
+    reused or created as a connection of its own kind, as phase 1 stores
+    them, with the entry's name, sign-in kind and delivery.
 
     Creation: owned by the importer, in the target space, without a sign-in
     or stored description, status `needs_sign_in` when it has a sign-in kind,
@@ -483,6 +620,87 @@ class ConnectionTargets:
             )
         return self._found[key]
 
+    async def for_child(self, child: ImportedChild) -> uuid.UUID | None:
+        """The connection a layer of an archive's OGC service entry's
+        service is linked to: the service under a readable entry, else a
+        connection of the service's own kind (`for_archive`). None when the
+        entry's server refuses the service or none can be created."""
+        parent = child.parent
+        key = (
+            "entry",
+            parent.kind,
+            parent.auth_kind,
+            parent.delivery,
+            parent.address,
+        )
+        if key not in self._found:
+            self._found[key] = await self._readable(
+                parent.kind,
+                parent.auth_kind,
+                parent.delivery,
+                parent.address,
+                parent.host,
+                same_space=False,
+            )
+        entry_id = self._found[key]
+        if entry_id is None:
+            return await self.for_archive(child.connection)
+        service = child.connection
+        key = (
+            "service",
+            str(entry_id),
+            service.kind,
+            service.url,
+            child.protocol or "",
+        )
+        if key not in self._found:
+            self._found[key] = await self._service(entry_id, child)
+        return self._found[key]
+
+    async def _service(
+        self, entry_id: uuid.UUID, child: ImportedChild
+    ) -> uuid.UUID | None:
+        """The entry's service of the child's kind, found or made by
+        `connection_child` in a savepoint: the function refuses an address
+        off the entry's server with an error, which would otherwise end the
+        import's transaction. The address is the one the entry's own offers
+        (written by the server) give for the kind, as core makes a service
+        (spec 7.2); the archive's only where they offer no such kind."""
+        kind = child.connection.kind
+        config = await self.conn.fetchval(
+            f"SELECT config FROM {self.schema}.connection WHERE id = $1", entry_id
+        )
+        offers = config.get("offers") if isinstance(config, dict) else None
+        url = next(
+            (
+                offer["url"]
+                for offer in (offers if isinstance(offers, list) else [])
+                if isinstance(offer, dict)
+                and offer.get("kind") == kind
+                and isinstance(offer.get("url"), str)
+            ),
+            child.connection.url,
+        )
+        try:
+            async with self.conn.transaction():
+                service = await self.conn.fetchval(
+                    f"SELECT {self.schema}.connection_child($1, $2, $3, $4)",
+                    entry_id,
+                    kind,
+                    url,
+                    child.protocol,
+                )
+        except asyncpg.PostgresError as error:
+            logger.warning(
+                "The %s service of connection %s is not made for imported "
+                "layers (SQLSTATE %s)",
+                kind,
+                entry_id,
+                error.sqlstate,
+            )
+            return None
+        return uuid.UUID(str(service))
+
     async def for_legacy(self, source: LegacySource) -> uuid.UUID | None:
         """The browser connection without sign-in a layer of an archive
         before connections is drawn from (`find_or_create_browser` in SQL):
@@ -519,10 +737,10 @@ class ConnectionTargets:
         *,
         same_space: bool,
     ) -> uuid.UUID | None:
-        """The oldest live connection the importer can read that matches,
-        one in the target space first. The host narrows the rows before
-        `can` runs; the address is compared normalised, so an address
-        urllib rejects matches nothing."""
+        """The oldest live entry the importer can read that matches, one in
+        the target space first; never a service of an OGC service entry. The
+        host narrows the rows before `can` runs; the address is compared
+        normalised, so an address urllib rejects matches nothing."""
         if same_space and self.space_id is None:
             return None
         rows = await self.conn.fetch(
@@ -531,7 +749,7 @@ class ConnectionTargets:
                 SELECT c.id, c.url, c.space_id, c.created_at
                 FROM {self.schema}.connection c
                 WHERE c.kind = $1 AND c.auth_kind = $2 AND c.delivery = $3
-                  AND c.deleted_at IS NULL
+                  AND c.parent_id IS NULL AND c.deleted_at IS NULL
                   AND strpos(lower(c.url), $4) > 0
                   AND (NOT $5 OR c.space_id = $6)
             )
@@ -605,7 +823,8 @@ class ConnectionTargets:
         delivery: str,
         auth_kind: str,
     ) -> uuid.UUID | None:
-        if self.space_id is None:
+        # Never an OGC service entry: only the server writes one.
+        if self.space_id is None or kind in _ENTRY_KINDS:
             return None
         connection_id = uuid4()
         await self.conn.execute(
@@ -655,9 +874,10 @@ async def connection_source(
     unlinked, as exported (every such layer is logged by its id).
 
     With `connections.json`, the layer's exported link, when it and its
-    connection pass the checks. Without it, core's compatibility placement of
-    a raster drawn from a service. A connection is looked up or created only
-    for a link that passed, so nothing is written for one that did not.
+    connection (or its OGC service entry's service) pass the checks. Without
+    it, core's compatibility placement of a raster drawn from a service. A
+    connection is looked up or created only for a link that passed, so
+    nothing is written for one that did not.
     """
     if index is None:
         if not drawn_from_a_service(layer, storage_hosts):
@@ -685,28 +905,48 @@ async def connection_source(
     connection = (
         index.connections.get(link.connection_id) if link.connection_id else None
     )
-    if connection is None:
+    child = (
+        index.children.get(link.connection_id)
+        if connection is None and link.connection_id
+        else None
+    )
+    if connection is None and child is None:
         logger.warning(
             "Layer %s is imported unlinked: its connection is not in the "
             "archive or does not pass the checks",
             layer.id,
         )
         return None
-    placement = place_link(connection, layer, link)
+    placement = place_link(
+        child.connection if child is not None else connection,  # type: ignore[arg-type]
+        layer,
+        link,
+    )
     if placement is None:
         logger.warning(
             "Layer %s is imported unlinked: its link does not pass the checks",
             layer.id,
         )
         return None
-    connection_id = await targets.for_archive(connection)
-    if connection_id is None:
-        logger.warning(
-            "Layer %s is imported unlinked: the target folder has no space to "
-            "create its connection in",
-            layer.id,
-        )
-        return None
+    if child is not None:
+        connection_id = await targets.for_child(child)
+        if connection_id is None:
+            logger.warning(
+                "Layer %s is imported unlinked: its service is refused by the "
+                "connection found for it, or the target folder has no space to "
+                "create one in",
+                layer.id,
+            )
+            return None
+    else:
+        connection_id = await targets.for_archive(connection)  # type: ignore[arg-type]
+        if connection_id is None:
+            logger.warning(
+                "Layer %s is imported unlinked: the target folder has no space "
+                "to create its connection in",
+                layer.id,
+            )
+            return None
     return LinkedSource(connection_id, placement, _IMPORTED_STATES[link.state])
 
 
@@ -714,13 +954,21 @@ async def insert_connection_layer(
     conn: Any, schema: str, layer_id: uuid.UUID, source: LinkedSource
 ) -> None:
     """The imported layer's `connection_layer` row (core's
-    `write_connection_layer` for a new layer)."""
+    `write_connection_layer` for a new layer).
+
+    No schedule: an imported copy never starts refreshing on its own in
+    another organization. A copy starts Updated with the import as its last
+    good read (the database's now(), the layer row's `updated_at` in the
+    import's transaction), as `layer_import` stamps a new copy, so turning
+    a schedule on does not ask about edits nobody made; a live layer has no
+    refresh status. A job inserts only the link's columns, its schedule and
+    its status; the stamp is an update (goat_job_grants)."""
     await conn.execute(
         f"""
         INSERT INTO {schema}.connection_layer
             (layer_id, connection_id, resource, legend_urls, styles, state,
-             updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, NOW())
+             schedule_freq, refresh_status, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, 'off', $7, NOW())
         """,
         layer_id,
         source.connection_id,
@@ -728,4 +976,11 @@ async def insert_connection_layer(
         source.placement.legend_urls,
         source.placement.styles,
         source.state,
+        "updated" if source.placement.copy else None,
     )
+    if source.placement.copy:
+        await conn.execute(
+            f"UPDATE {schema}.connection_layer SET last_success_at = now() "
+            "WHERE layer_id = $1",
+            layer_id,
+        )
