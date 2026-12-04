@@ -22,6 +22,7 @@ from assistant.workflows.issues import (
     FILTER_FIELD_CODE,
     DraftIssue,
     area_issues,
+    area_layer_key,
     band_issues,
     counted_steps,
     draft_issues,
@@ -914,3 +915,36 @@ def test_an_area_beside_a_step_left_open_is_not_judged() -> None:
         "layer": None,
     }
     assert _area_issues(Draft.model_validate(draft)) == []
+
+
+def test_area_layer_conditions_are_checked_against_that_layers_fields() -> None:
+    draft = Draft.model_validate(
+        {
+            "name": "Area",
+            "steps": [
+                {
+                    "id": "shops",
+                    "kind": "dataset",
+                    "layer": 34,
+                    "filter": {
+                        "area_layer": {
+                            "layer": 33,
+                            "where": [{"field": "bezirk", "op": "=", "value": "Mitte"}],
+                        }
+                    },
+                }
+            ],
+            "connections": [],
+        }
+    )
+    labels = {"shops": "Supermärkte"}
+    [issue] = filter_field_issues(draft, {area_layer_key("shops"): ["name"]}, labels)
+    assert issue.field == "bezirk"
+    assert issue.message == (
+        "Supermärkte: the filter's field 'bezirk' is not in the area layer. "
+        "Its fields: name."
+    )
+    assert (
+        filter_field_issues(draft, {area_layer_key("shops"): ["bezirk"]}, labels) == []
+    )
+    assert filter_field_issues(draft, {area_layer_key("shops"): None}, labels) == []

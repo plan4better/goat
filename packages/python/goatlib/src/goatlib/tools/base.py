@@ -35,6 +35,7 @@ Example:
 
 import asyncio
 import functools
+import json
 import logging
 import os
 import sys
@@ -452,6 +453,32 @@ class SimpleToolRunner:
         #: layer_id -> DuckLake table this run created for a new layer
         #: (`_track_new_table`); what a failed run may drop again.
         self._new_layer_tables: dict[str, str] = {}
+        #: key -> area of layers the run's filters refer to
+        #: (`goatlib.filter.area_layers`); set from the job's `area_filters`
+        #: input when `run` starts, never from a filter.
+        self._area_specs: dict[str, Any] = {}
+        #: (layer id, condition) -> parquet file of an area layer's features,
+        #: exported once per run (`_area_layer_file`).
+        self._area_exports: dict[tuple[str, str], str] = {}
+        self._area_owned: set[str] = set()
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        """Every runner's `run` takes the job's `area_filters` first."""
+        super().__init_subclass__(**kwargs)
+        run = cls.__dict__.get("run")
+        if run is None or getattr(run, "_takes_areas", False):
+            return
+
+        @functools.wraps(run)
+        def run_with_areas(self: Any, params: Any, *args: Any, **kw: Any) -> Any:
+            self._area_specs = dict(getattr(params, "area_filters", None) or {})
+            try:
+                return run(self, params, *args, **kw)
+            finally:
+                getattr(self, "_drop_area_exports", lambda: None)()
+
+        run_with_areas._takes_areas = True  # type: ignore[attr-defined]
+        cls.run = run_with_areas  # type: ignore[method-assign]
 
     @staticmethod
     def _configure_logging_for_windmill() -> None:
@@ -1558,7 +1585,34 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
         """
         import tempfile
 
+        from goatlib.filter.area_layers import split_area_nodes
         from goatlib.storage.query_builder import checked_cql_filter
+
+        # An area of other layers' features is applied to the export of the
+        # rest of the filter (`_keep_in_areas`). The filter only holds keys;
+        # the layers come from the run's `area_filters`.
+        cql_filter, area_keys = split_area_nodes(cql_filter)
+        if area_keys:
+            unknown = [k for k in area_keys if k not in self._area_specs]
+            if unknown:
+                raise ValueError("The area of this filter is not known to this run.")
+            kept = self.export_layer_to_parquet(layer_id, user_id, cql_filter)
+            # Only a file this call made goes: with no filter a temp layer's
+            # own step file, or a catalog layer's parquet, comes back as is.
+            owned = bool(cql_filter) or (
+                ":" not in layer_id and _catalog_layer_parquet(layer_id) is None
+            )
+            try:
+                for key in area_keys:
+                    narrowed = self._keep_in_areas(kept, self._area_specs[key], user_id)
+                    if owned:
+                        Path(kept).unlink(missing_ok=True)
+                    kept, owned = narrowed, True
+            except BaseException:
+                if owned:
+                    Path(kept).unlink(missing_ok=True)
+                raise
+            return kept
 
         self._read_layer_ids.append(layer_id)
 
@@ -1657,6 +1711,128 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
 
         logger.info("Exported layer %s to %s", layer_id, temp_path)
         return temp_path
+
+    def _ensure_area_layer_readable(self: Self, layer_id: str, user_id: str) -> None:
+        """Refuse an area layer the user may not read: the run is asked the
+        question the HTTP surface would ask (`customer.can`), whatever the
+        spec says."""
+        from goatlib.tools.authz import require_can
+
+        try:
+            uuid_module.UUID(layer_id)
+        except ValueError:
+            raise ValueError("An area layer must be a dataset of the project.")
+        if self.db_service is None:
+            raise ValueError("The access to an area layer cannot be checked.")
+        _get_or_create_event_loop().run_until_complete(
+            require_can(
+                self.db_service,
+                resource_type="layer",
+                resource_id=layer_id,
+                user_id=user_id,
+                action="read",
+                refusal="An area layer does not exist or is not available to you.",
+            )
+        )
+
+    def _area_layer_file(
+        self: Self, layer_id: str, user_id: str, condition: dict[str, Any] | None
+    ) -> str:
+        """The features of an area layer under its condition as a parquet
+        file, exported once per run however many steps use it."""
+        key = (layer_id, json.dumps(condition, sort_keys=True))
+        if key not in self._area_exports:
+            self._ensure_area_layer_readable(layer_id, user_id)
+            path = self.export_layer_to_parquet(layer_id, user_id, condition)
+            self._area_exports[key] = path
+            if str(_catalog_layer_parquet(layer_id)) != path:
+                self._area_owned.add(path)
+        return self._area_exports[key]
+
+    def _drop_area_exports(self: Self) -> None:
+        """Delete the files `_area_layer_file` made (not a catalog layer's own
+        file, which an export without a condition returns as it is)."""
+        for path in self._area_owned:
+            Path(path).unlink(missing_ok=True)
+        self._area_owned.clear()
+        self._area_exports.clear()
+
+    def _keep_in_areas(
+        self: Self,
+        exported: str,
+        area: dict[str, Any],
+        user_id: str,
+    ) -> str:
+        """The rows of the parquet file `exported` that touch an area, in a new
+        parquet file (`goatlib.filter.area_layers`).
+
+        The area is the features of its layers (each exported with its own
+        condition, so their current rows are read) and its own geometry, taken
+        together without dissolving them. The rows are found with an inner
+        spatial join on the areas, which DuckDB runs as a SPATIAL_JOIN (a
+        `SEMI JOIN ... ON ST_Intersects` becomes a nested loop over all pairs),
+        and each row is kept once however many areas it touches: the layer has
+        no unique key, so the left side is numbered first. The result keeps the
+        layer's columns and row order. No area feature gives no row.
+        """
+        import tempfile
+
+        con = self.duckdb_con
+
+        def literal(path: str) -> str:
+            return "'" + path.replace("'", "''") + "'"
+
+        def quoted(name: str) -> str:
+            return '"' + name.replace('"', '""') + '"'
+
+        def geometry_of(path: str) -> str:
+            described = con.execute(
+                f"DESCRIBE SELECT * FROM read_parquet({literal(path)})"
+            ).fetchall()
+            for name, kind, *_ in described:
+                if "GEOMETRY" in str(kind).upper():
+                    return str(name)
+            raise ValueError("A layer without geometry cannot be used as an area.")
+
+        sources: list[str] = []
+        params: list[Any] = []
+        for layer in area.get("layers") or []:
+            path = self._area_layer_file(
+                str(layer["layer_id"]), user_id, layer.get("filter")
+            )
+            sources.append(
+                f"SELECT {quoted(geometry_of(path))} AS g "
+                f"FROM read_parquet({literal(path)})"
+            )
+        if area.get("geometry"):
+            sources.append("SELECT ST_GeomFromGeoJSON(?) AS g")
+            params.append(json.dumps(area["geometry"]))
+        if not sources:
+            raise ValueError("The area names no layer and no geometry.")
+        column = quoted(geometry_of(exported))
+        temp_file = tempfile.NamedTemporaryFile(
+            suffix=".parquet", delete=False, prefix="area_"
+        )
+        temp_file.close()
+        try:
+            self._execute_with_retry(
+                "keep rows in area",
+                f"COPY (WITH l AS (SELECT row_number() OVER () AS __area_rn, * "
+                f"FROM read_parquet({literal(exported)})), "
+                f"a AS ({' UNION ALL '.join(sources)}), "
+                f"hit AS (SELECT DISTINCT l.__area_rn FROM l JOIN a "
+                f"ON ST_Intersects(l.{column}, a.g)) "
+                f"SELECT l.* EXCLUDE (__area_rn) FROM l "
+                f"WHERE l.__area_rn IN (SELECT __area_rn FROM hit) "
+                f"ORDER BY l.__area_rn) "
+                f"TO {literal(temp_file.name)} "
+                f"{parquet_copy_options('COMPRESSION ZSTD')}",
+                params,
+            )
+        except BaseException:
+            Path(temp_file.name).unlink(missing_ok=True)
+            raise
+        return temp_file.name
 
     def result_geometry_type(
         self: Self, user_id: str, metadata: DatasetMetadata | None

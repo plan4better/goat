@@ -29,9 +29,11 @@ from uuid import UUID
 import asyncpg
 from fastapi import HTTPException, status
 from goatlib.config.postgres import asyncpg_connect_args
+from goatlib.filter.area_layers import contains_area_node, layer_refs
 from goatlib.tools.registry import TOOL_REGISTRY
 from goatlib.tools.schemas import DEFAULT_NETWORK_BUNDLE
 from goatlib.utils.layer import stored_raster_file
+from goatlib.workflows.checks import RESERVED_INPUT, holds_key
 
 from processes.config import settings
 from processes.services.access_sql import access_check_sql
@@ -224,6 +226,16 @@ def _refuse(detail: str) -> HTTPException:
     )
 
 
+def refuse_reserved_content(data: Any) -> None:
+    """422 for what only the workflow runner writes: an area node in a filter
+    (it would name layers the access check never sees) and the `area_filters`
+    input that carries the runner's areas to a job."""
+    if contains_area_node(data):
+        raise _refuse("An area node cannot be written into a filter")
+    if holds_key(data, RESERVED_INPUT):
+        raise _refuse(f"{RESERVED_INPUT} is set by the server, not the caller")
+
+
 def _check_locations(
     process_id: str, inputs: dict[str, Any], user_id: UUID | None
 ) -> None:
@@ -235,6 +247,7 @@ def _check_locations(
             if inputs.get(name) not in (None, "")
         ],
     )
+    refuse_reserved_content(inputs)
     layer_names = {p.split(".")[0].removesuffix("[]") for p in layer_fields(process_id)}
     for name, value in inputs.items():
         if value in (None, "", []) or name in layer_names:
@@ -413,8 +426,14 @@ def workflow_references(
         # rather than failing the check itself.
         if not isinstance(data, dict) or not isinstance(data.get("config") or {}, dict):
             raise _refuse("A workflow node is malformed")
+        refuse_reserved_content(data)
         if data.get("type") == "dataset" and data.get("layerId"):
             refs.add_layer(data["layerId"])
+        # The layers of a dataset step's area are read when it runs.
+        if data.get("type") == "dataset":
+            for ref in layer_refs(data.get("filter")):
+                if ref.get("layerId"):
+                    refs.add_layer(ref["layerId"])
         elif data.get("type") == "tool":
             tool = str(data.get("processId") or "")
             if tool not in REGISTERED_TOOLS:
@@ -449,7 +468,11 @@ def refused_workflow_nodes(
     for node in nodes:
         data = node.get("data") or {}
         if data.get("type") == "dataset":
-            hit = str(data.get("layerId")) in refused_ids
+            # The step's own layer or one of the layers of its area.
+            hit = str(data.get("layerId")) in refused_ids or any(
+                str(ref.get("layerId")) in refused_ids
+                for ref in layer_refs(data.get("filter"))
+            )
         elif data.get("type") == "tool":
             config = _unconnected_config(node, connected)
             named = _layer_shaped_values(config) + [

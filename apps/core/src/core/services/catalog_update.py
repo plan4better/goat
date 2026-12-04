@@ -26,6 +26,7 @@ from core.templates.snapshot import _rewrite_tool_configs
 from fastapi import HTTPException, status
 from goatlib.catalog import promote as catalog
 from goatlib.catalog.item import layer_type
+from goatlib.filter.area_layers import node_area_refs
 from sqlalchemy import text
 from starlette.concurrency import run_in_threadpool
 
@@ -133,6 +134,14 @@ def _dataset_data(config: Any) -> list[dict[str, Any]]:
     ]
 
 
+def _area_refs(config: Any) -> list[dict[str, Any]]:
+    """The area layer references of every dataset node in a workflow config."""
+    nodes = config.get("nodes") if isinstance(config, dict) else None
+    if not isinstance(nodes, list):
+        return []
+    return [ref for node in nodes for ref in node_area_refs(node)]
+
+
 def _moved_nodes(
     config: dict[str, Any], new_of: dict[int, str]
 ) -> tuple[dict[str, Any], dict[str, str]]:
@@ -153,6 +162,16 @@ def _moved_nodes(
         data["layerId"] = new
         if isinstance(old, str):
             held[old] = new
+    # The area layers of a dataset node move with their entry too.
+    for ref in _area_refs(config):
+        link_id = ref.get("projectLayerId")
+        new = new_of.get(link_id) if isinstance(link_id, int) else None
+        old = ref.get("layerId")
+        if new is None or old == new:
+            continue
+        ref["layerId"] = new
+        if isinstance(old, str):
+            held[old] = new
     return config, held
 
 
@@ -168,7 +187,7 @@ def _rewritten(
     moved, _ = _moved_nodes(config, new_of)
     still_read = {
         data["layerId"]
-        for data in _dataset_data(moved)
+        for data in [*_dataset_data(moved), *_area_refs(moved)]
         if isinstance(data.get("layerId"), str)
     }
     _rewrite_tool_configs(

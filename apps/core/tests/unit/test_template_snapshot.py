@@ -735,3 +735,97 @@ def test_bind_keeps_variables_when_an_input_stays_unresolved() -> None:
 
     assert unresolved == ["node:n1"]
     assert bound["variables"] == _VARIABLES
+
+
+AREA_LAYER_ID = "33333333-3333-3333-3333-333333333333"
+BOUND_AREA_ID = "44444444-4444-4444-4444-444444444444"
+
+
+def _area_workflow_config() -> dict:
+    config = _workflow_config()
+    config["nodes"][0]["data"]["filter"] = {
+        "op": "and",
+        "expressions": [
+            {
+                "id": "area",
+                "type": "spatial",
+                "value": "",
+                "layers": [
+                    {
+                        "layerId": AREA_LAYER_ID,
+                        "projectLayerId": 77,
+                        "name": "Districts",
+                    }
+                ],
+            }
+        ],
+    }
+    config["nodes"][1]["data"]["config"]["area_layer_id"] = 77
+    return config
+
+
+def _area_ref(config: dict) -> dict:
+    return config["nodes"][0]["data"]["filter"]["expressions"][0]["layers"][0]
+
+
+def _area_inputs(mode: str) -> list[TemplateInput]:
+    return [
+        TemplateInput(
+            key="node:n1", label="Buildings", mode="ship", layer_id=UUID(LAYER_ID)
+        ),
+        TemplateInput(
+            key=f"area:n1:{AREA_LAYER_ID}",
+            label="Districts",
+            mode=mode,  # type: ignore[arg-type]
+            layer_id=UUID(AREA_LAYER_ID),
+        ),
+    ]
+
+
+def test_the_layers_of_an_area_filter_are_template_inputs() -> None:
+    detected = detect_workflow_inputs(_area_workflow_config())
+    assert [d.key for d in detected] == ["node:n1", f"area:n1:{AREA_LAYER_ID}"]
+    area = detected[1]
+    assert (area.label, area.project_layer_id, area.geometry_type) == (
+        "Districts",
+        77,
+        "polygon",
+    )
+
+
+def test_an_area_layer_that_is_also_a_dataset_is_one_input() -> None:
+    config = _area_workflow_config()
+    _area_ref(config)["layerId"] = LAYER_ID
+    assert [d.key for d in detect_workflow_inputs(config)] == ["node:n1"]
+
+
+def test_a_shipped_area_layer_keeps_its_layer_and_binds_to_the_users() -> None:
+    config = _area_workflow_config()
+    frozen = freeze_workflow_config(config, _area_inputs("ship"))
+    ref = _area_ref(frozen)
+    assert ref["layerId"] == AREA_LAYER_ID
+    assert "projectLayerId" not in ref
+    assert ref["templateSourceProjectLayerId"] == 77
+    bindings = {
+        "node:n1": (UUID(LAYER_ID), 42),
+        f"area:n1:{AREA_LAYER_ID}": (UUID(BOUND_AREA_ID), 88),
+    }
+    bound, unresolved = bind_workflow_config(frozen, bindings)
+    ref = _area_ref(bound)
+    assert unresolved == []
+    assert (ref["layerId"], ref["projectLayerId"]) == (BOUND_AREA_ID, 88)
+    # The source project's layer name does not go with a different layer.
+    assert "name" not in ref
+    assert bound["nodes"][1]["data"]["config"]["area_layer_id"] == 88
+
+
+def test_an_asked_area_layer_is_emptied_until_it_is_bound() -> None:
+    frozen = freeze_workflow_config(_area_workflow_config(), _area_inputs("ask"))
+    ref = _area_ref(frozen)
+    assert ref == {
+        "templateInput": f"area:n1:{AREA_LAYER_ID}",
+        "unresolved": True,
+    }
+    assert frozen["nodes"][1]["data"]["config"]["area_layer_id"] is None
+    _, unresolved = bind_workflow_config(frozen, {"node:n1": (UUID(LAYER_ID), 42)})
+    assert unresolved == [f"area:n1:{AREA_LAYER_ID}"]

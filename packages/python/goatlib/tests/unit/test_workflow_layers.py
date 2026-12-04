@@ -55,3 +55,39 @@ def test_dropped_layers_leave_empty_nodes_and_inputs() -> None:
     assert tool["pt_network_bundle_id"] == BUNDLE
     # The original is untouched.
     assert CONFIG["nodes"][0]["data"]["layerId"] == A
+
+
+def test_the_layers_of_an_area_filter_are_named_and_dropped_with_the_step_kept() -> (
+    None
+):
+    config = {
+        "nodes": [
+            {
+                "id": "d",
+                "data": {
+                    "type": "dataset",
+                    "layerId": A,
+                    "filter": {
+                        "op": "and",
+                        "expressions": [
+                            {
+                                "id": "area",
+                                "layers": [
+                                    {"layerId": B, "projectLayerId": 3, "name": "x"}
+                                ],
+                            }
+                        ],
+                    },
+                },
+            }
+        ]
+    }
+    assert workflow_layer_refs(config) == {A, B}
+    cleaned = drop_layer_refs(config, {B})
+    data = cleaned["nodes"][0]["data"]
+    assert data["layerId"] == A
+    assert data["filter"]["expressions"][0]["layers"] == [{"unresolved": True}]
+    assert (
+        config["nodes"][0]["data"]["filter"]["expressions"][0]["layers"][0]["layerId"]
+        == B
+    )

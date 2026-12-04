@@ -596,9 +596,12 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
         """
         self._starting_point_references = None
         self._starting_point_reference_type = None
+        from goatlib.filter.area_layers import contains_area_node
+
+        # A filter with an area of other layers is applied by the exporter too.
         is_temp_layer = ":" in layer_id
-        if is_temp_layer:
-            # export_layer_to_parquet resolves temp layers
+        if is_temp_layer or contains_area_node(cql_filter):
+            # export_layer_to_parquet resolves temp layers and areas
             temp_parquet = self.export_layer_to_parquet(
                 layer_id=layer_id,
                 user_id=user_id,

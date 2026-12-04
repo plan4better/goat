@@ -107,7 +107,9 @@ const PieceRow = memo(function PieceRow({
   onRemove: (index: number) => void;
 }) {
   const { t } = useTranslation("common");
-  const name = pieceName(piece, t);
+  // A piece of every feature, or of a condition, names its layer in its row.
+  const own = piece.kind === "features" && (piece.all || piece.condition);
+  const name = pieceName(piece, t, own ? layerName : undefined);
   const glyph = (
     <Icon iconName={pieceIcon(piece)} sx={{ fontSize: 14, color: "text.secondary", flex: "none" }} />
   );
@@ -141,7 +143,7 @@ const PieceRow = memo(function PieceRow({
       </IconButton>
     </>
   );
-  if (piece.kind === "features")
+  if (piece.kind === "features" && !own)
     return (
       <NavRow
         dense
@@ -153,6 +155,7 @@ const PieceRow = memo(function PieceRow({
         onOpen={(anchor) => onOpen(piece.source, anchor)}
       />
     );
+  // The rows of a layer's every feature or condition have no list to open.
   const row = (
     <Row dense active={editing} actions={remove}>
       {glyph}

@@ -426,6 +426,13 @@ workflow for it.
   out. A heatmap with a polygon of the place as its reference area (heatmap.md)
   needs no such fallback: it computes only the place's hexagons, and only the
   destinations within its reach count toward what the run takes.
+  "Only the features in an area" is the step's own area filter: `filter.area`
+  (a region) or `filter.area_layer` `{"layer": <layer_project_id>, "where":
+  [...]}` (the features of another polygon layer of the project, e.g. the
+  district named Mitte; one of the two, never a layer that is the step's own).
+  It needs no extra step, is faster and keeps each feature's original geometry,
+  and the layer's features are read when the workflow runs. Use clip only when
+  geometries must be cut at the boundary.
   `filter.where` keeps the features matching every condition, each
   `{field, op, value}` with op one of `=`, `!=`, `<`, `<=`, `>`, `>=`, `in`
   (a list) or `contains` (text), on fields from project_get_fields, which

@@ -34,6 +34,8 @@ import { type DrawShape, useAreaDraw } from "@/components/map/panels/filter/area
 export interface AreaLayer {
   id: string;
   name: string;
+  /** The layer's entry in the project, which a workflow step keeps beside its dataset id. */
+  projectLayerId?: number;
   icon?: ReactNode;
   filter?: JsonObject;
 }
@@ -70,6 +72,8 @@ export interface AreaTools extends AreaHost {
   /** Gives up the shape being drawn or edited; an edited piece stays as it was. */
   cancelDraw: () => void;
   layers: readonly AreaLayer[];
+  /** Whether the area names a layer's features as a reference (see `AreaHost.reference`). */
+  reference: boolean;
   note: AreaNote | null;
   /** Adds an outline to the area as `compose` makes it: at once when it fits into the host's limits, simplified only
    * once the person agrees to the note's question, not at all when even simplified it does not fit. */
@@ -262,6 +266,7 @@ export function AreaToolsProvider({
       finishEdit: finish,
       cancelDraw: cancel,
       layers,
+      reference: !!host.reference,
       note,
       add,
       confirm,
@@ -276,6 +281,7 @@ export function AreaToolsProvider({
       host.ops,
       host.ways,
       host.map,
+      host.reference,
       available,
       editingNow,
       drawing,

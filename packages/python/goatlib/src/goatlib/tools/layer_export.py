@@ -270,8 +270,11 @@ class LayerExportRunner(SimpleToolRunner):
         if not isinstance(query, dict):
             raise ValueError("The export filter must be a CQL2 object.")
 
+        from goatlib.filter.area_layers import contains_area_node
         from goatlib.storage import checked_cql_filter, inline_params
 
+        if contains_area_node(query):
+            raise ValueError("An export filter cannot use an area of other layers.")
         filters = checked_cql_filter(query, self._get_column_types(table_name))
         if not filters.clauses:
             return None

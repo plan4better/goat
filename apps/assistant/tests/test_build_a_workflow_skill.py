@@ -306,6 +306,13 @@ def test_the_skill_limits_a_layer_larger_than_the_place() -> None:
     assert "- `too_many_destinations`:" in SKILL.instructions
 
 
+def test_only_the_features_in_an_area_is_the_dataset_steps_area_filter() -> None:
+    flat = " ".join(SKILL.instructions.split())
+    assert "`filter.area_layer`" in flat
+    assert "keeps each feature's original geometry" in flat
+    assert "Use clip only when geometries must be cut at the boundary" in flat
+
+
 def test_a_template_input_takes_only_a_layer_that_fits_the_place() -> None:
     """A template's inputs are bound to layers as they are, without a filter,
     so a layer far larger than the place makes a draft with `filter.area`."""

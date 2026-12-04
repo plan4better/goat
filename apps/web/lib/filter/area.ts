@@ -28,8 +28,26 @@ export type AreaPiece =
       km?: number;
     }
   | { kind: "view"; polygons: PolygonCoords[] }
-  /** `source`: the layer the features are of, or "region" for administrative regions. */
-  | { kind: "features"; polygons: PolygonCoords[]; source: string; features: AreaFeature[] };
+  /** `source`: the layer the features are of, or "region" for administrative regions. The rest is for a workflow
+   * step's area, which keeps a layer's features as a reference (no polygons, read when the workflow runs): `column`
+   * is the field the picked features' names are of, `all` every feature of the layer, `condition` a condition
+   * someone else wrote (the assistant), kept as stored and shown as rows. */
+  | {
+      kind: "features";
+      polygons: PolygonCoords[];
+      source: string;
+      features: AreaFeature[];
+      column?: string;
+      all?: boolean;
+      condition?: AreaCondition;
+    };
+
+/** A stored condition on an area layer: the rows the stored filter says (for the sentence) and the filter itself. */
+export interface AreaCondition {
+  match: "all" | "any";
+  rows: Array<{ field: string; op: string; value?: unknown; value2?: unknown }>;
+  stored: Record<string, unknown>;
+}
 
 export interface FilterArea {
   pieces: AreaPiece[];

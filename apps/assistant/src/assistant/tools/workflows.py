@@ -66,6 +66,7 @@ from assistant.workflows.edits import step_name
 from assistant.workflows.issues import (
     DraftIssue,
     area_issues,
+    area_layer_key,
     band_issues,
     counted_steps,
     draft_issues,
@@ -453,6 +454,16 @@ async def _filter_fields(
         for step in _dataset_steps(prepared.draft)
         if step.layer is not None and step.filter is not None and step.filter.where
     ]
+    # The conditions on an area layer name that layer's fields, under
+    # ``issues.area_layer_key``.
+    filtered += [
+        (area_layer_key(step.id), prepared.layers[step.filter.area_layer.layer])
+        for step in _dataset_steps(prepared.draft)
+        if step.filter is not None
+        and step.filter.area_layer is not None
+        and step.filter.area_layer.where
+        and step.filter.area_layer.layer in prepared.layers
+    ]
     found = await asyncio.gather(*(layer_fields(env, layer) for _, layer in filtered))
     return {
         step_id: fields for (step_id, _), fields in zip(filtered, found, strict=True)
@@ -488,6 +499,10 @@ async def _count(
     cannot be counted now: its conditions' fields cannot be read or do not
     take them, or processes answers without a count."""
     if step.layer is None:
+        return None
+    # The features of another layer are read when the workflow runs: no count
+    # without them.
+    if step.filter is not None and step.filter.area_layer is not None:
         return None
     if step.filter is not None and step.filter.where and fields is None:
         return None
