@@ -360,13 +360,18 @@ const explorerSlice = createSlice({
         restoreGroupId: same ? null : hidden,
       };
     },
-    closeExplorer: (state) => ({
-      ...initialState,
-      leftTab: state.leftTab,
-      strip: stickyStrip(state.strip),
-      edit: freshEdit(state.edit),
-      restoreGroupId: state.hiddenGroupId,
-    }),
+    // Nothing to close when it is not open: a group still to be shown again
+    // (`restoreGroupId`, from a project left with the Explorer open) is kept.
+    closeExplorer: (state) =>
+      state.active
+        ? {
+            ...initialState,
+            leftTab: state.leftTab,
+            strip: stickyStrip(state.strip),
+            edit: freshEdit(state.edit),
+            restoreGroupId: state.hiddenGroupId,
+          }
+        : state,
     /** The layer tree has shown the group again. */
     clearRestoreGroup: (state) => {
       state.restoreGroupId = null;

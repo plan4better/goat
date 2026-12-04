@@ -153,6 +153,18 @@ describe("explorer slice", () => {
     expect(state.restoreGroupId).toBeNull();
   });
 
+  it("closes on leaving its project, the group it hid kept to show again there", () => {
+    let state = explorerReducer(
+      undefined,
+      openExplorer({ bundleId: "b1", bundleName: "Feed", hiddenGroupId: 7 })
+    );
+    // Leaving the project closes it; the next project's layout, mounting,
+    // closes again: nothing open, so the group to show again stays.
+    state = explorerReducer(state, closeExplorer());
+    state = explorerReducer(state, closeExplorer());
+    expect(state).toMatchObject({ active: false, bundleId: null, restoreGroupId: 7 });
+  });
+
   it("ends when the map leaves the data view", () => {
     expect(explorerReducer(open(), setMapMode("builder")).active).toBe(false);
     expect(explorerReducer(open(), setMapMode("data")).active).toBe(true);

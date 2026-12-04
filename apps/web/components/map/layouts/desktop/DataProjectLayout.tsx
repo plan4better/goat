@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/projects";
 import { SYSTEM_LAYERS_IDS } from "@/lib/constants";
 import { DEFAULT_BASEMAP } from "@/lib/constants/basemaps";
+import { closeExplorer } from "@/lib/store/explorer/slice";
 import { setSelectedLayers } from "@/lib/store/layer/slice";
 import { setActiveRightPanel } from "@/lib/store/map/slice";
 import type { CustomBasemap, Project, ProjectLayerTreeUpdate } from "@/lib/validations/project";
@@ -141,6 +142,17 @@ const DataProjectLayout = ({ project, onProjectUpdate }: DataProjectLayoutProps)
   // The PT network Explorer takes over the panels (docs/pt-network-editor).
   const explorerActive = useAppSelector((state) => state.explorer.active);
   const explorerBundleId = useAppSelector((state) => state.explorer.bundleId);
+  // The Explorer belongs to the project it was opened in. Left any way (the
+  // browser's back button, a link to another project, not only GOAT's home
+  // button, which loads a fresh page), it closes: it does not open over the
+  // next project, and the bundle it hid is shown again when this project's
+  // layers next are.
+  useEffect(
+    () => () => {
+      dispatch(closeExplorer());
+    },
+    [projectId, dispatch]
+  );
   const leftWidth = explorerActive ? EXPLORER_PANEL_WIDTH : panelWidth;
   // The Explorer's right panel (or its rail) takes the map's right edge; the
   // map controls and the bottom bar move left of it.
