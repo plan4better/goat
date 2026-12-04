@@ -31,6 +31,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 from pydantic_ai.exceptions import ToolFailed
+from pydantic_ai.messages import ModelMessage
 
 from assistant.asks import AskHistory
 from assistant.clock import AnswerClock
@@ -164,6 +165,16 @@ class ToolEnv:
     #: (``assistant.tools.skills.loaded_skills``); ``skills_load`` adds to it.
     #: None over MCP and in tests that give none.
     skills: set[str] | None = None
+    #: The messages the model has so far, as it sees them (the conversation's
+    #: earlier answers as they are sent back, and this answer's calls); the
+    #: toolset sets it on each call. ``skills_load`` reads it to see whether
+    #: a skill's text is in them already. None over MCP and in tests that
+    #: give none.
+    history: Sequence[ModelMessage] | None = field(default=None, repr=False)
+    #: The skills and reference files, as (name, file), whose full text this
+    #: answer returned: two calls in one response of the model see no result
+    #: of each other in ``history``, and the second gets the short note.
+    skills_loaded_now: set[tuple[str, str | None]] = field(default_factory=set)
     #: The notes given once per answer that this answer gave already.
     notes_given: set[str] = field(default_factory=set)
     #: The answer's clock, for a tool that waits (a workflow run); None over
@@ -310,6 +321,10 @@ class ToolSpec(Generic[In, Out]):
     only_with_documents: bool = False
     #: Offered only where a geocoder is set up (``ServiceClients.geocoder``).
     only_with_geocoder: bool = False
+    #: Set on a read tool that decides for itself whether a repeated call needs
+    #: its whole result again (``skills_load``): the toolset runs every call
+    #: and never answers a repeat with the first call's result.
+    reruns: bool = False
 
     @property
     def wire_name(self) -> str:
