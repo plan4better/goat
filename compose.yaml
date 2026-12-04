@@ -5,8 +5,10 @@
 #   - (none): Infrastructure only (db, garage, redis, windmill-server,
 #             windmill-worker-default)
 #   - auth: + Keycloak with the compose bundle's realm, and Mailpit for its mail
-#   - dev: + devcontainer, tools worker with local goatlib mount, print worker
-#   - workers: + tools, workflows and print workers from the released images
+#   - dev: + devcontainer, tools, workflows and maintenance workers with the
+#          local goatlib mounted, print worker
+#   - workers: + tools, workflows, maintenance and print workers from the
+#              released images
 #
 # Usage:
 #   docker compose up                    # Infrastructure only
@@ -36,15 +38,6 @@ x-env-base: &env-base
 x-env-windmill: &env-windmill
   DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_SERVER}:5432/windmill?sslmode=disable
   DISABLE_NSJAIL: "true"
-
-# Saved connections: the tools jobs (layer_import, layer_update) decrypt their
-# sign-ins with the key core encrypts them with, and may reach the listed
-# private hosts (.env.example). Only the tools worker gets them: the print and
-# workflows workers run no job that decrypts. The workers have no env_file, so
-# a whitelisted name needs its value here too.
-x-env-connections: &env-connections
-  CONNECTION_SECRETS_KEY: ${CONNECTION_SECRETS_KEY:-}
-  CONNECTION_PRIVATE_HOSTS: ${CONNECTION_PRIVATE_HOSTS:-}
 
 x-env-print: &env-print
   MODE: worker
@@ -76,13 +69,13 @@ x-env-print: &env-print
   KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
 
 x-env-tools: &env-tools
-  <<: [*env-windmill, *env-connections]
+  <<: *env-windmill
   MODE: worker
   WORKER_GROUP: tools
   WORKER_TAGS: tools
   JOB_DEFAULT_TIMEOUT: 600
   PYTHONDONTWRITEBYTECODE: "1"
-  WHITELIST_ENVS: "MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,POSTGRES_DATABASE_URI,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,DATA_DIR,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,CATALOG_S3_BUCKET,CATALOG_S3_ENDPOINT_URL,CATALOG_S3_ACCESS_KEY_ID,CATALOG_S3_SECRET_ACCESS_KEY,CATALOG_S3_REGION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GTFS_DATA_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION,CONNECTION_SECRETS_KEY,CONNECTION_PRIVATE_HOSTS"
+  WHITELIST_ENVS: "MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,POSTGRES_DATABASE_URI,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,DATA_DIR,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,CATALOG_S3_BUCKET,CATALOG_S3_ENDPOINT_URL,CATALOG_S3_ACCESS_KEY_ID,CATALOG_S3_SECRET_ACCESS_KEY,CATALOG_S3_REGION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION,CONNECTION_PRIVATE_HOSTS,PROCESSES_INTERNAL_URL"
   # Catalog bucket (read-only): the materialize job copies data assets from it.
   CATALOG_S3_BUCKET: ${CATALOG_S3_BUCKET:-}
   CATALOG_S3_ENDPOINT_URL: ${CATALOG_S3_ENDPOINT_URL:-}
@@ -112,18 +105,35 @@ x-env-tools: &env-tools
   STREET_NETWORK_EDGES_BASE_PATH: ${STREET_NETWORK_EDGES_BASE_PATH:-/app/data/street_network/edges}
   STREET_NETWORK_NODES_BASE_PATH: ${STREET_NETWORK_NODES_BASE_PATH:-/app/data/street_network/nodes}
   PT_NETWORK_BASE_PATH: ${PT_NETWORK_BASE_PATH:-/app/data/pt_network/gtfs.bin}
-  GTFS_DATA_PATH: /app/data/gtfs
   GEOCODING_URL: ${GEOCODING_URL}
   GEOCODING_AUTHORIZATION: ${GEOCODING_AUTHORIZATION}
+  # The hosts in your own network the WFS copies of saved connections may
+  # fetch from (.env.example). The workers have no env_file, so a whitelisted
+  # name needs its value here too.
+  CONNECTION_PRIVATE_HOSTS: ${CONNECTION_PRIVATE_HOSTS:-}
+  # Where a job redeems its grant (its sign-in and, with JOB_ROLE_ADMIN_*
+  # set on processes, its own database login) and the workflow runner starts
+  # its steps: the devcontainer's processes (.env.example).
+  PROCESSES_INTERNAL_URL: ${PROCESSES_INTERNAL_URL:-http://goat-dev:8300}
 
-x-env-workflows: &env-workflows
+# The scheduled tasks (goatlib's TASK_REGISTRY tags them maintenance): the
+# tools worker's settings, with the static login and without the connection
+# settings and PROCESSES_INTERNAL_URL, which no task reads.
+x-env-maintenance: &env-maintenance
   <<: *env-windmill
   MODE: worker
-  WORKER_GROUP: workflows
-  WORKER_TAGS: workflows
-  JOB_DEFAULT_TIMEOUT: 1800 # 30 min for long workflow chains
+  WORKER_GROUP: maintenance
+  WORKER_TAGS: maintenance
+  # As in the bundle: the base data sync and the rollups outlast 600 s.
+  JOB_DEFAULT_TIMEOUT: 2500
   PYTHONDONTWRITEBYTECODE: "1"
-  WHITELIST_ENVS: "MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,POSTGRES_DATABASE_URI,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GTFS_DATA_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION"
+  WHITELIST_ENVS: "MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,POSTGRES_DATABASE_URI,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,DATA_DIR,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,CATALOG_S3_BUCKET,CATALOG_S3_ENDPOINT_URL,CATALOG_S3_ACCESS_KEY_ID,CATALOG_S3_SECRET_ACCESS_KEY,CATALOG_S3_REGION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION"
+  # Catalog bucket (read-only): the materialize job copies data assets from it.
+  CATALOG_S3_BUCKET: ${CATALOG_S3_BUCKET:-}
+  CATALOG_S3_ENDPOINT_URL: ${CATALOG_S3_ENDPOINT_URL:-}
+  CATALOG_S3_ACCESS_KEY_ID: ${CATALOG_S3_ACCESS_KEY_ID:-}
+  CATALOG_S3_SECRET_ACCESS_KEY: ${CATALOG_S3_SECRET_ACCESS_KEY:-}
+  CATALOG_S3_REGION: ${CATALOG_S3_REGION:-}
   POSTGRES_SERVER: ${POSTGRES_SERVER}
   POSTGRES_PORT: 5432
   POSTGRES_USER: ${POSTGRES_USER}
@@ -147,9 +157,44 @@ x-env-workflows: &env-workflows
   STREET_NETWORK_EDGES_BASE_PATH: ${STREET_NETWORK_EDGES_BASE_PATH:-/app/data/street_network/edges}
   STREET_NETWORK_NODES_BASE_PATH: ${STREET_NETWORK_NODES_BASE_PATH:-/app/data/street_network/nodes}
   PT_NETWORK_BASE_PATH: ${PT_NETWORK_BASE_PATH:-/app/data/pt_network/gtfs.bin}
-  GTFS_DATA_PATH: /app/data/gtfs
   GEOCODING_URL: ${GEOCODING_URL}
   GEOCODING_AUTHORIZATION: ${GEOCODING_AUTHORIZATION}
+
+x-env-workflows: &env-workflows
+  <<: *env-windmill
+  MODE: worker
+  WORKER_GROUP: workflows
+  WORKER_TAGS: workflows
+  JOB_DEFAULT_TIMEOUT: 1800 # 30 min for long workflow chains
+  PYTHONDONTWRITEBYTECODE: "1"
+  WHITELIST_ENVS: "MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,POSTGRES_DATABASE_URI,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION,PROCESSES_INTERNAL_URL"
+  POSTGRES_SERVER: ${POSTGRES_SERVER}
+  POSTGRES_PORT: 5432
+  POSTGRES_USER: ${POSTGRES_USER}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+  POSTGRES_DB: ${POSTGRES_DB}
+  POSTGRES_DATABASE_URI: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_SERVER}:5432/${POSTGRES_DB}
+  DUCKLAKE_DATA_DIR: /app/data/ducklake
+  DUCKLAKE_CATALOG_SCHEMA: ducklake
+  TILES_DATA_DIR: /app/data/tiles
+  S3_PROVIDER: ${S3_PROVIDER:-garage}
+  S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+  AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+  AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+  S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
+  S3_PUBLIC_ENDPOINT_URL: ${S3_PUBLIC_ENDPOINT_URL:-${S3_ENDPOINT_URL}}
+  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID}
+  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY}
+  S3_BUCKET_NAME: ${S3_BUCKET_NAME}
+  S3_REGION: ${S3_REGION:-garage}
+  OD_MATRIX_BASE_PATH: /app/data/traveltime_matrices
+  STREET_NETWORK_EDGES_BASE_PATH: ${STREET_NETWORK_EDGES_BASE_PATH:-/app/data/street_network/edges}
+  STREET_NETWORK_NODES_BASE_PATH: ${STREET_NETWORK_NODES_BASE_PATH:-/app/data/street_network/nodes}
+  PT_NETWORK_BASE_PATH: ${PT_NETWORK_BASE_PATH:-/app/data/pt_network/gtfs.bin}
+  GEOCODING_URL: ${GEOCODING_URL}
+  GEOCODING_AUTHORIZATION: ${GEOCODING_AUTHORIZATION}
+  # Where the workflow runner starts its steps (as on x-env-tools)
+  PROCESSES_INTERNAL_URL: ${PROCESSES_INTERNAL_URL:-http://goat-dev:8300}
 
 x-worker-tools-base: &worker-tools-base
   image: ghcr.io/plan4better/goat/windmill-worker-tools:latest
@@ -444,6 +489,24 @@ services:
       - ./packages/python/goatlib/src/goatlib:/venv/lib/python3.11/site-packages/goatlib:ro
       - goat-data:/app/data
 
+  # Maintenance worker (scheduled tasks: sync, cleanup, rollups)
+  windmill-worker-maintenance:
+    profiles: [workers]
+    <<: *worker-tools-base
+    environment:
+      <<: *env-maintenance
+    volumes:
+      - goat-data:/app/data
+
+  windmill-worker-maintenance-dev:
+    profiles: [dev]
+    <<: *worker-tools-base
+    environment:
+      <<: *env-maintenance
+    volumes:
+      - ./packages/python/goatlib/src/goatlib:/venv/lib/python3.11/site-packages/goatlib:ro
+      - goat-data:/app/data
+
   # Workflows worker (workflow orchestration - long-running jobs)
   windmill-worker-workflows:
     profiles: [workers]
@@ -520,4 +583,5 @@ services:
       - windmill-worker-default
       - windmill-worker-tools-dev
       - windmill-worker-workflows-dev
+      - windmill-worker-maintenance-dev
     command: sleep infinity

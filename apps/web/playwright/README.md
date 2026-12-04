@@ -62,8 +62,8 @@ assistant, so no page offers "Ask AI"), the spec is skipped.
 `connections/protected-wms.e2e.ts` signs in to a protected WMS, a local test
 double on 127.0.0.1 (`fixtures/protectedWms.ts`), and checks that GOAT draws
 its layers and that no password or key reaches the browser. It needs auth on
-and a stack whose core, geoapi and tools worker share a
-`CONNECTION_SECRETS_KEY` and list `127.0.0.1` in `CONNECTION_PRIVATE_HOSTS`.
-Without the key the specs skip themselves (the E2E workflow sets neither). A
+and a stack whose core, geoapi and processes share a
+`CONNECTION_SECRETS_KEY` and list `127.0.0.1` in `CONNECTION_PRIVATE_HOSTS`
+(the E2E workflow sets both). Without the key the specs skip themselves. A
 stack with the key but without `127.0.0.1` in `CONNECTION_PRIVATE_HOSTS`
 does not skip: its connections to the double are refused, so the specs fail.

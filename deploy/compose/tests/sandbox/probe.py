@@ -6,13 +6,17 @@ first run leaves a marker in a directory of its own under /tmp, outside its
 job directory, and returns that directory as ``tmp``; the second gets it as
 ``peer_dir`` and reports whether the marker is still there. Given ``ca_url``,
 it also fetches that address with the TLS context goatlib's saved connections
-use (the system CAs plus ``GOAT_CA_BUNDLE``). Standard library at the top
-level, so Windmill's dependency job has nothing to install.
+use (the system CAs plus ``GOAT_CA_BUNDLE``). Given ``redeem_url``, it
+posts there with the job's own Windmill token, as a job redeems its grant,
+and reports the answer's status; given ``sleep_seconds``, it waits that long
+first, which keeps its worker busy. Standard library at the top level, so
+Windmill's dependency job has nothing to install.
 """
 
 import os
 import resource
 import tempfile
+import time
 
 MARKER = "marker"
 
@@ -55,7 +59,31 @@ def _ca_fetch(url: str) -> str:
     return "ok"
 
 
-def main(peer_dir: str = "", ca_url: str = "") -> dict:
+def _redeem_status(url: str) -> int:
+    """The HTTP status processes answers a redemption with this job's token."""
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(
+        url,
+        method="POST",
+        headers={"Authorization": f"Bearer {os.environ.get('WM_TOKEN', '')}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def main(
+    peer_dir: str = "",
+    ca_url: str = "",
+    redeem_url: str = "",
+    sleep_seconds: int = 0,
+) -> dict:
+    if sleep_seconds:
+        time.sleep(sleep_seconds)
     tmp = tempfile.mkdtemp(prefix="goat-probe-", dir="/tmp")
     with open(os.path.join(tmp, MARKER), "w") as f:
         f.write("left by an earlier job")
@@ -85,6 +113,7 @@ def main(peer_dir: str = "", ca_url: str = "") -> dict:
         if ca_bundle and os.path.isdir(os.path.dirname(ca_bundle))
         else [],
         "ca_fetch": _ca_fetch(ca_url) if ca_url else "",
+        "redeem_status": _redeem_status(redeem_url) if redeem_url else None,
         "pid1_cmdline": (_read("/proc/1/cmdline") or "").replace("\0", " ").strip(),
         "tmp": tmp,
         # [soft, hard], -1 for unlimited

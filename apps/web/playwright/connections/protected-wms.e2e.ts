@@ -29,7 +29,7 @@ import { API_URL, apiAs, needsAuth, storageStatePath, userOf } from "../fixtures
  * the key. The service is a local test double (`fixtures/protectedWms.ts`);
  * GOAT reaches it only on a stack that lists 127.0.0.1 in
  * CONNECTION_PRIVATE_HOSTS and has a CONNECTION_SECRETS_KEY, so the specs skip
- * themselves where the stack has no secrets key (CI).
+ * themselves where the stack has no secrets key.
  */
 needsAuth(test);
 

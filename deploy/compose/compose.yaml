@@ -23,17 +23,22 @@ x-restart: &restart
 
 # --- Environment blocks -------------------------------------------------------
 
-x-env-db: &env-db
+# Where GOAT's database is, without the password: a tools job signs in with
+# the login its grant carries.
+x-env-db-host: &env-db-host
   POSTGRES_SERVER: postgres
   POSTGRES_PORT: "5432"
   POSTGRES_USER: goat
-  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./setup.sh first}
   POSTGRES_DB: goat
   # DuckLake keeps its catalog connection open for the process lifetime and
   # must reach Postgres directly.
   DUCKLAKE_POSTGRES_SERVER: postgres
   DUCKLAKE_DATA_DIR: /app/data/ducklake
   DUCKLAKE_CATALOG_SCHEMA: ducklake
+
+x-env-db: &env-db
+  <<: *env-db-host
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./setup.sh first}
 
 x-env-s3: &env-s3
   S3_PROVIDER: ${S3_PROVIDER:-garage}
@@ -63,12 +68,13 @@ x-env-catalog-s3: &env-catalog-s3
   CATALOG_S3_SECRET_ACCESS_KEY: ${CATALOG_S3_SECRET_ACCESS_KEY:-}
   CATALOG_S3_REGION: ${CATALOG_S3_REGION:-}
 
-# Saved connections, given to core, geoapi and the Windmill tools worker
-# (through x-env-worker-tools; see .env.example): core encrypts their sign-ins
-# with the key, geoapi and the tools jobs (layer_import, layer_update) decrypt
-# them with the same value. The print and workflows workers run no job that
-# decrypts, so they never hold the key. The hosts may be reached although they
-# are private, and a sign-in may use plain http to them; never
+# Saved connections, given to core and geoapi (see .env.example): core encrypts
+# their sign-ins with the key, geoapi decrypts them for the services it shows.
+# processes gets the key alone: it decrypts a sign-in only to seal it into the
+# grant of the job that uses it, so no Windmill worker holds the key. The tools
+# worker gets the hosts (x-env-worker-tools), which its jobs (layer_import,
+# layer_update) fetch from. The hosts may be reached although they are
+# private, and a sign-in may use plain http to them; never
 # RASTER_PRIVATE_HOSTS, which names GOAT's own storage.
 x-env-connections: &env-connections
   CONNECTION_SECRETS_KEY: ${CONNECTION_SECRETS_KEY:-}
@@ -88,10 +94,10 @@ x-env-service: &env-service
 x-env-windmill-db: &env-windmill-db
   DATABASE_URL: postgres://windmill:${WINDMILL_DB_PASSWORD}@postgres:5432/windmill?sslmode=disable
 
-# The GOAT workers' settings (tools, workflows and print); the tools worker
-# takes x-env-worker-tools, which adds the connection settings.
-x-env-worker: &env-worker
-  <<: [*env-windmill-db, *env-db, *env-s3, *env-catalog-s3]
+# What every GOAT worker (tools, workflows, print, maintenance) gives its jobs,
+# the tools worker included: no database password, no connection key.
+x-env-worker-common: &env-worker-common
+  <<: [*env-windmill-db, *env-db-host, *env-s3, *env-catalog-s3]
   MODE: worker
   # Windmill database connections of a worker (at most; it runs one job at a
   # time). Not below 3: Windmill 1.607 workers stop at start with fewer.
@@ -102,7 +108,6 @@ x-env-worker: &env-worker
   DATA_DIR: /app/data
   TILES_DATA_DIR: /app/data/tiles
   BUNDLES_DATA_DIR: /app/data/bundles
-  POSTGRES_DATABASE_URI: postgresql://goat:${POSTGRES_PASSWORD}@postgres:5432/goat
   OD_MATRIX_BASE_PATH: /app/data/traveltime_matrices
   STREET_NETWORK_EDGES_BASE_PATH: /app/data/street_network/edges
   STREET_NETWORK_NODES_BASE_PATH: /app/data/street_network/nodes
@@ -112,29 +117,47 @@ x-env-worker: &env-worker
   SCHEMA: customer
   MAX_UPLOAD_DATASET_FILE_SIZE: "5368709120"
   PMTILES_ENABLED: "true"
-  ATLAS_BATCH_SIZE: "2"
   GEOCODING_URL: ${GEOCODING_URL:-}
   GEOCODING_AUTHORIZATION: ${GEOCODING_AUTHORIZATION:-}
-  GOAT_BASE_DATA_URL: ${GOAT_BASE_DATA_URL:-}
-  PRINT_BASE_URL: http://web:3000
-  # Extra CA the print browser must trust for the public URL (GOAT_TLS=internal
-  # or a company CA)
+  # Extra CA the print browser and the saved connections' services must be
+  # trusted with (GOAT_TLS=internal or a company CA)
   GOAT_CA_BUNDLE: ${GOAT_CA_BUNDLE:-}
+  # Where a job redeems its grant and the workflow runner starts its steps:
+  # processes' internal routes, which Caddy never passes on.
+  PROCESSES_INTERNAL_URL: http://processes:8000
+
+# The settings of the workflows, print and maintenance workers, whose jobs keep
+# GOAT's own database login: the workflow runner, reports and thumbnails, and
+# the scheduled tasks, which work across organizations. The tools worker takes
+# x-env-worker-tools instead.
+x-env-worker: &env-worker
+  <<: [*env-worker-common, *env-db]
+  POSTGRES_DATABASE_URI: postgresql://goat:${POSTGRES_PASSWORD}@postgres:5432/goat
+  # Read by sync_base_data (maintenance)
+  GOAT_BASE_DATA_URL: ${GOAT_BASE_DATA_URL:-}
+  # Read by print_report and generate_thumbnails (print)
+  PRINT_BASE_URL: http://web:3000
+  ATLAS_BATCH_SIZE: "2"
   KEYCLOAK_SERVER_URL: ${KEYCLOAK_INTERNAL_URL:-http://keycloak:8080/keycloak}
   REALM_NAME: ${REALM_NAME:-goat}
   KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-goat}
   KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:-}
-  # Windmill passes only these variables on to the jobs it runs.
+  # Windmill passes only these variables on to the jobs it runs. The first
+  # folded list in this file: CI's e2e and workflow-chains jobs read it.
   WHITELIST_ENVS: >-
-    MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,POSTGRES_DATABASE_URI,DUCKLAKE_POSTGRES_SERVER,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,BUNDLES_DATA_DIR,DATA_DIR,CATALOG_LAYERS_DIR,CATALOG_TILES_DIR,SCHEMA,ENVIRONMENT,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,CATALOG_S3_BUCKET,CATALOG_S3_ENDPOINT_URL,CATALOG_S3_ACCESS_KEY_ID,CATALOG_S3_SECRET_ACCESS_KEY,CATALOG_S3_REGION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION,GOAT_BASE_DATA_URL,PRINT_BASE_URL,KEYCLOAK_SERVER_URL,REALM_NAME,KEYCLOAK_CLIENT_ID,KEYCLOAK_CLIENT_SECRET,ATLAS_BATCH_SIZE,GOAT_CA_BUNDLE,PMTILES_ENABLED
+    MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,POSTGRES_DATABASE_URI,DUCKLAKE_POSTGRES_SERVER,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,BUNDLES_DATA_DIR,DATA_DIR,CATALOG_LAYERS_DIR,CATALOG_TILES_DIR,SCHEMA,ENVIRONMENT,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,CATALOG_S3_BUCKET,CATALOG_S3_ENDPOINT_URL,CATALOG_S3_ACCESS_KEY_ID,CATALOG_S3_SECRET_ACCESS_KEY,CATALOG_S3_REGION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION,GOAT_BASE_DATA_URL,PRINT_BASE_URL,KEYCLOAK_SERVER_URL,REALM_NAME,KEYCLOAK_CLIENT_ID,KEYCLOAK_CLIENT_SECRET,ATLAS_BATCH_SIZE,GOAT_CA_BUNDLE,PMTILES_ENABLED,PROCESSES_INTERNAL_URL
 
-# The tools worker: x-env-worker plus the connection settings, and its whitelist
-# is x-env-worker's with both names added (tests/config-check.sh keeps the two
-# lists in step).
+# The tools worker: its jobs get their database login, and a saved
+# connection's sign-in, from processes per job (the grant), so it holds
+# neither the database password nor the connection key. Its whitelist is
+# x-env-worker's without those and without the names only print and
+# maintenance jobs read, plus the private hosts (tests/config-check.sh keeps
+# the two lists in step).
 x-env-worker-tools: &env-worker-tools
-  <<: [*env-worker, *env-connections]
+  <<: *env-worker-common
+  CONNECTION_PRIVATE_HOSTS: ${CONNECTION_PRIVATE_HOSTS:-}
   WHITELIST_ENVS: >-
-    MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_PASSWORD,POSTGRES_DB,POSTGRES_DATABASE_URI,DUCKLAKE_POSTGRES_SERVER,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,BUNDLES_DATA_DIR,DATA_DIR,CATALOG_LAYERS_DIR,CATALOG_TILES_DIR,SCHEMA,ENVIRONMENT,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,CATALOG_S3_BUCKET,CATALOG_S3_ENDPOINT_URL,CATALOG_S3_ACCESS_KEY_ID,CATALOG_S3_SECRET_ACCESS_KEY,CATALOG_S3_REGION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION,GOAT_BASE_DATA_URL,PRINT_BASE_URL,KEYCLOAK_SERVER_URL,REALM_NAME,KEYCLOAK_CLIENT_ID,KEYCLOAK_CLIENT_SECRET,ATLAS_BATCH_SIZE,GOAT_CA_BUNDLE,PMTILES_ENABLED,CONNECTION_SECRETS_KEY,CONNECTION_PRIVATE_HOSTS
+    MAX_UPLOAD_DATASET_FILE_SIZE,POSTGRES_SERVER,POSTGRES_PORT,POSTGRES_USER,POSTGRES_DB,DUCKLAKE_POSTGRES_SERVER,DUCKLAKE_DATA_DIR,DUCKLAKE_CATALOG_SCHEMA,TILES_DATA_DIR,BUNDLES_DATA_DIR,DATA_DIR,CATALOG_LAYERS_DIR,CATALOG_TILES_DIR,SCHEMA,ENVIRONMENT,S3_PROVIDER,S3_FORCE_PATH_STYLE,S3_ENDPOINT_URL,S3_PUBLIC_ENDPOINT_URL,S3_ACCESS_KEY_ID,S3_SECRET_ACCESS_KEY,S3_BUCKET_NAME,S3_REGION,AWS_REQUEST_CHECKSUM_CALCULATION,AWS_RESPONSE_CHECKSUM_VALIDATION,CATALOG_S3_BUCKET,CATALOG_S3_ENDPOINT_URL,CATALOG_S3_ACCESS_KEY_ID,CATALOG_S3_SECRET_ACCESS_KEY,CATALOG_S3_REGION,OD_MATRIX_BASE_PATH,STREET_NETWORK_EDGES_BASE_PATH,STREET_NETWORK_NODES_BASE_PATH,PT_NETWORK_BASE_PATH,GEOCODING_URL,GEOCODING_AUTHORIZATION,GOAT_CA_BUNDLE,PMTILES_ENABLED,PROCESSES_INTERNAL_URL,CONNECTION_PRIVATE_HOSTS
 
 x-healthcheck: &healthcheck
   interval: 15s
@@ -211,6 +234,9 @@ services:
       POSTGRES_DB: goat
       WINDMILL_DB_PASSWORD: ${WINDMILL_DB_PASSWORD}
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      # init/postgres/20-goat-job.sh creates goat_job_admin with it on the
+      # first start (setup.sh runs the script on an existing install).
+      JOB_ROLE_ADMIN_PASSWORD: ${JOB_ROLE_ADMIN_PASSWORD:?run ./setup.sh first}
     command:
       - postgres
       - -c
@@ -651,6 +677,19 @@ services:
       RASTER_PRIVATE_HOSTS: ${RASTER_PRIVATE_HOSTS:-}
       # Company CA for raster hosts and S3 (see init/ca/ca-bundle.sh)
       GOAT_CA_BUNDLE: ${GOAT_CA_BUNDLE:-}
+      # A tools job gets its credentials from processes, sealed into a grant
+      # it redeems once (/internal/grants, never passed on by Caddy): a
+      # saved connection's sign-in, decrypted with this key ...
+      CONNECTION_SECRETS_KEY: ${CONNECTION_SECRETS_KEY:-}
+      # ... a database login of its own, which goat_job_admin creates and
+      # drops after the job's limit (init/postgres/20-goat-job.sh) ...
+      JOB_ROLE_ADMIN_USER: goat_job_admin
+      JOB_ROLE_ADMIN_PASSWORD: ${JOB_ROLE_ADMIN_PASSWORD:?run ./setup.sh first}
+      # ... and, once processes issues them, storage keys of its own from the
+      # bundled Garage's admin API.
+      JOB_STORAGE_ISSUER: ${JOB_STORAGE_ISSUER:-garage}
+      JOB_STORAGE_ADMIN_URL: ${JOB_STORAGE_ADMIN_URL:-http://garage:3903}
+      JOB_STORAGE_ADMIN_TOKEN: ${JOB_STORAGE_ADMIN_TOKEN:-}
     # The wrapper builds the CA file GDAL and boto3 trust, then runs the
     # image's own command.
     entrypoint: ["sh", "/init/ca-bundle.sh"]
@@ -966,6 +1005,30 @@ services:
       resources:
         limits:
           memory: 1g
+
+  # The scheduled tasks (sync, cleanup, rollups; goatlib's TASK_REGISTRY tags
+  # them "maintenance"), with GOAT's own database login: they work across
+  # organizations, and no user starts them.
+  windmill-worker-maintenance:
+    <<: *restart
+    image: ${GOAT_REGISTRY:-ghcr.io/plan4better/goat}/windmill-worker-tools:${GOAT_VERSION:-latest}
+    environment:
+      <<: *env-worker
+      WORKER_GROUP: maintenance
+      WORKER_TAGS: maintenance
+      JOB_DEFAULT_TIMEOUT: "2500"
+    volumes:
+      - goat-data:/app/data
+    networks: [goat]
+    depends_on:
+      windmill-server:
+        condition: service_healthy
+      ducklake-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          memory: 2g
 
   windmill-worker-print:
     <<: *restart

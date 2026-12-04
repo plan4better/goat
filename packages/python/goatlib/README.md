@@ -640,7 +640,8 @@ A job's login may create nothing and only reads the DuckLake catalog's
 runner's lake attach turns data inlining off (`DATA_INLINING_ROW_LIMIT 0`,
 the ATTACH option; inlined rows would go into catalog tables the write
 creates), stores no catalog option (one the catalog lacks is logged once and
-left), and refuses a catalog that stores a `data_inlining_row_limit` other
+left; `storage/ducklake_init.py`, run as the catalog's owner, stores the
+parquet options every writer uses), and refuses a catalog that stores a `data_inlining_row_limit` other
 than 0, which beats the attach option and would fail every write of the job
 at the end.
 

@@ -573,3 +573,54 @@ async def test_queued_job_of_token_answers_the_job_record(windmill: _Windmill) -
     assert found == windmill.job
     windmill.job = {**windmill.job, "canceled": True}
     assert await WindmillClient().queued_job_of_token(_job_token()) is None
+
+
+# get_variable against the real SDK client over a MockTransport: an absent
+# variable is an expected answer (processes asks for optional ones at start),
+# so nothing logs it as an error, the SDK included.
+
+
+def _sdk_client(status: int, body: object = None) -> WindmillClient:
+    from wmill import Windmill
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        assert (
+            request.url.path == "/api/w/goat/variables/get_value/f/goat/SOME_VARIABLE"
+        )
+        return httpx.Response(status, json=body)
+
+    sdk = Windmill(base_url="http://windmill.test", token="t", workspace="goat")
+    sdk.client = httpx.Client(
+        base_url=sdk.base_url,
+        headers=sdk.headers,
+        transport=httpx.MockTransport(answer),
+    )
+    client = WindmillClient()
+    client._client = sdk
+    return client
+
+
+@pytest.mark.asyncio
+async def test_get_variable_absent_logs_no_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging
+
+    client = _sdk_client(404, "Variable f/goat/SOME_VARIABLE not found")
+    with caplog.at_level(logging.DEBUG):
+        assert await client.get_variable("f/goat/SOME_VARIABLE") is None
+    loud = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert loud == [], [(r.name, r.getMessage()) for r in loud]
+
+
+@pytest.mark.asyncio
+async def test_get_variable_value() -> None:
+    client = _sdk_client(200, "value")
+    assert await client.get_variable("f/goat/SOME_VARIABLE") == "value"
+
+
+@pytest.mark.asyncio
+async def test_get_variable_other_failure_raises() -> None:
+    client = _sdk_client(500, "boom")
+    with pytest.raises(WindmillError):
+        await client.get_variable("f/goat/SOME_VARIABLE")

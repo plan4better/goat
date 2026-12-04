@@ -63,6 +63,8 @@ Die gesamte Konfiguration steht in der Datei `.env` im Ordner des Pakets. `setup
 |---|---|---|
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | von setup.sh gesetzt | Zugangsschlüssel für das mitgelieferte Garage oder Ihr eigener S3-Schlüssel |
 | `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | von setup.sh gesetzt | Interne Geheimnisse des mitgelieferten Garage |
+| `JOB_STORAGE_ADMIN_TOKEN` | von setup.sh auf `GARAGE_ADMIN_TOKEN` gesetzt | Das Token, mit dem processes über die Admin-API des Speichers Speicherschlüssel für jeden einzelnen Analyse-Job anlegen wird (noch nicht ausgegeben: Jobs nutzen `S3_ACCESS_KEY_ID`) |
+| `JOB_STORAGE_ISSUER`, `JOB_STORAGE_ADMIN_URL` | *(auskommentiert)*: `garage`, `http://garage:3903` | Der Speicher, der diese Schlüssel ausgibt, und seine Admin-API |
 | `S3_ENDPOINT_URL`, `S3_PUBLIC_ENDPOINT_URL`, `S3_REGION`, `S3_BUCKET_NAME`, `S3_FORCE_PATH_STYLE` | *(auskommentiert)* | Ihr eigener S3-Speicher; siehe [Eigener S3-Speicher](./external_services.md#s3) |
 | `ASSETS_S3_ENDPOINT_URL`, `ASSETS_BUCKET_NAME`, `ASSETS_URL` | *(auskommentiert)* | Der öffentlich lesbare Bucket für Profilbilder und Bilder in Ihrem eigenen S3-Speicher |
 | `ASSETS_SERVED_BY_CORE` | `false` | `true`: Bilder im Upload-Bucket, von GOAT ausgeliefert, für S3 ohne öffentlichen Bucket |
@@ -75,6 +77,7 @@ Die Speichervorgaben passen zu einer Maschine mit 16 GB. Als Faustregel setzen S
 |---|---|---|
 | `POSTGRES_PASSWORD` | von setup.sh gesetzt | Passwort der GOAT-Datenbank |
 | `WINDMILL_DB_PASSWORD` | von setup.sh gesetzt | Passwort der Windmill-Datenbank |
+| `JOB_ROLE_ADMIN_PASSWORD` | von setup.sh gesetzt | Passwort von `goat_job_admin`, dem Datenbank-Login, mit dem processes für jeden Analyse-Job einen eigenen Login anlegt; siehe [Jobs und ihre Datenbank-Logins](#job-logins) |
 | `POSTGRES_SHARED_BUFFERS` | `1GB` | PostgreSQL `shared_buffers` |
 | `POSTGRES_EFFECTIVE_CACHE_SIZE` | `3GB` | PostgreSQL `effective_cache_size` |
 | `POSTGRES_MAX_CONNECTIONS` | `200` | PostgreSQL `max_connections` |
@@ -82,6 +85,12 @@ Die Speichervorgaben passen zu einer Maschine mit 16 GB. Als Faustregel setzen S
 | `POSTGRES_MAX_OVERFLOW` | `10` | Zusätzliche Verbindungen, die die Core API über den Pool hinaus öffnen darf |
 
 Die Dienste von GOAT benennen ihre Datenbanksitzungen nach sich selbst (`goat-core`, `goat-geoapi`, `goat-processes`, `goat-tools`, …), sodass `pg_stat_activity` zeigt, welcher Dienst eine Verbindung hält. Auf der Windmill-Datenbank gehören die Sitzungen ohne `goat-`-Namen Windmill selbst. Windmill hält höchstens 10 Verbindungen zu seiner Datenbank für den Server und 3 für jeden Worker (`DATABASE_CONNECTIONS` in `compose.yaml`).
+
+### Jobs und ihre Datenbank-Logins {#job-logins}
+
+Der Analyse-Worker (`windmill-worker-tools`) hat kein Datenbank-Passwort. processes gibt jedem Analyse-Job einen eigenen Login, `goat_job_<id>`, der nur erreicht, was Analysen brauchen, und nach dem Zeitlimit des Jobs nicht mehr gilt; `goat_job_admin` legt diese Logins an und löscht sie. `setup.sh` legt `goat_job_admin` an (bei einer neuen Installation tut das die Datenbank bei ihrem ersten Start). Lief PostgreSQL dabei nicht, führen Sie `./setup.sh` erneut aus, sobald es läuft, und danach `docker compose restart processes`. Geplante Aufgaben laufen auf `windmill-worker-maintenance` mit GOATs eigenem Login.
+
+Bei jedem Start gibt processes den Job-Logins ihre Rechte und prüft danach, was sie können. Eine Datenbank, die vor PostgreSQL 15 angelegt wurde, lässt jeden Login Objekte im Schema `public` anlegen; dort bricht processes die Rechtevergabe ab und schreibt `goat_job_grants: goat_job can create objects in schema public; revoke CREATE there from PUBLIC` ins Log, und Analysen schlagen fehl, bis Sie als Eigentümer der Datenbank in der GOAT-Datenbank `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` ausführen und processes neu starten. Eine Datenbank, die mit PostgreSQL 15 oder neuer angelegt wurde, wie die des Bundles, braucht nichts davon.
 
 ## Jobs (Windmill) {#jobs}
 
@@ -173,7 +182,7 @@ Wie diese Einstellungen zusammenwirken, steht unter [Gespeicherte Verbindungen](
 
 | Einstellung | Vorgabe | Bedeutung |
 |---|---|---|
-| `CONNECTION_SECRETS_KEY` | von setup.sh gesetzt | Verschlüsselt die Benutzernamen, Passwörter und API-Schlüssel gespeicherter Verbindungen zu WMS-, WMTS-, XYZ- und WFS-Diensten; geoapi signiert mit daraus abgeleiteten Schlüsseln außerdem die Kachel- und Legenden-Adressen der Layer, die es für sie anzeigt. Ein oder mehrere Fernet-Schlüssel, durch Kommas getrennt, der neueste zuerst. Gelesen von core, geoapi und dem Windmill-Worker `tools`, dessen Jobs als einzige eine Anmeldung lesen. Leer: Es lässt sich keine Anmeldung speichern, und ein Dienst, den Browser nicht laden können, lässt sich nicht über GOAT anzeigen; Verbindungen, die die Browser laden, COG-Layer und WFS-Kopien ohne Anmeldung funktionieren wie bisher. Bewahren Sie ihn mit Ihren Backups auf; siehe [Der Schlüssel gespeicherter Verbindungen](./operations.md#connection-key). |
+| `CONNECTION_SECRETS_KEY` | von setup.sh gesetzt | Verschlüsselt die Benutzernamen, Passwörter und API-Schlüssel gespeicherter Verbindungen zu WMS-, WMTS-, XYZ- und WFS-Diensten; geoapi signiert mit daraus abgeleiteten Schlüsseln außerdem die Kachel- und Legenden-Adressen der Layer, die es für sie anzeigt. Ein oder mehrere Fernet-Schlüssel, durch Kommas getrennt, der neueste zuerst. Gelesen von core, geoapi und processes, das eine Anmeldung in den Job versiegelt, der sie nutzt; kein Windmill-Worker hat ihn. Leer: Es lässt sich keine Anmeldung speichern, und ein Dienst, den Browser nicht laden können, lässt sich nicht über GOAT anzeigen; Verbindungen, die die Browser laden, COG-Layer und WFS-Kopien ohne Anmeldung funktionieren wie bisher. Bewahren Sie ihn mit Ihren Backups auf; siehe [Der Schlüssel gespeicherter Verbindungen](./operations.md#connection-key). |
 
 ## Backups {#backups}
 

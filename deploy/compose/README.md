@@ -144,9 +144,10 @@ More in the docs: [External services → AI assistant](https://goat.plan4better.
 
 **Saved connections.** Connections to WMS, WMTS, XYZ and WFS services may carry
 a sign-in. `setup.sh` creates `CONNECTION_SECRETS_KEY`, which encrypts
-their user names, passwords and API keys; core, geoapi and the Windmill tools
-worker get it, the only services that read sign-ins (the print and workflows
-workers never do). Keep it with your backups: without it, saved sign-ins cannot be read.
+their user names, passwords and API keys; core, geoapi and processes get it,
+the only services that read sign-ins. No Windmill worker holds it: a job that
+copies a service gets that one sign-in from processes (see "Jobs and their
+credentials" below). Keep it with your backups: without it, saved sign-ins cannot be read.
 To rotate it, put a new key (`openssl rand -base64 32 | tr '+/' '-_'`) in front
 of the old one, comma separated, run `docker compose up -d`, then
 `docker compose exec core python -m core.scripts.rotate_connection_secrets`;
@@ -156,6 +157,21 @@ may reach (a WMS on your intranet), comma separated; a sign-in may then also use
 plain http to them. `core-migrate` gets the S3 and assets addresses as well: the
 upgrade that links existing layers to connections needs them to tell GOAT's own
 files from external ones.
+
+**Jobs and their credentials.** Analyses run as Windmill jobs on the tools
+worker, which holds neither the database password nor the connection key.
+processes starts each job with a grant: the job's own database login (created
+by `goat_job_admin` and dropped after the job's limit) and, when the job copies
+a saved connection, its sign-in, sealed and redeemed once by the job at
+processes' internal routes. Caddy answers 403 to `/processes/internal/`, so
+only the jobs on the compose network reach them. `setup.sh` sets
+`JOB_ROLE_ADMIN_PASSWORD` and creates `goat_job_admin` (on a new install the
+database does it on its first start); if Postgres was not running then, run
+`./setup.sh` again once it is and restart processes. The scheduled tasks
+(sync, cleanup, rollups) run on their own worker, `windmill-worker-maintenance`,
+with GOAT's own login: they work across organizations. `JOB_STORAGE_ADMIN_TOKEN`
+(Garage's admin token, set by `setup.sh`) is for storage keys per job, which
+processes does not issue yet.
 
 **3D sources.** `TERRAIN_TILES_URL` (Terrarium elevation tiles, default Mapterhorn's public
 server) and `BUILDINGS_TILES_URL` (an OpenMapTiles TileJSON for 3D buildings on basemaps without
@@ -306,6 +322,11 @@ The migration commits the new columns first and then converts the styles while
 the running release keeps serving. If a long-running transaction holds one of
 the tables, the migration stops after a few seconds with a lock timeout error
 and changes nothing more: run the upgrade again.
+
+The release that gives analysis jobs their own database logins adds
+`JOB_ROLE_ADMIN_PASSWORD` to the `postgres` container, so the first
+`docker compose up -d` after it recreates that container: a short restart, the
+data stays.
 
 More in the docs: [Operations → Upgrades](https://goat.plan4better.de/docs/self_hosting/docker_compose/operations#upgrade)
 

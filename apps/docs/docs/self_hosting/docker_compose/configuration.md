@@ -63,6 +63,8 @@ Apply changes with `docker compose up -d`.
 |---|---|---|
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | set by setup.sh | Access key for the bundled Garage, or your own S3 key |
 | `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | set by setup.sh | Internal secrets of the bundled Garage |
+| `JOB_STORAGE_ADMIN_TOKEN` | set by setup.sh to `GARAGE_ADMIN_TOKEN` | The token processes will create storage keys of each analysis job's own with, through the store's admin API (not issued yet: jobs use `S3_ACCESS_KEY_ID`) |
+| `JOB_STORAGE_ISSUER`, `JOB_STORAGE_ADMIN_URL` | *(commented out)*: `garage`, `http://garage:3903` | The store that issues those keys and its admin API |
 | `S3_ENDPOINT_URL`, `S3_PUBLIC_ENDPOINT_URL`, `S3_REGION`, `S3_BUCKET_NAME`, `S3_FORCE_PATH_STYLE` | *(commented out)* | Your own S3; see [Your own S3 storage](./external_services.md#s3) |
 | `ASSETS_S3_ENDPOINT_URL`, `ASSETS_BUCKET_NAME`, `ASSETS_URL` | *(commented out)* | The publicly readable bucket for avatars and images on your own S3 |
 | `ASSETS_SERVED_BY_CORE` | `false` | `true`: images in the uploads bucket, served by GOAT, for S3 without a public bucket |
@@ -75,6 +77,7 @@ The memory defaults suit a 16 GB machine. As a rule of thumb, set `POSTGRES_SHAR
 |---|---|---|
 | `POSTGRES_PASSWORD` | set by setup.sh | Password of the GOAT database |
 | `WINDMILL_DB_PASSWORD` | set by setup.sh | Password of the Windmill database |
+| `JOB_ROLE_ADMIN_PASSWORD` | set by setup.sh | Password of `goat_job_admin`, the database login processes creates each analysis job's own login with; see [Jobs and their database logins](#job-logins) |
 | `POSTGRES_SHARED_BUFFERS` | `1GB` | PostgreSQL `shared_buffers` |
 | `POSTGRES_EFFECTIVE_CACHE_SIZE` | `3GB` | PostgreSQL `effective_cache_size` |
 | `POSTGRES_MAX_CONNECTIONS` | `200` | PostgreSQL `max_connections` |
@@ -82,6 +85,12 @@ The memory defaults suit a 16 GB machine. As a rule of thumb, set `POSTGRES_SHAR
 | `POSTGRES_MAX_OVERFLOW` | `10` | Extra connections the Core API may open beyond the pool |
 
 GOAT's services name their database sessions after themselves (`goat-core`, `goat-geoapi`, `goat-processes`, `goat-tools`, …), so `pg_stat_activity` shows which one holds a connection. On the Windmill database, sessions without a `goat-` name are Windmill's own. Windmill holds at most 10 connections to its database for the server and 3 for every worker (`DATABASE_CONNECTIONS` in `compose.yaml`).
+
+### Jobs and their database logins {#job-logins}
+
+The analysis worker (`windmill-worker-tools`) holds no database password. processes gives every analysis job a login of its own, `goat_job_<id>`, which only reaches what analyses need and stops working after the job's limit; `goat_job_admin` creates and drops these logins. `setup.sh` creates `goat_job_admin` (on a new install the database does it on its first start). If PostgreSQL was not running then, run `./setup.sh` again once it is, then `docker compose restart processes`. Scheduled tasks run on `windmill-worker-maintenance` with GOAT's own login.
+
+At every start processes grants the job logins their privileges and then checks what they can do. A database created before PostgreSQL 15 lets every login create objects in the `public` schema; there processes stops the grants and logs `goat_job_grants: goat_job can create objects in schema public; revoke CREATE there from PUBLIC`, and analyses fail until you run, as the database owner, `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` in the GOAT database and restart processes. A database created on PostgreSQL 15 or later, such as the bundle's, needs nothing.
 
 ## Jobs (Windmill) {#jobs}
 
@@ -173,7 +182,7 @@ See [Saved connections](./external_services.md#connections) for how these work t
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `CONNECTION_SECRETS_KEY` | set by setup.sh | Encrypts the user names, passwords and API keys of saved connections to WMS, WMTS, XYZ and WFS services; geoapi also signs the tile and legend addresses of the layers it shows for them with keys derived from it. One or more Fernet keys, comma-separated, newest first. Read by core, geoapi and the Windmill tools worker, whose jobs are the only ones that read a sign-in. Empty: no sign-in can be stored, and a service that browsers cannot load cannot be shown through GOAT; connections the browsers load, COG layers and WFS copies without a sign-in work as before. Keep it with your backups; see [The key of saved connections](./operations.md#connection-key). |
+| `CONNECTION_SECRETS_KEY` | set by setup.sh | Encrypts the user names, passwords and API keys of saved connections to WMS, WMTS, XYZ and WFS services; geoapi also signs the tile and legend addresses of the layers it shows for them with keys derived from it. One or more Fernet keys, comma-separated, newest first. Read by core, geoapi and processes, which seals a sign-in into the job that uses it; no Windmill worker holds it. Empty: no sign-in can be stored, and a service that browsers cannot load cannot be shown through GOAT; connections the browsers load, COG layers and WFS copies without a sign-in work as before. Keep it with your backups; see [The key of saved connections](./operations.md#connection-key). |
 
 ## Backups {#backups}
 

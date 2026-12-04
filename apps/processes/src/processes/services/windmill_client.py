@@ -203,13 +203,20 @@ class WindmillClient:
         """
         client = self._get_client()
 
+        # Not the SDK's get_variable: it logs every non-2xx answer as an error
+        # before raising, and an absent variable is an expected answer here.
         try:
-            return await self._run_sync(client.get_variable, path)
-        except Exception as e:
-            error_msg = str(e).lower()
-            if "not found" in error_msg or "404" in error_msg:
+            resp = await self._run_sync(
+                client.get,
+                f"/w/{client.workspace}/variables/get_value/{path}",
+                raise_for_status=False,
+            )
+            if resp.status_code == 404:
                 logger.info(f"Windmill variable not found: {path}")
                 return None
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
             logger.error(f"Error getting Windmill variable {path}: {e}")
             raise WindmillError(f"Failed to get variable {path}: {e}") from e
 

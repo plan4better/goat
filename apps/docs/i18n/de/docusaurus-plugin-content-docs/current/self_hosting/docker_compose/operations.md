@@ -34,7 +34,7 @@ Hat jemand bereits versehentlich eine Organisation eingerichtet, kann ein Superu
 Die Abrechnung bleibt unberührt. Ist die Abrechnung über Stripe eingeschaltet, bleiben der Stripe-Kunde der Organisation und sein Abonnement in Stripe bestehen; die Antwort nennt den Kunden in `stripe_id`. Kündigen Sie diesen Kunden in Stripe. Bis dahin finden die Ereignisse, die Stripe für ihn schickt, keine Organisation mehr, und der bisherige Inhaber erhält keine E-Mail.
 
 :::tip Admin-Konsole einschränken
-Tragen Sie die Netze, die `/keycloak/admin` öffnen dürfen, in `GOAT_ADMIN_ALLOW_CIDRS` ein, zum Beispiel Ihr Büronetz. Anfragen von anderen Adressen erhalten `403`. Die Vorgabe erlaubt jede Adresse.
+Tragen Sie die Netze, die `/keycloak/admin` öffnen dürfen, in `GOAT_ADMIN_ALLOW_CIDRS` ein, zum Beispiel Ihr Büronetz. Anfragen von anderen Adressen erhalten `403`. Die Vorgabe erlaubt jede Adresse. Die Regel prüft die Adresse der direkten Gegenstelle: Hinter einem Load Balancer sieht sie dessen Adresse, nicht die des Browsers.
 
 ```bash
 GOAT_ADMIN_ALLOW_CIDRS=192.168.10.0/24 10.20.0.0/16
@@ -153,7 +153,7 @@ docker compose exec core python -m core.scripts.rotate_connection_secrets
 docker compose up -d
 ```
 
-`docker compose up -d` gibt den Schlüssel an core, geoapi und den Windmill-Worker `tools`, die alle denselben Wert haben müssen. Der Befehl gibt aus, wie viele Anmeldungen er neu verschlüsselt hat und wie viele er mit keinem der Schlüssel lesen konnte; gibt es solche, endet er mit einem Fehler. Behalten Sie den alten Schlüssel, bis er erfolgreich durchläuft.
+`docker compose up -d` gibt den Schlüssel an core, geoapi und processes, die alle denselben Wert haben müssen. Der Befehl gibt aus, wie viele Anmeldungen er neu verschlüsselt hat und wie viele er mit keinem der Schlüssel lesen konnte; gibt es solche, endet er mit einem Fehler. Behalten Sie den alten Schlüssel, bis er erfolgreich durchläuft.
 
 ## Updates {#upgrade}
 
@@ -188,6 +188,8 @@ Das Update wandelt außerdem gespeicherte Filter mit einer Verneinung („ist ni
 Die Migration schreibt zuerst die neuen Spalten fest und wandelt danach die Stile um, während die laufende Version weiter antwortet. Hält eine lang laufende Transaktion eine der Tabellen, bricht die Migration nach wenigen Sekunden mit einem Lock-Timeout ab und ändert nichts weiter: Führen Sie das Update dann erneut aus.
 
 Das Release, das [gespeicherte Verbindungen](../../data/connections.md) einführt, verknüpft bei der Datenbankmigration jeden Layer, der aus einem externen Dienst gezeichnet wird (WMS, WMTS, XYZ, ein COG außerhalb von GOATs eigenem Speicher, eine WFS-Kopie), mit einer Verbindung: eine pro Bereich, Eigentümer und Dienst, benannt nach dem Host, etwa `maps.example.org (WMS)`. Die Layer werden genau wie zuvor gezeichnet. Um GOATs eigene Dateien von externen zu unterscheiden, liest die Migration die Speicheradressen (`S3_PUBLIC_ENDPOINT_URL`, `ASSETS_URL`, `STATIC_ASSETS_URL`), die das Paket an `core-migrate` gibt. `setup.sh` legt im selben Lauf `CONNECTION_SECRETS_KEY` an; siehe [Der Schlüssel gespeicherter Verbindungen](#connection-key).
+
+Das Release, das Analyse-Jobs eigene Datenbank-Logins gibt (siehe [Jobs und ihre Datenbank-Logins](./configuration.md#job-logins)), gibt dem Datenbank-Container `JOB_ROLE_ADMIN_PASSWORD`, daher erstellt das erste `docker compose up -d` danach den Container `postgres` neu: ein kurzer Neustart, die Daten bleiben.
 
 ## Logs {#logs}
 
