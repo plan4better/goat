@@ -8,8 +8,9 @@ rename, change the address, sign-in or delivery and list what its layers show
 of the service; share to share it, list or remove its grants and set "Can be
 shown in published projects"; delete (the space owner or admin) to move it to
 the trash. "Apply to all" needs read on the connection and changes only the
-copies the caller may write. The sign-in never comes back, and nothing here
-logs a request body.
+copies the caller may write. The Keep updated tab and the refresh log need
+read and show only the copies, and their runs, the caller can read. The
+sign-in never comes back, and nothing here logs a request body.
 """
 
 import math
@@ -24,6 +25,7 @@ from pydantic import UUID4
 from core.core.authz import Action
 from core.crud import crud_keep_updated
 from core.crud.crud_connection import connection as crud_connection
+from core.db.models.connection import Connection
 from core.db.session import AsyncSession, session_manager
 from core.deps.auth import auth_z
 from core.endpoints.deps import get_db, get_user_id
@@ -46,6 +48,8 @@ from core.schemas.connection import (
     GranteeType,
 )
 from core.schemas.keep_updated import (
+    KeptUpdatedRead,
+    RefreshBatch,
     ScheduleApplyIn,
     ScheduleApplyResult,
 )
@@ -251,6 +255,68 @@ async def apply_connection(
         connection=await crud_connection.read(async_session, connection_id, user_id),
         updated=outcome.updated,
         no_longer_offered=outcome.no_longer_offered,
+    )
+
+
+async def _readable_entry(
+    async_session: AsyncSession, connection_id: UUID, user_id: UUID
+) -> Connection:
+    """The entry whose copies the connection's Keep updated covers: the
+    connection, or the OGC services entry it is a service of. 404 unless the
+    caller can read it."""
+    row = await crud_connection.get_readable(
+        async_session, connection_id, user_id, "read"
+    )
+    if row.parent_id is None:
+        return row
+    return await crud_connection.get_readable(
+        async_session, row.parent_id, user_id, "read"
+    )
+
+
+@router.get(
+    "/{connection_id}/kept-updated",
+    summary="The copies of a connection that are kept updated",
+    response_model=KeptUpdatedRead,
+    dependencies=[Depends(auth_z)],
+)
+async def read_kept_updated(
+    *,
+    async_session: AsyncSession = Depends(get_db),
+    user_id: UUID4 = Depends(get_user_id),
+    connection_id: UUID = _ID,
+) -> KeptUpdatedRead:
+    """The Keep updated tab: needs read. Every copy of the entry (for an OGC
+    services child, the parent's) the caller can read, with `can_write` for
+    the ones whose schedule they may change; the banner and the tab's count
+    over those rows; the entry's default schedule and its connector's."""
+    entry = await _readable_entry(async_session, connection_id, user_id)
+    assert entry.id is not None
+    return await crud_keep_updated.kept_updated(
+        async_session, entry.id, entry.kind, entry.default_schedule, user_id
+    )
+
+
+@router.get(
+    "/{connection_id}/refreshes",
+    summary="The last refreshes of a connection's copies",
+    response_model=list[RefreshBatch],
+    dependencies=[Depends(auth_z)],
+)
+async def list_refreshes(
+    *,
+    async_session: AsyncSession = Depends(get_db),
+    user_id: UUID4 = Depends(get_user_id),
+    connection_id: UUID = _ID,
+    limit: int = Query(20, ge=1, le=100, description="How many batches"),
+) -> list[RefreshBatch]:
+    """The Last refreshes log: needs read. The entry's newest batches (for an
+    OGC services child, the parent's), newest first, each with its runs of
+    layers the caller can read; a batch of only other runs is left out."""
+    entry = await _readable_entry(async_session, connection_id, user_id)
+    assert entry.id is not None
+    return await crud_keep_updated.refreshes(
+        async_session, entry.id, user_id, limit=limit
     )
 
 

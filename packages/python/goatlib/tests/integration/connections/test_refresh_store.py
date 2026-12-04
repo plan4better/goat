@@ -985,6 +985,60 @@ async def test_ok_sets_reached(pg: asyncpg.Connection) -> None:
     assert (await copy_row(pg, layer))["refresh_status"] == "updated"
 
 
+async def test_a_hold_after_the_read_clears_a_failed_status(
+    pg: asyncpg.Connection,
+) -> None:
+    """R-T22-2: a failed run, then a run whose read returned zero rows (held):
+    the service was reached, so the connection is ok again."""
+    cid = await add_connection(pg)
+    layer = await add_copy(pg, cid)
+    run = await manual(pg, layer)
+    await finish(
+        pg, run, RunResult(outcome="failed", reason="unreachable", message="gone")
+    )
+    assert (await connection_row(pg, cid))["status"] == "failed"
+
+    run = await manual(pg, layer)
+    later = NOW + timedelta(hours=1)
+    await finish(
+        pg, run, RunResult(outcome="held", reason="zero_rows", rows=0), now=later
+    )
+
+    row = await connection_row(pg, cid)
+    assert (row["status"], row["status_detail"], row["failing_since"]) == (
+        "ok",
+        None,
+        None,
+    )
+    assert row["reached_at"] == row["checked_at"] == later
+    assert (await copy_row(pg, layer))["refresh_status"] == "needs_review"
+
+
+async def test_an_owner_hold_leaves_a_failed_status(pg: asyncpg.Connection) -> None:
+    """owner_missing is decided before any read: a failed status stays."""
+    cid = await add_connection(pg)
+    layer = await add_copy(pg, cid)
+    run = await manual(pg, layer)
+    await finish(
+        pg, run, RunResult(outcome="failed", reason="unreachable", message="gone")
+    )
+
+    run = await manual(pg, layer)
+    await finish(
+        pg,
+        run,
+        RunResult(outcome="held", reason="owner_missing"),
+        now=NOW + timedelta(hours=1),
+    )
+
+    row = await connection_row(pg, cid)
+    assert (row["status"], row["status_detail"], row["checked_at"]) == (
+        "failed",
+        "gone",
+        NOW,
+    )
+
+
 async def test_other_failures_leave_the_connection(pg: asyncpg.Connection) -> None:
     cid = await add_connection(pg)
     layer = await add_copy(pg, cid)

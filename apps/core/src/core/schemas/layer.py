@@ -1,4 +1,5 @@
 # Standard library imports
+from datetime import datetime
 from typing import Any, Dict, List, Literal, Union
 from uuid import UUID
 
@@ -37,6 +38,7 @@ from core.schemas.connection import (
     LegendUrl,
     OfferedStyle,
 )
+from core.schemas.keep_updated import ScheduleOut
 from core.schemas.properties_refused import RefusesProperties
 from core.utils import optional
 
@@ -109,6 +111,26 @@ class LayerReadBaseAttributes(BaseModel):
             "The styles the service offers for the layer's one service layer; "
             "their legend URLs for browser delivery only"
         ),
+    )
+    # Keep updated (connectors phase 2 spec 14), from the same link; None for
+    # a layer drawn live.
+    schedule: ScheduleOut | None = Field(
+        None, description="A copy's Keep updated schedule and next refresh"
+    )
+    refresh_status: str | None = Field(
+        None, description="updated, refreshing, paused or needs_review"
+    )
+    review_reason: str | None = Field(
+        None, description="Why a refresh is held for review"
+    )
+    last_refresh_at: datetime | None = Field(
+        None, description="When the copy's last refresh ended"
+    )
+    last_success_at: datetime | None = Field(
+        None, description="When the copy last read the source successfully"
+    )
+    delivery_tag: Literal["live", "copy"] | None = Field(
+        None, description="A copy in GOAT or drawn live from the service"
     )
 
 

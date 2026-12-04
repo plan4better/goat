@@ -10,6 +10,7 @@ through GOAT gets no address of its own.
 """
 
 import json
+from datetime import datetime
 from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
@@ -182,6 +183,48 @@ async def _link_row(db: AsyncSession, layer_id: Any) -> Any:
     ).one()
 
 
+async def _wfs_copy(
+    db: AsyncSession, folder: dict[str, Any], user_id: UUID, **link: Any
+) -> tuple[UUID, UUID]:
+    """A WFS connection and a copy of it in the default user's home folder:
+    (connection, layer). `link` sets more `connection_layer` columns."""
+    connection_id = await _connection(
+        db, folder, kind="wfs", delivery="server", url=f"https://{_host()}/wfs"
+    )
+    layer_id = (
+        await db.execute(
+            text(
+                f"INSERT INTO {S}.layer (id, name, type, feature_layer_type, "
+                "feature_layer_geometry_type, user_id, folder_id, space_id, "
+                "updated_at) VALUES (gen_random_uuid(), 'Roads', 'feature', "
+                "'standard', 'line', :u, :f, :s, now()) RETURNING id"
+            ),
+            {
+                "u": user_id,
+                "f": UUID(str(folder["id"])),
+                "s": await _space_of(db, folder["id"]),
+            },
+        )
+    ).scalar_one()
+    columns = "".join(f", {column}" for column in link)
+    params = "".join(f", :{column}" for column in link)
+    await db.execute(
+        text(
+            f"INSERT INTO {S}.connection_layer (layer_id, connection_id, resource, "
+            f"last_success_at{columns}) VALUES (:l, :c, CAST(:r AS jsonb), "
+            f"now() - interval '1 day'{params})"
+        ),
+        {
+            "l": layer_id,
+            "c": connection_id,
+            "r": json.dumps({"type_name": "roads"}),
+            **link,
+        },
+    )
+    await db.commit()
+    return connection_id, layer_id
+
+
 def _assert_no_resource(body: str, resource: dict[str, str]) -> None:
     assert "resource" not in body
     assert "type_name" not in body and "tile_matrix_set" not in body
@@ -232,6 +275,134 @@ async def test_layer_read_has_summary_and_no_resource(
     # So does the answer to the create.
     assert layer["connection_id"] == str(connection_id)
     assert layer["connection_state"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_layer_read_fields(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, Any],
+) -> None:
+    """A copy kept updated daily says so in every layer read, with its last
+    refresh as the row has it; a live layer is tagged live with no schedule."""
+    folder = fixture_get_home_folder
+    _, copy_id = await _wfs_copy(
+        db_session,
+        folder,
+        fixture_create_user,
+        schedule_freq="daily",
+        refresh_status="needs_review",
+    )
+    await db_session.execute(
+        text(
+            f"UPDATE {S}.connection_layer SET last_refresh_at = now() - "
+            "interval '2 hours', review = CAST(:r AS jsonb) WHERE layer_id = :l"
+        ),
+        {"l": copy_id, "r": json.dumps({"reason": "zero_rows", "detail": {}})},
+    )
+    await db_session.commit()
+    link = await _link_row(db_session, copy_id)
+
+    body, read = await _get_layer(client, copy_id)
+    assert read["delivery_tag"] == "copy"
+    assert read["schedule"]["freq"] == "daily"
+    assert read["refresh_status"] == "needs_review"
+    assert read["review_reason"] == "zero_rows"
+    assert datetime.fromisoformat(read["last_refresh_at"]) == link.last_refresh_at
+    assert datetime.fromisoformat(read["last_success_at"]) == link.last_success_at
+    # The review's detail and the resource stay out of layer reads.
+    assert "detail" not in body and "type_name" not in body
+
+    # So does the listing.
+    r = await client.post(f"{API}/layer", json={"folder_id": str(folder["id"])})
+    assert r.status_code == 200, r.text
+    listed = {item["id"]: item for item in r.json()["items"]}[str(copy_id)]
+    assert listed["delivery_tag"] == "copy"
+    assert listed["schedule"]["freq"] == "daily"
+    assert listed["last_refresh_at"] == read["last_refresh_at"]
+
+    _, layer, _ = await _server_wmts_layer(client, db_session, folder)
+    _, live = await _get_layer(client, layer["id"])
+    assert live["delivery_tag"] == "live"
+    for key in (
+        "schedule",
+        "refresh_status",
+        "review_reason",
+        "last_refresh_at",
+        "last_success_at",
+    ):
+        assert live.get(key) is None, key
+
+
+@pytest.mark.asyncio
+async def test_layer_read_fields_of_a_fresh_import(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, Any],
+) -> None:
+    """A copy the import made has no refresh status yet: it reads Updated."""
+    _, copy_id = await _wfs_copy(
+        db_session, fixture_get_home_folder, fixture_create_user
+    )
+    _, read = await _get_layer(client, copy_id)
+    assert read["delivery_tag"] == "copy"
+    assert read["refresh_status"] == "updated"
+    assert read["schedule"]["freq"] == "off"
+    assert read.get("last_refresh_at") is None
+
+
+@pytest.mark.asyncio
+async def test_project_layer_read_fields(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, Any],
+) -> None:
+    """The project's layer panel reads them without another request."""
+    folder = fixture_get_home_folder
+    _, copy_id = await _wfs_copy(
+        db_session,
+        folder,
+        fixture_create_user,
+        schedule_freq="weekly",
+        schedule_weekday=3,
+        refresh_status="paused",
+    )
+    project_id = await _project(client, folder)
+    await db_session.execute(
+        text(
+            f'INSERT INTO {S}.layer_project (layer_id, project_id, name, "order", '
+            "updated_at) VALUES (:l, :p, 'Roads', 0, now())"
+        ),
+        {"l": copy_id, "p": UUID(project_id)},
+    )
+    await db_session.commit()
+    _, layers = await _project_layers(client, project_id)
+    row = layers[str(copy_id)]
+    assert row["delivery_tag"] == "copy"
+    assert row["schedule"]["freq"] == "weekly" and row["schedule"]["weekday"] == 3
+    assert row["refresh_status"] == "paused"
+
+
+@pytest.mark.asyncio
+async def test_write_access_flag(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, Any],
+) -> None:
+    folder = fixture_get_home_folder
+    _, daily = await _wfs_copy(
+        db_session, folder, fixture_create_user, schedule_freq="daily"
+    )
+    _, off = await _wfs_copy(db_session, folder, fixture_create_user)
+    _, live, _ = await _server_wmts_layer(client, db_session, folder)
+    for layer_id, kept in ((daily, True), (off, False), (live["id"], False)):
+        r = await client.get(f"{API}/layer/{layer_id}/write-access")
+        assert r.status_code == 200, r.text
+        assert r.json() == {"can_write": True, "kept_updated": kept}, layer_id
 
 
 @pytest.mark.asyncio
@@ -591,6 +762,65 @@ async def test_published_snapshot_stores_the_reads_without_resource(
     assert layers[server_layer["id"]].get("connection_legend_urls") is None
 
 
+@pytest.mark.asyncio
+async def test_published_snapshot_has_no_keep_updated_fields(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, Any],
+) -> None:
+    """Keep updated changes with every run: a published map never freezes a
+    copy as paused, nor its schedule or last refresh."""
+    folder = fixture_get_home_folder
+    _, copy_id = await _wfs_copy(
+        db_session,
+        folder,
+        fixture_create_user,
+        schedule_freq="daily",
+        schedule_tz="Europe/Berlin",
+        refresh_status="paused",
+    )
+    project_id = await _project(client, folder)
+    await db_session.execute(
+        text(
+            f'INSERT INTO {S}.layer_project (layer_id, project_id, name, "order", '
+            "updated_at) VALUES (:l, :p, 'Roads', 0, now())"
+        ),
+        {"l": copy_id, "p": UUID(project_id)},
+    )
+    await db_session.commit()
+    # The project read carries them; the snapshot of it does not.
+    _, layers = await _project_layers(client, project_id)
+    assert layers[str(copy_id)]["refresh_status"] == "paused"
+
+    r = await client.post(f"{API}/project/{project_id}/publish")
+    assert r.status_code in (200, 201), r.text
+    config = (
+        await db_session.execute(
+            text(f"SELECT config FROM {S}.project_public WHERE project_id = :p"),
+            {"p": UUID(project_id)},
+        )
+    ).scalar_one()
+    published = {row["layer_id"]: row for row in config["layers"]}
+    row = published[str(copy_id)]
+    assert row["connection"]["kind"] == "wfs"
+    for key in (
+        "schedule",
+        "refresh_status",
+        "review_reason",
+        "last_refresh_at",
+        "last_success_at",
+        "delivery_tag",
+    ):
+        assert key not in row, key
+
+    r = await client.get(f"{API}/project/{project_id}/public")
+    assert r.status_code == 200, r.text
+    public = {row["layer_id"]: row for row in r.json()["config"]["layers"]}
+    assert public[str(copy_id)].get("refresh_status") is None
+    assert public[str(copy_id)].get("schedule") is None
+
+
 # --- PUT /layer/{id} ---------------------------------------------------------
 
 
@@ -651,6 +881,72 @@ async def test_put_cannot_touch_link(
     assert read["connection_id"] == str(connection_id)
     assert read["connection_legend_urls"] == legends
     assert evil not in body
+
+
+@pytest.mark.asyncio
+async def test_put_cannot_touch_keep_updated(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, Any],
+) -> None:
+    """The Keep updated read fields are never layer data. Sent at the top
+    level of a copy's PUT they are ignored and the answer reads them from
+    the link. Sent in `other_properties` (which only raster updates take)
+    they are dropped; a key that is no read field, such as the stored column
+    name `next_refresh_at`, stays as plain layer data: the deny-list covers
+    the read names, not every column of the link."""
+    folder = fixture_get_home_folder
+    _, copy_id = await _wfs_copy(
+        db_session,
+        folder,
+        fixture_create_user,
+        schedule_freq="daily",
+        refresh_status="updated",
+    )
+    r = await client.put(
+        f"{API}/layer/{copy_id}",
+        json={
+            "name": "Renamed",
+            "schedule_freq": "off",
+            "refresh_status": "paused",
+            "schedule": {"freq": "off"},
+            "review_reason": "zero_rows",
+            "last_refresh_at": "2020-01-01T00:00:00Z",
+            "last_success_at": "2020-01-01T00:00:00Z",
+            "delivery_tag": "live",
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["name"] == "Renamed"
+    assert r.json()["schedule"]["freq"] == "daily"
+    assert r.json()["refresh_status"] == "updated"
+    assert r.json()["delivery_tag"] == "copy"
+
+    _, layer, _ = await _server_wmts_layer(client, db_session, folder)
+    r = await client.put(
+        f"{API}/layer/{layer['id']}",
+        json={
+            "other_properties": {
+                "next_refresh_at": "x",
+                "schedule": {"freq": "off"},
+                "refresh_status": "paused",
+                "review_reason": "zero_rows",
+                "last_refresh_at": "2020-01-01T00:00:00Z",
+                "last_success_at": "2020-01-01T00:00:00Z",
+                "delivery_tag": "copy",
+            },
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["delivery_tag"] == "live"
+    stored = (
+        await db_session.execute(
+            text(f"SELECT other_properties FROM {S}.layer WHERE id = :id"),
+            {"id": UUID(layer["id"])},
+        )
+    ).scalar_one()
+    assert stored == {"next_refresh_at": "x"}
 
 
 @pytest.mark.asyncio
@@ -859,7 +1155,32 @@ def test_layer_read_fields_unlinked() -> None:
         "connection_state": None,
         "connection_legend_urls": None,
         "connection_styles": None,
+        "schedule": None,
+        "refresh_status": None,
+        "review_reason": None,
+        "last_refresh_at": None,
+        "last_success_at": None,
+        "delivery_tag": None,
     }
+
+
+def test_layer_read_fields_of_a_purged_copy() -> None:
+    """Without its connection the kind is unknown: no tag, but the stored
+    schedule still shows, since geoapi keeps refusing edits by it."""
+    fields = layer_read_fields(
+        LayerLink(
+            connection_id=None,
+            summary=None,
+            state="ok",
+            legend_urls=None,
+            styles=None,
+            schedule_freq="daily",
+            refresh_status=None,
+        )
+    )
+    assert fields["delivery_tag"] is None
+    assert fields["schedule"].freq == "daily"
+    assert fields["refresh_status"] == "updated"
 
 
 def test_layer_read_fields_keep_only_what_validates() -> None:

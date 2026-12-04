@@ -1,5 +1,5 @@
-"""Request and response shapes of Keep updated schedules (connectors phase 2
-spec 12.1).
+"""Request and response shapes of Keep updated: schedules (connectors phase 2
+spec 12.1), the Keep updated tab and the refresh log (12.7, 14).
 
 What people send is checked with goatlib's ``Schedule``, the one rule the
 dispatcher and the refresh job compute slots with: a weekly schedule needs a
@@ -9,7 +9,8 @@ it is.
 """
 
 from datetime import datetime, time
-from typing import Any, Self
+from typing import Any, Literal, Self
+from uuid import UUID
 
 from goatlib.connections.schedule import (
     FixedTime,
@@ -17,7 +18,7 @@ from goatlib.connections.schedule import (
     Schedule,
     ScheduleFreq,
 )
-from pydantic import BaseModel, ValidationError, model_validator
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 
 def _checked(fields: dict[str, Any]) -> Schedule:
@@ -122,3 +123,97 @@ class ScheduleApplyResult(BaseModel):
     #: Copies the caller may write, left out for their edits since their last
     #: good read (0 when the request confirms replacing them).
     with_edits: int
+
+
+# --- the Keep updated tab and the refresh log (spec 12.7, 14) ----------------
+
+#: The tab's banner kinds. A held copy's banner is named after its review
+#: reason; `paused` after its status; `unreachable` after the status a run
+#: that could not reach the service gives its connection.
+BannerKind = Literal[
+    "refreshing",
+    "paused",
+    "zero_rows",
+    "column_removed",
+    "geometry_changed",
+    "unreachable",
+]
+
+
+class Banner(BaseModel):
+    """The one banner the tab shows, the most urgent case first."""
+
+    kind: BannerKind
+    #: The rows it is about.
+    layer_ids: list[UUID]
+    #: The worst status of the connections those rows are drawn from
+    #: (needs_sign_in, failed, unknown, ok): the web words a pause by it.
+    connection_status: str
+    #: The latest "Last reached" of those connections.
+    reached_at: datetime | None = None
+
+
+class KeptUpdatedRow(BaseModel):
+    """One copy of the entry the caller can read."""
+
+    layer_id: UUID
+    name: str
+    #: The service item it is copied from (a WFS feature type's name).
+    source_item: str | None = None
+    schedule: ScheduleOut
+    last_refresh_at: datetime | None = None
+    last_success_at: datetime | None = None
+    #: updated, refreshing, paused or needs_review; a copy nothing ran on yet
+    #: reads updated.
+    refresh_status: str
+    #: The stored review, `{reason, detail}`, as the refresh job wrote it.
+    review: dict[str, Any] | None = None
+    failure_count: int
+    #: Features in the last good read, None before one is recorded.
+    rows: int | None = None
+    #: The live projects showing the layer that the caller can read.
+    projects: list[str] = Field(default_factory=list)
+    #: Whether the caller may change its schedule, refresh or review it.
+    can_write: bool
+
+
+class KeptUpdatedRead(BaseModel):
+    """`GET /connection/{id}/kept-updated`: the Keep updated tab."""
+
+    #: "Default for new layers": the entry's own, else its connector's.
+    default_schedule: ScheduleDefault
+    #: The connector's default, what clearing the entry's own gives back.
+    connector_default: ScheduleDefault
+    rows: list[KeptUpdatedRow]
+    banner: Banner | None = None
+    #: The tab's count: rows that are paused or need review.
+    issue_count: int
+
+
+class RefreshRunRead(BaseModel):
+    """One run in the Last refreshes log."""
+
+    layer_id: UUID
+    layer_name: str
+    #: running, ok, unchanged, held, failed, skipped or cancelled.
+    outcome: str
+    reason: str | None = None
+    rows: int | None = None
+    #: How long it took in whole seconds, None while it runs.
+    seconds: int | None = None
+    message: str | None = None
+
+
+class RefreshBatch(BaseModel):
+    """The runs one schedule tick, Refresh now or Retry started together."""
+
+    batch_id: UUID
+    started_at: datetime
+    #: None while one of its runs is running.
+    finished_at: datetime | None = None
+    #: schedule, manual, retry, apply or import.
+    trigger: str
+    #: Whether the caller asked for it.
+    started_by_me: bool
+    #: Newest first; only runs of layers the caller can read.
+    runs: list[RefreshRunRead]

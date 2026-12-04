@@ -442,8 +442,26 @@ def test_connection_after_failures() -> None:
     assert connection_after_run(refused) == ("needs_sign_in", "401")
     for result in (
         RunResult(outcome="failed", reason="timeout"),
-        RunResult(outcome="held", reason="zero_rows"),
+        RunResult(outcome="held", reason="owner_missing"),
         RunResult(outcome="skipped", reason="credits"),
         RunResult(outcome="cancelled"),
     ):
         assert connection_after_run(result) is None
+
+
+@pytest.mark.parametrize(
+    "reason", ["zero_rows", "column_removed", "geometry_changed", "storage"]
+)
+def test_a_hold_after_the_read_reached_the_service(reason: str) -> None:
+    """R-T22-2: these holds are decided on a read that succeeded, so the
+    service was reached and a failed status from an earlier run clears."""
+    held = RunResult(outcome="held", reason=reason, message="Held")  # type: ignore[arg-type]
+    assert connection_after_run(held) == ("ok", None)
+
+
+def test_a_hold_before_the_read_says_nothing_of_the_service() -> None:
+    """owner_missing is decided before any read: the connection's status
+    stays whatever it was."""
+    assert (
+        connection_after_run(RunResult(outcome="held", reason="owner_missing")) is None
+    )

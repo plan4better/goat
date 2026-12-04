@@ -880,6 +880,14 @@ RESOURCES_PERMISSIONS = [
         "url_pattern": "connection/{connection_id}/schedule/apply",
         "method": ["POST"],
     },
+    {
+        "url_pattern": "connection/{connection_id}/kept-updated",
+        "method": ["GET"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/refreshes",
+        "method": ["GET"],
+    },
 ]
 
 

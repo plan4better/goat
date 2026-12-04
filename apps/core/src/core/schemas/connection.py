@@ -279,6 +279,14 @@ class ConnectionRead(BaseModel):
     #: readers get a `ConnectionRead`, and they may see who shares it with
     #: them. None without a space or a name.
     space_name: str | None = None
+    #: Copies of the connection's entry (itself and its OGC services) the
+    #: caller can read that are paused, and that need review: the badges of
+    #: the rail and All connections. A service of an OGC entry carries its
+    #: entry's counts, so badges are totalled over entries only.
+    paused_count: int = 0
+    needs_review_count: int = 0
+    #: One of those holds for a changed geometry type (the danger colour).
+    review_danger: bool = False
 
 
 class ConnectionList(BaseModel):

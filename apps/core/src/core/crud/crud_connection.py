@@ -18,6 +18,7 @@ import json
 import logging
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from datetime import datetime, time
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import unquote, unquote_plus, urlsplit
 from uuid import UUID
@@ -41,6 +42,7 @@ from core.core.authz import Action
 from core.core.config import settings
 from core.core.content import fetch_grants_by_resource
 from core.crud.crud_content import content as crud_content
+from core.crud.crud_keep_updated import COPY_KINDS, LIVE_KINDS, shown_status
 from core.crud.crud_share import share as crud_share
 from core.crud.crud_space import space as crud_space
 from core.db.models.connection import Connection
@@ -67,6 +69,7 @@ from core.schemas.connection import (
     check_service_url,
 )
 from core.schemas.content import SharedWith
+from core.schemas.keep_updated import ScheduleOut
 
 if TYPE_CHECKING:
     from core.services.connection_layers import PlacedSource
@@ -116,6 +119,32 @@ _READ_COLUMNS = (
 )
 _SELECT = ", ".join(f"c.{column}" for column in _READ_COLUMNS)
 
+
+def _keep_counts_sql(schema: str, entry: str, user: str) -> str:
+    """The badge counts of a connection's entry (`entry`, the SQL of its id):
+    copies of the entry and its services, of the copy kinds, live, that the
+    caller (`user`, the SQL of their id) can read, paused or needing review.
+    A copy whose status is NULL (nothing ran yet) is Updated and counts in
+    neither. `review_danger` when one of them holds for a geometry change,
+    paused rows included: a structural change keeps the danger colour until
+    its review is resolved.
+    Always one row; `can` runs only for copies with an issue."""
+    return f"""(
+    SELECT count(*) FILTER (WHERE cl.refresh_status = 'paused') AS paused_count,
+           count(*) FILTER (WHERE cl.refresh_status = 'needs_review')
+               AS needs_review_count,
+           COALESCE(bool_or(cl.review->>'reason' = 'geometry_changed'), false)
+               AS review_danger
+      FROM {schema}.connection k
+      JOIN {schema}.connection_layer cl ON cl.connection_id = k.id
+      JOIN {schema}.layer l ON l.id = cl.layer_id AND l.deleted_at IS NULL
+     WHERE (k.id = {entry} OR k.parent_id = {entry})
+       AND k.kind = ANY(:copy_kinds)
+       AND cl.refresh_status IN ('paused', 'needs_review')
+       AND {schema}.can('layer', cl.layer_id, {user}, 'read')
+)"""
+
+
 # `mine`: what lives in the caller's own spaces; `shared`: what only a grant
 # reaches, as the content feed's "shared with me".
 _SCOPE_FILTERS: dict[str, str] = {
@@ -130,7 +159,8 @@ def _list_sql(schema: str, scope: Scope) -> str:
     content search (`crud_content._content_search_sql`), never from every row
     of the installation: what lives in their spaces, what is granted to them,
     their teams or their organisation, and what sits in the folders below a
-    granted folder. `effective_role` then decides per connection."""
+    granted folder. `effective_role` then decides per connection. Each row
+    carries its entry's badge counts (`_keep_counts_sql`)."""
     return f"""
 WITH RECURSIVE granted AS MATERIALIZED (
     SELECT rg.resource_type, rg.resource_id
@@ -159,7 +189,8 @@ reach AS (
     SELECT c.id FROM {schema}.connection c JOIN granted_folders gf ON gf.id = c.folder_id
 ),
 found AS MATERIALIZED (
-    SELECT {_SELECT}, {schema}.effective_role('connection', c.id, :user_id) AS my_role
+    SELECT {_SELECT}, {schema}.effective_role('connection', c.id, :user_id) AS my_role,
+           COALESCE(c.parent_id, c.id) AS entry_id
       FROM reach r
       JOIN {schema}.connection c ON c.id = r.id
      WHERE c.deleted_at IS NULL
@@ -170,9 +201,10 @@ found AS MATERIALIZED (
             OR c.kind ILIKE CAST(:pattern AS text)
             OR c.url ILIKE CAST(:pattern AS text))
 )
-SELECT f.*, cu.pinned_at, cu.last_used_at
+SELECT f.*, cu.pinned_at, cu.last_used_at, keep.*
   FROM found f
   LEFT JOIN {schema}.connection_user cu ON cu.connection_id = f.id AND cu.user_id = :user_id
+  CROSS JOIN LATERAL {_keep_counts_sql(schema, "f.entry_id", ":user_id")} keep
  WHERE f.my_role IS NOT NULL
  ORDER BY lower(f.name), f.id
 """
@@ -679,6 +711,7 @@ class CRUDConnection:
                     "space_ids": await crud_content.my_space_ids(db, user_id),
                     "kind": kind,
                     "pattern": contains_pattern(search) if search else None,
+                    "copy_kinds": list(COPY_KINDS),
                 },
             )
         ).all()
@@ -700,13 +733,17 @@ class CRUDConnection:
                     text(
                         f"SELECT {_SELECT}, "
                         f"{settings.SCHEMA}.effective_role('connection', c.id, :u) AS my_role, "
-                        "cu.pinned_at, cu.last_used_at "
+                        "cu.pinned_at, cu.last_used_at, keep.* "
                         f"FROM {settings.SCHEMA}.connection c "
                         f"LEFT JOIN {settings.SCHEMA}.connection_user cu "
                         "ON cu.connection_id = c.id AND cu.user_id = :u "
-                        "WHERE c.id = ANY(:ids)"
+                        "CROSS JOIN LATERAL "
+                        + _keep_counts_sql(
+                            settings.SCHEMA, "COALESCE(c.parent_id, c.id)", ":u"
+                        )
+                        + " keep WHERE c.id = ANY(:ids)"
                     ),
-                    {"u": user_id, "ids": list(ids)},
+                    {"u": user_id, "ids": list(ids), "copy_kinds": list(COPY_KINDS)},
                 )
             ).all()
         )
@@ -737,6 +774,9 @@ class CRUDConnection:
                     shared_with=SharedWith(**grants.get(row.id, {})),
                     pinned=row.pinned_at is not None,
                     last_used_at=row.last_used_at,
+                    paused_count=row.paused_count,
+                    needs_review_count=row.needs_review_count,
+                    review_danger=row.review_danger,
                     host=_sign_in_host(row.url) or "",
                     space_kind=space_kind,
                     space_name=space_name,
@@ -1206,14 +1246,25 @@ connection = CRUDConnection()
 
 # --- what a layer read shows of the layer's connection (spec 10.6) -----------
 
+#: The fields a layer read carries about Keep updated (phase 2 spec 14). They
+#: change with every run, so a published snapshot leaves them out.
+KEEP_UPDATED_READ_FIELDS = (
+    "schedule",
+    "refresh_status",
+    "review_reason",
+    "last_refresh_at",
+    "last_success_at",
+    "delivery_tag",
+)
 #: The fields a layer read carries about its connection, in
-#: `LayerReadBaseAttributes`.
+#: `LayerReadBaseAttributes`: the link (spec 10.6), then Keep updated.
 LAYER_READ_FIELDS = (
     "connection_id",
     "connection",
     "connection_state",
     "connection_legend_urls",
     "connection_styles",
+    *KEEP_UPDATED_READ_FIELDS,
 )
 
 
@@ -1231,6 +1282,19 @@ class LayerLink:
     state: str
     legend_urls: list[str] | None
     styles: list[dict[str, Any]] | None
+    # Keep updated, as the row stores it (`ScheduleOut.of` reads the
+    # schedule from these names).
+    schedule_freq: str = "off"
+    schedule_time: time | None = None
+    schedule_weekday: int | None = None
+    schedule_monthday: int | None = None
+    schedule_tz: str | None = None
+    next_refresh_at: datetime | None = None
+    refresh_status: str | None = None
+    #: `review.reason`, never its detail.
+    review_reason: str | None = None
+    last_refresh_at: datetime | None = None
+    last_success_at: datetime | None = None
 
 
 async def layer_links(
@@ -1247,7 +1311,11 @@ async def layer_links(
         await db.execute(
             text(
                 "SELECT cl.layer_id, cl.connection_id, cl.state, cl.legend_urls, "
-                "cl.styles, c.id AS summary_id, c.name, c.kind, c.status, "
+                "cl.styles, cl.schedule_freq, cl.schedule_time, cl.schedule_weekday, "
+                "cl.schedule_monthday, cl.schedule_tz, cl.next_refresh_at, "
+                "cl.refresh_status, cl.review->>'reason' AS review_reason, "
+                "cl.last_refresh_at, cl.last_success_at, "
+                "c.id AS summary_id, c.name, c.kind, c.status, "
                 "c.delivery, c.allow_public, c.deleted_at IS NOT NULL AS trashed "
                 f"FROM {settings.SCHEMA}.connection_layer cl "
                 f"LEFT JOIN {settings.SCHEMA}.connection c ON c.id = cl.connection_id "
@@ -1277,6 +1345,16 @@ async def layer_links(
             state=row.state,
             legend_urls=list(row.legend_urls) if row.legend_urls is not None else None,
             styles=row.styles if isinstance(row.styles, list) else None,
+            schedule_freq=row.schedule_freq,
+            schedule_time=row.schedule_time,
+            schedule_weekday=row.schedule_weekday,
+            schedule_monthday=row.schedule_monthday,
+            schedule_tz=row.schedule_tz,
+            next_refresh_at=row.next_refresh_at,
+            refresh_status=row.refresh_status,
+            review_reason=row.review_reason,
+            last_refresh_at=row.last_refresh_at,
+            last_success_at=row.last_success_at,
         )
     return links
 
@@ -1333,9 +1411,28 @@ def _offered_style(entry: Any, browser: bool) -> OfferedStyle | None:
         return None
 
 
+def delivery_tag(link: LayerLink) -> Literal["live", "copy"] | None:
+    """How the layer's data gets there: a copy in GOAT or live from the
+    service, by its connection's kind; None once the connection is gone
+    (the kind is not known)."""
+    if link.summary is None:
+        return None
+    if link.summary.kind in COPY_KINDS:
+        return "copy"
+    if link.summary.kind in LIVE_KINDS:
+        return "live"
+    return None
+
+
 def layer_read_fields(link: LayerLink | None) -> dict[str, Any]:
     """The connection fields of a layer read (`LAYER_READ_FIELDS`), all None
     without a link.
+
+    Keep updated (schedule, status, review reason, last refresh and last
+    good read) for a copy, so the layer panel decides without another
+    request. Once the connection is gone its kind is unknown: a row whose
+    schedule is not Off still shows it, as geoapi keeps refusing edits by
+    it. A status nothing wrote yet reads Updated.
 
     Legend URLs only when the connection is known to deliver to the browser:
     the gateway builds a server delivered layer's legends, and a link whose
@@ -1357,10 +1454,19 @@ def layer_read_fields(link: LayerLink | None) -> dict[str, Any]:
     if isinstance(link.styles, list):
         offered = (_offered_style(entry, browser) for entry in link.styles)
         styles = [style for style in offered if style is not None]
+    tag = delivery_tag(link)
+    # A copy; or, its connection gone, a row whose schedule says it was one.
+    kept = tag == "copy" or (tag is None and link.schedule_freq != "off")
     return {
         "connection_id": link.connection_id,
         "connection": link.summary,
         "connection_state": layer_state(link),
         "connection_legend_urls": legend_urls,
         "connection_styles": styles,
+        "schedule": ScheduleOut.of(link) if kept else None,
+        "refresh_status": shown_status(link.refresh_status) if kept else None,
+        "review_reason": link.review_reason if kept else None,
+        "last_refresh_at": link.last_refresh_at if kept else None,
+        "last_success_at": link.last_success_at if kept else None,
+        "delivery_tag": tag,
     }

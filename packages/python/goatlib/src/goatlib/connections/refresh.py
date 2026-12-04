@@ -53,6 +53,11 @@ NOT_COUNTED: frozenset[RefreshReason] = frozenset(
 STOPS_SCHEDULE: frozenset[ReviewReason] = frozenset(
     {"geometry_changed", "column_removed", "owner_missing"}
 )
+#: Holds decided on a read that succeeded (spec 12.5 steps 3 to 6): the
+#: service was reached. owner_missing is decided before any read.
+HELD_AFTER_READ: frozenset[ReviewReason] = frozenset(
+    {"zero_rows", "column_removed", "geometry_changed", "storage"}
+)
 #: A run running longer is checked against the job it started.
 STALE_AFTER = timedelta(minutes=45)
 #: Finished runs older than this are deleted once a day.
@@ -264,10 +269,12 @@ def layer_after_run(
 
 def connection_after_run(result: RunResult) -> tuple[str, str | None] | None:
     """The connection's ``(status, status_detail)`` after a run, or None when
-    the run says nothing about the connection: ok and unchanged reach it,
-    ``unreachable`` and ``sign_in_refused`` report it failing with the run's
-    message."""
+    the run says nothing about the connection: ok, unchanged and a hold
+    decided on the read (``HELD_AFTER_READ``) reached it, ``unreachable`` and
+    ``sign_in_refused`` report it failing with the run's message."""
     if result.outcome in ("ok", "unchanged"):
+        return "ok", None
+    if result.outcome == "held" and result.reason in HELD_AFTER_READ:
         return "ok", None
     status = _CONNECTION_STATUS.get(result.reason or "")
     if status is None:

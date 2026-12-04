@@ -83,6 +83,8 @@ _RASTER_KINDS = frozenset(kind.value for kind in RasterDataType)
 #: to the layer: dropped at the top level (no layer column has these names).
 _BODY_LINK_KEYS = frozenset({*_CONNECTION_FIELDS, *LAYER_READ_FIELDS})
 #: Keys named after a link, dropped from every layer's `other_properties`.
+#: Through `LAYER_READ_FIELDS` this also reserves the Keep updated read
+#: fields (`schedule`, `refresh_status`, ...): no layer data may use them.
 _LINK_NAMED_KEYS = frozenset({"connection_id", "resource", *LAYER_READ_FIELDS})
 #: Also dropped from a linked layer's `other_properties`: its connection
 #: layer row holds them.
@@ -328,6 +330,9 @@ class LayerWriteAccess(BaseModel):
     """Whether the caller may edit a layer's rows."""
 
     can_write: bool
+    #: A copy kept updated from a connection: its next refresh replaces
+    #: edits, and the data routes refuse them (P7).
+    kept_updated: bool = False
 
 
 @router.get(
@@ -343,12 +348,23 @@ async def read_layer_write_access(
     layer_id: UUID4 = Path(..., description="The ID of the layer"),
 ) -> LayerWriteAccess:
     """Whether the caller may edit the layer (``layer_write_allowed``). The
-    workflow's "Save as dataset" warns with it before a run."""
-    result = await async_session.execute(
-        text(f"SELECT {settings.SCHEMA}.layer_write_allowed(:layer, :user)"),
-        {"layer": layer_id, "user": user_id},
+    workflow's "Save as dataset" warns with it before a run. `kept_updated`
+    uses the predicate geoapi's write routes refuse edits by (a schedule
+    that is not Off), so the two never disagree."""
+    schema = settings.SCHEMA
+    row = (
+        await async_session.execute(
+            text(
+                f"SELECT {schema}.layer_write_allowed(:layer, :user) AS can_write, "
+                f"EXISTS (SELECT 1 FROM {schema}.connection_layer "
+                "WHERE layer_id = :layer AND schedule_freq <> 'off') AS kept_updated"
+            ),
+            {"layer": layer_id, "user": user_id},
+        )
+    ).one()
+    return LayerWriteAccess(
+        can_write=bool(row.can_write), kept_updated=bool(row.kept_updated)
     )
-    return LayerWriteAccess(can_write=bool(result.scalar()))
 
 
 @router.get(

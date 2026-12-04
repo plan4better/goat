@@ -21,7 +21,11 @@ from core.core.content import (
     grant_conditions,
 )
 from core.crud.base import CRUDBase
-from core.crud.crud_connection import layer_links, layer_read_fields
+from core.crud.crud_connection import (
+    KEEP_UPDATED_READ_FIELDS,
+    layer_links,
+    layer_read_fields,
+)
 from core.crud.crud_layer_project import layer_project as crud_layer_project
 from core.crud.crud_user_project import user_project as crud_user_project
 from core.db.models import (
@@ -602,6 +606,11 @@ class CRUDProject(CRUDBase[Project, Any, Any]):
             styles=styles,
         )
         new_config = json.loads(new_project_public_config.model_dump_json())
+        # Keep updated changes with every run; a snapshot of it would show a
+        # copy as refreshing or paused for as long as the publication lives.
+        for published_layer in new_config["layers"]:
+            for field in KEEP_UPDATED_READ_FIELDS:
+                published_layer.pop(field, None)
 
         # Update in place when a public row already exists so we preserve
         # custom_domain_id, password, subdomain, analytics_id across
