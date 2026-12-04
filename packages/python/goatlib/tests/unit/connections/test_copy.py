@@ -494,6 +494,33 @@ async def test_a_redacted_refusal_keeps_its_class(
     assert "pa55word" not in str(raised.value)
 
 
+@pytest.mark.parametrize("description", [v20(), gml_only()], ids=["json", "gml"])
+async def test_an_empty_first_page_is_copy_empty(
+    tmp_path: Path, description: ServiceDescription
+) -> None:
+    """A feature type without features refuses the copy with its own class,
+    so a refresh can hold it as zero rows instead of failing; the message
+    stays the one an import shows."""
+    with pytest.raises(copy.CopyEmpty, match="returned no features for ave:Flurstueck"):
+        await copy_with(FakeWfs(0), description, tmp_path / "work")
+
+
+async def test_a_redacted_empty_copy_keeps_its_class(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    auth = UpstreamAuth("basic", HOST, "user", "pa55word")
+
+    async def refuse(*args: object) -> None:
+        raise copy.CopyEmpty(
+            "No features at https://geo.example.org/?password=pa55word"
+        )
+
+    monkeypatch.setattr(copy, "_copy", refuse)
+    with pytest.raises(copy.CopyEmpty) as raised:
+        await copy_with(FakeWfs(1), v20(), tmp_path / "work", auth=auth)
+    assert "pa55word" not in str(raised.value)
+
+
 async def test_download_uses_sign_in(tmp_path: Path) -> None:
     auth = UpstreamAuth("basic", HOST, "user", "pa55word")
     service = FakeWfs(1_500, cap=1_000)

@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
+import duckdb
 from pydantic import ConfigDict, Field
 
 from goatlib.analysis.schemas.ui import (
@@ -181,6 +182,8 @@ class _ConnectionLink:
 
     connection_id: str
     resource: dict[str, Any]
+    #: The copy's content fingerprint, the first refresh's Unchanged check.
+    source_version: str | None = None
 
 
 class LayerImportRunner(BaseToolRunner[LayerImportParams]):
@@ -362,9 +365,15 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
             "Importing from WFS: connection %s (layer=%s)", connection_id, type_name
         )
         copied = self._copy(source, type_name, temp_dir, output_path)
+        from goatlib.connections.refresh_job import content_fingerprint
+
+        # A connection of its own: the file is read, nothing of the lake.
+        with duckdb.connect() as con:
+            source_version = content_fingerprint(con, output_path)
         self._connection_link = _ConnectionLink(
             connection_id=connection_id,
             resource=copied.resource.model_dump(mode="json", exclude_none=True),
+            source_version=source_version,
         )
         return copied.metadata
 
@@ -395,7 +404,11 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
         link = self._connection_link
         if link is None or not params.connection_id:
             return {}
-        return {"connection_id": link.connection_id, "resource": link.resource}
+        return {
+            "connection_id": link.connection_id,
+            "resource": link.resource,
+            "source_version": link.source_version,
+        }
 
     def process(
         self: Self, params: LayerImportParams, temp_dir: Path

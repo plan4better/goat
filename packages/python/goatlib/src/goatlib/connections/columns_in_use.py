@@ -42,8 +42,7 @@ The documents read, per place kind (table and column):
   ``feature.<name>`` placeholders of every element count too (text elements
   print the page's feature). A map's locked style of the layer
   (``config.locked_layer_styles[<id>]``) is split like any style document
-  into ``style``, ``labels`` and ``popup`` places named after the report;
-  the locked basemap (``config.locked_basemap_url``) is not read.
+  into ``style``, ``labels`` and ``popup`` places named after the report.
 - ``workflow``: ``workflow.config`` nodes reading the layer (``data.layerId``,
   ``data.projectLayerId`` one of its project layers, or an entry of
   ``data.config.additional_layers``), their settings, and every node
@@ -110,10 +109,6 @@ _PLACEHOLDER = re.compile(r"\{+([^{}]*)\}+")
 _LIQUID_BLOCK = re.compile(r"\{\{(.*?)\}\}|\{%(.*?)%\}", re.DOTALL)
 #: A report's feature placeholder: `{feature.name}`, `{{@feature.name}}`.
 _FEATURE = re.compile(r"\{+\s*@?feature\.([^{}|]+?)\s*\}+")
-#: What a locked report map keeps of other things than its own settings: every
-#: locked layer's style (the layer's own is read on its own) and the basemap,
-#: possibly a whole MapLibre style whose keys and values name no column.
-_LOCKED_SNAPSHOT = frozenset({"locked_layer_styles", "locked_basemap_url"})
 #: Keys of a workflow node's data that describe the node, not its settings.
 _NODE_META = frozenset(
     {
@@ -430,7 +425,9 @@ def _report_parts(
             element = {
                 **element,
                 "config": {
-                    k: v for k, v in element_config.items() if k not in _LOCKED_SNAPSHOT
+                    k: v
+                    for k, v in element_config.items()
+                    if k != "locked_layer_styles"
                 },
             }
         parts.append(_own(element, ids))

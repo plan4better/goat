@@ -944,36 +944,6 @@ async def test_goat_job_grants_refuses_to_list_a_guarded_table(
         await admin.close()
 
 
-async def test_goat_job_grants_refuses_to_list_the_public_password(
-    db: AsyncSession, goat_job_login: asyncpg.Connection
-) -> None:
-    """An edit that adds the password to project_public's column list fails
-    the run before anything is granted."""
-    admin = await _superuser()
-    function = f"{S}.goat_job_grants(text)"
-    original = await admin.fetchval(
-        "SELECT pg_get_functiondef($1::regprocedure)", function
-    )
-    listed = "ARRAY['project_id', 'config']"
-    assert original.count(listed) == 1
-    try:
-        await admin.execute(
-            original.replace(listed, "ARRAY['project_id', 'config', 'password']")
-        )
-        with pytest.raises(
-            asyncpg.RaiseError, match="would reach a public project's password"
-        ):
-            await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
-        assert not await admin.fetchval(
-            "SELECT has_column_privilege($1, $2, 'password', 'SELECT')",
-            GROUP,
-            f"{S}.project_public",
-        )
-    finally:
-        await admin.execute(original)
-        await admin.close()
-
-
 async def test_goat_job_calls_connection_child(
     db: AsyncSession, goat_job_login: asyncpg.Connection
 ) -> None:

@@ -159,6 +159,11 @@ class CopyTooLarge(ValueError):  # noqa: N818
     (``WFS_MAX_FEATURES``)."""
 
 
+class CopyEmpty(ValueError):  # noqa: N818
+    """The feature type answered no features on its first page: an import
+    refuses it, a refresh holds it as zero rows."""
+
+
 class _FirstPageRefused(ServiceRefused):
     """Every JSON output format answered the first page with an exception
     report: the copy takes the GML route instead."""
@@ -1152,10 +1157,12 @@ async def copy_wfs_layer(
         text = str(exc)
         redacted = _redacted(text, auth)
         if redacted != text:
-            # A cap or size refusal keeps its class, so a refresh can tell it
-            # from other refusals.
+            # A cap, size or empty refusal keeps its class, so a refresh can
+            # tell it from other refusals.
             refusal = (
-                type(exc) if isinstance(exc, CopyCapped | CopyTooLarge) else ValueError
+                type(exc)
+                if isinstance(exc, CopyCapped | CopyTooLarge | CopyEmpty)
+                else ValueError
             )
             raise refusal(redacted) from None
         raise
@@ -1191,7 +1198,7 @@ async def _copy(
             client, description, resource, auth, work_dir, max_features=max_features
         )
     if not pages:
-        raise ValueError(
+        raise CopyEmpty(
             _redacted(
                 f"The service returned no features for {resource.type_name}", auth
             )

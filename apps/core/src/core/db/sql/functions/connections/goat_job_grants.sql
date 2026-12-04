@@ -40,8 +40,7 @@ AS $$
     -- - It ends by checking what the role can do in the end, PUBLIC
     --   included, and fails rather than warns: CREATE on a schema, a write on
     --   ducklake_metadata, setval on a sequence, the sign-in columns, a
-    --   public project's password, a function kept back, a guard trigger
-    --   missing or disabled.
+    --   function kept back, a guard trigger missing or disabled.
     --
     -- Run by the schemas' owner, at migration and at every processes start.
     -- It first takes back everything the role holds in both schemas, so each

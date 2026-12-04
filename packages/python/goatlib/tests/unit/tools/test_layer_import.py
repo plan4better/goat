@@ -951,8 +951,10 @@ def test_the_link_reaches_create_layer_on_the_production_path(
     assert len(services) == 2
     assert runner.db_service is None
     [copy] = created
-    assert set(copy) == LAYER_FIELDS | {"connection_id", "resource"}
+    assert set(copy) == LAYER_FIELDS | {"connection_id", "resource", "source_version"}
     assert copy["connection_id"] == connection_id
+    # The fingerprint of the copied rows (three features), as a refresh computes it.
+    assert copy["source_version"].startswith("3:")
     assert copy["resource"] == {
         "type_name": "ave:Flurstueck",
         "srs": "urn:ogc:def:crs:EPSG::25832",
@@ -1054,7 +1056,9 @@ CREATE TABLE {SCRATCH}.connection_layer (
     legend_urls text[],
     styles jsonb,
     state text NOT NULL DEFAULT 'ok',
-    updated_at timestamptz NOT NULL DEFAULT now()
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    last_success_at timestamptz,
+    source_version text
 );
 """
 # The layer columns compared between the two imports (`extent` as text).
@@ -1200,6 +1204,17 @@ def test_import_with_connection_writes_connection_layer(
             "ok",
         )
     ]
+    # The copy's fingerprint, with the layer's own clock as its last good
+    # read: the first refresh can find the source unchanged.
+    stamps = loop.run_until_complete(
+        conn.fetchrow(
+            f"SELECT cl.source_version, cl.last_success_at, l.updated_at "
+            f"FROM {SCRATCH}.connection_layer cl "
+            f"JOIN {SCRATCH}.layer l ON l.id = cl.layer_id"
+        )
+    )
+    assert stamps["source_version"].startswith("3:")
+    assert stamps["last_success_at"] == stamps["updated_at"]
     # Only the connection's import signed its requests.
     assert {query(r).get("APIKEY") for r in signed_upstream.requests} == {API_KEY}
     assert {query(r).get("APIKEY") for r in plain_upstream.requests} == {None}

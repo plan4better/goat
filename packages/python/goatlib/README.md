@@ -601,6 +601,17 @@ share this package, so a rule exists once.
   Core's schedule and review actions write their own columns. `refresh.py`
   imports nothing beyond the standard library at load, so core can read the
   vocabulary on its slim image.
+- **Safe refresh** (`refresh_job.py`, the `run_id` branch of
+  `tools/layer_update.py`). A refresh never replaces the last good copy
+  before the new read is validated: Unchanged, zero rows, another geometry
+  family, a removed column in use and the storage limit end the run without
+  any DuckLake write, and the swap itself is the one DuckLake transaction of
+  the other updates. Unchanged compares an order-independent fingerprint of
+  the converted rows with `source_version`, since a WFS answer carries
+  timestamps and its bytes differ on every read. A linked layer is refreshed
+  only this way (its refresh route starts the run); `refresh_wfs` stays for
+  layers never linked. The job reports its outcome in its result, and
+  `compute_rollup` does not charge an unchanged or skipped run.
 - **Project export and import** (`tools/project_export.py`,
   `tools/project_connections.py`). An archive carries connections.json: the
   connections its layers draw from, without sign-in or stored description, and

@@ -44,7 +44,7 @@ class TestLayerUpdateParams:
 
     def test_invalid_no_source(self):
         """Must specify either s3_key or refresh_wfs."""
-        with pytest.raises(ValueError, match="Either s3_key or refresh_wfs"):
+        with pytest.raises(ValueError, match="Either s3_key, run_id or refresh_wfs"):
             LayerUpdateParams(
                 user_id="00000000-0000-0000-0000-000000000001",
                 layer_id="00000000-0000-0000-0000-000000000002",
@@ -351,9 +351,7 @@ class TestLayerUpdateIntegration:
             patch.object(
                 runner, "_get_layer_full_info", new_callable=AsyncMock
             ) as mock_get_info,
-            patch.object(
-                runner, "_connection_source", new_callable=AsyncMock, return_value=None
-            ),
+            patch.object(runner, "_linked", new_callable=AsyncMock, return_value=False),
             patch.object(runner, "_import_from_wfs") as mock_import_wfs,
             patch.object(runner, "_replace_ducklake_table") as mock_replace,
             patch.object(runner, "_update_layer_metadata", new_callable=AsyncMock),
@@ -401,9 +399,7 @@ class TestLayerUpdateIntegration:
             patch.object(
                 runner, "_get_layer_full_info", new_callable=AsyncMock
             ) as mock_get_info,
-            patch.object(
-                runner, "_connection_source", new_callable=AsyncMock, return_value=None
-            ),
+            patch.object(runner, "_linked", new_callable=AsyncMock, return_value=False),
         ):
             mock_get_info.return_value = layer_info
 
@@ -438,6 +434,12 @@ class TestLayerUpdateIntegration:
             patch.object(
                 runner, "_get_layer_full_info", new_callable=AsyncMock
             ) as info,
+            patch.object(
+                runner,
+                "_linked",
+                new_callable=AsyncMock,
+                return_value=linked is not None,
+            ),
             patch(
                 "goatlib.connections.source.load_layer_source",
                 new_callable=AsyncMock,
@@ -470,11 +472,13 @@ class TestLayerUpdateIntegration:
             )
         return result, run_wfs_copy, load
 
-    def test_refresh_reads_connection(self, mock_settings, tmp_path):
-        """A layer with a `connection_layer` row is copied again from its
-        connection (address and sign-in) and the feature type of its row."""
+    def test_refresh_of_a_linked_layer_is_refused(self, mock_settings, tmp_path):
+        """A layer with a `connection_layer` row is refreshed only through its
+        refresh route (a run with `run_id`, validated before the swap):
+        `refresh_wfs` reads nothing and changes nothing."""
         from goatlib.connections.auth import UpstreamAuth
         from goatlib.connections.source import ConnectionSource
+        from goatlib.tools.layer_update import REFRESH_ROUTE_ERROR
 
         runner = LayerUpdateRunner()
         runner.settings = mock_settings
@@ -485,8 +489,6 @@ class TestLayerUpdateIntegration:
             private_hosts=frozenset(),
             secrets=auth.secrets(),
         )
-        pool = AsyncMock()
-        # A linked layer keeps no service keys in other_properties.
         layer_info = {
             "id": "00000000-0000-0000-0000-000000000001",
             "user_id": "00000000-0000-0000-0000-000000000002",
@@ -504,21 +506,13 @@ class TestLayerUpdateIntegration:
             layer_info,
             tmp_path,
             linked=(source, "ave:Flurstueck"),
-            pool=pool,
+            pool=AsyncMock(),
         )
 
-        assert result["updated"] is True, result["error"]
-        copied_from, type_name, _ = run_wfs_copy.call_args.args
-        assert copied_from is source
-        assert (copied_from.address, copied_from.auth) == (
-            "https://geo.example.org/wfs",
-            auth,
-        )
-        assert type_name == "ave:Flurstueck"
-        load.assert_awaited_once_with(
-            pool, "customer", "00000000-0000-0000-0000-000000000001", mock_settings
-        )
-        pool.close.assert_awaited_once()
+        assert result["updated"] is False
+        assert result["error"] == REFRESH_ROUTE_ERROR
+        run_wfs_copy.assert_not_called()
+        load.assert_not_awaited()
 
     def test_refresh_without_link_uses_address(self, mock_settings, tmp_path):
         """No `connection_layer` row: the address stored in other_properties
@@ -624,9 +618,7 @@ def test_a_failed_update_logs_its_traceback_without_the_key(caplog):
     with (
         patch.object(runner, "_get_layer_full_info", new_callable=AsyncMock) as layer,
         # A layer without a link to a connection: read from its own address.
-        patch.object(
-            runner, "_connection_source", new_callable=AsyncMock, return_value=None
-        ),
+        patch.object(runner, "_linked", new_callable=AsyncMock, return_value=False),
         patch.object(
             runner,
             "_import_from_wfs",

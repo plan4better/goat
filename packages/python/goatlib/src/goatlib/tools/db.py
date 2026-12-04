@@ -320,6 +320,7 @@ class ToolDatabaseService:
         data_snapshot: int | None = None,
         connection_id: str | None = None,
         resource: dict[str, Any] | None = None,
+        source_version: str | None = None,
     ) -> dict[str, Any] | None:
         """Create a layer record in customer.layer, with its default style.
 
@@ -347,6 +348,10 @@ class ToolDatabaseService:
             connection_id: The saved WFS connection the layer's features were
                 copied from; its `connection_layer` row is written with the
                 layer, in the same transaction. Given together with `resource`.
+            source_version: The copy's content fingerprint
+                (`refresh_job.content_fingerprint`), stored on that row with
+                the database's now() as its last good read, so the first
+                refresh can find the source unchanged.
             resource: What the layer copied of that connection's service, a
                 WFS resource (`{"type_name", "srs"}`), validated before
                 anything is written.
@@ -440,6 +445,19 @@ class ToolDatabaseService:
                     uuid_module.UUID(str(connection_id)),
                     link_json,
                 )
+                if source_version is not None:
+                    # A job inserts only the link's columns; the refresh
+                    # columns are updated (goat_job_grants). now() is the
+                    # layer's updated_at above: no edit since.
+                    await conn.execute(
+                        f"""
+                        UPDATE {self.schema}.connection_layer
+                        SET source_version = $2, last_success_at = now()
+                        WHERE layer_id = $1
+                        """,
+                        record.id,
+                        source_version,
+                    )
         logger.info(
             f"Created layer: {layer_id} ({name}) in folder {folder_id} "
             f"with {feature_count} features, size={size} bytes"
