@@ -15,6 +15,7 @@ from goatlib.connections.resources import (
     STYLE_TEXT_MAX,
     EmptyResource,
     OgcApiTilesResource,
+    VectorTileResource,
     WfsResource,
     WmsResource,
     WmtsResource,
@@ -47,6 +48,7 @@ def test_every_kind_has_a_resource_model() -> None:
         "xyz": EmptyResource,
         "cog": EmptyResource,
         "ogcapi_tiles": OgcApiTilesResource,
+        "vector_tiles": VectorTileResource,
     }
 
 

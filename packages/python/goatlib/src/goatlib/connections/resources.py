@@ -69,13 +69,25 @@ class OgcApiTilesResource(_Resource):
     source_layer: str
 
 
+class VectorTileResource(_Resource):
+    """One source layer of a vector tileset (TileJSON, PMTiles or a tile
+    template): the layer's id in the tiles."""
+
+    source_layer: str
+
+
 class EmptyResource(_Resource):
     """A direct address (an XYZ or WMTS REST template, a COG): the address is
     the layer."""
 
 
 LayerResource = (
-    WmsResource | WmtsResource | WfsResource | OgcApiTilesResource | EmptyResource
+    WmsResource
+    | WmtsResource
+    | WfsResource
+    | OgcApiTilesResource
+    | VectorTileResource
+    | EmptyResource
 )
 
 RESOURCE_MODELS: dict[str, type[BaseModel]] = {
@@ -85,6 +97,7 @@ RESOURCE_MODELS: dict[str, type[BaseModel]] = {
     "xyz": EmptyResource,
     "cog": EmptyResource,
     "ogcapi_tiles": OgcApiTilesResource,
+    "vector_tiles": VectorTileResource,
 }
 
 

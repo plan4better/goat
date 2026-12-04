@@ -46,7 +46,12 @@ from goatlib.connections.ogc import (
     http_address,
     kind_of_document,
 )
-from goatlib.connections.registry import ADAPTER_MODULES, adapter_for, detect_direct
+from goatlib.connections.registry import (
+    ADAPTER_MODULES,
+    adapter_for,
+    detect_direct,
+    kind_of_address,
+)
 from goatlib.connections.resources import LayerResource
 from goatlib.utils.credentials import (
     redact_credentials,
@@ -215,8 +220,10 @@ def _documents_step(
     adapter parses what it has. ``ServiceRefused``:
     ``invalid`` for an address that is not http or https, ``unrecognised``
     for a kind without an adapter yet, ``document_refused`` for a document
-    refused (``DocumentRefused``), and whatever the adapter refuses with."""
-    http_address(address)
+    refused (``DocumentRefused``), and whatever the adapter refuses with.
+    A subdomain placeholder in the host (a tile template's) is read filled
+    (``one_subdomain``)."""
+    http_address(one_subdomain(address))
     if kind not in ADAPTER_MODULES:
         raise ServiceRefused("unrecognised")
     adapter = adapter_for(kind)
@@ -243,14 +250,18 @@ def inspect_step(
     """The next step of reading the service at ``address``: the documents to
     fetch, or the description once every document is in ``documents``.
 
-    A direct address (a tile template, a COG; only ``kind`` when given) is
-    described at once; an ``xyz`` or ``cog`` address that is none is
-    ``unrecognised``. A kind of ``DOCUMENT_KINDS`` (an OGC services entry,
-    OGC API Tiles, vector tiles) names every document through its adapter
-    (``_documents_step``): its rounds are its adapter's ``documents``, then
-    ``parse``. Otherwise the first document is the capabilities request of
-    the address as typed (``capabilities_request_url``, which reads the kind
-    from the typed address and drops a pasted request itself). Only the
+    Without a ``kind``, the address's shape names one first
+    (``registry.kind_of_address``: a ``.pmtiles`` file, a TileJSON, a
+    ``{z}/{x}/{y}.pbf`` or ``.mvt`` template are vector tiles, never an XYZ
+    raster); a ``kind`` given is kept. A direct address (a tile template, a
+    COG; only ``kind`` when given) is described at once; an ``xyz`` or
+    ``cog`` address that is none is ``unrecognised``. A kind of
+    ``DOCUMENT_KINDS`` (an OGC services entry, OGC API Tiles, vector tiles)
+    names every document through its adapter (``_documents_step``): its
+    rounds are its adapter's ``documents``, then ``parse``. Otherwise the
+    first document is the capabilities request of the address as typed
+    (``capabilities_request_url``, which reads the kind from the typed
+    address and drops a pasted request itself). Only the
     first document is checked here (``_first_body``, ``_first_kind``); later
     ones are the adapter's business, so a failed WFS capabilities only
     leaves ``also_wfs`` None, and a failed first document ends the
@@ -279,6 +290,8 @@ def inspect_step(
         # Every character of the string would be a secret of its own.
         raise TypeError("secrets must be a sequence of strings, not a string")
     typed = address.strip()
+    if kind is None:
+        kind = kind_of_address(typed)
     direct = detect_direct(typed, kind)
     if direct is not None:
         return Described(description=direct)
@@ -519,11 +532,14 @@ def for_browser(
     every layer of a WFS whose GetFeature address (``get_map_base``, a
     static file's) is on another host, where a server copy would send the
     sign-in's requests.
-    Then ``get_map_base``, ``tile_kvp_base``, each ``resource_template`` and
-    ``browser`` are dropped, the description's address becomes ``address``,
-    and each legend the gateway serves becomes ``legend_path(layer, n)``:
-    none for a refused layer (``other_host`` included), for a WMTS legend
-    on another host (the gateway drops it) and without ``legend_path``.
+    A PMTiles layer is never refused so: the gateway reads the file by
+    range, with no template.
+    Then ``get_map_base``, ``tile_kvp_base``, ``tile_template``, each
+    ``resource_template`` and ``browser`` are dropped, the description's
+    address becomes ``address``, and each legend the gateway serves becomes
+    ``legend_path(layer, n)``: none for a refused layer (``other_host``
+    included), for a WMTS legend on another host (the gateway drops it) and
+    without ``legend_path``.
 
     Both: the texts (``_map_texts``) pass through ``redact_secrets`` with
     ``secrets``, ``key_param`` is stripped from every URL left, and a WFS
@@ -599,12 +615,18 @@ def for_browser(
             # GetMap address; a WMTS one has nothing to become and is dropped.
             return description.kind != "wmts" or host_of(legend) == host
 
+        # A PMTiles file has no template: the gateway reads it by range.
+        by_range = description.tile_format == "pmtiles"
         layers = []
         for layer in description.layers:
             refusal = layer.refusal
             if refusal is None and (
                 foreign_copy
-                or (description.mode == "live" and request(layer, "server") is None)
+                or (
+                    description.mode == "live"
+                    and not by_range
+                    and request(layer, "server") is None
+                )
             ):
                 refusal = Refusal(reason="other_host")
             layers.append(_server_layer(layer, refusal, legend_path, served))
@@ -613,6 +635,7 @@ def for_browser(
                 "address": address,
                 "get_map_base": None,
                 "tile_kvp_base": None,
+                "tile_template": None,
                 "layers": layers,
             }
         )

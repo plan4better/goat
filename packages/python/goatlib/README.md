@@ -555,6 +555,17 @@ rule exists once.
   every request on the API's root as typed, never on a link the documents
   name, so the sign-in only ever goes to the address's host; only
   WebMercatorQuad vector tiles are drawn, other tilesets are listed refused.
+- **Vector tiles without a tiles library** (`vector_tiles.py`).
+  `registry.kind_of_address` sends a `.pmtiles` file, a TileJSON and a
+  `{z}/{x}/{y}.pbf` or `.mvt` template here before any direct address is
+  tried, so such a template is never read as an XYZ raster. A PMTiles file is
+  read by two byte ranges, header and metadata (`pmtiles_header.py`), named
+  as `#range=<start>-<end>` fragments of the document URL so the adapter
+  protocol stays the same for every kind; geoapi's fetch loop turns them
+  into `Range` requests. A template without metadata is described from one
+  sample tile, read by a minimal reader of its own (`mvt.py`: layer names and
+  the first feature's geometry type, the protobuf wire format read by hand
+  with every length bounded), so goatlib needs no protobuf dependency.
 - **Normalising an address** (`address.normalize_address`) defines "the same
   connection" for the duplicate notice, core's backfill and the project
   import: scheme and host in lower case, default port gone, the OGC request
