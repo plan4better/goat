@@ -4,7 +4,8 @@ This file imports nothing on purpose. Core runs on a slim image with plain
 goatlib and may import only the modules here that need nothing beyond the
 standard library and goatlib's base dependencies: ``address`` and ``guard``
 (standard library), ``model``, ``resources``, ``base`` and ``schedule``
-(pydantic). The modules that need the ``connections`` extra (``httpx``,
-``defusedxml``) import it inside their functions (``documents.parse_xml``) and
-must never be loaded by a package import.
+(pydantic), ``refresh`` (standard library at import). The modules that need
+the ``connections`` extra (``httpx``, ``defusedxml``) import it inside their
+functions (``documents.parse_xml``, ``refresh.classify_failure``) and must
+never be loaded by a package import.
 """

@@ -21,6 +21,8 @@ from goatlib.connections.auth import UpstreamAuth
 from goatlib.connections.copy import (
     CRS84,
     WFS_MAX_FEATURES,
+    CopyCapped,
+    CopyTooLarge,
     GmlPage,
     copy_wfs_layer,
     download_gml_pages,
@@ -465,14 +467,31 @@ async def test_feature_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert WFS_MAX_FEATURES == 500_000
     monkeypatch.setattr(copy, "WFS_MAX_FEATURES", 10)
     service = FakeWfs(25, cap=8)
-    with pytest.raises(ValueError, match="exceeds the maximum limit of 10"):
+    with pytest.raises(CopyTooLarge, match="exceeds the maximum limit of 10"):
         await copy_with(service, v20(), tmp_path / "work")
     assert parquet_files(tmp_path) == []
 
     unpaged = FakeWfs(25)
-    with pytest.raises(ValueError, match="exceeds the maximum limit of 10"):
+    with pytest.raises(CopyTooLarge, match="exceeds the maximum limit of 10"):
         await copy_with(unpaged, v20(paging=False), tmp_path / "unpaged")
     assert unpaged.queries()[0]["COUNT"] == "11"
+
+
+@pytest.mark.parametrize("refusal", [CopyCapped, CopyTooLarge])
+async def test_a_redacted_refusal_keeps_its_class(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refusal: type[ValueError]
+) -> None:
+    """A refresh tells a cap or size refusal from other refusals by its
+    class, also when the copy redacts its message."""
+    auth = UpstreamAuth("basic", HOST, "user", "pa55word")
+
+    async def refuse(*args: object) -> None:
+        raise refusal("Stopped at https://geo.example.org/?password=pa55word")
+
+    monkeypatch.setattr(copy, "_copy", refuse)
+    with pytest.raises(refusal) as raised:
+        await copy_with(FakeWfs(1), v20(), tmp_path / "work", auth=auth)
+    assert "pa55word" not in str(raised.value)
 
 
 async def test_download_uses_sign_in(tmp_path: Path) -> None:
@@ -571,7 +590,7 @@ async def test_unpaged_count_within_cap(tmp_path: Path, cap: int, asked: str) ->
 
 async def test_repeated_first_feature_stops(tmp_path: Path) -> None:
     service = FakeWfs(5_000, cap=1_000, ignore_start=True)
-    with pytest.raises(ValueError, match="at most 1,000 features per request"):
+    with pytest.raises(CopyCapped, match="at most 1,000 features per request"):
         await copy_with(service, v20(), tmp_path / "work")
     assert len(service.requests) == 2
     assert parquet_files(tmp_path) == []
@@ -586,7 +605,7 @@ async def test_truncated_at_server_cap_refused(tmp_path: Path) -> None:
         srs="EPSG:25833",
         gml_version="1.1",
     )
-    with pytest.raises(ValueError, match="at most 500 features per request"):
+    with pytest.raises(CopyCapped, match="at most 500 features per request"):
         await copy_with(service, description, tmp_path / "work", resource=BAEUME)
     (q,) = service.queries()
     # Never more than the advertised cap: strict servers refuse that.
@@ -1292,7 +1311,7 @@ def test_scan_reads_to_the_end(tmp_path: Path) -> None:
 
 async def test_unpaged_below_number_matched_refused(tmp_path: Path) -> None:
     service = FakeWfs(800, cap=500, matched=True)
-    with pytest.raises(ValueError, match="at most 500 features per request"):
+    with pytest.raises(CopyCapped, match="at most 500 features per request"):
         await copy_with(service, v20(paging=False), tmp_path / "work")
     assert len(service.requests) == 1
     assert parquet_files(tmp_path) == []

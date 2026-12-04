@@ -16,8 +16,9 @@ Daylight saving: slots are wall-clock times in the zone, resolved with
 (Europe/Berlin 2027-03-28 02:28 becomes 03:28 CEST), and a time that occurs
 twice takes its first occurrence (2027-10-31 02:28 CEST). Either way the slot
 is one real instant. A night slot stays inside 00:00 to 05:00 as long as the
-zone's gap starts before 04:00 local; a zone whose gap started at 04:00 or
-later could move a slot past 05:00, and no zone the server supports has one.
+zone's gap ends by 04:00 local (a one hour gap starting at 03:00 or earlier):
+a slot inside the gap moves forward by its length, and a later or longer gap
+could move one past 05:00. No common zone has such a gap.
 """
 
 import datetime as dt

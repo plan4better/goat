@@ -149,6 +149,16 @@ class GmlPage:
     number_matched: int | None
 
 
+class CopyCapped(ValueError):  # noqa: N818
+    """The service returns fewer features per request than the type holds and
+    does not page, so the copy would be incomplete and is refused."""
+
+
+class CopyTooLarge(ValueError):  # noqa: N818
+    """The feature type holds more features than a copy may take
+    (``WFS_MAX_FEATURES``)."""
+
+
 class _FirstPageRefused(ServiceRefused):
     """Every JSON output format answered the first page with an exception
     report: the copy takes the GML route instead."""
@@ -509,8 +519,8 @@ def _scan_json_page(path: Path) -> GmlPage:
     )
 
 
-def _capped(count: int) -> ValueError:
-    return ValueError(
+def _capped(count: int) -> CopyCapped:
+    return CopyCapped(
         f"The service returns at most {count:,} features per request and does "
         "not page"
     )
@@ -574,7 +584,7 @@ async def _page_through(
                 if matched is not None and matched > max_features
                 else f"more than {max_features:,}"
             )
-            raise ValueError(
+            raise CopyTooLarge(
                 _redacted(
                     f"WFS layer '{resource.type_name}' has {how_many} features, "
                     f"which exceeds the maximum limit of {max_features:,}. "
@@ -1142,7 +1152,12 @@ async def copy_wfs_layer(
         text = str(exc)
         redacted = _redacted(text, auth)
         if redacted != text:
-            raise ValueError(redacted) from None
+            # A cap or size refusal keeps its class, so a refresh can tell it
+            # from other refusals.
+            refusal = (
+                type(exc) if isinstance(exc, CopyCapped | CopyTooLarge) else ValueError
+            )
+            raise refusal(redacted) from None
         raise
 
 

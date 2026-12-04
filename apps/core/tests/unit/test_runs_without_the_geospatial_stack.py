@@ -204,6 +204,7 @@ def test_connections_import_without_the_extra(
         "goatlib.connections.resources",
         "goatlib.connections.base",
         "goatlib.connections.schedule",
+        "goatlib.connections.refresh",
     ):
         importlib.import_module(name)
 
@@ -211,6 +212,8 @@ def test_connections_import_without_the_extra(
     assert resources.parse_resource("wms", {"layers": ["a"]}).layers == ["a"]
     schedule = sys.modules["goatlib.connections.schedule"]
     assert schedule.Schedule(freq="daily", tz="Europe/Berlin").tz == "Europe/Berlin"
+    refresh = sys.modules["goatlib.connections.refresh"]
+    assert "geometry_changed" in refresh.STOPS_SCHEDULE
     assert "goatlib.connections.documents" not in sys.modules
 
 

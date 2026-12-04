@@ -358,11 +358,23 @@ jobs:
       - name: 🧪 pytest (DuckLake catalog on Postgres)
         # These need only Postgres: each test makes a throwaway catalog schema
         # and drops it afterwards. They fail rather than skip when Postgres is
-        # unreachable in CI.
-        run: >-
-          uv run --no-sync pytest -m integration
-          tests/integration/test_pinned_reads_pg.py
-          tests/integration/test_ducklake_pg_sessions.py
+        # unreachable in CI. tests/integration/connections works in throwaway
+        # schemas of the goat_unittest database (never goat, also locally),
+        # created here first.
+        run: |
+          uv run --no-sync python -c "
+          import asyncio, asyncpg
+          async def main():
+              con = await asyncpg.connect(host='localhost', user='rds', password='postgres', database='goat')
+              if not await con.fetchval(\"SELECT 1 FROM pg_database WHERE datname = 'goat_unittest'\"):
+                  await con.execute('CREATE DATABASE goat_unittest')
+              await con.close()
+          asyncio.run(main())
+          "
+          uv run --no-sync pytest -m integration \
+            tests/integration/test_pinned_reads_pg.py \
+            tests/integration/test_ducklake_pg_sessions.py \
+            tests/integration/connections
         working-directory: packages/python/goatlib
         env:
           POSTGRES_SERVER: localhost

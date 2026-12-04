@@ -584,6 +584,23 @@ share this package, so a rule exists once.
   at `numberMatched`; a copy that would be silently truncated is refused. The
   old `wfs_url` import and the refresh of a layer never linked to a connection
   run the same pipeline without a sign-in.
+- **Keep updated runs** (`schedule.py`, `refresh.py`, `refresh_store.py`).
+  When a copy is due, its run log and its refresh state change only through
+  `refresh_store`, so processes (the dispatcher, the refresh routes) and the
+  refresh job apply one set of rules: pause after `PAUSE_AFTER` counted
+  failures, holds that stop the schedule, a connection reported failing once
+  and its other copies skipped for the rest of the night instead of asking
+  the failing source again. The job writes its own outcome with its job
+  login, so `finish_run` touches only the columns core's `goat_job_grants()`
+  lets a job write, never an `updated_at`. One dispatcher acts per tick across
+  replicas through a transaction-scoped advisory lock (safe behind a
+  transaction pooler) and `FOR UPDATE SKIP LOCKED`; the unique index on
+  running runs keeps a layer from running twice, a run finishes once, and every
+  writer locks the copy before its run, so a finish never deadlocks with a
+  Refresh now.
+  Core's schedule and review actions write their own columns. `refresh.py`
+  imports nothing beyond the standard library at load, so core can read the
+  vocabulary on its slim image.
 - **Project export and import** (`tools/project_export.py`,
   `tools/project_connections.py`). An archive carries connections.json: the
   connections its layers draw from, without sign-in or stored description, and
