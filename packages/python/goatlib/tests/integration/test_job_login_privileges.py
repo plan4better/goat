@@ -6,17 +6,21 @@ the job's limit and ``ALTER ROLE ... SET role = 'goat_job'``, dropped once
 expired. The grants hold against a subverted job, one that runs code of its
 own choosing with its login (spec 18.5).
 
-This file is a model of ``customer.goat_job_grants()``, not the function
-itself: the function needs core's whole schema, this file a real DuckLake
-catalog, so ``GOAT_JOB_GRANTS`` below restates the function's rules on a small
-schema (connection, the grant table, layer, layer_project) and DuckLake's
-catalog. Core's ``tests/authz/test_goat_job_grants.py`` pins the function's
-full table and column list; a change to the rules changes both files.
+The grants are the real ``customer.goat_job_grants()``: its file from core is
+installed into a small app schema (connection, the grant table, layer,
+layer_project; every other table it names is skipped with a notice) and run
+by that schema's owner against a real DuckLake catalog, named through the
+``goat.ducklake_catalog_schema`` setting. Core's
+``tests/authz/test_goat_job_grants.py`` pins the full table and column list
+on core's whole schema and keeps the lake out on purpose (it names a catalog
+schema that does not exist, since the shared test database may hold another
+run's ``ducklake`` schema); this file pins the lake side on its own catalog.
 
 Pinned against a real PostgreSQL and a real DuckLake catalog: the login cannot
 read ``connection.secret_encrypted``, the grant table or the assistant's
 schema; it updates only the status columns of a connection and inserts no
-child; it writes layers and DuckLake data; it creates nothing and owns
+child, OGC entry or offers; it writes layers and DuckLake data, and only
+relative paths inside the lake into the catalog; it creates nothing and owns
 nothing, in the lake or anywhere else, so no trigger, policy, default or
 function of a job ever runs when the owner writes or reads; its DuckLake
 attach turns data inlining off (``DATA_INLINING_ROW_LIMIT 0``, which the job
@@ -74,68 +78,32 @@ ASSISTANT = f"goat_job_test_{PID}_assistant"
 # never create a catalog table (it may not create any).
 JOB_ATTACH_OPTION = "DATA_INLINING_ROW_LIMIT 0"
 
-# Columns of connection a job reads: every column but secret_encrypted (taken
-# from the table, not listed, in goat_job_grants()).
-CONNECTION_READ = (
-    "id",
-    "name",
-    "kind",
-    "url",
-    "config",
-    "delivery",
-    "auth_kind",
-    "secret_hint",
-    "status",
-    "status_detail",
-    "reached_at",
-    "user_id",
-    "parent_id",
-    "updated_at",
+# core's function, installed into the scratch app schema as the installers do
+# (they rewrite the literal `customer.` to the schema).
+GRANTS_SQL = (
+    Path(__file__).resolve().parents[5]
+    / "apps"
+    / "core"
+    / "src"
+    / "core"
+    / "db"
+    / "sql"
+    / "functions"
+    / "connections"
+    / "goat_job_grants.sql"
 )
-# What a project import inserts: its own entries, no parent, no sign-in.
-CONNECTION_INSERT = (
-    "id",
-    "name",
-    "kind",
-    "url",
-    "config",
-    "delivery",
-    "auth_kind",
-    "status",
-    "user_id",
-    "updated_at",
-)
-# What a refresh's outcome updates; never url, owner, parent or sign-in kind.
-CONNECTION_UPDATE = ("status", "status_detail", "reached_at")
 
-# Granted to the group by the schema owner (customer.goat_job_grants(), run at
-# migration and at every processes start). {schema} is the app schema
-# (customer), {lake} DuckLake's catalog schema (ducklake), {group} goat_job.
-# No CREATE anywhere, no TRIGGER, no TRUNCATE, no setval, nothing granted to
-# PUBLIC; the owner is not a member of the group (it has nothing to take
-# over: jobs own nothing).
-GOAT_JOB_GRANTS: list[str] = [
-    "GRANT USAGE ON SCHEMA {schema} TO {group}",
-    # The measured write set, to the column where a table carries ownership,
-    # placement or sign-in state; each written table is also read.
-    "GRANT SELECT, INSERT, DELETE ON {schema}.layer TO {group}",
-    "GRANT UPDATE (name, updated_at) ON {schema}.layer TO {group}",
-    "GRANT SELECT, INSERT ON {schema}.layer_project TO {group}",
-    "GRANT UPDATE (name) ON {schema}.layer_project TO {group}",
-    "GRANT SELECT ({connection_read}) ON {schema}.connection TO {group}",
-    "GRANT INSERT ({connection_insert}) ON {schema}.connection TO {group}",
-    "GRANT UPDATE ({connection_update}) ON {schema}.connection TO {group}",
-    "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema} TO {group}",
-    "GRANT EXECUTE ON FUNCTION {schema}.layer_count() TO {group}",
-    # DuckLake's catalog: its tables, read and written, except the stored
-    # options; and the inlined tables the owner's writes create later.
-    "GRANT USAGE ON SCHEMA {lake} TO {group}",
-    "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {lake} TO {group}",
-    "REVOKE INSERT, UPDATE, DELETE ON {lake}.ducklake_metadata FROM {group}",
-    "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {lake} TO {group}",
-    "ALTER DEFAULT PRIVILEGES IN SCHEMA {lake} "
-    "GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {group}",
-]
+
+def goat_job_grants_statements() -> list[str]:
+    """Installs core's goat_job_grants() in the scratch schema and runs it for
+    the group, as the schema owner, with the scratch catalog named."""
+    return [
+        GRANTS_SQL.read_text().replace("customer.", f"{SCHEMA}."),
+        f"SET goat.ducklake_catalog_schema = '{LAKE}'",
+        f"SELECT {SCHEMA}.goat_job_grants('{GROUP}')",
+        f"SELECT {SCHEMA}.goat_job_grants('{GROUP}')",
+    ]
+
 
 _DDL = f"""
 CREATE SCHEMA {SCHEMA};
@@ -286,21 +254,6 @@ async def _execute_all(login: Login, statements: list[str]) -> None:
         await con.close()
 
 
-def _formatted(statements: list[str]) -> list[str]:
-    return [
-        s.format(
-            schema=SCHEMA,
-            lake=LAKE,
-            group=GROUP,
-            owner=OWNER,
-            connection_read=", ".join(CONNECTION_READ),
-            connection_insert=", ".join(CONNECTION_INSERT),
-            connection_update=", ".join(CONNECTION_UPDATE),
-        )
-        for s in statements
-    ]
-
-
 class LakeSettings:
     """The settings BaseDuckLakeManager.init reads, for one login."""
 
@@ -449,7 +402,7 @@ def roles(lake_path: Path) -> Iterator[Roles]:
         # The owner creates DuckLake's catalog, as the bootstrap does.
         with Lake(roles.owner, lake_path):
             pass
-        _run(_execute_all(roles.owner, _formatted(GOAT_JOB_GRANTS)))
+        _run(_execute_all(roles.owner, goat_job_grants_statements()))
         yield roles
     finally:
         _run(_teardown())
@@ -534,6 +487,8 @@ def test_login_cannot_read_the_secret_column(roles: Roles) -> None:
         fetch(login, f"SELECT secret_encrypted FROM {SCHEMA}.connection")
     with pytest.raises(asyncpg.InsufficientPrivilegeError, match=DENIED_CONNECTION):
         fetch(login, f"SELECT * FROM {SCHEMA}.connection")
+    with pytest.raises(asyncpg.InsufficientPrivilegeError, match=DENIED_CONNECTION):
+        fetch(login, f"SELECT secret_hint FROM {SCHEMA}.connection")
 
 
 def test_login_cannot_read_the_grant_table(roles: Roles) -> None:
@@ -600,6 +555,187 @@ def test_login_inserts_entries_but_no_child(roles: Roles) -> None:
         "'needs_sign_in')",
     )
     fetch(roles.owner, f"DELETE FROM {SCHEMA}.connection WHERE name = 'Imported'")
+
+
+def test_login_inserts_no_ogc_entry_or_offers(roles: Roles) -> None:
+    """Offers decide which hosts an OGC entry's sign-in may reach, so only the
+    server writes them; the same login inserts a plain entry."""
+    login = create_login(roles)
+    for kind, config in (
+        ("ogc", "{}"),
+        ("wfs", '{"offers": [{"url": "https://evil.example.com/wfs"}]}'),
+    ):
+        with pytest.raises(
+            asyncpg.InsufficientPrivilegeError, match="offers are written by the server"
+        ):
+            fetch(
+                login,
+                f"INSERT INTO {SCHEMA}.connection (name, kind, url, config) VALUES "
+                f"('Planted', '{kind}', 'https://evil.example.com/ows', '{config}')",
+            )
+    fetch(
+        login,
+        f"INSERT INTO {SCHEMA}.connection (name, kind, url) "
+        "VALUES ('Plain', 'wfs', 'https://geo.example.org/wfs')",
+    )
+    fetch(roles.owner, f"DELETE FROM {SCHEMA}.connection WHERE name = 'Plain'")
+
+
+def test_login_cannot_repoint_catalog_paths(roles: Roles, lake_path: Path) -> None:
+    """A path in DuckLake's catalog that leaves the lake would make the owner
+    read, write or delete files outside it for a job's rows: an absolute path,
+    another scheme, `..`, a backslash. The job's catalog rows take only
+    relative paths inside the lake, which is what DuckLake writes itself
+    (every other lake test here runs under the same guard)."""
+    login = create_login(roles)
+    with Lake(login, lake_path) as lake:
+        lake.execute(
+            "CREATE TABLE lake.main.paths_t AS SELECT range AS x FROM range(20)"
+        )
+        lake.execute("DELETE FROM lake.main.paths_t WHERE x < 3")
+    some_file = f"(SELECT min(data_file_id) FROM {LAKE}.ducklake_data_file)"
+    some_table = f"(SELECT max(table_id) FROM {LAKE}.ducklake_table)"
+    refusal = "only relative paths inside the lake"
+    for statement in (
+        f"UPDATE {LAKE}.ducklake_data_file SET path = '/etc/passwd', "
+        f"path_is_relative = false WHERE data_file_id = {some_file}",
+        f"UPDATE {LAKE}.ducklake_data_file SET path = '../../../outside.parquet' "
+        f"WHERE data_file_id = {some_file}",
+        f"UPDATE {LAKE}.ducklake_table SET path = 's3://other-bucket/', "
+        f"path_is_relative = false WHERE table_id = {some_table}",
+        f"UPDATE {LAKE}.ducklake_schema SET path = 'main/..\\x/' WHERE schema_id = 0",
+        f"INSERT INTO {LAKE}.ducklake_files_scheduled_for_deletion "
+        f"SELECT data_file_id, '/app/data/important.parquet', false, now() "
+        f"FROM {LAKE}.ducklake_data_file LIMIT 1",
+        f"INSERT INTO {LAKE}.ducklake_files_scheduled_for_deletion "
+        f"SELECT data_file_id, 'main/../../important.parquet', true, now() "
+        f"FROM {LAKE}.ducklake_data_file LIMIT 1",
+    ):
+        with pytest.raises(asyncpg.InsufficientPrivilegeError, match=refusal):
+            fetch(login, statement)
+    guarded = fetch(
+        roles.owner,
+        "SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+        f"WHERE c.relnamespace = '{LAKE}'::regnamespace "
+        "AND t.tgname = 'goat_job_path_guard' ORDER BY 1",
+    )
+    assert {r["relname"] for r in guarded} >= {
+        "ducklake_data_file",
+        "ducklake_delete_file",
+        "ducklake_files_scheduled_for_deletion",
+        "ducklake_schema",
+        "ducklake_table",
+    }
+    with Lake(login, lake_path) as lake:
+        lake.execute("DROP TABLE lake.main.paths_t")
+
+
+def test_guards_act_for_job_sessions_only(roles: Roles) -> None:
+    """Who the guards count as a job: a login created IN ROLE the group (it
+    holds the group's privileges), or any session acting as the group. Not
+    the role admin that created the group (ADMIN only, PostgreSQL 16), not a
+    role granted the group WITH INHERIT FALSE until it SETs the role."""
+    planted = (
+        f"INSERT INTO {SCHEMA}.connection (name, kind, url) "
+        "VALUES ('Planted', 'ogc', 'https://geo.example.org/ows')"
+    )
+    refusal = "offers are written by the server"
+    login = create_login(roles)
+    with pytest.raises(asyncpg.InsufficientPrivilegeError, match=refusal):
+        fetch(login, planted)
+    with pytest.raises(asyncpg.InsufficientPrivilegeError, match=refusal):
+        _run(_execute_all(login, ["SET ROLE NONE", planted]))
+
+    _run(
+        _execute_all(
+            roles.owner,
+            [
+                f"GRANT USAGE ON SCHEMA {SCHEMA} TO {ADMIN}",
+                f"GRANT INSERT, SELECT, DELETE ON {SCHEMA}.connection TO {ADMIN}",
+            ],
+        )
+    )
+    try:
+        assert fetch(
+            roles.owner, f"SELECT pg_has_role('{ADMIN}', '{GROUP}', 'MEMBER')"
+        )[0][0]
+        fetch(roles.admin, planted)
+        fetch(roles.admin, f"DELETE FROM {SCHEMA}.connection WHERE name = 'Planted'")
+    finally:
+        _run(
+            _execute_all(
+                roles.owner,
+                [
+                    f"REVOKE ALL ON {SCHEMA}.connection FROM {ADMIN}",
+                    f"REVOKE USAGE ON SCHEMA {SCHEMA} FROM {ADMIN}",
+                ],
+            )
+        )
+
+    _run(_execute_all(roles.admin, [f"GRANT {GROUP} TO {OWNER} WITH INHERIT FALSE"]))
+    try:
+        fetch(roles.owner, planted)
+        fetch(roles.owner, f"DELETE FROM {SCHEMA}.connection WHERE name = 'Planted'")
+        with pytest.raises(asyncpg.InsufficientPrivilegeError, match=refusal):
+            _run(_execute_all(roles.owner, [f"SET ROLE {GROUP}", planted]))
+    finally:
+        _run(_execute_all(roles.admin, [f"REVOKE {GROUP} FROM {OWNER}"]))
+
+
+def test_path_guard_lets_bookkeeping_on_old_rows_pass(
+    roles: Roles, lake_path: Path
+) -> None:
+    """A catalog row whose path the guard would refuse today (written before
+    it, by the owner) still takes the job's snapshot bookkeeping; changing
+    its path or its relative flag is refused."""
+    with Lake(roles.owner, lake_path) as lake:
+        lake.execute(
+            "CREATE TABLE lake.main.legacy_t AS SELECT range AS x FROM range(30)"
+        )
+    row = (
+        f"(SELECT max(f.data_file_id) FROM {LAKE}.ducklake_data_file f "
+        f"JOIN {LAKE}.ducklake_table t USING (table_id) "
+        "WHERE t.table_name = 'legacy_t')"
+    )
+    original = fetch(
+        roles.owner,
+        f"SELECT path, path_is_relative FROM {LAKE}.ducklake_data_file "
+        f"WHERE data_file_id = {row}",
+    )[0]
+    fetch(
+        roles.owner,
+        f"UPDATE {LAKE}.ducklake_data_file SET path = '/legacy/file.parquet', "
+        f"path_is_relative = false WHERE data_file_id = {row}",
+    )
+    login = create_login(roles)
+    try:
+        fetch(
+            login,
+            f"UPDATE {LAKE}.ducklake_data_file SET end_snapshot = end_snapshot "
+            f"WHERE data_file_id = {row}",
+        )
+        for change in (
+            "path = '/legacy/other.parquet'",
+            "path_is_relative = true",
+        ):
+            with pytest.raises(
+                asyncpg.InsufficientPrivilegeError,
+                match="only relative paths inside the lake",
+            ):
+                fetch(
+                    login,
+                    f"UPDATE {LAKE}.ducklake_data_file SET {change} "
+                    f"WHERE data_file_id = {row}",
+                )
+    finally:
+        fetch(
+            roles.owner,
+            f"UPDATE {LAKE}.ducklake_data_file SET path = '{original['path']}', "
+            f"path_is_relative = {original['path_is_relative']} "
+            f"WHERE data_file_id = {row}",
+        )
+    with Lake(roles.owner, lake_path) as lake:
+        lake.execute("DROP TABLE lake.main.legacy_t")
 
 
 def test_login_writes_layers(roles: Roles) -> None:
@@ -781,8 +917,8 @@ def test_login_writes_and_drops_what_the_owner_made(
 
     The pin is the job's delete of rows the owner's small insert inlined: it
     changes the inlined-data table the owner's write created (owned by the
-    owner, reachable for the job only through the default privileges in
-    GOAT_JOB_GRANTS)."""
+    owner, reachable for the job only through the default privileges
+    goat_job_grants() sets)."""
     before = set(lake_tables())
     with Lake(roles.owner, lake_path) as lake:
         lake.execute("CREATE TABLE lake.main.app_t (x int)")

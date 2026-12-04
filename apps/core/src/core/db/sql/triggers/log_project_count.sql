@@ -17,6 +17,10 @@
 -- and runs no dynamic SQL. The pinned `search_path` leaves the data schema
 -- out on purpose, as in log_storage.sql: every name in the body is
 -- qualified, and the install rewrites only the literal `customer.`.
+-- PUBLIC may not execute it, so nobody attaches it to a table of their own;
+-- apps/assistant/sql/grants.sql grants EXECUTE on every function of the
+-- schema to the assistant's role, so the guard in the body is the durable
+-- defence, the REVOKE the first line.
 CREATE OR REPLACE FUNCTION customer.log_project_count()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -69,6 +73,8 @@ BEGIN
     RETURN NULL;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION customer.log_project_count() FROM PUBLIC;
 
 -- Create a trigger for INSERT and DELETE
 CREATE OR REPLACE TRIGGER log_project_count_trigger

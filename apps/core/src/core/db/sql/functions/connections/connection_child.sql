@@ -17,7 +17,11 @@ AS $$
     -- kind and protocol are checked, the parent must be a live OGC entry,
     -- and nothing is built into dynamic SQL. Every name in the body is
     -- qualified; the pinned `search_path` leaves the data schema out because
-    -- the install rewrites only the literal `customer.`.
+    -- the install rewrites only the literal `customer.`. PUBLIC may not
+    -- execute it (core runs it as its owner, jobs through their grant);
+    -- apps/assistant/sql/grants.sql grants EXECUTE on every function of the
+    -- schema to the assistant's role, so the checks in the body are the
+    -- durable defence.
     --
     -- The child of an OGC service entry for one service kind: the existing
     -- one, else a new row created here, in the caller's transaction (core's
@@ -142,10 +146,19 @@ AS $$
             SELECT c.id INTO child_id
             FROM customer.connection c
             WHERE c.parent_id = parent_input AND c.kind = kind_input;
+            -- A unique violation on another key (the id, say) finds no
+            -- concurrent child: say so rather than return nothing.
+            IF NOT FOUND THEN
+                RAISE EXCEPTION 'connection_child: the % child of % could not be created',
+                    kind_input, parent_input
+                    USING ERRCODE = 'unique_violation';
+            END IF;
         END;
         RETURN child_id;
     END;
 $$;
+
+REVOKE ALL ON FUNCTION customer.connection_child(uuid, text, text, text) FROM PUBLIC;
 
 DO $$
 BEGIN

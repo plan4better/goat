@@ -188,6 +188,32 @@ READS_ONLY = (
     "user_team",
 )
 
+# What jobs read of connection, column by column; never the sign-in or its
+# hint, and nothing a later migration adds until it is named here.
+CONNECTION_READ = (
+    "id",
+    "name",
+    "kind",
+    "url",
+    "config",
+    "delivery",
+    "auth_kind",
+    "status",
+    "status_detail",
+    "checked_at",
+    "failing_since",
+    "reached_at",
+    "user_id",
+    "space_id",
+    "folder_id",
+    "parent_id",
+    "deleted_at",
+    "restricted",
+    "gallery_id",
+    "created_at",
+    "updated_at",
+)
+
 # A refusal on this object, as opposed to "permission denied for schema",
 # which a missing USAGE would raise for every object alike.
 DENIED = "permission denied for table {}$"
@@ -201,12 +227,21 @@ def _server() -> dict[str, object]:
     }
 
 
+# goat_job_grants() takes the DuckLake catalog schema from this setting. The
+# test database is shared, and another run may hold a schema `ducklake` there
+# for a moment: naming one that does not exist keeps the lake out of this
+# test (goatlib's test_job_login_privileges.py runs it on a real catalog).
+NO_LAKE = f"{GROUP}_no_lake"
+
+
 async def _superuser() -> asyncpg.Connection:
-    return await asyncpg.connect(
+    admin = await asyncpg.connect(
         **_server(),
         user=settings.POSTGRES_USER,
         password=settings.POSTGRES_PASSWORD,
     )
+    await admin.execute(f"SET goat.ducklake_catalog_schema = '{NO_LAKE}'")
+    return admin
 
 
 async def _drop_roles(admin: asyncpg.Connection) -> None:
@@ -456,6 +491,71 @@ async def test_goat_job_reads_only_what_jobs_read(
         await _refused(goat_job_login, f"SELECT * FROM {S}.{table}", table)
 
 
+async def test_goat_job_reads_the_named_connection_columns_only(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """connection is read to an allowlist, so a column a later migration adds
+    stays unreadable until it is named; the sign-in and its hint never are."""
+    columns = await _columns(goat_job_login, "connection")
+    assert set(CONNECTION_READ) <= set(columns)
+    for column in columns:
+        actual = await goat_job_login.fetchval(
+            "SELECT has_column_privilege($1, $2, $3, 'SELECT')",
+            GROUP,
+            f"{S}.connection",
+            column,
+        )
+        assert actual is (column in CONNECTION_READ), column
+    for column in ("secret_encrypted", "secret_hint", "service_description"):
+        await _refused(
+            goat_job_login, f"SELECT {column} FROM {S}.connection", "connection"
+        )
+    row = await goat_job_login.fetchrow(
+        f"SELECT c.kind, c.url, e.id AS entry_id, e.auth_kind, e.config "
+        f"FROM {S}.connection c "
+        f"JOIN {S}.connection e ON e.id = COALESCE(c.parent_id, c.id) "
+        "WHERE c.id = $1 AND e.deleted_at IS NULL",
+        PARENT,
+    )
+    assert row["entry_id"] == PARENT
+
+
+async def test_goat_job_uses_only_the_sequences_of_tables_it_inserts_into(
+    goat_job_login: asyncpg.Connection,
+) -> None:
+    """nextval on the serial or identity ids of a table jobs insert into, and
+    on no other sequence of the schema."""
+    sequences = await goat_job_login.fetch(
+        "SELECT s.oid::regclass::text AS sequence, t.relname AS owner_table "
+        "FROM pg_class s "
+        "LEFT JOIN pg_depend d ON d.objid = s.oid "
+        "  AND d.classid = 'pg_class'::regclass "
+        "  AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i') "
+        "LEFT JOIN pg_class t ON t.oid = d.refobjid "
+        "WHERE s.relkind = 'S' AND s.relnamespace = $1::regnamespace",
+        S,
+    )
+    inserted = {table for table, granted in WRITES.items() if "INSERT" in granted}
+    assert any(r["owner_table"] in inserted for r in sequences)
+    foreign = [r for r in sequences if r["owner_table"] not in inserted]
+    assert foreign, "no sequence of a table jobs do not insert into"
+    for r in sequences:
+        usable = await goat_job_login.fetchval(
+            "SELECT has_sequence_privilege($1, $2, 'USAGE')", GROUP, r["sequence"]
+        )
+        assert usable is (r["owner_table"] in inserted), r["sequence"]
+        setval = await goat_job_login.fetchval(
+            "SELECT has_sequence_privilege($1, $2, 'UPDATE')", GROUP, r["sequence"]
+        )
+        assert setval is False, r["sequence"]
+    name = foreign[0]["sequence"].split(".")[-1].strip('"')
+    with pytest.raises(
+        asyncpg.InsufficientPrivilegeError,
+        match=f"permission denied for sequence {re.escape(name)}$",
+    ):
+        await goat_job_login.fetchval("SELECT nextval($1)", foreign[0]["sequence"])
+
+
 async def test_goat_job_writes_exactly_the_measured_write_set(
     goat_job_login: asyncpg.Connection,
 ) -> None:
@@ -531,7 +631,10 @@ async def test_goat_job_cannot_plant_code(
     for statement in (
         f"CREATE TABLE {S}.job_made (x int)",
         f"CREATE FUNCTION {S}.job_made() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+        f"CREATE VIEW {S}.job_made AS SELECT 1",
+        f"CREATE MATERIALIZED VIEW {S}.job_made AS SELECT 1",
         "CREATE TABLE public.job_made (x int)",
+        "CREATE VIEW public.job_made AS SELECT 1",
     ):
         with pytest.raises(
             asyncpg.InsufficientPrivilegeError, match="permission denied for schema"
@@ -553,12 +656,208 @@ async def test_goat_job_cannot_plant_code(
             asyncpg.InsufficientPrivilegeError, match="must be owner of table layer"
         ):
             await goat_job_login.execute(statement)
-    owned = await goat_job_login.fetchval(
-        "SELECT (SELECT count(*) FROM pg_class WHERE relowner = $1::regrole) "
-        "+ (SELECT count(*) FROM pg_proc WHERE proowner = $1::regrole)",
-        GROUP,
+    await goat_job_login.execute("SET ROLE NONE")
+    for statement in (
+        f"CREATE TABLE {S}.job_made (x int)",
+        f"CREATE VIEW {S}.job_made AS SELECT 1",
+        "CREATE MATERIALIZED VIEW public.job_made AS SELECT 1",
+    ):
+        with pytest.raises(
+            asyncpg.InsufficientPrivilegeError, match="permission denied for schema"
+        ):
+            await goat_job_login.execute(statement)
+    await goat_job_login.execute("RESET ROLE")
+    assert await _owned_by_the_job() == 0
+
+
+async def _owned_by_the_job() -> int:
+    """Persistent objects of any kind (tables, views, materialized views,
+    sequences, functions, schemas, types) owned by the group or its login;
+    temporary ones live in their session only and are left out."""
+    admin = await _superuser()
+    try:
+        return await admin.fetchval(
+            """
+            WITH job AS (SELECT oid FROM pg_roles WHERE rolname IN ($1, $2)),
+                 temp AS (SELECT oid FROM pg_namespace
+                          WHERE nspname LIKE 'pg\\_temp\\_%'
+                             OR nspname LIKE 'pg\\_toast\\_temp\\_%')
+            SELECT (SELECT count(*) FROM pg_class WHERE relowner IN (TABLE job)
+                      AND relnamespace NOT IN (TABLE temp))
+                 + (SELECT count(*) FROM pg_proc WHERE proowner IN (TABLE job)
+                      AND pronamespace NOT IN (TABLE temp))
+                 + (SELECT count(*) FROM pg_namespace WHERE nspowner IN (TABLE job))
+                 + (SELECT count(*) FROM pg_type WHERE typowner IN (TABLE job)
+                      AND typnamespace NOT IN (TABLE temp))
+            """,
+            GROUP,
+            LOGIN,
+        )
+    finally:
+        await admin.close()
+
+
+async def test_owner_running_functions_are_out_of_a_jobs_reach(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """Every SECURITY DEFINER function of the schema but connection_child is
+    not executable by the group, however it would get there (PUBLIC
+    included), and neither is goat_job_grants itself. The counting triggers
+    are installed first, as a deploy does."""
+    await init_triggers()
+    admin = await _superuser()
+    try:
+        await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+        rows = await admin.fetch(
+            "SELECT p.oid::regprocedure::text AS signature, p.proname, "
+            "has_function_privilege($1, p.oid, 'EXECUTE') AS executable "
+            "FROM pg_proc p WHERE p.pronamespace = $2::regnamespace AND p.prosecdef",
+            GROUP,
+            S,
+        )
+        grants_runnable = await admin.fetchval(
+            "SELECT has_function_privilege($1, $2, 'EXECUTE')",
+            GROUP,
+            f"{S}.goat_job_grants(text)",
+        )
+    finally:
+        await admin.close()
+    names = {r["proname"] for r in rows}
+    assert {"log_storage_usage", "log_project_count", "connection_child"} <= names
+    for r in rows:
+        assert r["executable"] is (r["proname"] == "connection_child"), r["signature"]
+    assert grants_runnable is False
+
+
+async def test_goat_job_cannot_hang_a_counting_trigger_on_its_own_table(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """A temporary table of the job's own, with the counting trigger
+    functions attached, would move organization counters as their owner. The
+    job may create the table (TEMP is everyone's), but not attach them."""
+    await init_triggers()
+    await goat_job_login.execute(
+        "CREATE TEMP TABLE job_counts (id uuid, user_id uuid, space_id uuid, "
+        "size bigint, is_template_source boolean)"
     )
-    assert owned == 0
+    for function in ("log_storage_usage", "log_project_count"):
+        with pytest.raises(
+            asyncpg.InsufficientPrivilegeError,
+            match=rf"permission denied for function (\S+\.)?{function}$",
+        ):
+            await goat_job_login.execute(
+                f"CREATE TRIGGER count_{function} AFTER INSERT ON job_counts "
+                f"FOR EACH ROW EXECUTE FUNCTION {S}.{function}()"
+            )
+
+
+async def test_storage_trigger_counts_only_layers(db_session: AsyncSession) -> None:
+    """Attached to another table (by any role that may, the assistant's role
+    holds EXECUTE on every function of the schema), log_storage_usage refuses
+    instead of counting."""
+    await init_triggers()
+    await db_session.execute(
+        text(f"CREATE TABLE {S}.not_layers (user_id uuid, space_id uuid, size bigint)")
+    )
+    await db_session.execute(
+        text(
+            f"CREATE TRIGGER count_me AFTER INSERT ON {S}.not_layers "
+            f"FOR EACH ROW EXECUTE FUNCTION {S}.log_storage_usage()"
+        )
+    )
+    await db_session.commit()
+    try:
+        with pytest.raises(Exception, match="counts only the layers table"):
+            await db_session.execute(
+                text(f"INSERT INTO {S}.not_layers VALUES (NULL, NULL, 1048576)")
+            )
+        await db_session.rollback()
+    finally:
+        await db_session.execute(text(f"DROP TABLE {S}.not_layers"))
+        await db_session.commit()
+
+
+async def test_goat_job_cannot_plant_an_ogc_entry_or_offers(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """An OGC entry's offers decide which hosts its sign-in may reach, so
+    offers are trusted only when the server wrote them: a job inserts no OGC
+    entry and no row carrying offers. Its other writes on the same table
+    still work, also on an OGC entry with offers."""
+    offers = json.dumps(
+        {"offers": [{"kind": "wfs", "url": "https://evil.example.com/wfs"}]}
+    )
+    for kind, config in (("ogc", "{}"), ("wfs", offers), ("ogc", offers)):
+        with pytest.raises(
+            asyncpg.InsufficientPrivilegeError, match="offers are written by the server"
+        ):
+            await goat_job_login.execute(
+                f"INSERT INTO {S}.connection (name, kind, url, config, delivery, "
+                "updated_at) VALUES ($1, $2, 'https://evil.example.com/ows', "
+                "$3::jsonb, 'server', now())",
+                IMPORTED,
+                kind,
+                config,
+            )
+    await goat_job_login.execute(
+        f"INSERT INTO {S}.connection (name, kind, url, config, delivery, "
+        "updated_at) VALUES ($1, 'wfs', 'https://geo.example.org/wfs', "
+        "'{}'::jsonb, 'server', now())",
+        IMPORTED,
+    )
+    await goat_job_login.execute(
+        f"UPDATE {S}.connection SET status = 'ok', reached_at = now() WHERE id = $1",
+        PARENT,
+    )
+    assert (
+        await goat_job_login.fetchval(
+            f"SELECT config ? 'offers' FROM {S}.connection WHERE id = $1", PARENT
+        )
+        is True
+    )
+
+
+async def test_goat_job_grants_fails_when_a_job_could_reach_more(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """The run ends by checking what the role can do in the end, through
+    PUBLIC too, and fails instead of warning: CREATE on a schema, a kept-back
+    function, a sign-in column."""
+    admin = await _superuser()
+    scratch = f"{GROUP}_scratch"
+    breaches = (
+        (
+            [
+                f"CREATE SCHEMA {scratch}",
+                f"GRANT CREATE ON SCHEMA {scratch} TO {GROUP}",
+            ],
+            [f"DROP SCHEMA {scratch}"],
+            "can create objects in schema",
+        ),
+        (
+            [f"GRANT EXECUTE ON FUNCTION {S}.ai_credits_left(uuid) TO PUBLIC"],
+            [f"REVOKE EXECUTE ON FUNCTION {S}.ai_credits_left(uuid) FROM PUBLIC"],
+            "can execute",
+        ),
+        (
+            [f"GRANT SELECT (secret_hint) ON {S}.connection TO PUBLIC"],
+            [f"REVOKE SELECT (secret_hint) ON {S}.connection FROM PUBLIC"],
+            "can read the sign-in",
+        ),
+    )
+    try:
+        for breach, repair, refusal in breaches:
+            for statement in breach:
+                await admin.execute(statement)
+            try:
+                with pytest.raises(asyncpg.RaiseError, match=refusal):
+                    await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+            finally:
+                for statement in repair:
+                    await admin.execute(statement)
+        await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+    finally:
+        await admin.close()
 
 
 async def test_goat_job_calls_connection_child(
@@ -722,6 +1021,100 @@ async def test_goat_job_cannot_call_functions_revoked_from_public(
         )
         is False
     )
+
+
+async def test_billing_functions_stay_kept_back_by_name(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """The billing functions are kept back by name, not only because they run
+    as their owner: one turned SECURITY INVOKER is still not granted."""
+    admin = await _superuser()
+    signature = f"{S}.ai_credits_left(uuid)"
+    try:
+        await admin.execute(f"ALTER FUNCTION {signature} SECURITY INVOKER")
+        await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+        granted = await admin.fetchval(
+            "SELECT has_function_privilege($1, $2, 'EXECUTE')", GROUP, signature
+        )
+        assert granted is False
+    finally:
+        await admin.execute(f"ALTER FUNCTION {signature} SECURITY DEFINER")
+        await admin.close()
+
+
+async def test_guards_are_installed_once_and_never_wait_long(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """A run that finds the guard as wanted leaves it alone (no lock on the
+    table at a start). When it has to install it while a writer holds the
+    table, or replace it while a reader does, it gives up after a few seconds
+    and names the table."""
+    admin = await _superuser()
+    reader = await _superuser()
+    guard_oid = (
+        "SELECT oid FROM pg_trigger WHERE tgname = 'connection_job_guard' "
+        "AND tgrelid = $1::regclass"
+    )
+    try:
+        first = await admin.fetchval(guard_oid, f"{S}.connection")
+        assert first is not None
+        await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+        assert await admin.fetchval(guard_oid, f"{S}.connection") == first
+
+        await admin.execute(f"DROP TRIGGER connection_job_guard ON {S}.connection")
+        stale = (
+            f"CREATE CONSTRAINT TRIGGER connection_job_guard AFTER INSERT OR UPDATE "
+            f"ON {S}.connection FOR EACH ROW "
+            f"EXECUTE FUNCTION {S}.connection_job_guard('{GROUP}_other')"
+        )
+        for setup, lock in (
+            (None, "ROW EXCLUSIVE"),  # missing guard, a writer holds the table
+            (stale, "ACCESS SHARE"),  # a guard for another role, a reader holds it
+        ):
+            if setup:
+                await admin.execute(setup)
+            transaction = reader.transaction()
+            await transaction.start()
+            await reader.execute(f"LOCK TABLE {S}.connection IN {lock} MODE")
+            try:
+                with pytest.raises(
+                    asyncpg.LockNotAvailableError,
+                    match=f"{re.escape(S)}.connection stayed locked for 5 seconds",
+                ):
+                    await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+            finally:
+                await transaction.rollback()
+        await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+        assert await admin.fetchval(guard_oid, f"{S}.connection") is not None
+    finally:
+        await reader.close()
+        await admin.close()
+
+
+async def test_goat_job_grants_puts_a_disabled_guard_back(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """A disabled guard does not count as in place: the run installs it again
+    (and its last check would fail on one still missing)."""
+    admin = await _superuser()
+    try:
+        await admin.execute(
+            f"ALTER TABLE {S}.connection DISABLE TRIGGER connection_job_guard"
+        )
+        try:
+            await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+            enabled = await admin.fetchval(
+                "SELECT tgenabled FROM pg_trigger WHERE tgname = "
+                "'connection_job_guard' AND tgrelid = $1::regclass",
+                f"{S}.connection",
+            )
+            assert enabled == b"O"
+        finally:
+            await admin.execute(
+                f"ALTER TABLE {S}.connection ENABLE TRIGGER connection_job_guard"
+            )
+    finally:
+        await admin.close()
 
 
 async def test_goat_job_grants_without_the_role_does_nothing(

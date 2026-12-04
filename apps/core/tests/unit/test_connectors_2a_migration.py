@@ -247,6 +247,15 @@ async def scratch() -> AsyncIterator[Scratch]:
     for module in (*before, m0028, m0029):
         module.S = schema
     async with session_manager.connect() as connection:
+        # 0028 runs goat_job_grants(), which works on DuckLake's catalog
+        # schema when it exists; the shared test database may hold one from
+        # another run, so name one that does not.
+        await connection.execute(
+            sa.text(
+                "SET goat.ducklake_catalog_schema = "
+                f"'migration_0028_{os.getpid()}_no_lake'"
+            )
+        )
         await connection.execute(sa.text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
         await connection.execute(sa.text(f'CREATE SCHEMA "{schema}"'))
         try:
@@ -531,7 +540,10 @@ async def test_data_step(scratch: Scratch) -> None:
 
 async def test_upgrade_installs_functions(scratch: Scratch) -> None:
     """0028 installs both functions itself: its own upgrade calls one of them,
-    and jobs call the other before initial_data has run."""
+    and jobs call the other before initial_data has run. When the cluster
+    already has the role goat_job, the upgrade's goat_job_grants() run also
+    creates its two guard functions; both states are pinned. The downgrade
+    leaves those two behind on purpose: they act only for goat_job's logins."""
     await scratch.step(scratch.m0028, "upgrade")
     names = (
         await scratch.run(
@@ -540,7 +552,11 @@ async def test_upgrade_installs_functions(scratch: Scratch) -> None:
             s=scratch.schema,
         )
     ).scalars()
-    assert set(names) == {"goat_job_grants", "connection_child"}
+    role = (
+        await scratch.run("SELECT count(*) FROM pg_roles WHERE rolname = 'goat_job'")
+    ).scalar_one()
+    guards = {"connection_job_guard", "goat_job_path_guard"} if role else set()
+    assert set(names) == {"goat_job_grants", "connection_child"} | guards
 
 
 async def test_connection_child(scratch: Scratch) -> None:
