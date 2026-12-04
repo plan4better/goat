@@ -96,7 +96,7 @@ Sie können Layer aus [verschiedenen Quellen](../data/dataset_types) zu Ihrer Ka
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Durchsuchen und filtern Sie den [Katalog](../workspace/catalog) nach dem passenden Datensatz. Es stehen dieselben Filter wie auf der Katalog-Seite zur Verfügung.</div>
+  <div class="content">Durchsuchen und filtern Sie den [Katalog](../workspace/catalog) nach dem passenden Datensatz. Es stehen dieselben Filter wie auf der Katalog-Seite zur Verfügung. Die Datensätze, die den aktuellen Kartenausschnitt berühren, stehen vorn. Berühren ihn nur einige, zeigt die Liste sie unter <code>In diesem Gebiet (n)</code> und die übrigen unter <code>Außerhalb (n)</code>.</div>
 </div>
 
 <div class="step">
@@ -109,7 +109,7 @@ Sie können Layer aus [verschiedenen Quellen](../data/dataset_types) zu Ihrer Ka
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Wählen Sie links unter <code>Von GOAT bereitgestellt</code> <code>OpenStreetMap</code> bzw. <code>Overture Maps</code>, um deren Features für ein Gebiet hinzuzufügen, <code>Straßennetz</code>, um das Routing-Netz von GOAT auf ein Gebiet zuzuschneiden, <code>ÖPNV-Netz</code>, um das ÖPNV-Netz von GOAT auf ein Gebiet zuzuschneiden, oder unter <code>Dienst verbinden</code> <code>OGC-Dienste</code>, um einen Webdienst über seine Adresse einzubinden.</div>
+  <div class="content">Wählen Sie links eine Quelle:<ul><li>Unter <code>Von GOAT bereitgestellt</code>: <code>OpenStreetMap</code> bzw. <code>Overture Maps</code>, um deren Features für ein Gebiet hinzuzufügen, <code>Straßennetz</code>, um das Routing-Netz von GOAT auf ein Gebiet zuzuschneiden, oder <code>ÖPNV-Netz</code>, um das ÖPNV-Netz von GOAT auf ein Gebiet zuzuschneiden.</li><li>Unter <code>Dienst verbinden</code>: <code>OGC-Dienste</code>, um einen Webdienst über seine Adresse einzubinden.</li></ul></div>
 </div>
 
 <Tabs>
@@ -117,39 +117,49 @@ Sie können Layer aus [verschiedenen Quellen](../data/dataset_types) zu Ihrer Ka
 
 <div class="step">
   <div class="step-number">4</div>
-  <div class="content">Geben Sie die <code>URL</code> des Dienstes ein und folgen Sie den Schritten für die Art der Quelle, die Sie einbinden.</div>
+  <div class="content">Geben Sie die <code>Adresse des Dienstes</code> ein und drücken Sie Enter oder klicken Sie auf <code>Verbinden</code>. GOAT erkennt die Art des Dienstes an der Adresse.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">5</div>
+  <div class="content">Wählen Sie den Layer, prüfen Sie die Vorschau und fügen Sie ihn hinzu. Was Sie wählen können, hängt von der Art des Dienstes ab:</div>
 </div>
 
 <Tabs>
   <TabItem value="WFS" label="WFS" default className="tabItemBox">
-    <div class="step">
-      <div class="content"><p>Für einen WFS-Layer benötigen Sie einen <strong>GetCapabilities</strong>-Link.</p>Anschließend wählen Sie den gewünschten Layer. <strong>Es lässt sich jeweils nur ein Layer hinzufügen.</strong></div>
-    </div>
-  </TabItem>
 
+- Benötigt einen **GetCapabilities**-Link.
+- Es lässt sich **jeweils ein Layer** wählen.
+- Der Layer wird als Kopie in GOAT importiert: Klicken Sie auf <code>Layer importieren</code>.
+
+</TabItem>
   <TabItem value="WMS" label="WMS" className="tabItemBox">
-    <div class="step">
-      <div class="content"><p>Auch ein WMS-Layer benötigt einen <strong>GetCapabilities</strong>-Link.</p>Hier können Sie mehrere Layer auswählen, GOAT <strong>führt sie jedoch zu einem zusammen</strong>.</div>
-    </div>
-  </TabItem>
 
+- Benötigt einen **GetCapabilities**-Link.
+- Sie können mehrere Layer wählen, GOAT **führt sie jedoch zu einem** Kartenlayer zusammen, in der Reihenfolge Ihrer Auswahl gezeichnet.
+
+</TabItem>
   <TabItem value="WMTS" label="WMTS" className="tabItemBox">
-    <div class="step">
-      <div class="content"><p>Ein WMTS lässt sich über eine <strong>direkte URL</strong> oder einen <strong>GetCapabilities</strong>-Link einbinden. Enthält die URL mehrere Layer, kann jeweils nur einer hinzugefügt werden.</p>Die Projektion muss <strong>Web Mercator (EPSG:3857)</strong> und GoogleMaps-kompatibel sein. Andernfalls unterscheiden sich die Zoomstufen, und die Quelle erscheint nicht in der Liste.</div>
-    </div>
-  </TabItem>
 
+- Lässt sich über eine **direkte URL** oder einen **GetCapabilities**-Link einbinden.
+- Es lässt sich **jeweils ein Layer** wählen.
+- Die Projektion muss **Web Mercator (EPSG:3857)** mit den üblichen (GoogleMaps-)Zoomstufen sein. Ein Layer, den es nur in anderen Projektionen oder Kachelrastern gibt, kann nicht angezeigt werden, und die Liste sagt, warum.
+
+</TabItem>
   <TabItem value="XYZ" label="XYZ" className="tabItemBox">
-    <div class="step">
-      <div class="content"><p>Ein <strong>XYZ-Kacheln</strong>-Layer ist jede Kachel-URL mit <code>&#123;z&#125;/&#123;x&#125;/&#123;y&#125;</code>-Platzhaltern. Zählt ein Dienst seine Kachelzeilen von Süden (TMS), schreiben Sie <code>&#123;-y&#125;</code> statt <code>&#123;y&#125;</code>; <code>&#123;s&#125;</code> verteilt die Anfragen auf die Subdomains a, b und c, <code>&#123;switch:1,2,3&#125;</code> auf die genannten (höchstens 16). Die Adresse ist der Layer, es gibt also keine Layerliste zur Auswahl; prüfen Sie, ob die Vorschau zeigt, was Sie erwarten.</p></div>
-    </div>
-  </TabItem>
 
+- Jede Kachel-URL mit <code>&#123;z&#125;/&#123;x&#125;/&#123;y&#125;</code>-Platzhaltern ist ein **XYZ-Kacheln**-Layer.
+- Zählt ein Dienst seine Kachelzeilen von Süden (TMS), schreiben Sie <code>&#123;-y&#125;</code> statt <code>&#123;y&#125;</code>.
+- <code>&#123;s&#125;</code> verteilt die Anfragen auf die Subdomains a, b und c, <code>&#123;switch:1,2,3&#125;</code> auf die genannten (höchstens 16).
+- Die Adresse ist der Layer, es gibt also keine Layerliste zur Auswahl. Prüfen Sie, ob die Vorschau zeigt, was Sie erwarten.
+
+</TabItem>
   <TabItem value="COG" label="COG" className="tabItemBox">
-    <div class="step">
-      <div class="content"><p>Ein <strong>Cloud Optimized GeoTIFF (COG)</strong> wird über einen direkten <code>.tif</code>/<code>.tiff</code>-Link eingebunden. Die Datei wird stückweise direkt von ihrem Speicherort gelesen, es wird nichts zu GOAT hochgeladen.</p></div>
-    </div>
-  </TabItem>
+
+- Ein **Cloud Optimized GeoTIFF (COG)** wird über einen direkten <code>.tif</code>- oder <code>.tiff</code>-Link eingebunden.
+- Die Datei wird stückweise direkt von ihrem Speicherort gelesen, es wird nichts zu GOAT hochgeladen.
+
+</TabItem>
 </Tabs>
 
   </TabItem>
@@ -160,22 +170,22 @@ GOAT hält eine Kopie von [OpenStreetMap](https://www.openstreetmap.org) und [Ov
 
 <div class="step">
   <div class="step-number">4</div>
-  <div class="content">Wählen Sie, was Sie hinzufügen möchten. Bei OpenStreetMap sind das <code>Punkte</code>, <code>Linien</code> oder <code>Polygone</code>, bei Overture Maps eines der Themen, etwa <code>Orte</code>, <code>Gebäude</code> oder <code>Verwaltungsgebiete</code>. Ein Layer hat eine Geometrie; enthält ein Thema mehrere, wählen Sie eine unter <code>Feature-Typ</code>.</div>
+  <div class="content">Legen Sie das <code>Gebiet</code> fest. Es beginnt als <code>Kartenausschnitt</code>: Verschieben und zoomen Sie die Karte, bis der gestrichelte Rahmen das Gebiet zeigt. Um es anders zu beschreiben, nutzen Sie <code>Zum Gebiet hinzufügen</code>:<ul><li><code>Regionen</code>: aus einer durchsuchbaren Liste wählen.</li><li><code>Polygon zeichnen</code>: Eckpunkte auf der Karte anklicken, mit Doppelklick abschließen.</li><li><code>Punkt und Umkreis</code>: Mittelpunkt anklicken, dann den Umkreis darunter einstellen. Über sein Stiftsymbol lassen sich Mittelpunkt und Rand auf der Karte ziehen.</li></ul><p>Regionen, Polygone und Kreise lassen sich zu einem Gebiet kombinieren. Der Kartenausschnitt ersetzt sie, und sie ersetzen den Kartenausschnitt. Einen Teil entfernen Sie mit dem Kreuz in seiner Zeile; <code>Abbrechen</code> oder die Esc-Taste beendet das Zeichnen. Hinzugefügt wird jedes Feature, das das Gebiet berührt, auch eines, das über seine Grenze hinausreicht.</p></div>
 </div>
 
 <div class="step">
   <div class="step-number">5</div>
-  <div class="content"><p>Legen Sie das <code>Gebiet</code> fest. Es beginnt als <code>Kartenausschnitt</code>: Verschieben und zoomen Sie die Karte, bis der gestrichelte Rahmen das Gebiet zeigt. Unter <code>Zum Gebiet hinzufügen</code> wählen Sie stattdessen <code>Regionen</code> aus einer durchsuchbaren Liste, <code>Polygon zeichnen</code> auf der Karte (Eckpunkte anklicken, mit Doppelklick abschließen) oder setzen <code>Punkt und Umkreis</code> (Mittelpunkt anklicken, dann den Umkreis darunter einstellen; über sein Stiftsymbol lassen sich Mittelpunkt und Rand auf der Karte ziehen). Regionen, Polygone und Kreise lassen sich zu einem Gebiet kombinieren; der Kartenausschnitt ersetzt sie, und sie ersetzen den Kartenausschnitt. Einen Teil entfernen Sie mit dem Kreuz in seiner Zeile; <code>Abbrechen</code> oder die Esc-Taste beendet das Zeichnen.</p>Hinzugefügt wird jedes Feature, das das Gebiet berührt, auch eines, das über seine Grenze hinausreicht.</div>
+  <div class="content">Wählen Sie unter <code>Objekte</code>, was Sie hinzufügen möchten:<ul><li>OpenStreetMap: <code>Punkte</code>, <code>Linien</code> oder <code>Polygone</code> unter <code>Geometrietyp</code>.</li><li>Overture Maps: ein <code>Thema</code>, etwa <code>Orte</code>, <code>Gebäude</code> oder <code>Verwaltungsgebiete</code>. Ein Layer hat eine Geometrie; enthält ein Thema mehrere, wählen Sie eine unter <code>Geometrietyp</code>.</li></ul></div>
 </div>
 
 <div class="step">
   <div class="step-number">6</div>
-  <div class="content"><p>Um nur einen Teil der Features hinzuzufügen, klicken Sie unter <code>Tag-Filter</code> (OpenStreetMap) bzw. <code>Attributfilter</code> (Overture Maps) auf <code>Filter hinzufügen</code>. Wählen Sie ein <code>Tag</code> bzw. <code>Attribut</code> und einen oder mehrere <code>Werte</code>; ohne Werte bleibt jedes Feature, das das Tag hat. Die Listen zeigen, was im Gebiet vorkommt, und, sobald gezählt, wie viele Features. Bei mehreren Filtern wählen Sie, ob Features <code>alle</code> oder <code>eine</code> der Bedingungen erfüllen müssen. Die Info-Schaltfläche neben einem Filter öffnet die Bedeutung des Tags im OpenStreetMap-Wiki bzw. die Dokumentation von Overture Maps.</p>Für eine Bedingung, die der Baukasten nicht abbildet, wechseln Sie zu <code>SQL</code> und schreiben sie selbst, zum Beispiel <code>tags['amenity'] IN ('school', 'kindergarten')</code>.</div>
+  <div class="content">Fügen Sie bei Bedarf nur einen Teil der Features hinzu:<ul><li>Die <code>Schnellauswahl</code> (OpenStreetMap und Orte von Overture Maps) fügt häufige Filter mit einem Klick hinzu, etwa <code>Schulen</code> oder <code>Supermärkte</code>.</li><li>Klicken Sie unter <code>Tag-Filter</code> (OpenStreetMap) bzw. <code>Attributfilter</code> (Overture Maps) auf <code>Filter hinzufügen</code>. Wählen Sie ein <code>Tag</code> bzw. <code>Attribut</code> und einen oder mehrere <code>Werte</code>. Ohne Werte bleibt jedes Feature, das das Tag hat. Die Listen zeigen, was im Gebiet vorkommt, und, sobald gezählt, wie viele Features.</li><li>Bei mehreren Filtern wählen Sie, ob Features <code>alle</code> oder <code>eine</code> der Bedingungen erfüllen müssen.</li><li>Die Info-Schaltfläche neben einem Filter öffnet die Bedeutung des Tags im OpenStreetMap-Wiki bzw. die Dokumentation von Overture Maps.</li><li>Für eine Bedingung, die die Filter nicht abbilden, wechseln Sie von <code>Filter</code> zu <code>SQL</code> und schreiben sie selbst, zum Beispiel <code>tags['amenity'] IN ('school', 'kindergarten')</code>.</li></ul></div>
 </div>
 
 <div class="step">
   <div class="step-number">7</div>
-  <div class="content">Prüfen Sie den <code>Layername</code> und den Ort unter <code>Speichern in</code> und klicken Sie auf <code>Layer hinzufügen</code>. Der Layer erscheint, sobald der Job fertig ist.</div>
+  <div class="content">Prüfen Sie unter <code>Ergebnis</code> den <code>Layername</code> und den Ort unter <code>Speichern in</code> und klicken Sie auf <code>Layer hinzufügen</code>. Der Layer erscheint, sobald der Job fertig ist.</div>
 </div>
 
 :::info
@@ -189,12 +199,58 @@ Die Lizenz der Daten steht oben im Bereich: OpenStreetMap steht unter der ODbL, 
   </TabItem>
   <TabItem value="StreetNetwork" label="Straßennetz" className="tabItemBox">
 
-<code>Straßennetz</code> schneidet das Netz, auf dem GOAT routet, auf ein Gebiet zu und speichert es als Straßennetz-[Datenpaket](../data/dataset_types#datensätze-aus-mehreren-layern) mit Kanten und Knoten. Jede Straße, die das Gebiet berührt, bleibt vollständig und mit ihrer Steigung erhalten, sodass Routing-Werkzeuge das Datenpaket wie jedes andere Straßennetz auswählen und bergauf und bergab wie auf dem GOAT-Netz routen. Wählen Sie das Gebiet wie bei OpenStreetMap, geben Sie unter <code>Name des Datenpakets</code> einen Namen ein und klicken Sie auf <code>Layer hinzufügen</code>. Das Datenpaket wird hinzugefügt, sobald seine Kanten und Knoten da sind; sein Routing-Graph wird danach erstellt, und Routing-Werkzeuge nutzen es, sobald sein Status <code>Bereit</code> lautet. Das Gebiet darf bis etwa 1.000 km² groß sein; bei einem größeren zeigt der Bereich an, dass es zu groß ist.
+<code>Straßennetz</code> schneidet das Netz, auf dem GOAT routet, auf ein Gebiet zu und speichert es als Straßennetz-[Datenpaket](../data/dataset_types#datensätze-aus-mehreren-layern) mit Kanten und Knoten. Jede Straße, die das Gebiet berührt, bleibt vollständig und mit ihrer Steigung erhalten, sodass Routing-Werkzeuge das Datenpaket wie jedes andere Straßennetz auswählen und bergauf und bergab wie auf dem GOAT-Netz routen.
+
+<div class="step">
+  <div class="step-number">4</div>
+  <div class="content">Legen Sie das <code>Gebiet</code> fest, wie bei OpenStreetMap. Es darf bis etwa 1.000 km² groß sein; bei einem größeren zeigt der Bereich an, dass es zu groß ist.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">5</div>
+  <div class="content">Geben Sie unter <code>Name des Datenpakets</code> einen Namen ein und klicken Sie auf <code>Layer hinzufügen</code>.</div>
+</div>
+
+<p></p>
+
+Das Datenpaket wird hinzugefügt, sobald seine Kanten und Knoten da sind. Sein Routing-Graph wird danach erstellt, und Routing-Werkzeuge nutzen es, sobald sein Status <code>Bereit</code> lautet.
 
   </TabItem>
   <TabItem value="PublicTransportNetwork" label="ÖPNV-Netz" className="tabItemBox">
 
-<code>ÖPNV-Netz</code> schneidet das ÖPNV-Netz von GOAT auf ein Gebiet zu und speichert es als [GTFS](https://www.plan4better.de/de/glossar/gtfs)-ÖPNV-Netz-[Datenpaket](../data/dataset_types#datensätze-aus-mehreren-layern). Jede Linie, die eine Haltestelle im Gebiet bedient, bleibt vollständig erhalten, mit allen ihren Fahrten und jeder Haltestelle, die diese anfahren, auch außerhalb des Gebiets, sodass eine Fahrt weiterhin von ihrer ersten bis zu ihrer letzten Haltestelle verläuft. Eine Haltestelle zählt mit ihrer Station: ein Steig knapp außerhalb des Gebiets gehört dazu, wenn seine Station darin liegt. Wählen Sie das Gebiet wie bei OpenStreetMap. Unter <code>Verkehrsmittel</code> wählen Sie die Verkehrsmittel, deren Linien erhalten bleiben; <code>Fernverkehrslinien ausschließen</code>, standardmäßig eingeschaltet, lässt Hochgeschwindigkeits- und InterCity-Züge, Nachtzüge, Fernbusse und lange Fährverbindungen weg, erkannt daran, wie weit ihre Fahrten reichen und wie weit ihre Halte auseinanderliegen. Geben Sie unter <code>Name des Datenpakets</code> einen Namen ein und klicken Sie auf <code>Layer hinzufügen</code>. Das Datenpaket wird hinzugefügt, sobald seine Layer da sind. Sein Fahrplan und seine Verknüpfung mit dem Standard-Straßennetz von GOAT werden danach erstellt, was einige Minuten dauert: Bis dahin lautet sein Status <code>Wird aktualisiert</code>, und sobald er <code>Bereit</code> lautet, ist das Datenpaket wie ein hochgeladener Feed für ÖPNV-Einzugsgebiete und Heatmaps nutzbar. Schlägt die Erstellung fehl, lautet der Status <code>Aktualisierung fehlgeschlagen</code>, und <code>Datenpaket aktualisieren</code> erstellt es erneut. Das Gebiet darf bis etwa 1.000 km² groß sein; bei einem größeren zeigt der Bereich an, dass es zu groß ist. Da Linien vollständig erhalten bleiben, wird auch ein Gebiet abgelehnt, das von sehr vielen Linien bedient wird, etwa mehrere Teile um große Bahnhöfe.
+<code>ÖPNV-Netz</code> schneidet das ÖPNV-Netz von GOAT auf ein Gebiet zu und speichert es als [GTFS](https://www.plan4better.de/de/glossar/gtfs)-ÖPNV-Netz-[Datenpaket](../data/dataset_types#datensätze-aus-mehreren-layern). Was das Datenpaket enthält:
+
+- **Jede Linie, die eine Haltestelle im Gebiet bedient, vollständig**: mit allen ihren Fahrten und jeder Haltestelle, die diese anfahren, auch außerhalb des Gebiets, sodass eine Fahrt weiterhin von ihrer ersten bis zu ihrer letzten Haltestelle verläuft.
+- **Haltestellen mit ihrer Station**: Ein Steig knapp außerhalb des Gebiets gehört dazu, wenn seine Station darin liegt.
+
+<div class="step">
+  <div class="step-number">4</div>
+  <div class="content">Legen Sie das <code>Gebiet</code> fest, wie bei OpenStreetMap. Die Karte graut aus, wo das ÖPNV-Netz keine Daten hat, denn ein Gebiet dort enthält keine Linien.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">5</div>
+  <div class="content">Wählen Sie unter <code>Verkehrsmittel</code> die Verkehrsmittel, deren Linien erhalten bleiben. <code>Fernverkehrslinien ausschließen</code>, standardmäßig eingeschaltet, lässt Hochgeschwindigkeits- und InterCity-Züge, Nachtzüge, Fernbusse und lange Fährverbindungen weg, erkannt daran, wie weit ihre Fahrten reichen und wie weit ihre Halte auseinanderliegen.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">6</div>
+  <div class="content">Geben Sie unter <code>Name des Datenpakets</code> einen Namen ein und klicken Sie auf <code>Layer hinzufügen</code>.</div>
+</div>
+
+<p></p>
+
+Das Datenpaket wird hinzugefügt, sobald seine Layer da sind. Danach:
+
+- Sein Fahrplan und seine Verknüpfung mit dem Standard-Straßennetz von GOAT werden erstellt, was einige Minuten dauert. Bis dahin lautet sein Status <code>Wird aktualisiert</code>.
+- Sobald er <code>Bereit</code> lautet, ist das Datenpaket wie ein hochgeladener Feed für ÖPNV-Einzugsgebiete und Heatmaps nutzbar.
+- Schlägt die Erstellung fehl, lautet der Status <code>Aktualisierung fehlgeschlagen</code>, und <code>Datenpaket aktualisieren</code> erstellt es erneut.
+
+:::info Größe des Gebiets
+
+Das Gebiet darf bis etwa 1.000 km² groß sein; bei einem größeren zeigt der Bereich an, dass es zu groß ist. Da Linien vollständig erhalten bleiben, wird auch ein Gebiet abgelehnt, das von sehr vielen Linien bedient wird, etwa mehrere Teile um große Bahnhöfe.
+
+:::
 
   </TabItem>
 </Tabs>

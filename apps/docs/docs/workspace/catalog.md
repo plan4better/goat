@@ -32,7 +32,7 @@ The sidebar narrows the list, in this order:
 - **Show my favourites**: only the datasets you have starred
 - **Location**: `Set spatial filter` restricts the catalog to datasets covering an area, described in one of [three ways](#spatial-filter)
 - **Data Category**: the dataset's theme, such as transportation, environment, people, land use or hazards. The sidebar shows every category the catalog currently holds
-- **Data type**: whether the dataset is a feature layer, a table, a raster, a map service (WMS or WMTS) or a bundle
+- **Data type**: whether the dataset is a feature layer, a table, a raster, a map service (WMS or WMTS) or a bundle. Bundles of a known kind are listed by their name, such as `XPlan`
 - **Geometry**: the kind of shape its features have
 - **Publisher**: who distributes the dataset
 - **License**: the terms it is published under
@@ -45,7 +45,7 @@ Each section lists the values the catalog actually holds, commonest first, with 
 
 `Set spatial filter` narrows the catalog to datasets covering an area you care about. Under `Add to area` there are three ways to describe it:
 
-- **Regions**: search for a country, state or district by name and tick it in the list. Several can be combined, and a dataset covering any of them matches.
+- **Regions**: search for a country, state or district by name and tick it in the list. Several can be combined, and a dataset covering any of them matches. A search takes at most 100 regions, and their boundaries together have a limited number of points. Above that, GOAT asks you to choose fewer regions, or one region at a higher level.
 - **Point and radius**: click the map to place a point, then set the radius around it under its row (in m below 1 km, in km from 1 km). Its pen icon lets you drag the centre to move the circle, or the point on its edge to change the radius.
 - **Draw polygon**: click the map to place the corners of an area, and double-click to finish
 
@@ -61,7 +61,7 @@ Type the first few letters and pick from the suggestions, which is usually quick
 
 ### Sorting and views
 
-Sort by **Relevance**, **Last updated**, or title **A–Z** / **Z–A**, and switch between a list and a grid of cards. Relevance ranks datasets with German metadata first, since most of the catalog is German.
+Sort by **Relevance**, **Last updated**, or title **A–Z** / **Z–A**, and switch between a list and a grid of cards. Among datasets that are equally relevant, **Relevance** puts those first whose metadata is in the language of GOAT's interface: German metadata when GOAT is in German, otherwise the languages your browser asks for. The language never moves a dataset above a more relevant one, and it plays no part when you search for a word or pick another sort order.
 
 ### Saving datasets you use often
 
@@ -116,7 +116,11 @@ A map service (WMS or WMTS) is not copied. GOAT adds it as a link to the publish
 A layer added from the catalog is marked `Catalog · read-only`. You can style, filter, analyse and download it like any other layer, but its rows and columns cannot be edited, because the data belongs to the publisher and stays as they released it.
 :::
 
-When a newer version of a dataset is published, a layer already in your project shows `Update available in the catalog`, so you can decide whether to bring in the new data.
+When a newer version of a dataset is published, a layer already in your project shows `Update available in the catalog`, so you can decide whether to bring in the new data. To bring it in, open the layer's <img src={require('/img/icons/3dots.png').default} alt="Options" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> `More options` menu and click `Update to the new version`. Only editors of the project see this option.
+
+- The layer switches to the new version in place. It keeps its place in the layer list, its filter and the style you gave it. If you never changed its style, it takes the new version's default style.
+- The project's workflows follow it and use the new version.
+- If the new version is another kind of layer, for example another layer type or another geometry, the update is refused: add the dataset to the project again instead.
 
 :::tip Hint
 After adding the layer, you can apply [Filters](../map/filter.md "Filter dataset") to constrain large datasets to specific geographic extents or attributes needed for your analysis
