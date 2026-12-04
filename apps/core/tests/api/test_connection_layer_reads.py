@@ -1155,6 +1155,7 @@ def test_layer_read_fields_unlinked() -> None:
         "connection_state": None,
         "connection_legend_urls": None,
         "connection_styles": None,
+        "connection_source_layer": None,
         "schedule": None,
         "refresh_status": None,
         "review_reason": None,

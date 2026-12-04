@@ -27,13 +27,18 @@ import pytest
 import pytest_asyncio
 from cryptography.fernet import Fernet
 from goatlib.connections.inspect import Described, inspect_step
-from goatlib.connections.model import FetchedDocument, ServiceDescription
+from goatlib.connections.model import (
+    NO_LONGER_OFFERED_BY_THE_SERVER,
+    FetchedDocument,
+    ServiceDescription,
+)
 from goatlib.connections.resources import WmsResource
 from goatlib.secrets import SecretBox
 
 from geoapi.config import settings
 from geoapi.services.connection_store import (
     FAILURES_TO_FAIL,
+    REACHED_WRITE_INTERVAL_SECONDS,
     ConnectionRecord,
     ConnectionStore,
 )
@@ -83,7 +88,9 @@ CREATE TABLE {SCRATCH}.connection (
     created_at timestamptz NOT NULL DEFAULT now(),
     deleted_at timestamptz,
     service_description jsonb,
-    described_at timestamptz
+    described_at timestamptz,
+    parent_id uuid REFERENCES {SCRATCH}.connection (id),
+    reached_at timestamptz
 );
 CREATE TABLE {SCRATCH}.connection_layer (
     layer_id uuid PRIMARY KEY REFERENCES {SCRATCH}.layer (id),
@@ -212,16 +219,18 @@ async def _connection(
     status: str = "unknown",
     updated_at: str | None = None,
     deleted: bool = False,
+    parent_id: uuid.UUID | None = None,
+    allow_public: bool = False,
 ) -> uuid.UUID:
     connection_id = uuid.uuid4()
     await conn.execute(
         f"""
         INSERT INTO {SCRATCH}.connection
             (id, name, kind, url, config, delivery, auth_kind, secret_encrypted,
-             status, space_id, updated_at, deleted_at)
+             status, space_id, updated_at, deleted_at, parent_id, allow_public)
         VALUES ($1, 'Test', $2, $3, $4::jsonb, $5, $6, $7, $8, $9,
                 COALESCE($10::text::timestamptz, now()),
-                CASE WHEN $11 THEN now() END)
+                CASE WHEN $11 THEN now() END, $12, $13)
         """,
         connection_id,
         kind,
@@ -234,6 +243,8 @@ async def _connection(
         space_id,
         updated_at,
         deleted,
+        parent_id,
+        allow_public,
     )
     return connection_id
 
@@ -702,6 +713,34 @@ async def test_record_layer_state_once_and_never_over_source_missing(
     assert (await state(unlinked))[0] == "ok"
 
 
+async def test_the_gateway_leaves_a_service_no_longer_offered(
+    conn: asyncpg.Connection, store: ConnectionStore
+) -> None:
+    """A service its server no longer offers may still answer at its old
+    address; a good tile neither clears "No longer offered by the server"
+    nor sets its layers back: only an apply on its entry does."""
+    connection_id = await _connection(conn, status="failed")
+    await conn.execute(
+        f"UPDATE {SCRATCH}.connection SET status_detail = $2 WHERE id = $1",
+        connection_id,
+        NO_LONGER_OFFERED_BY_THE_SERVER,
+    )
+    layer_id = await _layer(conn, connection_id, state="no_longer_offered")
+
+    await store.report(connection_id, outcome="ok", upstream_status=200)
+    await store.record_layer_state(str(layer_id), "ok")
+
+    row = await _row(conn, connection_id)
+    assert (row["status"], row["status_detail"]) == (
+        "failed",
+        NO_LONGER_OFFERED_BY_THE_SERVER,
+    )
+    state = await conn.fetchval(
+        f"SELECT state FROM {SCRATCH}.connection_layer WHERE layer_id = $1", layer_id
+    )
+    assert state == "no_longer_offered"
+
+
 # --- stored description ----------------------------------------------------
 
 _CAPS_ECHOING_SECRETS = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -876,3 +915,260 @@ async def test_stored_description_none_or_not_current(
         f"UPDATE {SCRATCH}.connection SET deleted_at = now() WHERE id = $1", empty
     )
     assert await store.stored_description(empty) is None
+
+
+# --- services of an OGC services entry -------------------------------------
+
+ENTRY_ADDRESS = "https://geo.example.org/geoserver/ows"
+WFS_OFFER = "https://geo.example.org/geoserver/wfs"
+
+
+async def _entry_with_child(
+    conn: asyncpg.Connection,
+    *,
+    kind: str = "wfs",
+    child_url: str = WFS_OFFER,
+    entry_updated_at: str | None = "2026-02-01T00:00:00Z",
+    child_updated_at: str | None = "2026-01-01T00:00:00Z",
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """An OGC services entry with a basic sign-in, delivered through GOAT,
+    shown in published projects, and one service of ``kind``. The child row
+    holds none of that (as ``connection_child`` makes it: no sign-in, the
+    defaults of every column core reads through the entry)."""
+    org = uuid.uuid4()
+    entry = await _connection(
+        conn,
+        space_id=await _space(conn, team_org=org),
+        url=ENTRY_ADDRESS,
+        kind="ogc",
+        auth_kind="basic",
+        secret=SIGN_IN,
+        config='{"api_key_in": "header", "offers": []}',
+        updated_at=entry_updated_at,
+        allow_public=True,
+    )
+    child = await _connection(
+        conn,
+        url=child_url,
+        kind=kind,
+        delivery="browser",
+        status="ok",
+        updated_at=child_updated_at,
+        parent_id=entry,
+    )
+    return entry, child
+
+
+async def test_child_reads_its_entry_sign_in(
+    conn: asyncpg.Connection, store: ConnectionStore
+) -> None:
+    entry, child = await _entry_with_child(conn)
+    record = await store.connection(child)
+    assert record is not None
+    # Its own id, kind, address and status.
+    assert (record.id, record.kind, record.url, record.status) == (
+        child,
+        "wfs",
+        WFS_OFFER,
+        "ok",
+    )
+    # The entry's sign-in, delivery, "shown in published projects", trash
+    # state and organization.
+    assert record.auth.kind == "basic"
+    assert (record.auth.username, record.auth.password) == ("reader", "pw-s3cr3t")
+    assert record.auth.host == "geo.example.org"
+    assert (record.auth_kind, record.delivery, record.allow_public) == (
+        "basic",
+        "server",
+        True,
+    )
+    assert record.deleted is False
+    assert record.organization_id is not None
+    assert record.entry_id == entry
+    # The newer of both rows' updated_at: the entry's.
+    assert record.version == 1769904000000
+
+    layer_id = await _layer(conn, child, resource='{"type_name": "stadt:gebaeude"}')
+    layer = await store.layer(str(layer_id))
+    assert layer is not None
+    assert layer.connection.auth.password == "pw-s3cr3t"
+    assert layer.connection.version == record.version
+    assert layer.connection.entry_id == entry
+
+    # A standalone connection is its own entry.
+    standalone = await store.connection(entry)
+    assert standalone is not None and standalone.entry_id == entry
+
+
+async def test_entry_sign_in_change_moves_child_version(
+    conn: asyncpg.Connection, store: ConnectionStore
+) -> None:
+    entry, child = await _entry_with_child(conn)
+    before = await store.connection(child)
+    assert before is not None
+    assert await store.store_description(before, _described(_CAPS_ECHOING_SECRETS))
+    stored = await store.stored_description(child)
+    assert stored is not None and stored.current
+    assert stored.version == before.version
+    # Read after both rows last changed (now() is the transaction's time).
+    await conn.execute(
+        f"UPDATE {SCRATCH}.connection SET described_at = '2026-03-01Z' WHERE id = $1",
+        child,
+    )
+    assert (await store.stored_description(child)).current  # type: ignore[union-attr]
+
+    # A sign-in saved on the entry: core moves the entry's updated_at only.
+    await conn.execute(
+        f"UPDATE {SCRATCH}.connection SET secret_encrypted = $2, "
+        "updated_at = now() WHERE id = $1",
+        entry,
+        BOX.encrypt({"username": "reader", "password": "pw-new"}),
+    )
+    after = await store.connection(child, fresh=True)
+    assert after is not None
+    assert after.version > before.version
+    assert after.auth.password == "pw-new"
+    # The description read with the old sign-in is no longer current, its
+    # version is the new one, and nothing more is stored for the old one.
+    stored = await store.stored_description(child)
+    assert stored is not None
+    assert stored.current is False
+    assert stored.version == after.version
+    assert (
+        await store.store_description(before, _described(_CAPS_ECHOING_SECRETS))
+        is False
+    )
+    assert await store.store_description(after, _described(_CAPS_ECHOING_SECRETS))
+
+    # The description cache keys by version: the old one is a miss.
+    fetched: list[int] = []
+
+    async def fetch(record: ConnectionRecord) -> ServiceDescription:
+        fetched.append(record.version)
+        return _described(_CAPS_ECHOING_SECRETS)
+
+    cache = DescriptionCache(
+        fetch=fetch,
+        load_stored=store.stored_description,
+        store=store.store_description,
+    )
+    await cache.get(before)
+    assert fetched == [before.version]
+
+
+async def test_trashed_entry_makes_child_deleted(
+    conn: asyncpg.Connection, store: ConnectionStore, clock: Clock
+) -> None:
+    entry, child = await _entry_with_child(conn)
+    await conn.execute(
+        f"UPDATE {SCRATCH}.connection SET status = 'failed' WHERE id = $1", child
+    )
+    record = await store.connection(child)
+    assert record is not None
+    # A stored description (written as core's own reads would find it).
+    await conn.execute(
+        f"UPDATE {SCRATCH}.connection SET service_description = $2::jsonb, "
+        "described_at = now() WHERE id = $1",
+        child,
+        _described(_CAPS_ECHOING_SECRETS).model_dump_json(),
+    )
+    assert await store.stored_description(child) is not None
+    layer_id = await _layer(conn, child, resource='{"type_name": "stadt:gebaeude"}')
+    await conn.execute(
+        f"UPDATE {SCRATCH}.connection SET deleted_at = now() WHERE id = $1", entry
+    )
+
+    # This pod still caches the live record (status failed, inside the
+    # cache's time): the statements alone refuse to write a status or
+    # reached_at for a service of a trashed entry.
+    clock.t += 1
+    await store.report(child, outcome="ok", upstream_status=200)
+    row = await _row(conn, child)
+    assert (row["status"], row["reached_at"]) == ("failed", None)
+    assert (
+        await store.store_description(record, _described(_CAPS_ECHOING_SECRETS))
+        is False
+    )
+
+    trashed = await store.connection(child, fresh=True)
+    assert trashed is not None and trashed.deleted is True
+    layer = await store.layer(str(layer_id), fresh=True)
+    assert layer is not None and layer.connection.deleted is True
+    assert await store.stored_description(child) is None
+
+
+async def test_report_of_a_child_follows_its_entry_delivery(
+    conn: asyncpg.Connection, store: ConnectionStore
+) -> None:
+    """The child row's own delivery column says browser: the entry's server
+    delivery decides, in the Python check and in the statement."""
+    _, child = await _entry_with_child(conn)
+    await conn.execute(
+        f"UPDATE {SCRATCH}.connection SET status = 'unknown' WHERE id = $1", child
+    )
+    await store.report(child, outcome="ok", upstream_status=200)
+    row = await _row(conn, child)
+    assert row["status"] == "ok"
+    assert row["reached_at"] is not None
+
+
+async def test_reached_at_once_per_window(
+    conn: asyncpg.Connection, store: ConnectionStore, clock: Clock
+) -> None:
+    assert REACHED_WRITE_INTERVAL_SECONDS == 300
+    connection_id = await _connection(
+        conn, status="ok", updated_at="2026-01-01T00:00:00.123456Z"
+    )
+    before = await _row(conn, connection_id)
+    assert before["reached_at"] is None
+    # Two good tiles: the first writes reached_at, the second (inside the
+    # window) writes nothing.
+    await store.report(connection_id, outcome="ok", upstream_status=200)
+    first = await _row(conn, connection_id)
+    assert first["reached_at"] is not None
+    await conn.execute(
+        f"UPDATE {SCRATCH}.connection SET reached_at = '2000-01-01Z' WHERE id = $1",
+        connection_id,
+    )
+    clock.t += REACHED_WRITE_INTERVAL_SECONDS - 1
+    await store.report(connection_id, outcome="ok", upstream_status=200)
+    second = await _row(conn, connection_id)
+    assert second["reached_at"].year == 2000
+    # A failure writes no reached_at.
+    clock.t += 2
+    await store.report(connection_id, outcome="upstream_error", upstream_status=500)
+    assert (await _row(conn, connection_id))["reached_at"].year == 2000
+    # Past the window a good answer writes it again, and updated_at never moves.
+    await store.report(connection_id, outcome="ok", upstream_status=200)
+    third = await _row(conn, connection_id)
+    assert third["reached_at"].year != 2000
+    assert third["updated_text"] == before["updated_text"]
+    assert third["status"] == "ok"
+
+
+async def test_stored_read_writes_reached_at(
+    conn: asyncpg.Connection, store: ConnectionStore, clock: Clock
+) -> None:
+    connection_id = await _connection(conn, updated_at="2026-01-01T00:00:00Z")
+    record = await store.connection(connection_id)
+    assert record is not None
+    before = await _row(conn, connection_id)
+    assert await store.store_description(record, _described(_CAPS_ECHOING_SECRETS))
+    after = await _row(conn, connection_id)
+    assert after["reached_at"] is not None
+    assert after["updated_text"] == before["updated_text"]
+    # Inside the window a second read writes no reached_at.
+    await conn.execute(
+        f"UPDATE {SCRATCH}.connection SET reached_at = '2000-01-01Z' WHERE id = $1",
+        connection_id,
+    )
+    await store.report(connection_id, outcome="ok", upstream_status=200)
+    assert await store.store_description(record, _described(_CAPS_ECHOING_SECRETS))
+    assert (await _row(conn, connection_id))["reached_at"].year == 2000
+    # A refused store writes none either.
+    stale = replace(record, version=record.version - 1)
+    clock.t += REACHED_WRITE_INTERVAL_SECONDS + 1
+    assert (
+        await store.store_description(stale, _described(_CAPS_ECHOING_SECRETS)) is False
+    )
+    assert (await _row(conn, connection_id))["reached_at"].year == 2000

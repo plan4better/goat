@@ -2,9 +2,10 @@
 
 Organization A gets one resource of every kind a route can name (and an OGC
 service, which every connection route is called with too); an admin of
-organization B then calls every route that takes an id, with A's ids, through
-the real authorization (``auth_on``). Each answer must be a refusal (401, 403
-or 404). The routes come from the app itself, so a new route is covered as
+organization B then calls every route that takes an id (in its path, or in
+its body for the routes `route_world.BODY_ADDRESSED` lists), with A's ids,
+through the real authorization (``auth_on``). Each answer must be a refusal
+(401, 403 or 404). The routes come from the app itself, so a new route is covered as
 soon as it exists, and a route whose path has a placeholder this file does
 not know fails the test instead of being skipped.
 
@@ -23,6 +24,7 @@ from core.db.models.organization import Organization
 from core.db.models.user import User
 from sqlalchemy.ext.asyncio import AsyncSession
 from tests.authz.route_world import (
+    BODY_ADDRESSED,
     body,
     build_org_world,
     fill,
@@ -83,7 +85,7 @@ def _cross_organization_routes() -> list[tuple[str, str]]:
     return [
         (method, pattern)
         for method, pattern, _ in ROUTES
-        if "{" in pattern
+        if ("{" in pattern or (method, pattern) in BODY_ADDRESSED)
         and (method, pattern) not in ANONYMOUS
         and (method, pattern) not in NOT_CROSS_ORGANIZATION
     ]

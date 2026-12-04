@@ -932,6 +932,7 @@ def test_process_routes_a_connection_to_its_import(tmp_path) -> None:
         type_name="ave:Flurstueck",
         temp_dir=tmp_path,
         output_path=tmp_path / "output.parquet",
+        offer=None,
     )
     runner._import_from_wfs.assert_not_called()
     assert metadata.format == "wfs"
@@ -1116,15 +1117,23 @@ CREATE TABLE {SCRATCH}.layer_style (
 );
 CREATE UNIQUE INDEX ON {SCRATCH}.layer_style (layer_id) WHERE layer_id IS NOT NULL;
 CREATE TABLE {SCRATCH}.connection (
-    id uuid PRIMARY KEY,
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     parent_id uuid REFERENCES {SCRATCH}.connection (id) ON DELETE CASCADE,
+    name text,
     kind text NOT NULL,
     url text NOT NULL,
     config jsonb NOT NULL DEFAULT '{{}}'::jsonb,
+    delivery text NOT NULL DEFAULT 'browser',
+    status text NOT NULL DEFAULT 'unknown',
     auth_kind text NOT NULL DEFAULT 'none',
     secret_encrypted text,
-    deleted_at timestamptz
+    user_id uuid,
+    space_id uuid,
+    folder_id uuid,
+    deleted_at timestamptz,
+    updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE UNIQUE INDEX ON {SCRATCH}.connection (parent_id, kind) WHERE parent_id IS NOT NULL;
 CREATE TABLE {SCRATCH}.connection_layer (
     layer_id uuid PRIMARY KEY REFERENCES {SCRATCH}.layer (id) ON DELETE CASCADE,
     connection_id uuid REFERENCES {SCRATCH}.connection (id) ON DELETE SET NULL,
@@ -1143,6 +1152,18 @@ CREATE TABLE {SCRATCH}.connection_layer (
     next_refresh_at timestamptz
 );
 """
+CHILD_SQL = (
+    Path(__file__).resolve().parents[6]
+    / "apps"
+    / "core"
+    / "src"
+    / "core"
+    / "db"
+    / "sql"
+    / "functions"
+    / "connections"
+    / "connection_child.sql"
+)
 # The layer columns compared between the two imports (`extent` as text).
 _LAYER_COLUMNS = (
     "user_id, folder_id, space_id, name, type, data_type, feature_layer_type, "
@@ -1171,6 +1192,10 @@ def scratch_db(runner_event_loop) -> Iterator[tuple[asyncpg.Connection, Any]]:
     loop.run_until_complete(transaction.start())
     try:
         loop.run_until_complete(conn.execute(_DDL))
+        # Core's function, installed as migration 0028 installs it.
+        loop.run_until_complete(
+            conn.execute(CHILD_SQL.read_text().replace("customer.", f"{SCRATCH}."))
+        )
         loop.run_until_complete(
             conn.execute(
                 f"INSERT INTO {SCRATCH}.folder (id, space_id) VALUES ($1, $2)",
@@ -1478,3 +1503,196 @@ def test_a_link_needs_a_connection_and_a_valid_resource(
             )
         )
     pool.acquire.assert_not_called()
+
+
+def add_ogc_entry(conn: asyncpg.Connection, loop: Any) -> uuid.UUID:
+    """An OGC services entry signed in with an API key, whose WFS offer is
+    `ADDRESS`; it has no services yet."""
+    entry_id = uuid.uuid4()
+    offers = [
+        {"kind": "wms", "url": "https://geo.example.org/geobasis/wms", "count": 1},
+        {"kind": "wfs", "url": ADDRESS, "count": 1, "protocol": "wfs"},
+    ]
+    loop.run_until_complete(
+        conn.execute(
+            f"INSERT INTO {SCRATCH}.connection "
+            "(id, name, kind, url, config, delivery, auth_kind, secret_encrypted) "
+            "VALUES ($1, 'Geoportal', 'ogc', $2, $3::jsonb, 'server', 'api_key', "
+            "'never-read')",
+            entry_id,
+            "https://geo.example.org/geobasis/ows",
+            json.dumps(
+                {"api_key_in": "query", "api_key_name": "apikey", "offers": offers}
+            ),
+        )
+    )
+    return entry_id
+
+
+@pytest.mark.integration
+def test_layer_import_creates_wfs_child(scratch_db, monkeypatch) -> None:
+    """A copy from the WFS offer of an OGC services entry: the job makes the
+    entry's WFS service with core's `connection_child` (at the offer's
+    address, delivery and owner from the entry) before it writes the layer,
+    reads it with the entry's sign-in, and links the layer to the service.
+    A second copy reuses the service."""
+    conn, loop = scratch_db
+    settings = tool_settings(customer_schema=SCRATCH)
+    entry_id = add_ogc_entry(conn, loop)
+    grant_for(monkeypatch, entry_id)
+    upstream = Upstream()
+    on_mock_transport(monkeypatch, upstream)
+
+    results = [
+        wfs_runner(settings, ToolDatabaseService(conn, schema=SCRATCH)).run(
+            LayerImportParams(
+                user_id=USER_ID,
+                folder_id=FOLDER_ID,
+                connection_id=str(entry_id),
+                offer="wfs",
+                type_name="ave:Flurstueck",
+            )
+        )
+        for _ in range(2)
+    ]
+
+    children = loop.run_until_complete(
+        conn.fetch(
+            f"SELECT id, kind, url, config, delivery, name FROM {SCRATCH}.connection "
+            "WHERE parent_id = $1",
+            entry_id,
+        )
+    )
+    assert [
+        (c["kind"], c["url"], json.loads(c["config"]), c["delivery"], c["name"])
+        for c in children
+    ] == [("wfs", ADDRESS, {"protocol": "wfs"}, "server", "Geoportal")]
+    links = loop.run_until_complete(
+        conn.fetch(
+            f"SELECT layer_id, connection_id FROM {SCRATCH}.connection_layer "
+            "ORDER BY layer_id"
+        )
+    )
+    assert sorted(str(r["layer_id"]) for r in links) == sorted(
+        r["layer_id"] for r in results
+    )
+    assert {r["connection_id"] for r in links} == {children[0]["id"]}
+    # The entry's sign-in signed every request.
+    assert {query(r).get("APIKEY") for r in upstream.requests} == {API_KEY}
+
+
+def test_offer_needs_a_connection() -> None:
+    with pytest.raises(ValidationError):
+        LayerImportParams(user_id=USER_ID, folder_id=FOLDER_ID, offer="wfs")
+    with pytest.raises(ValidationError):
+        LayerImportParams(
+            user_id=USER_ID,
+            folder_id=FOLDER_ID,
+            connection_id=str(uuid.uuid4()),
+            offer="wms",
+        )
+
+
+@pytest.mark.integration
+def test_an_entry_without_the_offer_copies_nothing(
+    scratch_db, monkeypatch, tmp_path
+) -> None:
+    """An entry whose offers hold no WFS: the job fails before any request
+    or service row."""
+    conn, loop = scratch_db
+    entry_id = add_ogc_entry(conn, loop)
+    loop.run_until_complete(
+        conn.execute(
+            f"UPDATE {SCRATCH}.connection SET config = jsonb_set(config, "
+            "'{offers}', '[]'::jsonb) WHERE id = $1",
+            entry_id,
+        )
+    )
+    grant_for(monkeypatch, entry_id)
+    upstream = Upstream()
+    on_mock_transport(monkeypatch, upstream)
+    runner = wfs_runner(
+        tool_settings(customer_schema=SCRATCH),
+        ToolDatabaseService(conn, schema=SCRATCH),
+    )
+    with pytest.raises(ValueError, match="does not offer"):
+        runner.process(
+            LayerImportParams(
+                user_id=USER_ID,
+                folder_id=FOLDER_ID,
+                connection_id=str(entry_id),
+                offer="wfs",
+            ),
+            tmp_path,
+        )
+    assert upstream.requests == []
+    count = loop.run_until_complete(
+        conn.fetchval(
+            f"SELECT count(*) FROM {SCRATCH}.connection WHERE parent_id = $1",
+            entry_id,
+        )
+    )
+    assert count == 0
+
+
+@pytest.mark.integration
+def test_a_trashed_entry_copies_nothing(scratch_db, monkeypatch, tmp_path) -> None:
+    """An entry in the trash is gone for the job: no request, no service."""
+    conn, loop = scratch_db
+    entry_id = add_ogc_entry(conn, loop)
+    loop.run_until_complete(
+        conn.execute(
+            f"UPDATE {SCRATCH}.connection SET deleted_at = now() WHERE id = $1",
+            entry_id,
+        )
+    )
+    grant_for(monkeypatch, entry_id)
+    upstream = Upstream()
+    on_mock_transport(monkeypatch, upstream)
+    runner = wfs_runner(
+        tool_settings(customer_schema=SCRATCH),
+        ToolDatabaseService(conn, schema=SCRATCH),
+    )
+    with pytest.raises(ValueError, match="^Connection not found$"):
+        runner.process(
+            LayerImportParams(
+                user_id=USER_ID,
+                folder_id=FOLDER_ID,
+                connection_id=str(entry_id),
+                offer="wfs",
+            ),
+            tmp_path,
+        )
+    assert upstream.requests == []
+    count = loop.run_until_complete(
+        conn.fetchval(
+            f"SELECT count(*) FROM {SCRATCH}.connection WHERE parent_id = $1",
+            entry_id,
+        )
+    )
+    assert count == 0
+
+
+@pytest.mark.integration
+def test_an_offer_needs_an_entry(scratch_db, monkeypatch, tmp_path) -> None:
+    """`offer` with a standalone WFS: refused for what it is, no service."""
+    conn, loop = scratch_db
+    connection_id = add_wfs_connection(conn, loop)
+    grant_for(monkeypatch, connection_id)
+    upstream = Upstream()
+    on_mock_transport(monkeypatch, upstream)
+    runner = wfs_runner(
+        tool_settings(customer_schema=SCRATCH),
+        ToolDatabaseService(conn, schema=SCRATCH),
+    )
+    with pytest.raises(ValueError, match="^Only an OGC services entry"):
+        runner.process(
+            LayerImportParams(
+                user_id=USER_ID,
+                folder_id=FOLDER_ID,
+                connection_id=str(connection_id),
+                offer="wfs",
+            ),
+            tmp_path,
+        )
+    assert upstream.requests == []

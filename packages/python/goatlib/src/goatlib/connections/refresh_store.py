@@ -37,6 +37,7 @@ from uuid import UUID, uuid4
 import asyncpg
 
 from goatlib.connections.address import host_of, one_subdomain
+from goatlib.connections.model import NO_LONGER_OFFERED_BY_THE_SERVER
 from goatlib.connections.refresh import (
     MESSAGE_MAX_CHARS,
     MESSAGES,
@@ -253,14 +254,16 @@ class _Sql:
             WHERE cl.layer_id = $1
             FOR UPDATE OF cl
         """
-        # The connection's status after a run; never its updated_at.
+        # The connection's status after a run; never its updated_at, and
+        # never a service its server no longer offers (only an apply on the
+        # entry, in core, sets or clears that).
         self.connection_status = f"""
             UPDATE {s}.connection
             SET status = $2::text, status_detail = $3::text, checked_at = $4,
                 reached_at = CASE WHEN $2::text = 'ok' THEN $4 ELSE reached_at END,
                 failing_since = CASE WHEN $2::text = 'ok' THEN NULL
                                      ELSE COALESCE(failing_since, $4) END
-            WHERE id = $1
+            WHERE id = $1 AND status_detail IS DISTINCT FROM $5::text
         """
         # The other scheduled copies of a failing entry (P12). A copy with a
         # running run is left to that run; a copy another transaction holds
@@ -788,7 +791,12 @@ async def _finish(
             return True
         status, detail = verdict
         await conn.execute(
-            sql.connection_status, copy["connection_id"], status, detail, now
+            sql.connection_status,
+            copy["connection_id"],
+            status,
+            detail,
+            now,
+            NO_LONGER_OFFERED_BY_THE_SERVER,
         )
         if status != "ok":
             await _skip_failing_siblings(

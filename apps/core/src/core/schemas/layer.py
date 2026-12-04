@@ -112,6 +112,9 @@ class LayerReadBaseAttributes(BaseModel):
             "their legend URLs for browser delivery only"
         ),
     )
+    connection_source_layer: str | None = Field(
+        None, description="The layer of the vector tiles a vector tile layer draws"
+    )
     # Keep updated (connectors phase 2 spec 14), from the same link; None for
     # a layer drawn live.
     schedule: ScheduleOut | None = Field(
@@ -375,6 +378,13 @@ class IRasterCreate(
     connection_id: UUID | None = Field(
         None, description="The saved connection the layer is drawn from"
     )
+    offer: Literal["wms", "wmts"] | None = Field(
+        None,
+        description=(
+            "With an OGC services entry as `connection_id`: the service the "
+            "layer is drawn from, made on first use"
+        ),
+    )
     resource: Dict[str, Any] | None = Field(
         None,
         description=(
@@ -396,6 +406,8 @@ class IRasterCreate(
     @model_validator(mode="after")
     def _url_or_connection(self) -> "IRasterCreate":
         if self.connection_id is None:
+            if self.offer is not None:
+                raise ValueError("offer needs a connection_id")
             if self.url is None:
                 raise ValueError("Send the layer's url or a connection_id")
             if (
@@ -407,6 +419,50 @@ class IRasterCreate(
                     "resource, legend_urls and styles need a connection_id"
                 )
         return self
+
+
+class IVectorTileCreate(RefusesProperties, GeospatialAttributes):
+    """Model to create a vector tile layer: a feature layer drawn live from
+    a vector tiles connection, or from the OGC API Tiles service of an OGC
+    services entry (`offer`). `url` is the template the browser draws
+    (browser delivery) or absent (server delivery, and every PMTiles file:
+    GOAT builds every request). The layer has no table in GOAT."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=255, description="Layer name")
+    description: str | None = Field(
+        None, max_length=50_000, description="Layer description"
+    )
+    folder_id: UUID = Field(..., description="Layer folder ID")
+    connection_id: UUID = Field(
+        ..., description="The saved connection the layer is drawn from"
+    )
+    offer: Literal["ogcapi_tiles"] | None = Field(
+        None,
+        description=(
+            "With an OGC services entry as `connection_id`: its OGC API Tiles "
+            "service, made on first use"
+        ),
+    )
+    resource: Dict[str, Any] = Field(
+        ...,
+        description=(
+            "The source layer the layer draws, per kind (`source_layer`, and "
+            "the collection and tile matrix set for OGC API Tiles)"
+        ),
+    )
+    url: str | None = Field(
+        None, description="The tile template the browser draws; browser delivery only"
+    )
+    geometry_type: FeatureGeometryType = Field(
+        ..., description="The geometry type of the source layer"
+    )
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def _checked_url(cls, value: Any) -> str | None:
+        return check_layer_url(value)
 
 
 class RasterRead(

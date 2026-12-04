@@ -15,6 +15,12 @@ Kind = Literal[
 ]
 # The services an OGC services entry (kind ``ogc``) finds on one server.
 OfferKind = Literal["wms", "wmts", "wfs", "ogcapi_tiles"]
+# The ``status_detail`` of a service its entry's server no longer offers
+# (status ``failed``, its layers ``no_longer_offered``). Only an apply on the
+# entry (core) sets or clears it: no status writer (core's browser reports,
+# the gateway, the refresh engine) changes a row that holds it. The web shows
+# it as written.
+NO_LONGER_OFFERED_BY_THE_SERVER = "No longer offered by the server"
 GeometryType = Literal["point", "line", "polygon"]
 Delivery = Literal["browser", "server"]
 # How one upstream request ended, for the gateway's metrics and the fetcher.

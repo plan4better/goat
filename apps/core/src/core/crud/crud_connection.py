@@ -32,6 +32,9 @@ from goatlib.connections.address import (
     strip_query_param,
 )
 from goatlib.connections.guard import parse_private_hosts
+from goatlib.connections.model import (
+    NO_LONGER_OFFERED_BY_THE_SERVER as NO_LONGER_OFFERED_BY_THE_SERVER,
+)
 from goatlib.connections.resources import legacy_connection_name
 from pydantic import ValidationError
 from sqlalchemy import Row, text
@@ -57,6 +60,7 @@ from core.db.models.folder import Folder
 from core.db.models.space import Space
 from core.db.session import session_manager
 from core.schemas.connection import (
+    PMTILES_THROUGH_GOAT,
     ConnectionApply,
     ConnectionApplyLayer,
     ConnectionConfig,
@@ -75,6 +79,7 @@ from core.schemas.connection import (
     check_legend_url,
     check_offers,
     check_service_url,
+    is_pmtiles,
 )
 from core.schemas.content import SharedWith
 from core.schemas.keep_updated import ScheduleOut
@@ -96,6 +101,8 @@ ENTRY_ONLY = "entry_only"
 #: The same for a sign-in or address change: one sign-in serves the whole
 #: server, so the web opens the entry's sign-in.
 ENTRY_SIGN_IN = "entry_sign_in"
+#: The 422 of an apply that sends an OGC services entry an empty offers list.
+OFFERS_NEEDED = "An OGC services entry needs the services the server offers"
 #: The kinds the duplicate notice of a new OGC services entry looks for:
 #: phase 1 entries of one service of the same server count (spec 7.2).
 OGC_DUPLICATE_KINDS = frozenset({"ogc", "wms", "wmts", "wfs"})
@@ -463,12 +470,25 @@ def prepare_apply_source(stored: Row[Any], obj_in: ConnectionApply) -> PreparedS
     kept, so a kept header key stays a header and keeps its name unless the
     body says otherwise (a reset to the defaults would send it as a query
     parameter). The merged settings are validated as on create, the size cap
-    included; a field sent as null is dropped."""
+    included; a field sent as null is dropped.
+
+    A PMTiles address is server delivered: "browser" sent for one is
+    refused (422). The offers of an OGC services entry are the exception: left out or sent
+    as null they are kept (an entry without offers means nothing), a list
+    replaces them, and an empty list is refused (422)."""
     sent = (
         obj_in.config.model_dump(exclude_unset=True)
         if obj_in.config is not None
         else {}
     )
+    if stored.kind == "ogc" and "offers" in sent:
+        if sent["offers"] is None:
+            del sent["offers"]
+        elif sent["offers"] == []:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=OFFERS_NEEDED,
+            )
     kept = stored.config if isinstance(stored.config, dict) else {}
     try:
         config = ConnectionConfig.model_validate({**kept, **sent})
@@ -476,10 +496,21 @@ def prepare_apply_source(stored: Row[Any], obj_in: ConnectionApply) -> PreparedS
         raise _bad_request(
             "The connection settings are not valid after the change"
         ) from None
+    url = obj_in.url if obj_in.url is not None else stored.url
+    delivery = obj_in.delivery or stored.delivery
+    # A PMTiles file is delivered through GOAT only: browser named for one is
+    # refused, and one stored before is server after the apply.
+    if is_pmtiles(url):
+        if obj_in.delivery == "browser":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=PMTILES_THROUGH_GOAT,
+            )
+        delivery = "server"
     return prepare_source(
         kind=stored.kind,
-        url=obj_in.url if obj_in.url is not None else stored.url,
-        delivery=obj_in.delivery or stored.delivery,
+        url=url,
+        delivery=delivery,
         auth_kind=obj_in.auth_kind or stored.auth_kind,
         secret=obj_in.secret,
         config=config,
@@ -558,16 +589,22 @@ async def _live_layers(
     db: AsyncSession | AsyncConnection, connection_id: UUID
 ) -> list[Row[Any]]:
     """The connection's live layers (not trashed) with their
-    `connection_layer` row, oldest first."""
+    `connection_layer` row, oldest first; for an OGC services entry, the
+    live layers of its services (`connection_id` says whose)."""
+    schema = settings.SCHEMA
     return list(
         (
             await db.execute(
                 text(
-                    "SELECT cl.layer_id, COALESCE(l.data_type, '') AS data_type, "
+                    "SELECT cl.layer_id, cl.connection_id, "
+                    "COALESCE(l.data_type, '') AS data_type, "
                     "cl.resource, cl.styles, cl.state "
-                    f"FROM {settings.SCHEMA}.connection_layer cl "
-                    f"JOIN {settings.SCHEMA}.layer l ON l.id = cl.layer_id "
-                    "WHERE cl.connection_id = :id AND l.deleted_at IS NULL "
+                    f"FROM {schema}.connection_layer cl "
+                    f"JOIN {schema}.layer l ON l.id = cl.layer_id "
+                    "WHERE cl.connection_id IN (SELECT k.id "
+                    f"FROM {schema}.connection k "
+                    "WHERE k.id = :id OR k.parent_id = :id) "
+                    "AND l.deleted_at IS NULL "
                     "ORDER BY l.created_at, cl.layer_id"
                 ),
                 {"id": connection_id},
@@ -660,6 +697,210 @@ UPDATE {schema}.connection_layer SET legend_urls = NULL,
                            AND COALESCE(jsonb_typeof(e.value -> 'legend_url'), 'null')
                                <> 'null')))
 """
+
+
+async def _clear_layer_addresses(conn: AsyncConnection, connection_id: UUID) -> None:
+    """Server delivery: the connection's layers lose their own address and
+    legends (`_CLEAR_LAYER_URLS`, `_CLEAR_LINK_LEGENDS`)."""
+    schema = settings.SCHEMA
+    for statement in (_CLEAR_LAYER_URLS, _CLEAR_LINK_LEGENDS):
+        await conn.execute(text(statement.format(schema=schema)), {"id": connection_id})
+
+
+async def _linked_layers(
+    conn: AsyncConnection, connection_ids: Sequence[UUID]
+) -> list[UUID]:
+    """Every layer linked to the connections, trashed ones included."""
+    linked = await conn.execute(
+        text(
+            f"SELECT layer_id FROM {settings.SCHEMA}.connection_layer "
+            "WHERE connection_id = ANY(:ids) ORDER BY layer_id"
+        ),
+        {"ids": list(connection_ids)},
+    )
+    return list(linked.scalars().all())
+
+
+async def _write_placements(
+    conn: AsyncConnection,
+    connection_id: UUID,
+    placements: Sequence[tuple[UUID, "PlacedSource | None"]],
+) -> None:
+    """Browser delivery: each layer placed again from its new template, or
+    marked `no_longer_offered` with the address it had."""
+    from core.services.connection_layers import write_connection_layer
+
+    schema = settings.SCHEMA
+    for layer_id, placed in placements:
+        if placed is None:
+            await conn.execute(
+                text(
+                    f"UPDATE {schema}.connection_layer SET "
+                    "state = 'no_longer_offered', updated_at = now() "
+                    "WHERE layer_id = :id"
+                ),
+                {"id": layer_id},
+            )
+            continue
+        # `updated_at` moves only when the address does.
+        await conn.execute(
+            text(
+                f"UPDATE {schema}.layer SET url = :url, "
+                "updated_at = now() WHERE id = :id "
+                "AND url IS DISTINCT FROM :url"
+            ),
+            {"id": layer_id, "url": placed.url},
+        )
+        await write_connection_layer(
+            conn, layer_id=layer_id, connection_id=connection_id, placed=placed
+        )
+
+
+async def _apply_services(
+    conn: AsyncConnection,
+    entry_id: UUID,
+    source: PreparedSource,
+    live: Sequence[Row[Any]],
+    items: Sequence[ConnectionApplyLayer],
+) -> tuple[ApplyOutcome, bool]:
+    """D18 per service of an OGC services entry, after the entry's own row
+    was written (spec 7.2); and whether a service's address changed.
+
+    Every service takes the entry's delivery (it lives on the entry; the
+    service's column mirrors it). A service whose kind the entry's offers
+    (`source.config`) still hold takes its offer's address, status unknown
+    and no stored description, and phase 1's rules for its layers by its
+    own kind: a WFS service's copies keep their rows; with server delivery
+    its layers lose their own address and legends; with browser delivery
+    `items` names each of its live layers once, placed again or not
+    offered. A service the offers no longer hold turns failed with
+    `NO_LONGER_OFFERED_BY_THE_SERVER`, and its layers `no_longer_offered`
+    (a layer of it may be sent only as not offered). An entry that holds
+    no offers keeps every service at its address (400 when the address
+    moves to another host). A layer that was marked so by its service's
+    removal reads ok again once the service is offered again, except that a
+    browser drawn layer is placed again by `items` like any other. A dropped
+    service counts all its live layers as no longer offered (also those
+    already marked) and keeps its `updated_at`: its address does not change.
+
+    The services are locked after the entry, in id order."""
+    schema = settings.SCHEMA
+    services = (
+        await conn.execute(
+            text(
+                f"SELECT id, kind, url FROM {schema}.connection "
+                "WHERE parent_id = :id ORDER BY id FOR UPDATE"
+            ),
+            {"id": entry_id},
+        )
+    ).all()
+    stored_offers = source.config.get("offers")
+    if stored_offers is None:
+        # An entry that holds no offers (none were ever stored) keeps every
+        # service where it is; its services cannot follow a new host.
+        if any(host_of(service.url) != host_of(source.url) for service in services):
+            raise _bad_request(
+                "Send the services the server offers: the address is on a new host"
+            )
+        stored_offers = [
+            {"kind": service.kind, "url": service.url} for service in services
+        ]
+    offers = {
+        offer["kind"]: offer for offer in stored_offers if isinstance(offer, dict)
+    }
+    server = source.delivery == "server"
+    kind_of = {service.id: service.kind for service in services}
+    owner = {row.layer_id: row.connection_id for row in live}
+    by_service: dict[UUID, list[ConnectionApplyLayer]] = {}
+    if len({item.layer_id for item in items}) != len(items):
+        raise _bad_request("A layer is sent more than once")
+    for item in items:
+        service = owner.get(item.layer_id)
+        if service is None:
+            raise _bad_request("Only live layers of this connection can be sent")
+        if kind_of.get(service) in COPY_KINDS:
+            raise _bad_request(
+                "A WFS connection takes no layers: its layers are copies in GOAT"
+            )
+        if item.offered and kind_of.get(service) not in offers:
+            raise _bad_request("The server no longer offers this layer's service")
+        by_service.setdefault(service, []).append(item)
+
+    await conn.execute(
+        text(
+            f"UPDATE {schema}.connection SET delivery = :delivery "
+            "WHERE parent_id = :id AND delivery IS DISTINCT FROM :delivery"
+        ),
+        {"id": entry_id, "delivery": source.delivery},
+    )
+    updated = gone = 0
+    moved = False
+    for service in services:
+        mine = [row for row in live if row.connection_id == service.id]
+        copies = service.kind in COPY_KINDS
+        if server and not copies:
+            await _clear_layer_addresses(conn, service.id)
+        offer = offers.get(service.kind)
+        if offer is None:
+            await conn.execute(
+                text(
+                    f"UPDATE {schema}.connection SET status = 'failed', "
+                    "status_detail = :detail, "
+                    "failing_since = COALESCE(failing_since, now()) WHERE id = :id"
+                ),
+                {"id": service.id, "detail": NO_LONGER_OFFERED_BY_THE_SERVER},
+            )
+            await conn.execute(
+                text(
+                    f"UPDATE {schema}.connection_layer SET "
+                    "state = 'no_longer_offered', updated_at = now() "
+                    "WHERE connection_id = :id AND state = 'ok'"
+                ),
+                {"id": service.id},
+            )
+            gone += len(mine)
+            continue
+        moved = moved or offer["url"] != service.url
+        await conn.execute(
+            text(
+                f"UPDATE {schema}.connection SET url = :url, "
+                "service_description = NULL, described_at = NULL, "
+                "status = 'unknown', status_detail = NULL, "
+                "failing_since = NULL, updated_at = now() WHERE id = :id"
+            ),
+            {"id": service.id, "url": offer["url"]},
+        )
+        if copies or server:
+            await conn.execute(
+                text(
+                    f"UPDATE {schema}.connection_layer SET state = 'ok', "
+                    "updated_at = now() WHERE connection_id = :id "
+                    "AND state = 'no_longer_offered'"
+                ),
+                {"id": service.id},
+            )
+            updated += 0 if copies else len(mine)
+            continue
+        placements = _place_apply_layers(
+            Connection(
+                name=service.kind,
+                kind=service.kind,
+                url=offer["url"],
+                delivery=source.delivery,
+            ),
+            mine,
+            by_service.get(service.id, []),
+        )
+        await _write_placements(conn, service.id, placements)
+        not_offered = sum(1 for _, placed in placements if placed is None)
+        updated += len(placements) - not_offered
+        gone += not_offered
+    outcome = ApplyOutcome(
+        layer_ids=await _linked_layers(conn, [service.id for service in services]),
+        updated=updated,
+        no_longer_offered=gone,
+    )
+    return outcome, moved
 
 
 # --- OGC services entries and their services (spec 7.2) ----------------------
@@ -782,6 +1023,8 @@ class CRUDConnection:
     ) -> Connection:
         """A new connection in `obj_in.space_id`'s `home` folder, owned by
         the space, created by `user_id`."""
+        # Set by the model for every create that validates.
+        assert obj_in.delivery is not None
         source = prepare_source(
             kind=obj_in.kind,
             url=obj_in.url,
@@ -1012,8 +1255,9 @@ class CRUDConnection:
         self, db: AsyncSession, id: UUID
     ) -> list[ConnectionLayerResource]:
         """What each live layer of the connection shows of the service
-        (authorize with write first): layers of other connections and
-        trashed layers are not listed."""
+        (authorize with write first), for an OGC services entry those of
+        its services: layers of other connections and trashed layers are
+        not listed."""
         return [
             ConnectionLayerResource(
                 layer_id=row.layer_id,
@@ -1047,12 +1291,14 @@ class CRUDConnection:
         copies are due again now (`crud_keep_updated.unpause_entry`, spec
         12.7); a rename or a delivery change alone leaves them paused.
 
+        An OGC services entry has no layers of its own: the apply runs per
+        service (`_apply_services`), and `layers` names the live layers of
+        its services still offered and drawn by the browser.
+
         The connection row is locked first and every value checked comes from
         inside the transaction, so two applies cannot interleave. The session
         is AUTOCOMMIT, so the writes run on `session_manager.transaction()`.
         """
-        from core.services.connection_layers import write_connection_layer
-
         schema = settings.SCHEMA
         async with session_manager.transaction() as conn:
             stored = (
@@ -1077,6 +1323,7 @@ class CRUDConnection:
             source = prepare_apply_source(stored, obj_in)
             server = source.delivery == "server"
             wfs = stored.kind == "wfs"
+            entry = stored.kind == "ogc"
             if wfs and obj_in.layers:
                 raise _bad_request(
                     "A WFS connection takes no layers: its layers are copies " "in GOAT"
@@ -1090,7 +1337,7 @@ class CRUDConnection:
             live = await _live_layers(conn, id)
             placements = (
                 []
-                if address_only
+                if address_only or entry
                 else _place_apply_layers(
                     Connection(
                         name=stored.name,
@@ -1126,55 +1373,26 @@ class CRUDConnection:
                     else json.dumps(source.secret_hint),
                 },
             )
-            if address_only:
+            services_moved = False
+            if entry:
+                outcome, services_moved = await _apply_services(
+                    conn, id, source, live, obj_in.layers
+                )
+            elif address_only:
                 # A WFS copy keeps its rows as they are; a server delivered
                 # raster layer loses its own address and legends.
                 if not wfs:
-                    await conn.execute(
-                        text(_CLEAR_LAYER_URLS.format(schema=schema)), {"id": id}
-                    )
-                    await conn.execute(
-                        text(_CLEAR_LINK_LEGENDS.format(schema=schema)), {"id": id}
-                    )
+                    await _clear_layer_addresses(conn, id)
                 # Every linked layer, rewritten or not: each one shows the
                 # connection's new status and delivery.
-                linked = await conn.execute(
-                    text(
-                        f"SELECT layer_id FROM {schema}.connection_layer "
-                        "WHERE connection_id = :id ORDER BY layer_id"
-                    ),
-                    {"id": id},
-                )
                 outcome = ApplyOutcome(
-                    layer_ids=list(linked.scalars().all()),
+                    layer_ids=await _linked_layers(conn, [id]),
                     # WFS copies do not draw from the address.
                     updated=0 if wfs else len(live),
                     no_longer_offered=0,
                 )
             else:
-                for layer_id, placed in placements:
-                    if placed is None:
-                        await conn.execute(
-                            text(
-                                f"UPDATE {schema}.connection_layer SET "
-                                "state = 'no_longer_offered', updated_at = now() "
-                                "WHERE layer_id = :id"
-                            ),
-                            {"id": layer_id},
-                        )
-                        continue
-                    # `updated_at` moves only when the address does.
-                    await conn.execute(
-                        text(
-                            f"UPDATE {schema}.layer SET url = :url, "
-                            "updated_at = now() WHERE id = :id "
-                            "AND url IS DISTINCT FROM :url"
-                        ),
-                        {"id": layer_id, "url": placed.url},
-                    )
-                    await write_connection_layer(
-                        conn, layer_id=layer_id, connection_id=id, placed=placed
-                    )
+                await _write_placements(conn, id, placements)
                 gone = sum(1 for _, placed in placements if placed is None)
                 outcome = ApplyOutcome(
                     layer_ids=[layer_id for layer_id, _ in placements],
@@ -1182,7 +1400,7 @@ class CRUDConnection:
                     no_longer_offered=gone,
                 )
             auth_kind = obj_in.auth_kind or stored.auth_kind
-            if reaches_differently(stored, source, auth_kind):
+            if services_moved or reaches_differently(stored, source, auth_kind):
                 unpaused = await unpause_entry(conn, id)
                 if unpaused:
                     logger.info(
@@ -1271,16 +1489,29 @@ class CRUDConnection:
     ) -> None:
         """Record what a browser saw. Raw SQL, so `updated_at` (the version
         geoapi signs and caches by) stays: a status is not an address change.
-        `failing_since` keeps the first failure until the service answers."""
+        `failing_since` keeps the first failure until the service answers.
+        Only an apply on its entry sets or clears "No longer offered by the
+        server" (`NO_LONGER_OFFERED_BY_THE_SERVER`): no report changes a row
+        that holds it, and a report never stores it (sent as the detail, the
+        failure is stored without one)."""
+        detail = (
+            None if report.detail == NO_LONGER_OFFERED_BY_THE_SERVER else report.detail
+        )
         await db.execute(
             text(
                 f"UPDATE {settings.SCHEMA}.connection SET status = :status, "
                 "status_detail = :detail, checked_at = now(), "
                 "failing_since = CASE WHEN :status = 'ok' THEN NULL "
                 "ELSE COALESCE(failing_since, now()) END "
-                "WHERE id = :id AND deleted_at IS NULL"
+                "WHERE id = :id AND deleted_at IS NULL "
+                "AND status_detail IS DISTINCT FROM :gone"
             ),
-            {"id": id, "status": report.status, "detail": report.detail},
+            {
+                "id": id,
+                "status": report.status,
+                "detail": detail,
+                "gone": NO_LONGER_OFFERED_BY_THE_SERVER,
+            },
         )
         await db.commit()
 
@@ -1463,14 +1694,18 @@ LAYER_READ_FIELDS = (
     "connection_state",
     "connection_legend_urls",
     "connection_styles",
+    "connection_source_layer",
     *KEEP_UPDATED_READ_FIELDS,
 )
+#: The connection kinds whose layers are vector tiles (`data_type` mvt): a
+#: layer read names their source layer.
+VECTOR_TILE_KINDS = frozenset({"vector_tiles", "ogcapi_tiles"})
 
 
 @dataclass(frozen=True)
 class LayerLink:
-    """A layer's `connection_layer` row as layer reads use it: never its
-    `resource`."""
+    """A layer's `connection_layer` row as layer reads use it: of its
+    `resource` only the source layer of a vector tile layer."""
 
     #: None once the connection is gone: purged, or deleted with its space or
     #: folder.
@@ -1481,6 +1716,9 @@ class LayerLink:
     state: str
     legend_urls: list[str] | None
     styles: list[dict[str, Any]] | None
+    #: `resource.source_layer`: the layer of the vector tiles a vector tile
+    #: layer draws; None for other resources.
+    source_layer: str | None = None
     # Keep updated, as the row stores it (`ScheduleOut.of` reads the
     # schedule from these names).
     schedule_freq: str = "off"
@@ -1519,6 +1757,8 @@ async def layer_links(
                 "cl.schedule_monthday, cl.schedule_tz, cl.next_refresh_at, "
                 "cl.refresh_status, cl.review->>'reason' AS review_reason, "
                 "cl.last_refresh_at, cl.last_success_at, "
+                "CASE WHEN jsonb_typeof(cl.resource -> 'source_layer') = 'string' "
+                "THEN cl.resource ->> 'source_layer' END AS source_layer, "
                 "c.id AS summary_id, e.name, c.kind, "
                 "CASE WHEN e.status = 'needs_sign_in' THEN e.status "
                 "ELSE c.status END AS status, "
@@ -1553,6 +1793,7 @@ async def layer_links(
             state=row.state,
             legend_urls=list(row.legend_urls) if row.legend_urls is not None else None,
             styles=row.styles if isinstance(row.styles, list) else None,
+            source_layer=row.source_layer,
             schedule_freq=row.schedule_freq,
             schedule_time=row.schedule_time,
             schedule_weekday=row.schedule_weekday,
@@ -1663,6 +1904,7 @@ def layer_read_fields(link: LayerLink | None) -> dict[str, Any]:
         offered = (_offered_style(entry, browser) for entry in link.styles)
         styles = [style for style in offered if style is not None]
     tag = delivery_tag(link)
+    vector_tiles = link.summary is not None and link.summary.kind in VECTOR_TILE_KINDS
     # A copy; or, its connection gone, a row whose schedule says it was one.
     kept = tag == "copy" or (tag is None and link.schedule_freq != "off")
     return {
@@ -1671,6 +1913,7 @@ def layer_read_fields(link: LayerLink | None) -> dict[str, Any]:
         "connection_state": layer_state(link),
         "connection_legend_urls": legend_urls,
         "connection_styles": styles,
+        "connection_source_layer": link.source_layer if vector_tiles else None,
         "schedule": ScheduleOut.of(link) if kept else None,
         "refresh_status": shown_status(link.refresh_status) if kept else None,
         "review_reason": link.review_reason if kept else None,

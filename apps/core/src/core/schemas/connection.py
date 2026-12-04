@@ -204,6 +204,23 @@ class ConnectionConfig(BaseModel, extra="allow"):
 
 _OFFERS = TypeAdapter(list[OgcOffer])
 
+#: The refusal of browser delivery for a PMTiles file (geoapi's inspect
+#: answers the same words).
+PMTILES_THROUGH_GOAT = "A PMTiles file is delivered through GOAT only"
+
+
+def is_pmtiles(url: str | None) -> bool:
+    """Whether the address is a PMTiles file: its path ends in `.pmtiles`.
+    GOAT reads it by byte ranges, so it is delivered through GOAT only. The
+    same rule as geoapi's `geoapi.models.gateway.is_pmtiles`; change both
+    together."""
+    if not url:
+        return False
+    try:
+        return urlsplit(url.strip()).path.lower().endswith(".pmtiles")
+    except ValueError:
+        return False
+
 
 def check_offers(url: str, offers: Any) -> list[dict[str, Any]]:
     """The offers of an OGC services entry (`config.offers`, goatlib's
@@ -235,7 +252,12 @@ def check_offers(url: str, offers: Any) -> list[dict[str, Any]]:
             raise ValueError("An offered address carries a user name")
         if host is None or host_of(offer.url) != host:
             raise ValueError("Every offered service must be on the server's own host")
-    return [offer.model_dump(mode="json", exclude_none=True) for offer in parsed]
+    # `version` stays when None (an OGC API offer has none): the stored list
+    # is checked again by every apply, and `OgcOffer` requires the field.
+    return [
+        offer.model_dump(mode="json", exclude=None if offer.protocol else {"protocol"})
+        for offer in parsed
+    ]
 
 
 class ConnectionCreate(BaseModel):
@@ -245,13 +267,24 @@ class ConnectionCreate(BaseModel):
     #: The space the connection is saved in; it is filed in that space's
     #: `home` folder, whatever else the body says.
     space_id: UUID
-    #: Who requests the service: a sign-in always makes it "server".
-    delivery: Delivery
+    #: Who requests the service: a sign-in always makes it "server", and so
+    #: does a PMTiles file (left out, it is "server"; "browser" is refused).
+    delivery: Delivery | None = None
     auth_kind: AuthKind = "none"
     secret: ConnectionSecretIn | None = None
     #: For an OGC services entry (`ogc`), `offers`: what the server offers
     #: (`check_offers`).
     config: ConnectionConfig = Field(default_factory=ConnectionConfig)
+
+    @model_validator(mode="after")
+    def _delivery(self) -> Self:
+        if is_pmtiles(self.url):
+            if self.delivery == "browser":
+                raise ValueError(PMTILES_THROUGH_GOAT)
+            self.delivery = "server"
+        elif self.delivery is None:
+            raise ValueError("Choose who requests the service: browser or server")
+        return self
 
     @model_validator(mode="after")
     def _offers_of_an_entry(self) -> Self:

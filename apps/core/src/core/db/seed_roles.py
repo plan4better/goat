@@ -317,6 +317,11 @@ RESOURCES_PERMISSIONS = [
         "method": ["POST"],
         "permissions": ["create-layer"],
     },
+    {
+        "url_pattern": "layer/vector-tiles",
+        "method": ["POST"],
+        "permissions": ["create-layer"],
+    },
     {"url_pattern": "layer/table", "method": ["POST"], "permissions": ["create-layer"]},
     {
         "url_pattern": "layer/{layer_id}/export",

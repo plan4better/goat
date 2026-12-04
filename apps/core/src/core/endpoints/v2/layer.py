@@ -1,5 +1,6 @@
 # Standard Libraries
 import logging
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict
 from uuid import UUID
@@ -31,6 +32,7 @@ from core.core.layer_address import shortened_layers
 from core.crud import crud_keep_updated
 from core.crud.crud_connection import (
     LAYER_READ_FIELDS,
+    VECTOR_TILE_KINDS,
     LayerLink,
     layer_links,
     layer_read_fields,
@@ -40,8 +42,15 @@ from core.crud.crud_folder import folder as crud_folder
 from core.crud.crud_layer import layer as crud_layer
 from core.crud.crud_space import space as crud_space
 from core.db.models._link_model import BundleLayerLink
+from core.db.models.connection import Connection
 from core.db.models.folder import Folder
-from core.db.models.layer import Layer, LayerType, RasterDataType
+from core.db.models.layer import (
+    FeatureDataType,
+    FeatureType,
+    Layer,
+    LayerType,
+    RasterDataType,
+)
 from core.db.models.user import User
 from core.db.session import AsyncSession, session_manager
 from core.deps.auth import auth, auth_z
@@ -60,6 +69,7 @@ from core.schemas.layer import (
     ILayerRead,
     IRasterCreate,
     IRasterLayerRead,
+    IVectorTileCreate,
 )
 from core.schemas.layer import (
     request_examples as layer_request_examples,
@@ -69,6 +79,7 @@ from core.services.connection_layers import (
     SERVICE_KEYS,
     PlacedSource,
     drawn_from_a_service,
+    is_pmtiles,
     place_layer_source,
     place_legacy_source,
     without_service_keys,
@@ -154,21 +165,57 @@ async def _store_cog_extent(
         return None
 
 
-async def _write_link(
-    session: AsyncSession, layer_id: UUID, connection_id: UUID, placed: PlacedSource
-) -> None:
-    """The new layer's connection_layer row. The layer is already committed
-    (the engine commits each statement), so if the row cannot be written the
-    layer is deleted again rather than left without its source, and the
-    answer is a neutral 500: the error's own text quotes the statement's
-    values (an address, legend URLs)."""
+@dataclass(frozen=True)
+class _Link:
+    """Where a new layer's source goes: the connection its `connection_layer`
+    row names, or, for a service of an OGC services entry made on first use
+    (`service`: its kind and address), the entry."""
+
+    #: The connection the row names; the entry when `service` is set.
+    connection_id: UUID
+    placed: PlacedSource
+    #: The service to find or make (`connection_child`) and link instead.
+    service: tuple[str, str] | None = None
+    #: The connection the caller used (Recent): the entry for a service.
+    used_id: UUID | None = None
+
+
+async def _write_link(session: AsyncSession, layer_id: UUID, link: _Link) -> None:
+    """The new layer's connection_layer row; for a service made on first use,
+    the service and the row in one transaction (spec 7.2). The layer is
+    already committed (the engine commits each statement), so if the row
+    cannot be written the layer is deleted again rather than left without
+    its source, and the answer is a neutral 500: the error's own text
+    quotes the statement's values (an address, legend URLs)."""
     try:
-        await write_connection_layer(
-            session, layer_id=layer_id, connection_id=connection_id, placed=placed
-        )
+        if link.service is None:
+            await write_connection_layer(
+                session,
+                layer_id=layer_id,
+                connection_id=link.connection_id,
+                placed=link.placed,
+            )
+        else:
+            kind, url = link.service
+            async with session_manager.transaction() as conn:
+                service_id = (
+                    await conn.execute(
+                        text(
+                            f"SELECT {settings.SCHEMA}.connection_child("
+                            ":entry, :kind, :url)"
+                        ),
+                        {"entry": link.connection_id, "kind": kind, "url": url},
+                    )
+                ).scalar_one()
+                await write_connection_layer(
+                    conn,
+                    layer_id=layer_id,
+                    connection_id=service_id,
+                    placed=link.placed,
+                )
     except Exception as error:
         logger.error(
-            "Raster layer %s deleted again: its connection_layer row could not be "
+            "Layer %s deleted again: its connection_layer row could not be "
             "written (%s)",
             layer_id,
             type(error).__name__,
@@ -182,6 +229,107 @@ async def _write_link(
         raise HTTPException(
             status_code=500, detail="The layer could not be linked to its connection"
         ) from None
+
+
+async def _layer_space(
+    session: AsyncSession, folder_id: UUID | None, user_id: UUID
+) -> UUID:
+    """The space a new layer goes to: its folder's own, as a new project does
+    (pinning it to the caller's personal space refused every team folder
+    with a 404), else the caller's personal space. 404 for a folder that is
+    gone or the caller cannot read, 403 for one they can read but not
+    write. Call outside HTTPErrorHandler: it would turn these into a 500."""
+    if folder_id is None:
+        return (await crud_space.ensure_personal(session, user_id)).id
+    folder = await session.get(Folder, folder_id)
+    if folder is None or folder.deleted_at is not None or folder.space_id is None:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    if not await authz.can(session, "folder", folder_id, user_id, "write"):
+        # Readable but not writable: 403. Not even readable: as if absent.
+        if await authz.can(session, "folder", folder_id, user_id, "read"):
+            raise HTTPException(
+                status_code=403, detail="Not allowed to write this folder"
+            )
+        raise HTTPException(status_code=404, detail="Folder not found")
+    return folder.space_id
+
+
+@dataclass(frozen=True)
+class _Source:
+    """The connection a new layer is drawn from, as placement sees it."""
+
+    #: What `place_layer_source` places against: the connection, or the
+    #: service to make (its kind and the offer's address), with the entry's
+    #: delivery either way (it lives on the entry).
+    target: Connection
+    #: The connection the layer's row names, or the entry of a service made
+    #: on first use.
+    connection_id: UUID
+    #: The service to make, (kind, address); None for an existing one.
+    service: tuple[str, str] | None
+    #: The entry the caller added a layer from (Recent).
+    used_id: UUID
+
+
+async def _drawn_from(
+    session: AsyncSession,
+    user_id: UUID,
+    connection_id: UUID,
+    offer: str | None,
+    kinds: frozenset[str],
+    wrong_kind: str,
+) -> _Source:
+    """The source of a new layer drawn from `connection_id` (read on it,
+    else 404): a connection of one of `kinds` (a service of an OGC services
+    entry included), or an OGC services entry and the service it `offer`s,
+    made on first use. 400 for another kind, an entry without `offer`, an
+    `offer` the entry's server does not offer, or an `offer` without an
+    entry. Writes nothing."""
+    connection = await crud_connection.get_readable(
+        session, connection_id, user_id, "read"
+    )
+    if connection.kind == "ogc":
+        if offer is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Name the service of the OGC services entry (offer)",
+            )
+        offers = (connection.config or {}).get("offers")
+        offered = next(
+            (
+                item
+                for item in (offers if isinstance(offers, list) else [])
+                if isinstance(item, dict) and item.get("kind") == offer
+            ),
+            None,
+        )
+        if offered is None or not isinstance(offered.get("url"), str):
+            raise HTTPException(
+                status_code=400, detail="The server does not offer this service"
+            )
+        target = Connection(
+            name=connection.name,
+            kind=offer,
+            url=offered["url"],
+            delivery=connection.delivery,
+        )
+        return _Source(target, connection_id, (offer, offered["url"]), connection_id)
+    if offer is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="Only an OGC services entry has services to choose from",
+        )
+    if connection.kind not in kinds:
+        raise HTTPException(status_code=400, detail=wrong_kind)
+    entry = await crud_connection.entry_of(session, connection_id)
+    target = Connection(
+        name=connection.name,
+        kind=connection.kind,
+        url=connection.url,
+        delivery=entry.delivery,
+    )
+    assert entry.id is not None
+    return _Source(target, connection_id, None, entry.id)
 
 
 async def _drawn_through_goat(
@@ -221,28 +369,7 @@ async def create_layer_raster(
 ) -> BaseModel:
     """Create a new raster layer from a service hosted externally."""
 
-    # The layer takes its folder's own space, as a new project does: pinning
-    # it to the caller's personal space refused every team folder with a 404.
-    # Outside HTTPErrorHandler below: it would turn these HTTPExceptions into
-    # a 500.
-    if layer_in.folder_id is not None:
-        folder = await async_session.get(Folder, layer_in.folder_id)
-        if folder is None or folder.deleted_at is not None or folder.space_id is None:
-            raise HTTPException(status_code=404, detail="Folder not found")
-        if not await authz.can(
-            async_session, "folder", layer_in.folder_id, user_id, "write"
-        ):
-            # Readable but not writable: 403. Not even readable: as if absent.
-            if await authz.can(
-                async_session, "folder", layer_in.folder_id, user_id, "read"
-            ):
-                raise HTTPException(
-                    status_code=403, detail="Not allowed to write this folder"
-                )
-            raise HTTPException(status_code=404, detail="Folder not found")
-        space_id = folder.space_id
-    else:
-        space_id = (await crud_space.ensure_personal(async_session, user_id)).id
+    space_id = await _layer_space(async_session, layer_in.folder_id, user_id)
 
     # Where the layer's source goes (connections spec D21, 11.3), settled
     # before the layer is written: every refusal happens here, outside
@@ -250,22 +377,23 @@ async def create_layer_raster(
     # layer and its connection_layer row are two commits; whatever could fail
     # the second (a control character Postgres refuses) is refused here, and
     # `_write_link` deletes the layer again if the row still cannot be written.
-    values = layer_in.model_dump(exclude=_CONNECTION_FIELDS)
+    # `offer` names the service a link is made with: no layer column.
+    values = layer_in.model_dump(exclude={*_CONNECTION_FIELDS, "offer"})
     data_type = layer_in.data_type.value if layer_in.data_type else None
-    linked: tuple[UUID, PlacedSource] | None = None
+    linked: _Link | None = None
     unlinked = False
     if layer_in.connection_id is not None:
-        connection = await crud_connection.get_readable(
-            async_session, layer_in.connection_id, user_id, "read"
+        source = await _drawn_from(
+            async_session,
+            user_id,
+            layer_in.connection_id,
+            layer_in.offer,
+            _RASTER_KINDS,
+            "A raster layer is drawn from a WMS, WMTS, XYZ or COG connection",
         )
-        if connection.kind not in _RASTER_KINDS:
-            raise HTTPException(
-                status_code=400,
-                detail="A raster layer is drawn from a WMS, WMTS, XYZ or COG connection",
-            )
         try:
             placed = place_layer_source(
-                connection,
+                source.target,
                 data_type=data_type,
                 url=layer_in.url,
                 legend_urls=layer_in.legend_urls,
@@ -275,14 +403,14 @@ async def create_layer_raster(
         except ValueError as error:
             # The messages are static: they never repeat the url or a key.
             raise HTTPException(status_code=400, detail=str(error)) from None
-        linked = (layer_in.connection_id, placed)
+        linked = _Link(source.connection_id, placed, source.service, source.used_id)
     elif (
         data_type is not None
         and layer_in.url is not None
         and drawn_from_a_service(data_type, layer_in.url)
     ):
         # An old client: a connection found or created for its address.
-        linked = await place_legacy_source(
+        legacy = await place_legacy_source(
             async_session,
             user_id=user_id,
             space_id=space_id,
@@ -291,9 +419,10 @@ async def create_layer_raster(
             url=layer_in.url,
             other_properties=values.get("other_properties"),
         )
+        linked = None if legacy is None else _Link(*legacy)
         unlinked = linked is None
     if linked is not None:
-        values["url"] = linked[1].url
+        values["url"] = linked.placed.url
         if values.get("other_properties") is not None:
             values["other_properties"] = without_service_keys(
                 values["other_properties"]
@@ -313,7 +442,7 @@ async def create_layer_raster(
     # Outside HTTPErrorHandler: its 500 detail would quote the failed
     # statement's values.
     if linked is not None:
-        await _write_link(async_session, layer.id, *linked)
+        await _write_link(async_session, layer.id, linked)
         links = await layer_links(async_session, [layer.id])
         layer = layer.model_copy(update=layer_read_fields(links.get(layer.id)))
     elif unlinked:
@@ -325,8 +454,8 @@ async def create_layer_raster(
         )
 
     with HTTPErrorHandler():
-        if linked is not None and layer_in.connection_id is not None:
-            await crud_connection.touch_used(async_session, linked[0], user_id)
+        if linked is not None and linked.used_id is not None:
+            await crud_connection.touch_used(async_session, linked.used_id, user_id)
         # A map service's extent comes with the request (its capabilities); a
         # COG's from its file.
         if layer.data_type == RasterDataType.cog and layer.extent is None:
@@ -336,6 +465,84 @@ async def create_layer_raster(
         # Its default style (spec 9.8 for map services): goatlib's, written by core.
         await insert_dataset_default(async_session, layer.id)
     return layer
+
+
+@router.post(
+    "/vector-tiles",
+    summary="Create a new vector tile layer",
+    response_model=ILayerRead,
+    response_model_exclude_none=True,
+    status_code=201,
+    dependencies=[Depends(auth_z)],
+)
+async def create_layer_vector_tiles(
+    async_session: AsyncSession = Depends(get_db),
+    user_id: UUID4 = Depends(get_user_id),
+    layer_in: IVectorTileCreate = Body(..., description="Layer to create"),
+) -> ILayerRead:
+    """A feature layer drawn live from vector tiles (spec 7.5): needs write
+    on the folder and read on the connection, a vector tiles connection or
+    an OGC services entry with `offer` ogcapi_tiles (its service is made on
+    first use). The layer is `data_type` mvt with the geometry type given;
+    its source layer lives in its `connection_layer` row. It has no table
+    in GOAT, so nothing is imported. A PMTiles file is read by byte ranges
+    through GOAT, so its layers take no browser template (422). As with a
+    raster layer, a project adds it with its own request."""
+    space_id = await _layer_space(async_session, layer_in.folder_id, user_id)
+    source = await _drawn_from(
+        async_session,
+        user_id,
+        layer_in.connection_id,
+        layer_in.offer,
+        VECTOR_TILE_KINDS,
+        "A vector tile layer is drawn from a vector tiles connection",
+    )
+    if layer_in.url is not None and is_pmtiles(source.target.url):
+        raise HTTPException(
+            status_code=422,
+            detail="A PMTiles file is read through GOAT: leave out the url",
+        )
+    try:
+        placed = place_layer_source(
+            source.target,
+            data_type=FeatureDataType.mvt.value,
+            url=layer_in.url,
+            legend_urls=None,
+            resource=layer_in.resource,
+        )
+    except ValueError as error:
+        # The messages are static: they never repeat the url or a key.
+        raise HTTPException(status_code=400, detail=str(error)) from None
+
+    with HTTPErrorHandler():
+        created = await crud_layer.create(
+            db=async_session,
+            obj_in=Layer(
+                name=layer_in.name,
+                description=layer_in.description,
+                folder_id=layer_in.folder_id,
+                extent=layer_in.extent,
+                user_id=user_id,
+                space_id=space_id,
+                type=LayerType.feature,
+                feature_layer_type=FeatureType.standard,
+                feature_layer_geometry_type=layer_in.geometry_type,
+                data_type=FeatureDataType.mvt,
+                url=placed.url,
+            ).model_dump(),
+        )
+    assert created.id is not None
+    link = _Link(source.connection_id, placed, source.service, source.used_id)
+    # Outside HTTPErrorHandler: its 500 detail would quote the failed
+    # statement's values.
+    await _write_link(async_session, created.id, link)
+    with HTTPErrorHandler():
+        await crud_connection.touch_used(async_session, source.used_id, user_id)
+        await insert_dataset_default(async_session, created.id)
+    links = await layer_links(async_session, [created.id])
+    return ILayerRead.model_validate(
+        {**created.model_dump(), **layer_read_fields(links.get(created.id))}
+    )
 
 
 class LayerWriteAccess(BaseModel):

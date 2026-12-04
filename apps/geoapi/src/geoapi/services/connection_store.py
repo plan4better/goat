@@ -5,12 +5,20 @@ geoapi reads ``customer.connection`` and ``customer.connection_layer`` over the
 layer service's pool (one pool per process) and decrypts the sign-in with
 ``CONNECTION_SECRETS_KEY``; the decrypted sign-in stays in the record's
 ``auth`` and goes only into upstream requests. Core owns the tables. geoapi
-writes four things with raw SQL, so ``updated_at`` (core's
+writes five things with raw SQL, so ``updated_at`` (core's
 ``DateTimeBase.onupdate``) never moves: it is the version descriptions are
 cached by and URLs are signed with, and none of these writes changes what a
 connection points at. They are the status a server delivered connection's
-upstream answers give it, a connection layer's state, the stored service
-description, and a connection layer's extent when it has none.
+upstream answers give it, when the service last answered (``reached_at``), a
+connection layer's state, the stored service description, and a connection
+layer's extent when it has none.
+
+A service of an OGC services entry (a child, ``parent_id`` set) is read
+through its entry (``COALESCE(parent_id, id)``, as core's rules read it): the
+entry's sign-in, settings, delivery, "Can be shown in published projects",
+trash state and space, the child's own id, kind, address and status. Its
+version is the newer of both rows' ``updated_at``, so a sign-in saved on the
+entry reads the child's service again.
 
 Reads are cached per pod for ``CACHE_TTL_SECONDS``; a route that hands out
 signed URLs reads ``fresh``, so a URL is never signed for a version older than
@@ -31,7 +39,11 @@ from uuid import UUID
 
 from goatlib.connections.auth import UpstreamAuth
 from goatlib.connections.inspect import for_storage, service_host
-from goatlib.connections.model import Outcome, ServiceDescription
+from goatlib.connections.model import (
+    NO_LONGER_OFFERED_BY_THE_SERVER,
+    Outcome,
+    ServiceDescription,
+)
 from goatlib.connections.resources import LayerResource, parse_resource
 from goatlib.secrets import CredentialsUnreadable, SecretBox, parse_keys
 from goatlib.utils.layer import InvalidLayerIdError, normalize_layer_id
@@ -52,6 +64,9 @@ WRITE_INTERVAL_SECONDS = 60
 # Failed upstream requests in a row, in this pod, before a connection is
 # marked failed.
 FAILURES_TO_FAIL = 3
+# At most one reached_at write per connection in this window per pod: every
+# good tile answer says the service was reached.
+REACHED_WRITE_INTERVAL_SECONDS = 300
 # Statuses the service passes on as busy (429, 503): it answers, so they
 # neither count as a failure nor break a run of failures.
 _BUSY = frozenset({429, 503})
@@ -66,11 +81,14 @@ _SCHEMA_NAME = re.compile(r"[a-z_][a-z0-9_]*")
 
 @dataclass(frozen=True)
 class ConnectionRecord:
-    """A connection row as the gateway uses it. ``version`` is ``updated_at``
-    in epoch milliseconds. ``auth`` holds the decrypted sign-in and keeps the
-    password and the key out of the ``repr``; ``auth_kind`` is the row's sign-in
-    kind, which stays ``basic`` or ``api_key`` when ``auth`` is empty because
-    the configured keys cannot open the sign-in."""
+    """A connection row as the gateway uses it, a service of an OGC services
+    entry read through its entry (module docstring). ``version`` is the newer
+    ``updated_at`` of the row and its entry in epoch milliseconds. ``auth``
+    holds the decrypted sign-in and keeps the password and the key out of the
+    ``repr``; ``auth_kind`` is the entry's sign-in kind, which stays ``basic``
+    or ``api_key`` when ``auth`` is empty because the configured keys cannot
+    open the sign-in. ``entry_id`` is the entry's id, the row's own for a
+    connection that is no entry's service."""
 
     id: UUID
     kind: str
@@ -84,6 +102,7 @@ class ConnectionRecord:
     config: dict[str, Any]
     version: int
     auth_kind: str = "none"
+    entry_id: UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -169,6 +188,7 @@ class _Health:
 
     failures: int = 0
     written_at: float | None = None
+    reached_written_at: float | None = None
 
 
 def _json(value: Any) -> Any:
@@ -230,23 +250,32 @@ class _Sql:
         if not _SCHEMA_NAME.fullmatch(schema):
             raise ValueError(f"not a schema name: {schema!r}")
         s = f'"{schema}"'
-        # The organization of a connection is that of its space: the space's
-        # own, its team's, or its owner's.
-        columns = """
-            c.id, c.kind, c.url, c.delivery, c.allow_public, c.status,
-            c.auth_kind, c.secret_encrypted, c.config,
-            c.deleted_at IS NOT NULL AS deleted,
-            floor(extract(epoch FROM c.updated_at) * 1000)::bigint AS version,
+        # The version every read gives and every guard compares: the newer
+        # updated_at of the row (c) and its entry (p), in epoch milliseconds.
+        version = (
+            "floor(extract(epoch FROM GREATEST(c.updated_at, p.updated_at))"
+            " * 1000)::bigint"
+        )
+        # A row and its entry: a service of an OGC services entry reads its
+        # entry's row, any other connection its own.
+        entry = f"JOIN {s}.connection p ON p.id = COALESCE(c.parent_id, c.id)"
+        # The organization of a connection is that of its entry's space: the
+        # space's own, its team's, or its owner's.
+        columns = f"""
+            c.id, c.kind, c.url, p.delivery, p.allow_public, c.status,
+            p.auth_kind, p.secret_encrypted, p.config, p.id AS entry_id,
+            p.deleted_at IS NOT NULL AS deleted,
+            {version} AS version,
             COALESCE(s.organization_id, t.organization_id, m.organization_id)
                 AS organization_id
         """
         owner = f"""
-            LEFT JOIN {s}.space s ON s.id = c.space_id
+            LEFT JOIN {s}.space s ON s.id = p.space_id
             LEFT JOIN {s}.team t ON t.id = s.team_id
             LEFT JOIN {s}."user" m ON m.id = s.user_id
         """
         self.connection = (
-            f"SELECT {columns} FROM {s}.connection c {owner} WHERE c.id = $1"
+            f"SELECT {columns} FROM {s}.connection c {entry} {owner} WHERE c.id = $1"
         )
         # An inner join on the connection: a row whose connection is gone
         # (connection_id NULL) is source_missing whatever its state says.
@@ -260,6 +289,7 @@ class _Sql:
             FROM {s}.connection_layer cl
             JOIN {s}.layer l ON l.id = cl.layer_id
             JOIN {s}.connection c ON c.id = cl.connection_id
+            {entry}
             {owner}
             LEFT JOIN {s}."user" lo ON lo.id = l.user_id
             WHERE cl.layer_id = $1::uuid
@@ -280,26 +310,48 @@ class _Sql:
             f"SELECT extent IS NOT NULL AS ok FROM {s}.layer WHERE id = $1::uuid"
         )
         self.user_organization = f'SELECT organization_id FROM {s}."user" WHERE id = $1'
+        # Written on the row itself; its entry decides whether it is live
+        # and delivered through GOAT.
         self.report = f"""
-            UPDATE {s}.connection
+            UPDATE {s}.connection c
             SET status = $2::text, status_detail = $3::text, checked_at = now(),
                 failing_since = CASE WHEN $2::text = 'ok' THEN NULL
-                                     ELSE COALESCE(failing_since, now()) END
-            WHERE id = $1 AND deleted_at IS NULL AND delivery = 'server'
-              AND status IS DISTINCT FROM $2::text
-            RETURNING id
+                                     ELSE COALESCE(c.failing_since, now()) END
+            FROM {s}.connection p
+            WHERE c.id = $1 AND p.id = COALESCE(c.parent_id, c.id)
+              AND p.deleted_at IS NULL AND p.delivery = 'server'
+              AND c.status IS DISTINCT FROM $2::text
+              AND c.status_detail IS DISTINCT FROM $4::text
+            RETURNING c.id
         """
+        self.reached = f"""
+            UPDATE {s}.connection c SET reached_at = now()
+            FROM {s}.connection p
+            WHERE c.id = $1 AND p.id = COALESCE(c.parent_id, c.id)
+              AND p.deleted_at IS NULL
+            RETURNING c.id
+        """
+        # Never the layers of a service its server no longer offers: only
+        # an apply on the entry (core) sets or clears their state.
         self.layer_state = f"""
-            UPDATE {s}.connection_layer SET state = $2::text, updated_at = now()
-            WHERE layer_id = $1::uuid AND state <> $2::text
-              AND state <> 'source_missing' AND connection_id IS NOT NULL
-            RETURNING layer_id
+            UPDATE {s}.connection_layer cl SET state = $2::text, updated_at = now()
+            WHERE cl.layer_id = $1::uuid AND cl.state <> $2::text
+              AND cl.state <> 'source_missing' AND cl.connection_id IS NOT NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM {s}.connection k
+                  WHERE k.id = cl.connection_id AND k.status_detail = $3::text
+              )
+            RETURNING cl.layer_id
         """
+        # Current while read after both rows last changed: a sign-in saved
+        # on the entry makes its services' descriptions old.
         self.stored_description = f"""
-            SELECT service_description::text AS description, described_at,
-                   described_at >= updated_at AS current,
-                   floor(extract(epoch FROM updated_at) * 1000)::bigint AS version
-            FROM {s}.connection WHERE id = $1 AND deleted_at IS NULL
+            SELECT c.service_description::text AS description, c.described_at,
+                   c.described_at >= GREATEST(c.updated_at, p.updated_at)
+                       AS current,
+                   {version} AS version
+            FROM {s}.connection c {entry}
+            WHERE c.id = $1 AND p.deleted_at IS NULL
         """
         # Never over an extent the layer has.
         self.store_layer_extent = f"""
@@ -312,11 +364,13 @@ class _Sql:
         # so a description read before an address change writes nothing
         # after it.
         self.store_description = f"""
-            UPDATE {s}.connection
+            UPDATE {s}.connection c
             SET service_description = $3::jsonb, described_at = now()
-            WHERE id = $1 AND deleted_at IS NULL
-              AND floor(extract(epoch FROM updated_at) * 1000)::bigint = $2
-            RETURNING id
+            FROM {s}.connection p
+            WHERE c.id = $1 AND p.id = COALESCE(c.parent_id, c.id)
+              AND p.deleted_at IS NULL
+              AND {version} = $2
+            RETURNING c.id
         """
 
 
@@ -438,11 +492,9 @@ class ConnectionStore:
         record = await self.connection(connection_id)
         if record is None or record.deleted or record.delivery != "server":
             return
-        health = self._health.get(connection_id)
-        if health is None:
-            if len(self._health) >= CACHE_MAX_ENTRIES:
-                self._health.pop(next(iter(self._health)))
-            health = self._health[connection_id] = _Health()
+        health = self._health_of(connection_id)
+        if outcome == "ok":
+            await self._reached(connection_id, health)
         verdict = _verdict(
             health,
             outcome,
@@ -459,12 +511,37 @@ class ConnectionStore:
             return
         health.written_at = now
         status, detail = verdict
-        row = await self._db.fetchrow(self._sql.report, connection_id, status, detail)
+        row = await self._db.fetchrow(
+            self._sql.report,
+            connection_id,
+            status,
+            detail,
+            NO_LONGER_OFFERED_BY_THE_SERVER,
+        )
         if row is not None:
             self._connections.update(
                 connection_id,
                 lambda cached: replace(cached, status=status) if cached else cached,
             )
+
+    def _health_of(self, connection_id: UUID) -> _Health:
+        health = self._health.get(connection_id)
+        if health is None:
+            if len(self._health) >= CACHE_MAX_ENTRIES:
+                self._health.pop(next(iter(self._health)))
+            health = self._health[connection_id] = _Health()
+        return health
+
+    async def _reached(self, connection_id: UUID, health: _Health) -> None:
+        """Writes that the service answered now (``reached_at``), at most once
+        per ``REACHED_WRITE_INTERVAL_SECONDS`` per connection in this pod;
+        ``updated_at`` stays."""
+        now = self._clock()
+        last = health.reached_written_at
+        if last is not None and now - last < REACHED_WRITE_INTERVAL_SECONDS:
+            return
+        health.reached_written_at = now
+        await self._db.fetchrow(self._sql.reached, connection_id)
 
     async def record_layer_state(
         self, layer_id: str, state: Literal["ok", "no_longer_offered"]
@@ -491,7 +568,9 @@ class ConnectionStore:
             self._layer_writes.pop(next(iter(self._layer_writes)))
         self._layer_writes[key] = (state, now)
         try:
-            await self._db.fetch(self._sql.layer_state, key, state)
+            await self._db.fetch(
+                self._sql.layer_state, key, state, NO_LONGER_OFFERED_BY_THE_SERVER
+            )
         except Exception as error:  # noqa: BLE001 - never fails the request it follows
             logger.warning(
                 "connection.layer_state_failed layer=%s error=%s",
@@ -540,7 +619,10 @@ class ConnectionStore:
     ) -> bool:
         """Stores the description in its ``for_storage`` form (no key
         parameter, no secret of the sign-in) for the version it was read
-        for; False when the row is deleted or has changed since."""
+        for; False when the row or its entry is deleted, or either has
+        changed since. A stored read also says the service was reached
+        (``reached_at``, at most once per ``REACHED_WRITE_INTERVAL_SECONDS``);
+        that write is bookkeeping, logged and never raised."""
         stored = for_storage(description, secrets=connection.auth.secrets())
         row = await self._db.fetchrow(
             self._sql.store_description,
@@ -548,7 +630,17 @@ class ConnectionStore:
             connection.version,
             stored.model_dump_json(),
         )
-        return row is not None
+        if row is None:
+            return False
+        try:
+            await self._reached(connection.id, self._health_of(connection.id))
+        except Exception as error:  # noqa: BLE001 - the description is stored
+            logger.warning(
+                "connection.reached_failed connection=%s error=%s",
+                connection.id,
+                type(error).__name__,
+            )
+        return True
 
     # --- rows --------------------------------------------------------------
 
@@ -568,6 +660,7 @@ class ConnectionStore:
             config=config,
             version=row["version"],
             auth_kind=row["auth_kind"] or "none",
+            entry_id=row["entry_id"],
         )
 
     def _auth(self, row: Any, config: dict[str, Any]) -> UpstreamAuth:

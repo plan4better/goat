@@ -24,6 +24,7 @@ from uuid import UUID
 from core.core.config import settings
 from core.crud.crud_connection import connection as crud_connection
 from core.db.models.connection import Connection
+from core.schemas.connection import is_pmtiles
 from goatlib.connections.address import host_of
 from goatlib.connections.resources import (
     SERVICE_KEYS,
@@ -41,7 +42,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 __all__ = [
     "SERVICE_KEYS",
     "PlacedSource",
+    "data_type_of",
     "drawn_from_a_service",
+    "is_pmtiles",
     "place_layer_source",
     "place_legacy_source",
     "styles_from_legacy",
@@ -54,6 +57,14 @@ __all__ = [
 _SERVICE_DATA_TYPES = frozenset({"wms", "wmts", "xyz"})
 
 CONTROL_CHARACTER_IN_SOURCE = "The layer's source contains a control character"
+#: The data type a layer of a connection kind has, where it is not the kind:
+#: vector tiles of either kind are drawn as `mvt` feature layers.
+_DATA_TYPE_OF_KIND = {"vector_tiles": "mvt", "ogcapi_tiles": "mvt"}
+
+
+def data_type_of(kind: str) -> str:
+    """The `layer.data_type` of a layer drawn from a connection of `kind`."""
+    return _DATA_TYPE_OF_KIND.get(kind, kind)
 
 
 @dataclass(frozen=True)
@@ -84,13 +95,16 @@ def place_layer_source(
     """Where a layer of `connection` keeps its source; ValueError when it
     cannot be drawn from it.
 
-    - `data_type` must be the connection's kind, and `resource` must validate
-      for that kind (goatlib's `parse_resource`);
+    - `data_type` must be the connection's kind (`mvt` for vector tiles and
+      OGC API Tiles), and `resource` must validate for that kind (goatlib's
+      `parse_resource`);
     - browser delivery: `url` is required and kept as sent (the template the
       resolve route built, the same trust as a layer's url today), and so
-      are the legend URLs;
-    - server delivery: `url` must be None, because the gateway builds every
-      upstream request (D16); no legend URLs;
+      are the legend URLs; a vector tile template holds no fragment (`#`:
+      GOAT's own name for a PMTiles byte range);
+    - server delivery, and every layer of a PMTiles file: `url` must be
+      None, because the gateway builds every upstream request (D16); no
+      legend URLs;
     - `styles` are kept only when the resource names exactly one service
       layer (a WMS resource with one layer, a WMTS resource), each as
       `{name, title, legend_url}`; `legend_url` is None for server delivery;
@@ -100,7 +114,7 @@ def place_layer_source(
 
     The messages are static: they never repeat the address or the resource.
     """
-    if data_type != connection.kind:
+    if data_type != data_type_of(connection.kind):
         raise ValueError("The layer's data type is not the connection's kind")
     if not is_plain(url, legend_urls, resource, styles):
         raise ValueError(CONTROL_CHARACTER_IN_SOURCE)
@@ -112,7 +126,10 @@ def place_layer_source(
             "The resource does not describe a layer of this connection"
         ) from None
 
-    server = connection.delivery == "server"
+    # A PMTiles file is read by byte ranges, which only GOAT asks for.
+    server = connection.delivery == "server" or (
+        data_type == "mvt" and is_pmtiles(connection.url)
+    )
     if server:
         if url is not None:
             raise ValueError(
@@ -123,6 +140,8 @@ def place_layer_source(
     else:
         if not url:
             raise ValueError("A layer drawn by the browser needs its url")
+        if data_type == "mvt" and "#" in url:
+            raise ValueError("A tile template cannot hold a fragment")
         kept_url = url
         kept_legends = list(legend_urls) if legend_urls is not None else None
 

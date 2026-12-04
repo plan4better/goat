@@ -34,6 +34,7 @@ from typing import Any
 import asyncpg
 import pytest
 from goatlib.config.postgres import asyncpg_connect_args, transaction_pooler_enabled
+from goatlib.connections.model import NO_LONGER_OFFERED_BY_THE_SERVER
 from goatlib.connections.refresh import MESSAGES, PAUSE_AFTER, RunResult
 from goatlib.connections.refresh_store import (
     Capacity,
@@ -982,6 +983,36 @@ async def test_ok_sets_reached(pg: asyncpg.Connection) -> None:
     )
     assert row["reached_at"] == row["checked_at"] == NOW
     assert row["updated_at"] == NOW - timedelta(days=10)
+    assert (await copy_row(pg, layer))["refresh_status"] == "updated"
+
+
+async def test_a_run_leaves_a_service_no_longer_offered(
+    pg: asyncpg.Connection,
+) -> None:
+    """A copy of a service its server no longer offers still runs on its
+    schedule; a good run neither clears "No longer offered by the server"
+    nor marks the service reached: only an apply on its entry does."""
+    cid = await add_connection(pg)
+    failing_since = NOW - timedelta(days=1)
+    await pg.execute(
+        f"UPDATE {SCHEMA}.connection SET status = 'failed', status_detail = $2, "
+        "failing_since = $3 WHERE id = $1",
+        cid,
+        NO_LONGER_OFFERED_BY_THE_SERVER,
+        failing_since,
+    )
+    layer = await add_copy(pg, cid)
+    (claimed,) = await claim(pg)
+
+    await finish(pg, claimed.run_id, RunResult(outcome="ok", source_version="v"))
+
+    row = await connection_row(pg, cid)
+    assert (row["status"], row["status_detail"], row["failing_since"]) == (
+        "failed",
+        NO_LONGER_OFFERED_BY_THE_SERVER,
+        failing_since,
+    )
+    assert (row["reached_at"], row["checked_at"]) == (None, None)
     assert (await copy_row(pg, layer))["refresh_status"] == "updated"
 
 

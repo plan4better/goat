@@ -25,6 +25,7 @@ from core.db.models.user import User
 from sqlalchemy.ext.asyncio import AsyncSession
 from tests.authz.route_world import (
     API,
+    BODY_ADDRESSED,
     body,
     build_org_world,
     fill,
@@ -82,7 +83,7 @@ def _routes(prefixes: tuple[str, ...], *, writes_only: bool) -> list[tuple[str, 
     return [
         (method, pattern)
         for method, pattern, _ in ROUTES
-        if "{" in pattern
+        if ("{" in pattern or (method, pattern) in BODY_ADDRESSED)
         and pattern.split("/")[0] in prefixes
         and (method, pattern) not in ANONYMOUS
         and (method, pattern) not in EXEMPT

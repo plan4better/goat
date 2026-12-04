@@ -21,7 +21,7 @@ import tempfile
 import uuid as uuid_module
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Literal, Self
 
 import duckdb
 from pydantic import ConfigDict, Field, field_validator, model_validator
@@ -118,6 +118,18 @@ class LayerImportParams(ToolInputBase):
         ),
     )
 
+    offer: Literal["wfs"] | None = Field(
+        None,
+        description=(
+            "With an OGC services entry as connection_id: copy from its WFS "
+            "service, made on first use"
+        ),
+        json_schema_extra=ui_field(
+            section="wfs_options",
+            field_order=6,
+            hidden=True,
+        ),
+    )
     schedule: dict[str, Any] | None = Field(
         None,
         description=(
@@ -202,6 +214,8 @@ class LayerImportParams(ToolInputBase):
     def _schedule_of_a_copy(self) -> "LayerImportParams":
         if self.schedule is not None and not self.connection_id:
             raise ValueError("Only a copy from a saved connection has a schedule")
+        if self.offer is not None and not self.connection_id:
+            raise ValueError("An offer names a service of a saved connection")
         return self
 
 
@@ -359,15 +373,20 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
         type_name: str | None,
         temp_dir: Path,
         output_path: Path,
+        offer: str | None = None,
     ) -> DatasetMetadata:
         """Copy a feature type from a saved connection, with its sign-in; the
         new layer is linked to the connection when its record is written.
+        With `offer` "wfs", `connection_id` is an OGC services entry: its
+        WFS service is found or made first (`_service_of`), read with the
+        entry's sign-in, and the layer is linked to the service.
 
         Args:
-            connection_id: Saved WFS connection
+            connection_id: Saved WFS connection, or an OGC services entry
             type_name: Feature type to copy (None = the service's first)
             temp_dir: Temporary directory for intermediate files
             output_path: Path for output parquet file
+            offer: "wfs" to copy from the entry's WFS service
 
         Returns:
             Dataset metadata of the copy
@@ -381,6 +400,10 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
             loop.run_until_complete(self._init_db_service())
         if self.db_service is None:
             raise RuntimeError("Database service not initialized")
+        if offer is not None:
+            connection_id = loop.run_until_complete(
+                self._service_of(connection_id, offer)
+            )
         source = loop.run_until_complete(
             wfs_source.load_connection_source(
                 self.db_service.pool,
@@ -406,6 +429,57 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
             source_version=source_version,
         )
         return copied.metadata
+
+    async def _service_of(self: Self, entry_id: str, offer: str) -> str:
+        """The id of the `offer` service of the OGC services entry
+        `entry_id`: the one it has, else one made now by core's
+        `connection_child` at the address the entry's offers name (spec 7.2:
+        the job makes it before it writes the layer). The function checks
+        the address against the entry's host and offers, so the job never
+        writes a service row itself. `ValueError` when the entry offers no
+        such service or the connection is no entry, `ValueError("Connection
+        not found")` when it is gone or trashed; the address stays out of
+        the messages."""
+        if self.db_service is None or self.settings is None:
+            raise RuntimeError("Database service not initialized")
+        schema = self.settings.customer_schema
+        pool = self.db_service.pool
+        try:
+            key = uuid_module.UUID(str(entry_id))
+        except ValueError:
+            raise ValueError("Connection not found") from None
+        is_entry = await pool.fetchval(
+            "SELECT c.kind = 'ogc' AND c.parent_id IS NULL "
+            f"FROM {schema}.connection c WHERE c.id = $1 AND c.deleted_at IS NULL",
+            key,
+        )
+        if is_entry is None:
+            raise ValueError("Connection not found")
+        if not is_entry:
+            raise ValueError("Only an OGC services entry has services to choose from")
+        row = await pool.fetchrow(
+            "SELECT o ->> 'url' AS url, "
+            "COALESCE(o ->> 'protocol', 'wfs') AS protocol "
+            f"FROM {schema}.connection c, jsonb_array_elements("
+            "CASE WHEN jsonb_typeof(c.config -> 'offers') = 'array' "
+            "THEN c.config -> 'offers' ELSE '[]'::jsonb END) AS o "
+            "WHERE c.id = $1 AND o ->> 'kind' = $2",
+            key,
+            offer,
+        )
+        if row is None or row["url"] is None:
+            raise ValueError("The server does not offer this service")
+        if row["protocol"] != "wfs":
+            raise ValueError("Only the server's WFS can be copied")
+        service_id = await pool.fetchval(
+            f"SELECT {schema}.connection_child($1, $2, $3, $4)",
+            key,
+            offer,
+            row["url"],
+            row["protocol"],
+        )
+        logger.info("Copying from service %s of entry %s", service_id, entry_id)
+        return str(service_id)
 
     def _copy(
         self: Self,
@@ -471,6 +545,7 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
                 type_name=params.type_name,
                 temp_dir=temp_dir,
                 output_path=output_path,
+                offer=params.offer,
             )
             metadata.format = "wfs"
         elif params.wfs_url:
