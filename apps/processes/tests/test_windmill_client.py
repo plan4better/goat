@@ -554,3 +554,22 @@ async def test_job_of_token_when_windmill_is_down(
     token = _job_token()
     assert await WindmillClient().job_of_token(token) is None
     assert token not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_queued_job_of_token_answers_the_job_record(windmill: _Windmill) -> None:
+    """The child-job route reads the parent's script, kind and arguments
+    from the record the same checks let through."""
+    windmill.job = {
+        "type": "QueuedJob",
+        "id": STEP,
+        "running": True,
+        "canceled": False,
+        "job_kind": "script",
+        "script_path": "f/goat/tools/workflow_runner",
+        "args": {"user_id": "u"},
+    }
+    found = await WindmillClient().queued_job_of_token(_job_token())
+    assert found == windmill.job
+    windmill.job = {**windmill.job, "canceled": True}
+    assert await WindmillClient().queued_job_of_token(_job_token()) is None

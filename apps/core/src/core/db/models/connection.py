@@ -563,6 +563,26 @@ class ConnectionJobGrant(SQLModel, table=True):
     )
 
 
+class ChildJobParent(SQLModel, table=True):
+    """A job processes submitted that may start jobs of its own (the workflow
+    runner, a bundle tool), with the user it was submitted for. processes
+    starts a child only for a job it recorded here, for this user. Job
+    logins have no privilege on this table."""
+
+    __tablename__ = "child_job_parent"
+    __table_args__ = (
+        Index("ix_child_job_parent_expires_at", "expires_at"),
+        {"schema": settings.SCHEMA},
+    )
+
+    job_id: str = Field(sa_column=Column(Text, primary_key=True, nullable=False))
+    script_path: str = Field(sa_column=Column(Text, nullable=False))
+    user_id: UUID = Field(sa_column=Column(UUID_PG(as_uuid=True), nullable=False))
+    expires_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False)
+    )
+
+
 class ConnectorRequest(SQLModel, table=True):
     """A user's "Ask for it" on a connector GOAT does not offer yet."""
 

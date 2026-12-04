@@ -45,9 +45,15 @@ MODELS = {
     "connection_layer": models.ConnectionLayer,
     "connection_refresh_run": models.ConnectionRefreshRun,
     "connection_job_grant": models.ConnectionJobGrant,
+    "child_job_parent": models.ChildJobParent,
     "connector_request": models.ConnectorRequest,
 }
-NEW_TABLES = {"connection_refresh_run", "connection_job_grant", "connector_request"}
+NEW_TABLES = {
+    "connection_refresh_run",
+    "connection_job_grant",
+    "child_job_parent",
+    "connector_request",
+}
 NEW_CONNECTION_COLUMNS = {"parent_id", "default_schedule", "reached_at"}
 NEW_LAYER_COLUMNS = {
     "schedule_freq",
@@ -311,6 +317,13 @@ async def test_upgrade_matches_models(scratch: Scratch) -> None:
         "expires_at",
     }
     assert grant["columns"]["ciphertext"] == ("BYTEA", False, False)
+    parents = (await scratch.shape("child_job_parent"))["columns"]
+    assert parents == {
+        "job_id": ("TEXT", False, False),
+        "script_path": ("TEXT", False, False),
+        "user_id": ("UUID", False, False),
+        "expires_at": ("TIMESTAMP WITH TIME ZONE", False, False),
+    }
 
     indexes = dict(
         (

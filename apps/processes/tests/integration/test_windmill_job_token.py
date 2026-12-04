@@ -231,3 +231,75 @@ async def test_a_script_jobs_token_names_the_id_submission_returned() -> None:
     # As text: run_script_async hands response.text to attach_job as is.
     assert job["result"] == submitted
     assert job["result"] == str(uuid.UUID(submitted))
+
+
+async def test_only_a_deployed_scripts_job_reads_as_a_script_job() -> None:
+    """The child-job route trusts a parent's `script_path` only for
+    `job_kind == "script"`: a preview job names any path it likes. A job of
+    a deployed script (run by path) reads as `script`, with that path and
+    the arguments it was started with; a preview claiming the same path
+    reads as `preview`. The probe script lives only for this test."""
+    base = f"{settings.WINDMILL_URL}/api/w/{settings.WINDMILL_WORKSPACE}"
+    headers = {"Authorization": f"Bearer {settings.WINDMILL_TOKEN}"}
+    path = f"f/goat/child_probe_{uuid.uuid4().hex[:12]}"
+    code = "import time\n\n\ndef main(user_id: str):\n    time.sleep(6)\n    return 1\n"
+    args = {"user_id": str(uuid.uuid4())}
+
+    async def running(http: httpx.AsyncClient, job_id: str) -> dict:
+        for _ in range(120):
+            job = (
+                await http.get(f"{base}/jobs_u/get/{job_id}", headers=headers)
+            ).json()
+            if job.get("type") == "QueuedJob" and job.get("running"):
+                return job
+            await asyncio.sleep(0.5)
+        raise AssertionError("the job never ran")
+
+    async with httpx.AsyncClient(timeout=30) as http:
+        created = await http.post(
+            f"{base}/scripts/create",
+            headers=headers,
+            json={
+                "path": path,
+                "content": code,
+                "summary": "child probe",
+                "description": "",
+                "language": "python3",
+            },
+        )
+        created.raise_for_status()
+        started: list[str] = []
+        try:
+            for _ in range(120):
+                by_path = await http.post(
+                    f"{base}/jobs/run/p/{path}", headers=headers, json=args
+                )
+                if by_path.status_code == 201:
+                    break
+                await asyncio.sleep(0.5)  # the script's lock is still building
+            by_path.raise_for_status()
+            started.append(by_path.text)
+            preview = await http.post(
+                f"{base}/jobs/run/preview",
+                headers=headers,
+                json={
+                    "content": code,
+                    "language": "python3",
+                    "path": path,
+                    "args": args,
+                },
+            )
+            preview.raise_for_status()
+            started.append(preview.text)
+
+            script_job = await running(http, by_path.text)
+            preview_job = await running(http, preview.text)
+        finally:
+            for job_id in started:
+                await _cancel(job_id)
+            await http.post(f"{base}/scripts/delete/p/{path}", headers=headers)
+    assert script_job["job_kind"] == "script"
+    assert script_job["script_path"] == path
+    assert script_job["args"] == args
+    assert preview_job["job_kind"] == "preview"
+    assert preview_job["script_path"] == path

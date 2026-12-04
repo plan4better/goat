@@ -137,7 +137,13 @@ class WindmillClient:
 
     async def job_of_token(self, token: str) -> str | None:
         """The id of the queued or running job a Windmill job token
-        (``WM_TOKEN``) was issued for, or None.
+        (``WM_TOKEN``) was issued for, or None (``queued_job_of_token``)."""
+        job = await self.queued_job_of_token(token)
+        return None if job is None else str(job["id"])
+
+    async def queued_job_of_token(self, token: str) -> dict[str, Any] | None:
+        """The record (``jobs_u/get``) of the queued or running job a
+        Windmill job token (``WM_TOKEN``) was issued for, or None.
 
         Windmill 1.751 has no route that answers this, but a job token is
         ``jwt_`` plus a JWT, signed with Windmill's own secret, whose
@@ -180,7 +186,7 @@ class WindmillClient:
             or str(found.get("id", "")) != job_id
         ):
             return None
-        return job_id
+        return found
 
     async def get_variable(self, path: str) -> str | None:
         """Get a Windmill workspace variable value by path.

@@ -180,6 +180,11 @@ AS $$
                 RAISE EXCEPTION 'goat_job_grants: % on %.% would reach a sign-in',
                     w.priv, app_schema, w.tbl;
             END IF;
+            -- Only processes records the jobs that may start jobs, and for whom.
+            IF w.tbl = 'child_job_parent' THEN
+                RAISE EXCEPTION 'goat_job_grants: % on %.% would let a job start jobs for any user',
+                    w.priv, app_schema, w.tbl;
+            END IF;
             -- 0028 runs this function as it is now, also on a fresh database
             -- whose schema is still at 0028: a name a later revision adds
             -- is skipped there (core's authz test checks every name exists).
@@ -390,7 +395,7 @@ AS $$
                   AND t.tgfoid = format('%I.%I()', app_schema, targets.trg)::regprocedure
                   AND t.tgtype = 21  -- AFTER, FOR EACH ROW, INSERT OR UPDATE
                   AND t.tgconstraint <> 0
-                  AND t.tgenabled <> 'D'
+                  AND t.tgenabled IN ('O', 'A')
                   AND t.tgnargs = 1
                   AND t.tgargs = convert_to(role_name, 'UTF8') || '\x00'::bytea
             )
@@ -454,6 +459,13 @@ AS $$
             RAISE EXCEPTION 'goat_job_grants: % can read the sign-in (%)',
                 role_name, COALESCE(breach, 'connection_job_grant');
         END IF;
+        IF to_regclass(format('%I.child_job_parent', app_schema)) IS NOT NULL
+           AND has_table_privilege(
+               role_name, format('%I.child_job_parent', app_schema),
+               'SELECT, INSERT, UPDATE, DELETE') THEN
+            RAISE EXCEPTION 'goat_job_grants: % can reach the recorded parent jobs (child_job_parent)',
+                role_name;
+        END IF;
         SELECT string_agg(p.oid::regprocedure::text, ', ') INTO breach
         FROM pg_proc p
         WHERE p.pronamespace = app_schema::regnamespace
@@ -490,7 +502,7 @@ AS $$
               AND t.tgfoid = format('%I.%I()', app_schema, targets.trg)::regprocedure
               AND t.tgtype = 21
               AND t.tgconstraint <> 0
-              AND t.tgenabled <> 'D'
+              AND t.tgenabled IN ('O', 'A')
               AND t.tgnargs = 1
               AND t.tgargs = convert_to(role_name, 'UTF8') || '\x00'::bytea
         );

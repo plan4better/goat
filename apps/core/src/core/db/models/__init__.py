@@ -26,6 +26,7 @@ from .billing_terms import BillingTerms  # noqa: F401
 from .bundle import Bundle
 from .bundle_artifact import BundleArtifact
 from .connection import (
+    ChildJobParent,
     Connection,
     ConnectionJobGrant,
     ConnectionLayer,

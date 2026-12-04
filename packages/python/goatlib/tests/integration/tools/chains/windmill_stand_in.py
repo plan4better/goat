@@ -1,7 +1,9 @@
 """A stand-in for the Windmill client calls `workflow_runner` makes.
 
-The runner starts every step with `wmill.run_script_async(path, args=...)`
-and waits with `wmill.get_job_status` and `wmill.get_result`.
+The runner starts every step through processes with
+`child_jobs.submit_child_job(path, args)` and waits with
+`wmill.get_job_status` and `wmill.get_result`; the stand-in answers both
+(processes' checks are tested in processes, `test_internal_child_jobs`).
 `InProcessWindmill` runs the job at once, in this process, through the script
 sync writes at that path (`sync_windmill.windmill_script`), so a tool's
 generated wrapper handles the arguments as it does on a worker. Arguments and
@@ -84,6 +86,11 @@ class InProcessWindmill:
         job_id = str(uuid.uuid4())
         self.jobs[job_id] = Job(path, sent, json.loads(json.dumps(result, default=str)))
         return job_id
+
+    def submit_child_job(
+        self, path: str, args: dict[str, Any], *, top_level: bool = False
+    ) -> str:
+        return self.run_script_async(path, args=args)
 
     def get_job_status(self, job_id: str) -> str:
         return "COMPLETED"

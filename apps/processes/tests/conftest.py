@@ -98,6 +98,8 @@ class FakeGrantStore:
         self.issued: list[dict[str, object]] = []
         self.attached: dict[object, str] = {}
         self.discarded: list[object] = []
+        # Recorded parents: job id -> (script path, user id).
+        self.parents: dict[str, tuple[str, object]] = {}
         self.pool = FakeGrantPool()
 
     async def issue_grant(self, pool: object, **kwargs: object) -> object:
@@ -115,11 +117,22 @@ class FakeGrantStore:
     async def discard_grant(self, pool: object, issued: object) -> None:
         self.discarded.append(issued.grant_id)  # type: ignore[attr-defined]
 
+    async def record_parent(
+        self, pool: object, job_id: str, script_path: str, user_id: object
+    ) -> None:
+        self.parents[job_id] = (script_path, user_id)
+
+    async def recorded_parent(
+        self, pool: object, job_id: str
+    ) -> tuple[str, object] | None:
+        return self.parents.get(job_id)
+
 
 @pytest.fixture(autouse=True)
 def fake_grant_store(monkeypatch: pytest.MonkeyPatch) -> FakeGrantStore:
-    """Grants go to memory, not Postgres. Tests of the store itself
-    (test_grants.py) call the real functions, imported before this patch."""
+    """Grants and parent records go to memory, not Postgres. Tests of the
+    store itself (test_grants.py, test_child_job_parents.py) call the real
+    functions, imported before this patch."""
     store = FakeGrantStore()
 
     async def grant_pool() -> FakeGrantPool:
@@ -129,4 +142,10 @@ def fake_grant_store(monkeypatch: pytest.MonkeyPatch) -> FakeGrantStore:
     monkeypatch.setattr("processes.services.grants.attach_job", store.attach_job)
     monkeypatch.setattr("processes.services.grants.discard_grant", store.discard_grant)
     monkeypatch.setattr("processes.services.job_submit._grant_pool", grant_pool)
+    monkeypatch.setattr(
+        "processes.services.child_jobs.record_parent", store.record_parent
+    )
+    monkeypatch.setattr(
+        "processes.services.child_jobs.recorded_parent", store.recorded_parent
+    )
     return store

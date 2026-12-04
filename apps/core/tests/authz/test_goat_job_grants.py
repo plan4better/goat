@@ -354,6 +354,13 @@ async def test_goat_job_cannot_read_secrets(
         f"SELECT * FROM {S}.connection_job_grant",
         f"DELETE FROM {S}.connection_job_grant RETURNING ciphertext",
         f"UPDATE {S}.connection SET secret_encrypted = 'x'",
+        # The parents processes recorded: a job that could write one could
+        # start children for any user.
+        f"SELECT * FROM {S}.child_job_parent",
+        f"INSERT INTO {S}.child_job_parent VALUES "
+        "('j', 'f/goat/tools/workflow_runner', gen_random_uuid(), now())",
+        f"UPDATE {S}.child_job_parent SET user_id = gen_random_uuid()",
+        f"DELETE FROM {S}.child_job_parent",
     ):
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await goat_job_login.fetch(refused)
@@ -844,6 +851,16 @@ async def test_goat_job_grants_fails_when_a_job_could_reach_more(
             [f"REVOKE SELECT (secret_hint) ON {S}.connection FROM PUBLIC"],
             "can read the sign-in",
         ),
+        (
+            [f"GRANT SELECT ON {S}.connection_job_grant TO PUBLIC"],
+            [f"REVOKE SELECT ON {S}.connection_job_grant FROM PUBLIC"],
+            "can read the sign-in",
+        ),
+        (
+            [f"GRANT INSERT ON {S}.child_job_parent TO PUBLIC"],
+            [f"REVOKE INSERT ON {S}.child_job_parent FROM PUBLIC"],
+            "can reach the recorded parent jobs",
+        ),
     )
     try:
         for breach, repair, refusal in breaches:
@@ -857,6 +874,37 @@ async def test_goat_job_grants_fails_when_a_job_could_reach_more(
                     await admin.execute(statement)
         await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
     finally:
+        await admin.close()
+
+
+@pytest.mark.parametrize(
+    ("table", "refusal"),
+    [
+        ("connection_job_grant", "would reach a sign-in"),
+        ("child_job_parent", "would let a job start jobs for any user"),
+    ],
+)
+async def test_goat_job_grants_refuses_to_list_a_guarded_table(
+    db: AsyncSession, goat_job_login: asyncpg.Connection, table: str, refusal: str
+) -> None:
+    """An edit that puts a guarded table on the function's own read list
+    fails the run before anything is granted."""
+    admin = await _superuser()
+    function = f"{S}.goat_job_grants(text)"
+    original = await admin.fetchval(
+        "SELECT pg_get_functiondef($1::regprocedure)", function
+    )
+    marker = "read_only CONSTANT text[] := ARRAY["
+    assert original.count(marker) == 1
+    try:
+        await admin.execute(original.replace(marker, f"{marker}'{table}', "))
+        with pytest.raises(asyncpg.RaiseError, match=refusal):
+            await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+        assert not await admin.fetchval(
+            "SELECT has_table_privilege($1, $2, 'SELECT')", GROUP, f"{S}.{table}"
+        )
+    finally:
+        await admin.execute(original)
         await admin.close()
 
 

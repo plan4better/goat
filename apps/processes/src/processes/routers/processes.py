@@ -73,7 +73,9 @@ from processes.services.beta_access import get_beta_email_domains, is_beta_user_
 from processes.services.grants import ConnectionNotAllowed, GrantIssueError
 from processes.services.job_submit import (
     GRANT_ARGS,
+    ParentRecordError,
     StorageScopeRefused,
+    connection_input,
     submit_job,
 )
 from processes.services.public_search_config import get_public_sql_scope
@@ -958,7 +960,7 @@ async def execute_process(
             job_inputs,
             user_id=user_id,
             worker_tag=tool_info.worker_tag,
-            connection_id=_connection_input(job_inputs),
+            connection_id=connection_input(job_inputs),
             windmill=windmill_client,
         )
 
@@ -994,6 +996,12 @@ async def execute_process(
             headers={"Location": f"{base_url}/jobs/{job_id}"},
         )
 
+    except ParentRecordError:
+        logger.error("Job of %s could not be recorded", process_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The job could not be started, try again",
+        )
     except StorageScopeRefused:
         logger.info("storage refused process=%s user=%s", process_id, user_id)
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
@@ -1025,18 +1033,6 @@ async def execute_process(
                 "detail": _sanitize_error_msg(str(e)),
             },
         )
-
-
-def _connection_input(inputs: dict[str, Any]) -> UUID | None:
-    """The saved connection a run names (`connection_id`, which the access
-    check already let through), whose sign-in its grant carries."""
-    value = inputs.get("connection_id")
-    if value in (None, ""):
-        return None
-    try:
-        return UUID(str(value))
-    except ValueError:
-        return None
 
 
 # === Job Management ===

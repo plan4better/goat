@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from goatlib.filter.normalize import days_ago
 from goatlib.i18n import supported_language
+from goatlib.tools.child_jobs import submit_child_job
 from goatlib.tools.if_node import IF_FALSE_HANDLE, execute_if_node, layer_field_types
 from goatlib.tools.workflow_dataset_nodes import (
     current_layer_ids,
@@ -1037,8 +1038,9 @@ def run_tool_node(
     # Record start time
     start_time = time.time()
 
-    # Create async job - this sets parent_job automatically
-    job_id = wmill.run_script_async(script_path, args=inputs)
+    # Through processes, which checks the step and submits it with its
+    # grant, as this run's child (its parent_job).
+    job_id = submit_child_job(script_path, inputs)
     print(f"[{node_id}] Created job: {job_id}")
 
     try:

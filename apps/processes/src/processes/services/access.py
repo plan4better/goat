@@ -106,7 +106,11 @@ NOT_LAYER_REFERENCES: dict[str, str] = {
     "layer_owner_id": "names whose storage holds the layer; the layer id itself is checked",
 }
 # Tools that change or remove the layers they name: write, not read.
-LAYER_WRITE_TOOLS = frozenset({"layer_delete", "layer_delete_multi", "layer_update"})
+# `finalize_layer` (a workflow step's save, no registry tool) names only the
+# layer it appends to, `target_layer_id`.
+LAYER_WRITE_TOOLS = frozenset(
+    {"layer_delete", "layer_delete_multi", "layer_update", "finalize_layer"}
+)
 # Project-layer links (layer_project ids), checked as reads of their layer.
 # `layer_copy` names the entries of its (write-checked) project it points at
 # the copy; the job itself refuses an entry of another project.

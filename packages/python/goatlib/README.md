@@ -619,6 +619,14 @@ processes checked. The finalize step's hand-written script
 (`tools/sync_windmill.py`) runs on the tools workers and enters its grant the
 same way; the workflow runner runs on the workflows workers, which keep their
 own credentials, and enters none.
+A job that starts another (the runner's steps and finalize, a bundle tool's
+artifact build) never submits it at Windmill: `tools/child_jobs.py` asks
+processes (`/internal/jobs/child`) with the job's own Windmill token, so
+processes stays the only issuer of grants and checks each child as a direct
+submission. A child the job may not start fails the job; it is no
+`queue_wait`. Scheduled and manual tasks (`tasks/registry.py`) run on the
+`maintenance` workers, which keep static credentials and run only GOAT's own
+tasks; nothing deployed on the `tools` workers can run without a grant.
 A grant that expired in the queue, or that housekeeping already deleted, ends
 the job as skipped (`queue_wait`). `ToolSettings` reads the names in
 `tools/base.py`'s `ENV_ONLY` from the environment only, never from a Windmill

@@ -18,7 +18,7 @@ from uuid import UUID
 from goatlib.grants import SignIn
 
 from processes.config import settings
-from processes.services import access, grants
+from processes.services import access, child_jobs, grants
 from processes.services.job_logins import JobCredentials
 from processes.services.storage_scopes import StorageScope, storage_scope_for
 from processes.services.windmill_client import WindmillClient, windmill_client
@@ -31,6 +31,11 @@ GRANTED_TAG = "tools"
 GRANT_ARGS = frozenset({"_grant_id", "_grant_key"})
 
 
+class ParentRecordError(Exception):
+    """A job that may start children could not be recorded as a parent
+    (`child_jobs`); it was cancelled. The caller answers 503."""
+
+
 class StorageScopeRefused(Exception):  # noqa: N818
     """The job's arguments name storage outside what the user may touch (an
     upload of another user's). The caller answers 403 and submits nothing."""
@@ -40,6 +45,18 @@ def tool_of(script_path: str) -> str:
     """The tool a Windmill script path runs (`f/goat/tools/buffer` ->
     `buffer`)."""
     return script_path.rstrip("/").rsplit("/", 1)[-1]
+
+
+def connection_input(inputs: dict[str, Any]) -> UUID | None:
+    """The saved connection a run names (`connection_id`, which the access
+    check already let through), whose sign-in its grant carries."""
+    value = inputs.get("connection_id")
+    if value in (None, ""):
+        return None
+    try:
+        return UUID(str(value))
+    except ValueError:
+        return None
 
 
 async def _grant_pool() -> Any:
@@ -86,16 +103,20 @@ async def submit_job(
     connection the run reads, ``linked_connection``), or ``signin``; its id
     and key join the arguments, and the job id is written to it once
     submitted. A submission that fails deletes the grant and drops its
-    login. ``StorageScopeRefused`` for storage outside the user's;
+    login. A job of a script that may start children is recorded with
+    ``user_id`` (``child_jobs.record_parent``); without the record it is
+    cancelled (``ParentRecordError``). ``StorageScopeRefused`` for storage outside the user's;
     ``grants.ConnectionNotAllowed`` for a connection the user may not read.
     Grant arguments a caller sent are dropped, for every tag.
     """
     client = windmill or windmill_client
     job_args = {key: value for key, value in args.items() if key not in GRANT_ARGS}
     if worker_tag != GRANTED_TAG:
-        return await client.run_script_async(
+        job_id = await client.run_script_async(
             script_path=script_path, args=job_args, parent_job=parent_job
         )
+        await _record_parent(client, job_id, script_path, user_id)
+        return job_id
 
     tool = tool_of(script_path)
     if storage is None:
@@ -134,4 +155,35 @@ async def submit_job(
         except Exception as error:  # noqa: BLE001
             logger.error("Job %s could not be cancelled: %s", job_id, error)
         raise
+    await _record_parent(client, job_id, script_path, user_id, pool, issued)
     return job_id
+
+
+async def _record_parent(
+    client: WindmillClient,
+    job_id: str,
+    script_path: str,
+    user_id: UUID,
+    pool: Any = None,
+    issued: grants.IssuedGrant | None = None,
+) -> None:
+    """Record a job that may start children (`child_jobs`). A job whose
+    record cannot be written is cancelled, since none of its children would
+    be started, and its grant deleted with its login, as when it cannot be
+    bound; ``ParentRecordError`` then."""
+    if script_path not in child_jobs.CHILD_JOB_PARENTS:
+        return
+    try:
+        pool = pool if pool is not None else await _grant_pool()
+        await child_jobs.record_parent(pool, job_id, script_path, user_id)
+    except BaseException as failure:
+        logger.error("Job %s could not be recorded as a parent", job_id)
+        if issued is not None:
+            await grants.discard_grant(pool, issued)
+        try:
+            await client.cancel_job(job_id, "It could not be recorded")
+        except Exception as error:  # noqa: BLE001
+            logger.error("Job %s could not be cancelled: %s", job_id, error)
+        if isinstance(failure, Exception):
+            raise ParentRecordError() from failure
+        raise

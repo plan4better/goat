@@ -6,7 +6,8 @@
 schedule and refresh state. New tables: `connection_refresh_run` (the refresh
 log, whose unique partial index on running runs keeps two runs of one layer
 from overlapping), `connection_job_grant` (a sign-in sealed for one tools
-job) and `connector_request` ("Ask for it").
+job), `child_job_parent` (the jobs processes submitted that may start jobs of
+their own) and `connector_request` ("Ask for it").
 
 The revision then installs the two functions of `functions/connections/`
 itself, as `0005_home_templates` installs the authz functions (bodies not
@@ -252,6 +253,24 @@ def _job_grant() -> None:
     )
 
 
+def _child_job_parent() -> None:
+    if not h.table_exists("child_job_parent", S):
+        op.create_table(
+            "child_job_parent",
+            sa.Column("job_id", sa.Text(), primary_key=True, nullable=False),
+            sa.Column("script_path", sa.Text(), nullable=False),
+            sa.Column("user_id", UUID_PG(as_uuid=True), nullable=False),
+            sa.Column("expires_at", TIMESTAMP(timezone=True), nullable=False),
+            schema=S,
+        )
+    h.create_index_if_missing(
+        "ix_child_job_parent_expires_at",
+        "child_job_parent",
+        ["expires_at"],
+        S,
+    )
+
+
 def _connector_request() -> None:
     if not h.table_exists("connector_request", S):
         op.create_table(
@@ -297,6 +316,7 @@ def upgrade() -> None:
     _connection_layer()
     _refresh_run()
     _job_grant()
+    _child_job_parent()
     _connector_request()
     conn = op.get_bind()
     _install_functions(conn)
@@ -322,6 +342,7 @@ def downgrade() -> None:
     for function in FUNCTIONS:
         op.execute(sa.text(f"DROP FUNCTION IF EXISTS {S}.{function}"))
     h.drop_table_if_present("connector_request", S)
+    h.drop_table_if_present("child_job_parent", S)
     h.drop_table_if_present("connection_job_grant", S)
     h.drop_table_if_present("connection_refresh_run", S)
     h.drop_index_if_present("ix_connection_layer_due", "connection_layer", S)

@@ -31,8 +31,14 @@ from processes.services.access import (
     refused_workflow_nodes,
     workflow_references,
 )
+from processes.services.child_jobs import (
+    FINALIZE_LAYER_PATH,
+    FINALIZE_LAYER_TAG,
+    WORKFLOW_RUNNER_PATH,
+    WORKFLOW_RUNNER_TAG,
+)
 from processes.services.grants import GrantIssueError
-from processes.services.job_submit import submit_job
+from processes.services.job_submit import ParentRecordError, submit_job
 from processes.services.windmill_client import WindmillClient, WindmillError
 from processes.services.workflow_checks import (
     check_workflow,
@@ -48,13 +54,6 @@ router = APIRouter(prefix="/workflows", tags=["Workflows"])
 # Windmill client
 windmill_client = WindmillClient()
 
-# Path to workflow runner script in Windmill
-WORKFLOW_RUNNER_PATH = "f/goat/tools/workflow_runner"
-# The worker tags goatlib's sync deploys these two scripts with
-# (WindmillSyncer.sync_workflow_scripts).
-WORKFLOW_RUNNER_TAG = "workflows"
-FINALIZE_LAYER_PATH = "f/goat/tools/finalize_layer"
-FINALIZE_LAYER_TAG = "tools"
 
 # Temp data root - matches temp_writer.py
 TEMP_DATA_ROOT = Path("/app/data/temporary")
@@ -411,6 +410,12 @@ async def execute_workflow(
             status="submitted",
         )
 
+    except ParentRecordError:
+        logger.error("Workflow job for %s could not be recorded", workflow_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The workflow could not be started, try again",
+        )
     except WindmillError as e:
         logger.error(f"Failed to submit workflow job: {e}")
         raise HTTPException(
