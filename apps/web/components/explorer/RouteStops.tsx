@@ -174,7 +174,7 @@ export function RouteStops({ route, directions }: { route: RouteRow; directions:
   const { t, i18n } = useTranslation("common");
   const dispatch = useAppDispatch();
 
-  const { db, complete, shapeDistUnit, settings } = useExplorer();
+  const { db, complete, settings } = useExplorer();
   const date = useAppSelector((s) => s.explorer.date);
   const picked = useAppSelector((s) => pickedStop(s.explorer));
   // A stop's timetable opens in the right panel; picked again, it closes.
@@ -205,15 +205,7 @@ export function RouteStops({ route, directions }: { route: RouteRow; directions:
   const direction = shown?.direction;
   const pattern_idx = shown?.pattern_idx;
 
-  const line = useStopsLine(
-    complete ? db : undefined,
-    route,
-    direction,
-    pattern_idx,
-    date,
-    shapeDistUnit,
-    settings.periods
-  );
+  const line = useStopsLine(complete ? db : undefined, route, direction, pattern_idx, date, settings.periods);
   // The day's trips, as the trip strip counts them (the same query, kept):
   // the direction's whole, or the variant's.
   const dayTrips = useRouteTrips(complete ? db : undefined, route, date);

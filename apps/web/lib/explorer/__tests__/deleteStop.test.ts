@@ -42,7 +42,7 @@ describe("2.3 delete stop", () => {
 
   it("takes the stop out of every trip, the cascade with it, and undo puts all of it back", async () => {
     const before = await all(db);
-    const built = await deleteStop(db, await idx(db, "S5"), "km");
+    const built = await deleteStop(db, await idx(db, "S5"));
     if (!built.ok) throw new Error(built.refused.code);
     // T1, T2 end there; T3 starts there; F1 calls there.
     expect(built.facts).toMatchObject({ trips: 4, patterns: 3, merged: 1, headsigns: 2 });
@@ -81,7 +81,7 @@ describe("2.3 delete stop", () => {
   });
 
   it("saves the stop, its stop times and the new headsigns as bundle rows", async () => {
-    const built = await deleteStop(db, await idx(db, "S5"), "km");
+    const built = await deleteStop(db, await idx(db, "S5"));
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.rows.gtfs).toEqual([
       { role: "stop_times", op: "delete", key: { trip_id: "T1", stop_sequence: 5 } },
@@ -95,7 +95,7 @@ describe("2.3 delete stop", () => {
   });
 
   it("keeps a loop a loop without its middle stop", async () => {
-    const built = await deleteStop(db, await idx(db, "S3"), "km");
+    const built = await deleteStop(db, await idx(db, "S3"));
     if (!built.ok) throw new Error(built.refused.code);
     await new EditSession(db).apply({ id: "d", label: "Deleted", ...built.rows });
     const l1 = await trip(db, "L1");
@@ -106,7 +106,7 @@ describe("2.3 delete stop", () => {
 
   it("previews what it costs without applying it", async () => {
     const before = await all(db);
-    const built = await deleteStop(db, await idx(db, "S5"), "km");
+    const built = await deleteStop(db, await idx(db, "S5"));
     if (!built.ok) throw new Error(built.refused.code);
     const where = `trip_idx IN (${built.facts.trip_idxs.join(", ")})`;
     const seen = await new EditSession(db).preview(built.rows.sql, (d) =>
@@ -118,7 +118,7 @@ describe("2.3 delete stop", () => {
   });
 
   it("refuses to leave a trip with one stop", async () => {
-    const built = await deleteStop(db, await idx(db, "S6"), "km");
+    const built = await deleteStop(db, await idx(db, "S6"));
     expect(built.ok).toBe(false);
     if (!built.ok) expect(built.refused).toMatchObject({ code: "unusable_trip", params: { count: 3 } });
   });
@@ -126,7 +126,7 @@ describe("2.3 delete stop", () => {
   it("refuses to leave a trip ending where it has no time", async () => {
     await db.exec(`UPDATE stop_times SET arrival_s = NULL, departure_s = NULL
                    WHERE trip_idx = (SELECT trip_idx FROM trips WHERE trip_id = 'T1') AND stop_sequence = 4`);
-    const built = await deleteStop(db, await idx(db, "S5"), "km");
+    const built = await deleteStop(db, await idx(db, "S5"));
     expect(built.ok).toBe(false);
     if (!built.ok) expect(built.refused).toMatchObject({ code: "missing_trip_edge", params: { count: 1 } });
   });
@@ -135,7 +135,7 @@ describe("2.3 delete stop", () => {
     // T1's first stop has no time in the feed; deleting S3 does not touch it.
     await db.exec(`UPDATE stop_times SET arrival_s = NULL, departure_s = NULL
                    WHERE trip_idx = (SELECT trip_idx FROM trips WHERE trip_id = 'T1') AND stop_sequence = 0`);
-    const built = await deleteStop(db, await idx(db, "S3"), "km");
+    const built = await deleteStop(db, await idx(db, "S3"));
     expect(built.ok).toBe(true);
   });
 
@@ -146,7 +146,7 @@ describe("2.3 delete stop", () => {
     const [first] = await db.all<{ stop_id: string }>(`
       SELECT s.stop_id FROM stop_times st JOIN stops s USING (stop_idx)
       WHERE st.trip_idx = (SELECT trip_idx FROM trips WHERE trip_id = 'T1') ORDER BY st.stop_sequence LIMIT 1`);
-    const built = await deleteStop(db, await idx(db, first.stop_id), "km");
+    const built = await deleteStop(db, await idx(db, first.stop_id));
     expect(built.ok).toBe(false);
     if (!built.ok) expect(built.refused.code).toBe("goat_frequency_start");
   });
@@ -158,7 +158,7 @@ describe("2.3 delete stop", () => {
                      arrival_s + 120 AS arrival_s, departure_s + 120 AS departure_s)
                    FROM stop_times WHERE trip_idx = (SELECT trip_idx FROM trips WHERE trip_id = 'T1')
                    ORDER BY stop_sequence DESC LIMIT 1`);
-    const built = await deleteStop(db, p, "km");
+    const built = await deleteStop(db, p);
     if (!built.ok) throw new Error(built.refused.code);
     await new EditSession(db).apply({ id: "d", label: "Deleted", ...built.rows });
     expect(await db.all(`SELECT 1 FROM stop_times WHERE stop_idx = ${p}`)).toEqual([]);
@@ -172,7 +172,7 @@ describe("2.3 delete stop", () => {
       `INSERT INTO stops (stop_idx, stop_id, name, lat, lon, location_type, parent_idx)
        VALUES (910, 'B9', 'Odd area', 52.5, 13.4, 4, ${p}), (911, 'Q9', 'Odd stop', 52.5, 13.4, 0, ${s1})`
     );
-    const built = await deleteStop(db, p, "km");
+    const built = await deleteStop(db, p);
     if (!built.ok) throw new Error(built.refused.code);
     await new EditSession(db).apply({ id: "d", label: "Deleted", ...built.rows });
     expect(await db.all("SELECT stop_id FROM stops WHERE stop_id = 'B9'")).toEqual([]);
@@ -186,7 +186,7 @@ describe("2.3 delete stop", () => {
   });
 
   it("says which lines through the stops it redraws, and which it takes out", async () => {
-    const built = await deleteStop(db, await idx(db, "S5"), "km");
+    const built = await deleteStop(db, await idx(db, "S5"));
     if (!built.ok) throw new Error(built.refused.code);
     const session = new EditSession(db);
     await session.apply({ id: "d", label: "Deleted", ...built.rows });
@@ -204,7 +204,7 @@ describe("2.3 delete stop", () => {
   });
 
   it("deletes a stop no line calls at, and nothing else", async () => {
-    const built = await deleteStop(db, await idx(db, "X"), "km");
+    const built = await deleteStop(db, await idx(db, "X"));
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.facts).toMatchObject({ trips: 0, patterns: 0 });
     expect(built.rows.gtfs).toEqual([{ role: "stops", op: "delete", key: { stop_id: "X" } }]);
@@ -221,8 +221,8 @@ describe("2.3 delete stop", () => {
        VALUES (900, 'E1', 'North exit', 52.5, 13.4, 2, ${p}), (901, 'B1', 'Front', 52.5, 13.4, 4, ${s1})`
     );
     const before = await all(db);
-    const alone = await deleteStop(db, s1, "km");
-    const built = await deleteStop(db, p, "km");
+    const alone = await deleteStop(db, s1);
+    const built = await deleteStop(db, p);
     if (!built.ok || !alone.ok) throw new Error("refused");
     // Its platform's trips and lines, as the platform's own delete has them.
     expect(built.facts).toMatchObject({
@@ -253,7 +253,7 @@ describe("2.3 delete stop", () => {
       `INSERT INTO stops (stop_idx, stop_id, name, lat, lon, location_type, parent_idx)
        VALUES (900, 'E1', 'North exit', 52.5, 13.4, 2, ${await idx(db, "P")})`
     );
-    const built = await deleteStop(db, 900, "km");
+    const built = await deleteStop(db, 900);
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.rows.gtfs).toEqual([{ role: "stops", op: "delete", key: { stop_id: "E1" } }]);
   });

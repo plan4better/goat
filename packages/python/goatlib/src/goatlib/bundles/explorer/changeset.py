@@ -244,9 +244,6 @@ class ShapeReshape(BaseModel):
     #: none for a path rerouted between two stops (1.2): then every stop time
     #: past a stretch moves on by as far as the shape did there.
     through: Optional[str] = None
-    #: Metres per ``shape_dist_traveled`` unit, as the Explorer found the
-    #: feed's: for stop times measured along a shape that gives no distances.
-    metres_per_unit: Optional[float] = Field(None, gt=0)
     stretches: List[Stretch] = Field(..., min_length=1, max_length=1_000)
     #: The trips whose distances follow, as the Explorer had them on the
     #: shape when it was redrawn: a later edit in the same set may move some
@@ -1673,7 +1670,8 @@ def _value_at(m: List[float], v: List[float], at: float) -> float:
 def _reshape(t: _Tables, op: ShapeReshape) -> None:
     """Write ``op``'s shape: its source's points, every stretch drawn straight
     through its points; the shape's own distances and those of the stop
-    times on it kept in the feed's unit (01-editing-operations 2.2)."""
+    times on it in metres, as the import stores them (``shape_dist``;
+    01-editing-operations 2.2)."""
     con = t.con
     shapes = t.name("shapes")
     cols = set(t.columns("shapes"))
@@ -1693,24 +1691,24 @@ def _reshape(t: _Tables, op: ShapeReshape) -> None:
         m.append(m[-1] + _metres(pts[k - 1], pts[k]))
     length = m[-1]
     dists = [r[2] for r in rows] if with_dist else []
-    # The feed's unit per metre, where the shape gives its distances.
-    unit: Optional[float] = None
+    # The shape's own distances per metre drawn, where it gives them; else
+    # metres from its start, as its stop times measure it.
+    unit = 1.0
+    shape_dists = False
     if with_dist and all(d is not None for d in dists) and length > 0:
         fd = [float(d) for d in dists]
         # Only distances that grow along the shape measure it: all zero, one
-        # value, or going back are no unit, and the fallback below applies.
+        # value, or going back do not, and are drawn again from its start.
         if fd[-1] > fd[0] and all(x <= y for x, y in zip(fd, fd[1:])):
             unit = (fd[-1] - fd[0]) / length
+            shape_dists = True
             dists = fd
-    shape_dists = unit is not None
-    if unit is None and op.metres_per_unit:
-        # The shape gives none: its stop times' unit, measured from its start.
-        unit = 1 / op.metres_per_unit
-        dists = [x * unit for x in m]
+    if not shape_dists:
+        dists = list(m)
     out: List[Tuple[float, float, Optional[float]]] = []
     # Per stretch: the new segments' lengths, and how far the shape moved on.
     legs: List[Tuple[bool, float, float, float, float, Optional[float]]] = []
-    # Per stretch: where it lies in the feed's unit, halfway (a trip that does
+    # Per stretch: where it lies along the shape, halfway (a trip that does
     # not call at the stop lies wholly before or after it), and how far the
     # shape moved on past it.
     middles: List[Tuple[float, float]] = []
@@ -1721,27 +1719,27 @@ def _reshape(t: _Tables, op: ShapeReshape) -> None:
         b = None if st.end is None else st.end * length
         before = offset
         start: Optional[Tuple[float, float]] = None
-        start_d = dists[0] if unit else None
+        start_d = dists[0]
         if a is not None:
             for k, p in enumerate(pts):
                 if cursor < m[k] < a:
-                    out.append((p[0], p[1], dists[k] + offset if unit else None))
+                    out.append((p[0], p[1], dists[k] + offset))
             start = _along(pts, m, a)
-            start_d = _value_at(m, dists, a) + offset if unit else None
+            start_d = _value_at(m, dists, a) + offset
             out.append((start[0], start[1], start_d))
         into = 0.0
         prev = start
         # How far the stop's stop times move on: from where it was on the
-        # shape to its new point (``stop_point``), in the feed's unit.
+        # shape to its new point (``stop_point``), along the shape.
         shift: Optional[float] = None
         to_stop = 0.0
         for n, q in enumerate(st.points):
             if prev is not None:
                 into += _metres(prev, q)
-            d = (start_d or 0.0) + into * unit if unit else None
+            d = start_d + into * unit
             if n == st.stop_point:
                 to_stop = into
-                if d is not None and st.at is not None:
+                if st.at is not None:
                     shift = d - _value_at(m, dists, st.at * length)
             out.append((q[0], q[1], d))
             prev = q
@@ -1751,21 +1749,19 @@ def _reshape(t: _Tables, op: ShapeReshape) -> None:
         if b is not None:
             end = _along(pts, m, b)
             out_m = _metres(prev, end) if prev else 0.0
-            if unit:
-                end_d = (start_d or 0.0) + (through_m + out_m) * unit
-                offset = end_d - _value_at(m, dists, b)
-            out.append((end[0], end[1], end_d if unit else None))
+            end_d = start_d + (through_m + out_m) * unit
+            offset = end_d - _value_at(m, dists, b)
+            out.append((end[0], end[1], end_d))
             cursor = b
             legs.append((a is None, to_stop, past_stop + out_m, before, offset, shift))
-            if unit:
-                lo = _value_at(m, dists, a) if a is not None else dists[0]
-                middles.append(((lo + _value_at(m, dists, b)) / 2, offset))
+            lo = _value_at(m, dists, a) if a is not None else dists[0]
+            middles.append(((lo + _value_at(m, dists, b)) / 2, offset))
         else:
             cursor = math.inf
             legs.append((a is None, to_stop, past_stop, before, before, shift))
     for k, p in enumerate(pts):
         if m[k] > cursor:
-            out.append((p[0], p[1], dists[k] + offset if unit else None))
+            out.append((p[0], p[1], dists[k] + offset))
 
     con.execute(f"DELETE FROM {shapes} WHERE shape_id = $s", {"s": op.key["shape_id"]})
     with_dist = with_dist and shape_dists
@@ -1778,11 +1774,7 @@ def _reshape(t: _Tables, op: ShapeReshape) -> None:
             for k, (lon, lat, d) in enumerate(out)
         ],
     )
-    if (
-        unit is None
-        or not t.has("stop_times")
-        or "shape_dist_traveled" not in t.columns("stop_times")
-    ):
+    if not t.has("stop_times") or "shape_dist_traveled" not in t.columns("stop_times"):
         return
     # The trips on it: the stop moved on as far as its new point lies past
     # where it was (from its neighbour where that is not known), the stops

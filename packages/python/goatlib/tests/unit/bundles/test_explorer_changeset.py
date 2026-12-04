@@ -422,7 +422,6 @@ def test_a_moved_stop_takes_the_paths_through_it_along(
                 "key": {"shape_id": "SH1_goat1"},
                 "source": "SH1",
                 "through": "S3",
-                "metres_per_unit": 1000,
                 "stretches": [{"from": 0.3, "to": None, "points": [[13.42, 52.502]]}],
             },
             {
@@ -431,7 +430,6 @@ def test_a_moved_stop_takes_the_paths_through_it_along(
                 "key": {"shape_id": "SH1"},
                 "source": "SH1",
                 "through": "S3",
-                "metres_per_unit": 1000,
                 "stretches": [stretch],
             },
         ],
@@ -444,7 +442,7 @@ def test_a_moved_stop_takes_the_paths_through_it_along(
     assert shape("SH1_goat1")[-1] == (13.42, 52.502)
     assert line(con, "SH1_goat1") is not None
     assert "13.42 52.502" in line(con, "SH1")
-    # T1's later stops moved on, in km, by as much as SH1 grew; S1 did not.
+    # T1's later stops moved on, in metres, by as much as SH1 grew; S1 did not.
     assert dist("T1", 1) == 0
     assert dist("T1", 4) > s4
     assert applied.rows["shapes"]["updated"] == 2
@@ -475,7 +473,6 @@ def test_a_moved_stop_on_a_routed_stretch_lies_where_the_route_reaches_it(
                 "key": {"shape_id": "SH1"},
                 "source": "SH1",
                 "through": "S3",
-                "metres_per_unit": 1000,
                 "stretches": [
                     {
                         "from": 0.3,
@@ -499,15 +496,13 @@ def test_a_moved_stop_on_a_routed_stretch_lies_where_the_route_reaches_it(
     k = order.index(stop)
     assert order[k - 1] == (13.415, 52.501) and order[k + 1] == (13.425, 52.503)
     # The stop moved on by the route's length from the stretch's start (the
-    # point before the route's first) to it, through the point before it (km).
-    to_stop_km = (
-        sum(_metres(order[n - 1], order[n]) for n in range(k - 1, k + 1)) / 1000
-    )
+    # point before the route's first) to it, through the point before it.
+    to_stop_m = sum(_metres(order[n - 1], order[n]) for n in range(k - 1, k + 1))
     s3 = one(
         con,
         "SELECT shape_dist_traveled FROM stop_times WHERE trip_id = 'T1' AND stop_id = 'S3'",
     )[0]
-    assert s3 == pytest.approx(old_s3 + to_stop_km, rel=1e-4)
+    assert s3 == pytest.approx(old_s3 + to_stop_m, rel=1e-4)
     assert applied.rows["shapes"]["updated"] == 1
 
 
@@ -586,7 +581,7 @@ def test_many_rows_are_written_a_statement_per_kind(
                     "stop_id": "S4",
                     "arrival_time": "08:06:00",
                     "departure_time": "08:06:30",
-                    "shape_dist_traveled": 2.04,
+                    "shape_dist_traveled": 2040.0,
                 },
             },
             {
@@ -870,7 +865,6 @@ def _reshape_sh1(trips: Any = None) -> Dict[str, Any]:
         "key": {"shape_id": "SH1"},
         "source": "SH1",
         "through": "S3",
-        "metres_per_unit": 1000,
         "stretches": [
             {"from": 0.3, "to": 0.6, "at": 0.45, "points": [[13.42, 52.502]]}
         ],
@@ -910,10 +904,10 @@ def test_a_reshape_follows_the_trips_it_names(con: duckdb.DuckDBPyConnection) ->
     assert _dist(con, "T2", 1) == t2
 
 
-def test_a_shape_whose_distances_measure_nothing_falls_back_to_the_stop_times_unit(
+def test_a_shape_whose_distances_measure_nothing_falls_back_to_metres(
     con: duckdb.DuckDBPyConnection,
 ) -> None:
-    # Every point at 0: no unit; the stop times' (km) measures the shape.
+    # Every point at 0: they measure nothing; metres from its start do.
     con.execute("ALTER TABLE shapes ADD COLUMN shape_dist_traveled DOUBLE DEFAULT 0")
     apply(con, [_reshape_sh1()])
     d = [
@@ -942,7 +936,6 @@ def test_a_path_rerouted_between_two_stops_moves_the_stops_past_it_on(
                 "op": "reshape",
                 "key": {"shape_id": "SH1"},
                 "source": "SH1",
-                "metres_per_unit": 1000,
                 "stretches": [{"from": 0.25, "to": 0.5, "points": [[13.407, 52.51]]}],
             }
         ],
@@ -1027,7 +1020,7 @@ def test_a_line_extended_past_its_end_runs_on_and_keeps_its_distances(
                     "stop_id": "S6",
                     "arrival_time": "08:10:00",
                     "departure_time": "08:10:00",
-                    "shape_dist_traveled": 3.4,
+                    "shape_dist_traveled": 3400.0,
                 },
             },
             {
@@ -1035,13 +1028,12 @@ def test_a_line_extended_past_its_end_runs_on_and_keeps_its_distances(
                 "op": "reshape",
                 "key": {"shape_id": "SH1"},
                 "source": "SH1",
-                "metres_per_unit": 1000,
                 "trips": ["T1", "T2", "T4"],
                 "stretches": [{"from": 1.0, "to": None, "points": [[13.45, 52.5]]}],
             },
         ],
     )
-    assert [_dist(con, "T1", k) for k in range(1, 7)] == before + [pytest.approx(3.4)]
+    assert [_dist(con, "T1", k) for k in range(1, 7)] == before + [pytest.approx(3400)]
     assert one(
         con,
         "SELECT shape_pt_lon FROM shapes WHERE shape_id = 'SH1' ORDER BY shape_pt_sequence DESC LIMIT 1",
@@ -1070,14 +1062,13 @@ def test_a_line_extended_before_its_start_moves_its_distances_on(
                 "op": "reshape",
                 "key": {"shape_id": "SH1"},
                 "source": "SH1",
-                "metres_per_unit": 1000,
                 "trips": ["T1", "T2", "T4"],
                 "stretches": [{"from": None, "to": 0.0, "points": [[13.39, 52.5]]}],
             },
         ],
     )
     moved = [_dist(con, "T1", k) - b for k, b in zip(range(1, 6), before)]
-    assert moved[0] == pytest.approx(0.677, abs=0.01)
+    assert moved[0] == pytest.approx(677, abs=10)
     assert moved == pytest.approx([moved[0]] * 5)
 
 
@@ -1284,7 +1275,7 @@ def test_a_copied_trip_keeps_the_columns_it_does_not_name(
     ).fetchall()
     assert [r[1] for r in copied][:2] == ["09:00:00", "09:02:00"]
     assert [r[2] for r in copied] == [None, 1, None, None, None]
-    assert [r[3] for r in copied] == pytest.approx([0, 0.68, 1.36, 2.04, 2.72])
+    assert [r[3] for r in copied] == pytest.approx([0, 680, 1360, 2040, 2720])
 
 
 def _copies_of_t1(new: str) -> List[Dict[str, Any]]:
@@ -1368,14 +1359,14 @@ def test_a_row_copied_and_deleted_in_one_change_set_is_copied_as_it_was(
         "WHERE trip_id = 'goat_t1' ORDER BY stop_sequence"
     ).fetchall()
     assert [r[0] for r in copied] == [1, 2, 3, 4, 5]
-    assert [r[1] for r in copied] == pytest.approx([0, 0.68, 1.36, 2.04, 2.72])
+    assert [r[1] for r in copied] == pytest.approx([0, 680, 1360, 2040, 2720])
     assert one(con, "SELECT count(*) FROM stop_times WHERE trip_id = 'T1'") == (0,)
     assert one(
         con,
         "SELECT count(*), any_value(pickup_type), any_value(shape_dist_traveled), "
         "CAST(any_value(departure_time) AS VARCHAR) FROM stop_times "
         "WHERE trip_id = 'T2' AND stop_sequence = 2",
-    ) == (1, 7, pytest.approx(0.68), "08:12:30")
+    ) == (1, 7, pytest.approx(680), "08:12:30")
 
 
 def test_a_copy_named_before_a_shift_copies_the_row_it_named(

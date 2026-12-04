@@ -15,7 +15,6 @@
  * its own to leave: passed over, and said; refused where it is all there is.
  */
 import type { SqlRunner } from "@/lib/explorer/db/types";
-import { METRES_PER_UNIT } from "@/lib/explorer/derive/stopsLine";
 import { STOP_CHAIN_PREFIX } from "@/lib/explorer/edit/ops/chains";
 import { type LineScope, type ScopeLevel, tripsBetween } from "@/lib/explorer/edit/ops/lineStops";
 import {
@@ -66,7 +65,6 @@ export async function reroutePath(
   b: number,
   via: LonLat[],
   scope: LineScope,
-  shapeDistUnit: string | null,
   /** With Snap on: the router the streets are asked of. */
   route?: Router
 ): Promise<Built<RerouteFacts>> {
@@ -142,7 +140,6 @@ export async function reroutePath(
   };
   let unrouted = false;
 
-  const perUnit = shapeDistUnit ? METRES_PER_UNIT[shapeDistUnit] : undefined;
   let [{ next }] = await db.all<{ next: number }>(
     "SELECT CAST(COALESCE(max(shape_idx) + 1, 0) AS INTEGER) AS next FROM shapes_meta"
   );
@@ -292,11 +289,10 @@ export async function reroutePath(
         for (let k = 0; k < (callsOf.get(p) ?? 0); k++) {
           const d = placeOf(p, k);
           if (d !== null) shift = sp.map(d) - d;
-          if (perUnit && Math.abs(shift) > 0.01)
-            shifts.push(`(${sqlNumber(p)}, ${k}, ${sqlNumber(shift / perUnit)})`);
+          if (Math.abs(shift) > 0.01) shifts.push(`(${sqlNumber(p)}, ${k}, ${sqlNumber(shift)})`);
         }
       }
-      if (perUnit && shifts.length)
+      if (shifts.length)
         sql.push(`UPDATE stop_times SET shape_dist = CAST(stop_times.shape_dist + x.shift AS REAL) FROM (
             SELECT st.trip_idx, st.stop_sequence, v.shift FROM (
               SELECT st.trip_idx, st.stop_sequence, t.pattern_idx,
@@ -314,7 +310,6 @@ export async function reroutePath(
         op: "reshape",
         key: { shape_id: targetId },
         source: shape.shape_id,
-        ...(perUnit ? { metres_per_unit: perUnit } : {}),
         trips: moving.map((t) => t.trip_id),
         stretches: [...g.stretches]
           .sort((x, y) => (x.a as number) - (y.a as number))
@@ -338,7 +333,7 @@ export async function reroutePath(
   }
   if (!touchedShapes.size) return refuse("goat_reroute_unplaced");
 
-  sql.push(...lengthsSql(inScope, [...touchedShapes], [...touchedPatterns], perUnit));
+  sql.push(...lengthsSql(inScope, [...touchedShapes], [...touchedPatterns]));
   const shapesTouched = [...touchedShapes];
   const touches: Touch[] = [
     { table: "trips", where: `pattern_idx IN (${list([...touchedPatterns])})` },

@@ -61,8 +61,6 @@ export interface GtfsShapeReshape {
   source: string;
   /** The stop drawn through; none for a path rerouted between two (1.2). */
   through?: string;
-  /** Metres per `shape_dist_traveled` unit, where the Explorer knows it. */
-  metres_per_unit?: number;
   stretches: ShapeStretch[];
   /** The trips whose distances follow, as they were on it when redrawn: a
    * later edit may move some onto a copy before the save. */

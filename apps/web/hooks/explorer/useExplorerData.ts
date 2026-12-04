@@ -323,22 +323,13 @@ export function useStopsLine(
   direction: Direction | undefined,
   pattern_idx: number | undefined,
   date: string | null,
-  shapeDistUnit: string | null,
   periods: Period[]
 ) {
   return useQuery(
     route && direction && pattern_idx !== undefined && date ? db : undefined,
     `line:${route?.route_idx}:${pattern_idx}:${date}:${periods.map((p) => p.start_s).join(",")}`,
     (d) =>
-      stopsLine(
-        d,
-        route as RouteRow,
-        direction as Direction,
-        pattern_idx as number,
-        date as string,
-        shapeDistUnit,
-        periods
-      )
+      stopsLine(d, route as RouteRow, direction as Direction, pattern_idx as number, date as string, periods)
   );
 }
 

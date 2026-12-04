@@ -20,13 +20,12 @@
  *
  * Everything measured along a changed path follows it: the stops' places on
  * it (`pattern_shape_stops`), the feed's distances where it gives them
- * (`stop_times.shape_dist`, in its unit), the path's length and the trips'
+ * (`stop_times.shape_dist`, in metres), the path's length and the trips'
  * lengths. The server does the same to the bundle's full shape on save (the
  * change set's `reshape`), from the same stretches.
 
  */
 import type { SqlRunner } from "@/lib/explorer/db/types";
-import { METRES_PER_UNIT } from "@/lib/explorer/derive/stopsLine";
 import { STOP_CHAIN_PREFIX, chainShapeSql, chainStopsSql } from "@/lib/explorer/edit/ops/chains";
 import { metres, metresSql } from "@/lib/explorer/edit/ops/geo";
 import type { Built, Check } from "@/lib/explorer/edit/ops/types";
@@ -268,7 +267,6 @@ export async function moveStop(
   db: SqlRunner,
   stop_idx: number,
   to: LonLat,
-  shapeDistUnit: string | null,
   /** With Snap on: the router road lines' stretches are asked of. */
   route?: Router,
   /** A stop added to a line (3.1) is drawn into it as one moved there from
@@ -356,7 +354,6 @@ export async function moveStop(
   const placeOf = (p: number, s: number, i: number) =>
     placed.find((r) => r.pattern_idx === p && r.shape_idx === s && r.i === i)?.d ?? null;
 
-  const perUnit = shapeDistUnit ? METRES_PER_UNIT[shapeDistUnit] : undefined;
   let [{ next }] = await db.all<{ next: number }>(
     "SELECT CAST(COALESCE(max(shape_idx) + 1, 0) AS INTEGER) AS next FROM shapes_meta"
   );
@@ -605,26 +602,24 @@ export async function moveStop(
         );
         if (values.length) sql.push(`INSERT INTO pattern_shape_stops VALUES ${values.join(", ")}`);
       }
-      // The feed's distances along it, in its unit, for the trips now on it.
-      if (perUnit) {
-        const onTarget = trips
-          .filter(
-            (t) =>
-              t.shape_idx === s &&
-              (inPlace ? !leaving.includes(t.pattern_idx) : g.patterns.includes(t.pattern_idx))
-          )
-          .map((t) => t.trip_idx);
-        if (onTarget.length) sql.push(distancesSql(onTarget, sp, stop_idx, perUnit));
-        // Patterns on the path that do not call here lie wholly before or
-        // after the stretches: moved on as far as the path where they are.
-        for (const p of redrawn.filter((x) => !mine.includes(x))) {
-          const first = placed.find((r) => r.pattern_idx === p && r.shape_idx === s && r.i === 0);
-          const shift = first ? sp.map(first.d) - first.d : 0;
-          if (Math.abs(shift) > 0.01)
-            sql.push(`UPDATE stop_times SET shape_dist = CAST(shape_dist + ${sqlNumber(shift / perUnit)} AS REAL)
-              WHERE shape_dist IS NOT NULL AND trip_idx IN (
-                SELECT trip_idx FROM trips WHERE pattern_idx = ${sqlNumber(p)} AND shape_idx = ${sqlNumber(s)})`);
-        }
+      // The feed's distances along it, in metres, for the trips now on it.
+      const onTarget = trips
+        .filter(
+          (t) =>
+            t.shape_idx === s &&
+            (inPlace ? !leaving.includes(t.pattern_idx) : g.patterns.includes(t.pattern_idx))
+        )
+        .map((t) => t.trip_idx);
+      if (onTarget.length) sql.push(distancesSql(onTarget, sp, stop_idx));
+      // Patterns on the path that do not call here lie wholly before or
+      // after the stretches: moved on as far as the path where they are.
+      for (const p of redrawn.filter((x) => !mine.includes(x))) {
+        const first = placed.find((r) => r.pattern_idx === p && r.shape_idx === s && r.i === 0);
+        const shift = first ? sp.map(first.d) - first.d : 0;
+        if (Math.abs(shift) > 0.01)
+          sql.push(`UPDATE stop_times SET shape_dist = CAST(shape_dist + ${sqlNumber(shift)} AS REAL)
+            WHERE shape_dist IS NOT NULL AND trip_idx IN (
+              SELECT trip_idx FROM trips WHERE pattern_idx = ${sqlNumber(p)} AND shape_idx = ${sqlNumber(s)})`);
       }
       gtfs.push({
         role: "shapes",
@@ -632,7 +627,6 @@ export async function moveStop(
         key: { shape_id: targetId },
         source: shape.shape_id,
         through: stop.stop_id,
-        ...(perUnit ? { metres_per_unit: perUnit } : {}),
         trips: onShape
           .filter((t) => (inPlace ? !leaving.includes(t.pattern_idx) : g.patterns.includes(t.pattern_idx)))
           .map((t) => t.trip_id),
@@ -659,7 +653,7 @@ export async function moveStop(
   }
 
   // Trips' lengths, by where each was measured from.
-  sql.push(...lengthsSql(facts.trip_idxs, [...touchedShapes], [...touchedPatterns], perUnit));
+  sql.push(...lengthsSql(facts.trip_idxs, [...touchedShapes], [...touchedPatterns]));
 
   const shapesTouched = [...touchedShapes];
   const touches: Touch[] = [
@@ -692,16 +686,11 @@ export async function moveStop(
  * measured from (`length_src`: the feed's distances, the path, the chain of
  * its stops), and their patterns' lengths from them: for `trips`, and every
  * trip on `shapes`. */
-export function lengthsSql(
-  trips: number[],
-  shapes: number[],
-  patterns: number[],
-  perUnit?: number
-): string[] {
+export function lengthsSql(trips: number[], shapes: number[], patterns: number[]): string[] {
   const forShapes = shapes.length ? `OR shape_idx IN (${list(shapes)})` : "";
   return [
     `UPDATE trips SET length_m = CASE trips.length_src
-       WHEN 1 THEN ${perUnit ? `CAST(x.dist * ${sqlNumber(perUnit)} AS REAL)` : "trips.length_m"}
+       WHEN 1 THEN CAST(x.dist AS REAL)
        WHEN 2 THEN COALESCE((SELECT length_m FROM shapes_meta m WHERE m.shape_idx = trips.shape_idx), trips.length_m)
        ELSE CAST(x.chain AS REAL) END
      FROM (
@@ -738,15 +727,14 @@ export async function forkId(db: SqlRunner, id: string, issued: Set<string>): Pr
   }
 }
 
-/** The feed's distances along a redrawn path, in its unit, for trips that
+/** The feed's distances along a redrawn path, in metres, for trips that
  * call at the moved stop: the stop measured from its neighbour along the new
  * segment, every stop past it moved on by as much as the path grew or
  * shrank there. Each from the trip's own distance (a feed's distances need
  * not match its points), moved on by what the path's change measures. */
-function distancesSql(trips: number[], sp: Spliced, stop_idx: number, perUnit: number): string {
-  const u = (m: number) => sqlNumber(m / perUnit);
+function distancesSql(trips: number[], sp: Spliced, stop_idx: number): string {
   // Past the k-th call here: the k-th stretch's offset (0 before the first).
-  const passed = sp.legs.map((l, k) => `WHEN ${k + 1} THEN ${u(l.after)}`).join(" ");
+  const passed = sp.legs.map((l, k) => `WHEN ${k + 1} THEN ${sqlNumber(l.after)}`).join(" ");
   // At the k-th call here: its own distance, moved on by as far as its new
   // point lies past (or short of) where it was on the path; from its
   // neighbour where it had no place on it.
@@ -754,10 +742,10 @@ function distancesSql(trips: number[], sp: Spliced, stop_idx: number, perUnit: n
     .map((l, k) => {
       const moved =
         l.here !== null
-          ? `shape_dist + ${u(l.at - l.here)}`
+          ? `shape_dist + ${sqlNumber(l.at - l.here)}`
           : l.a === null
-            ? `nxt + ${u(l.after - l.out)}`
-            : `prev + ${u(l.before + l.into)}`;
+            ? `nxt + ${sqlNumber(l.after - l.out)}`
+            : `prev + ${sqlNumber(l.before + l.into)}`;
       return `WHEN ${k + 1} THEN ${moved}`;
     })
     .join(" ");

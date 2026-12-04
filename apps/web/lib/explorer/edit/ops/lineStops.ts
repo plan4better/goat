@@ -101,8 +101,7 @@ export interface RemoveFromLineFacts extends DeleteStopFacts {
 export async function removeFromLine(
   db: SqlRunner,
   stop_idx: number,
-  scope: LineScope,
-  shapeDistUnit: string | null
+  scope: LineScope
 ): Promise<Built<RemoveFromLineFacts>> {
   const [stop] = await db.all<{ stop_id: string; place: string; location_type: number }>(`
     SELECT s.stop_id, COALESCE(p.name, s.name, s.stop_id) AS place, COALESCE(s.location_type, 0) AS location_type
@@ -131,7 +130,7 @@ export async function removeFromLine(
   const trips = await tripsAt(db, scope, scope.level, stop_idx);
   if (!trips.length)
     return { ok: false, refused: { code: "goat_scope_empty", severity: "error" }, facts, checks: [] };
-  const built = await removeStops(db, [stop_idx], shapeDistUnit, facts, trips);
+  const built = await removeStops(db, [stop_idx], facts, trips);
   return built.ok
     ? { ...built, facts, rows: { ...built.rows, kind: "line_stop_remove" } }
     : { ...built, facts };
@@ -269,7 +268,6 @@ export async function addToLine(
   a: number,
   b: number,
   scope: LineScope,
-  shapeDistUnit: string | null,
   route?: Router,
   timing: InsertTiming = { kind: "auto" }
 ): Promise<Built<AddToLineFacts>> {
@@ -596,7 +594,7 @@ export async function addToLine(
         const only = [
           ...new Set([...off.map((o) => o.pattern), ...(chained ? changed.map((c) => c.to) : [])]),
         ];
-        const moved = await moveStop(fork, stop_idx, to, shapeDistUnit, route, {
+        const moved = await moveStop(fork, stop_idx, to, route, {
           from: off[0]?.from ?? [to[0] + 0.0001, to[1]],
           only,
           stopToStop: true,
@@ -654,8 +652,7 @@ export async function cutLine(
   db: SqlRunner,
   stop_idx: number,
   end: CutEnd,
-  scope: LineScope,
-  shapeDistUnit: string | null
+  scope: LineScope
 ): Promise<Built<CutLineFacts>> {
   const x = sqlNumber(stop_idx);
   const [stop] = await db.all<{ stop_id: string; place: string }>(`
@@ -828,7 +825,7 @@ export async function cutLine(
     WHERE ${gone.replaceAll("trip_idx", "st.trip_idx").replaceAll("stop_sequence", "st.stop_sequence")}
     ORDER BY st.trip_idx, st.stop_sequence`);
   sql.push(`DELETE FROM stop_time_extras WHERE ${gone}`, `DELETE FROM stop_times WHERE ${gone}`);
-  sql.push(tripFiguresSql(tripList, shapeDistUnit));
+  sql.push(tripFiguresSql(tripList));
   // A trip measured along its whole path runs part of it now: from its
   // first stop's place on the path to its last's.
   sql.push(`UPDATE trips SET length_m = (

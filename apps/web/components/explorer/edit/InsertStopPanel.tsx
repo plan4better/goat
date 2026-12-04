@@ -104,7 +104,7 @@ export function InsertStopPanel({ draft }: { draft: Adding }) {
   const { t } = useTranslation("common");
   const theme = useTheme();
   const dispatch = useAppDispatch();
-  const { db, complete, window, dataPeriod, settings, shapeDistUnit } = useExplorer();
+  const { db, complete, window, dataPeriod, settings } = useExplorer();
   const date = useAppSelector((s) => s.explorer.date);
   const edit = useDraftEditShown();
   const route = useRoutes(db).data?.find((r) => r.route_idx === draft.scope.route_idx);
@@ -154,7 +154,6 @@ export function InsertStopPanel({ draft }: { draft: Adding }) {
     fullDirection,
     draft.scope.pattern_idx,
     date,
-    shapeDistUnit,
     settings.periods
   );
   const lineStops = line.data?.stops ?? [];

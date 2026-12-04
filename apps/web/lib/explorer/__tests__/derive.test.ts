@@ -8,7 +8,7 @@
  * - stops 0.01° of longitude apart at 52.5° N, 676.9 m;
  * - R1 on weekdays: T1 08:00–08:08 and T2 08:10–08:18 S1→S5, T4 08:30–08:34
  *   S1→S3 (direction 0), T3 08:20–08:28 S5→S1 (direction 1); T1, T2, T4 give
- *   their distance in km (2.72, 2.72, 1.36), T3 none;
+ *   their distance (2.72, 2.72, 1.36 km, stored in metres), T3 none;
  * - R2: U1 23:50–24:10 and U2 24:20–24:50, one block, no direction_id;
  * - R3: the Saturday loop S1→S2→S3→S1;
  * - R4: F1 every 10 min 06:00–09:00 on weekdays, F2 on 25 December only.
@@ -586,12 +586,12 @@ describe("filters", () => {
 
 describe("stops line", () => {
   // R1 towards Fifth: T1 and T2 run S1→S5, 2 min and 0.68 km a hop (the
-  // feed's shape_dist is in km); T4 turns at S3.
+  // feed's shape_dist, in metres); T4 turns at S3.
   const line = async (date: string) => {
     const r = route("R1");
     const { directions } = await routeDirections(db, r);
     const toFifth = directions.find((d) => label(d) === "To Fifth") as Direction;
-    return { toFifth, result: await stopsLine(db, r, toFifth, toFifth.key, date, "km") };
+    return { toFifth, result: await stopsLine(db, r, toFifth, toFifth.key, date) };
   };
 
   it("times and measures every hop of the main pattern", async () => {
@@ -627,7 +627,7 @@ describe("stops line", () => {
     const r = route("R1");
     const { directions } = await routeDirections(db, r);
     const back = directions.find((d) => label(d) !== "To Fifth") as Direction;
-    const result = await stopsLine(db, r, back, back.key, "2026-10-14", "km");
+    const result = await stopsLine(db, r, back, back.key, "2026-10-14");
     expect(Math.round(result.stops[0].next_m ?? 0)).toBe(677);
   });
 });

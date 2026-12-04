@@ -46,8 +46,6 @@ interface ExplorerData {
   progress: number | null;
   /** Start a failed open over. */
   retry: () => void;
-  /** The feed's `shape_dist_traveled` unit, as the snapshot found it. */
-  shapeDistUnit: string | null;
   /** The assumptions figures rest on (settings.ts), and how to change them:
    * false when this browser could not keep them. */
   settings: ExplorerSettings;
@@ -225,7 +223,6 @@ export function ExplorerProvider({ bundleId, children }: { bundleId: string; chi
             ? state.progress.received / state.progress.total
             : null,
       retry,
-      shapeDistUnit: manifest?.shape_dist_unit ?? null,
       settings,
       setSettings,
       canEdit: !!manifest?.can_edit,

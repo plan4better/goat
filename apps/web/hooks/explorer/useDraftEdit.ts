@@ -152,7 +152,7 @@ let ids = 0;
 export function useDraftEdit(): DraftEdit | null {
   const { t, i18n } = useTranslation("common");
   const dispatch = useAppDispatch();
-  const { db, session, shapeDistUnit, settings, window: feedWindow, dataPeriod } = useExplorer();
+  const { db, session, settings, window: feedWindow, dataPeriod } = useExplorer();
   // Costs are counted over the data period, as every figure is (05-viewers-and-cost).
   const window = dataPeriod ?? feedWindow;
   const edition = useEdition(db);
@@ -178,7 +178,7 @@ export function useDraftEdit(): DraftEdit | null {
       return;
     let current = true;
     const run = (roads?: Router) =>
-      build(db, draft, shapeDistUnit, roads)
+      build(db, draft, roads)
         .then((b) => current && setBuilding({ draft, building: b }))
         .catch(() => current && setBuilding(null));
     // A moved stop's lines along the streets (Snap), built once, when the
@@ -207,7 +207,7 @@ export function useDraftEdit(): DraftEdit | null {
     return () => {
       current = false;
     };
-  }, [db, draft, edition, shapeDistUnit, snap]);
+  }, [db, draft, edition, snap]);
 
   const now = building && building.draft === draft ? building.building : null;
 
@@ -513,12 +513,7 @@ function tripsOf(b: Building | null): number[] | null {
     : null;
 }
 
-async function build(
-  db: SqlRunner,
-  draft: EditDraft,
-  shapeDistUnit: string | null,
-  roads?: Router
-): Promise<Building> {
+async function build(db: SqlRunner, draft: EditDraft, roads?: Router): Promise<Building> {
   switch (draft.kind) {
     case "stop-details":
       return { kind: draft.kind, built: await editStopDetails(db, draft.stop_idx, draft.values) };
@@ -528,21 +523,21 @@ async function build(
         built: await createStop(db, draft.lon, draft.lat, draft.values, draft.stop_id ?? ""),
       };
     case "stop-delete":
-      return { kind: draft.kind, built: await deleteStop(db, draft.stop_idx, shapeDistUnit) };
+      return { kind: draft.kind, built: await deleteStop(db, draft.stop_idx) };
     case "stop-move":
       return {
         kind: draft.kind,
-        built: await moveStop(db, draft.stop_idx, [draft.lon, draft.lat], shapeDistUnit, roads),
+        built: await moveStop(db, draft.stop_idx, [draft.lon, draft.lat], roads),
       };
     case "line-cut":
       return {
         kind: draft.kind,
-        built: await cutLine(db, draft.stop_idx, draft.end, draft.scope, shapeDistUnit),
+        built: await cutLine(db, draft.stop_idx, draft.end, draft.scope),
       };
     case "line-stop-remove":
       return {
         kind: draft.kind,
-        built: await removeFromLine(db, draft.stop_idx, draft.scope, shapeDistUnit),
+        built: await removeFromLine(db, draft.stop_idx, draft.scope),
       };
     case "line-stop-add":
       return {
@@ -553,7 +548,6 @@ async function build(
           draft.a,
           draft.b,
           draft.scope,
-          shapeDistUnit,
           roads,
           draft.timing
         ),
@@ -565,14 +559,14 @@ async function build(
     case "line-extend":
       return {
         kind: draft.kind,
-        built: await extendLine(db, draft.stop_idx, draft.end, draft.adds, draft.scope, shapeDistUnit, roads),
+        built: await extendLine(db, draft.stop_idx, draft.end, draft.adds, draft.scope, roads),
       };
     case "line-delete":
       return { kind: draft.kind, built: await deleteLine(db, draft.route_idx, draft.stops) };
     case "line-reroute":
       return {
         kind: draft.kind,
-        built: await reroutePath(db, draft.a, draft.b, draft.via, draft.scope, shapeDistUnit, roads),
+        built: await reroutePath(db, draft.a, draft.b, draft.via, draft.scope, roads),
       };
     case "line-headway":
       return {

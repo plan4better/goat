@@ -58,14 +58,7 @@ describe("1.3 extend a line", () => {
 
   it("runs on past the end, the new end timed from the line's speed, and undo puts it all back", async () => {
     const before = await all(db);
-    const built = await extendLine(
-      db,
-      await idx(db, "S5"),
-      "end",
-      [await idx(db, "S6")],
-      scope("direction"),
-      "km"
-    );
+    const built = await extendLine(db, await idx(db, "S5"), "end", [await idx(db, "S6")], scope("direction"));
     if (!built.ok) throw new Error(built.refused.code);
     // T1 and T2 end at S5; T4, the short turn, ends at S3 and keeps SH1:
     // the two get a copy that runs on.
@@ -78,7 +71,7 @@ describe("1.3 extend a line", () => {
     expect(t1.map((c) => c.stop_id)).toEqual(["S1", "S2", "S3", "S4", "S5", "S6"]);
     // 08:08 at S5; 677 m at 5.67 m/s is 2 minutes.
     expect(t1[5].arr).toBe((t1[4].arr as number) + 120);
-    expect(t1[5].dist).toBeCloseTo(2.72 + 0.677, 2);
+    expect(t1[5].dist).toBeCloseTo(2720 + 677, -1);
     expect(await trip(db, "T1")).toMatchObject({
       headsign: "Sixth",
       last_arr_s: t1[5].arr,
@@ -106,8 +99,7 @@ describe("1.3 extend a line", () => {
       await idx(db, "S5"),
       "end",
       [await idx(db, "X"), await idx(db, "S6")],
-      scope("direction"),
-      "km"
+      scope("direction")
     );
     if (!built.ok) throw new Error(built.refused.code);
     await new EditSession(db).apply({ id: "x", label: "Extended", ...built.rows });
@@ -118,14 +110,7 @@ describe("1.3 extend a line", () => {
   });
 
   it("runs from a new first stop at the start, timed before the old one", async () => {
-    const built = await extendLine(
-      db,
-      await idx(db, "S1"),
-      "start",
-      [await idx(db, "X")],
-      scope("variant"),
-      "km"
-    );
+    const built = await extendLine(db, await idx(db, "S1"), "start", [await idx(db, "X")], scope("variant"));
     if (!built.ok) throw new Error(built.refused.code);
     await new EditSession(db).apply({ id: "x", label: "Extended", ...built.rows });
     const t1 = await calls(db, "T1");
@@ -137,14 +122,7 @@ describe("1.3 extend a line", () => {
 
   it("makes room below a first stop numbered 0", async () => {
     await db.exec("UPDATE stop_times SET stop_sequence = stop_sequence - 1 WHERE trip_idx = 0");
-    const built = await extendLine(
-      db,
-      await idx(db, "S1"),
-      "start",
-      [await idx(db, "X")],
-      scope("variant"),
-      "km"
-    );
+    const built = await extendLine(db, await idx(db, "S1"), "start", [await idx(db, "X")], scope("variant"));
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.rows.gtfs.filter((o) => o.op === "shift").length).toBeGreaterThan(0);
     await new EditSession(db).apply({ id: "x", label: "Extended", ...built.rows });
@@ -159,7 +137,7 @@ describe("1.3 extend a line", () => {
       pattern_idx: 1,
       direction: [1],
     };
-    const built = await extendLine(db, await idx(db, "S1"), "end", [await idx(db, "X")], other, "km");
+    const built = await extendLine(db, await idx(db, "S1"), "end", [await idx(db, "X")], other);
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.rows.dropped?.length).toBe(1);
     await new EditSession(db).apply({ id: "x", label: "Extended", ...built.rows });
@@ -178,19 +156,12 @@ describe("1.3 extend a line", () => {
     const [f] = await db.all<{ route_idx: number; pattern_idx: number; first: number }>(`
       SELECT t.route_idx, t.pattern_idx, p.stops[1] AS first FROM trips t JOIN patterns p USING (pattern_idx)
       WHERE t.trip_id = 'F1'`);
-    const built = await extendLine(
-      db,
-      f.first,
-      "start",
-      [await idx(db, "X")],
-      {
-        route_idx: f.route_idx,
-        level: "variant",
-        pattern_idx: f.pattern_idx,
-        direction: [f.pattern_idx],
-      },
-      "km"
-    );
+    const built = await extendLine(db, f.first, "start", [await idx(db, "X")], {
+      route_idx: f.route_idx,
+      level: "variant",
+      pattern_idx: f.pattern_idx,
+      direction: [f.pattern_idx],
+    });
     expect(built.ok).toBe(false);
     if (!built.ok) expect(built.refused.code).toBe("goat_frequency_start");
   });

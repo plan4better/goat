@@ -5,7 +5,7 @@ apart at 52.5° N, about 677 m, and:
 
 - R1: T1 and T2 S1→S5 and T4 S1→S3 (a short turn numbered 10, 20, 30)
   in direction 0, T3 S5→S1 in direction 1; T1, T2, T4 give
-  ``shape_dist_traveled`` in kilometres;
+  ``shape_dist_traveled`` in kilometres, which the import stores in metres;
 - R2: U1 S2→S6 23:50→24:10 and U2 S6→S2 past midnight, one block, no
   direction_id; U2 names a stop that does not exist;
 - R3: the loop L1 S1→S2→S3→S1, Saturdays only;
@@ -153,14 +153,13 @@ def test_times_are_seconds_and_run_past_midnight(snapshot: Dict[str, Any]) -> No
 def test_lengths_come_from_the_best_source_and_say_which(
     snapshot: Dict[str, Any],
 ) -> None:
-    assert snapshot["manifest"]["shape_dist_unit"] == "km"
     lengths = dict(
         (t, (round(m), src))
         for t, m, src in _rows(
             snapshot, "SELECT trip_id, length_m, length_src FROM {trips}"
         )
     )
-    assert lengths["T1"] == (2720, 1)  # shape_dist_traveled, kilometres → metres
+    assert lengths["T1"] == (2720, 1)  # shape_dist_traveled, in metres since import
     assert lengths["T4"] == (1360, 1)
     # No distances and no shape: the straight line from stop to stop.
     assert lengths["T3"][1] == 3

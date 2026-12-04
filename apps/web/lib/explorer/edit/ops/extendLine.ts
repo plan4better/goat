@@ -22,7 +22,6 @@
  * trip is frequency-based: its runs are timed from its first stop.
  */
 import type { SqlRunner } from "@/lib/explorer/db/types";
-import { METRES_PER_UNIT } from "@/lib/explorer/derive/stopsLine";
 import { STOP_CHAIN_PREFIX, chainId, chainShapeSql, chainStopsSql } from "@/lib/explorer/edit/ops/chains";
 import { gtfsTime } from "@/lib/explorer/edit/ops/deleteLine";
 import { metres } from "@/lib/explorer/edit/ops/geo";
@@ -126,7 +125,6 @@ export async function extendLine(
   end: LineEnd,
   adds: number[],
   scope: LineScope,
-  shapeDistUnit: string | null,
   route?: Router
 ): Promise<Built<ExtendLineFacts>> {
   const stopRows = await db.all<{
@@ -264,7 +262,6 @@ export async function extendLine(
     return found;
   };
   let unrouted = false;
-  const perUnit = shapeDistUnit ? METRES_PER_UNIT[shapeDistUnit] : undefined;
   let [{ next }] = await db.all<{ next: number }>(
     "SELECT CAST(COALESCE(max(shape_idx) + 1, 0) AS INTEGER) AS next FROM shapes_meta"
   );
@@ -402,7 +399,6 @@ export async function extendLine(
         op: "reshape",
         key: { shape_id: targetId },
         source: shape.shape_id,
-        ...(perUnit ? { metres_per_unit: perUnit } : {}),
         trips: going.map((t) => t.trip_id),
         stretches: [
           {
@@ -532,9 +528,9 @@ export async function extendLine(
     }
     added.forEach((a, j) => {
       const timed = end === "end" ? j === k - 1 : j === 0;
-      // Along the path from the terminus, in the feed's unit, at the end; at
+      // Along the path from the terminus, in metres, at the end; at
       // the start none (the old stops' distances move on as the path grows).
-      const d = end === "end" && perUnit && e.dist !== null ? e.dist + (dists[j] ?? far) / perUnit : null;
+      const d = end === "end" && e.dist !== null ? e.dist + (dists[j] ?? far) : null;
       inserts.push(
         `(${e.trip_idx}, ${seqs[j]}, ${sqlNumber(a)}, ${timed ? time : "NULL"}, ${timed ? time : "NULL"}, ${d === null ? "NULL" : sqlNumber(d)})`
       );
@@ -593,7 +589,7 @@ export async function extendLine(
     `UPDATE patterns SET
        n_trips = (SELECT CAST(count(*) AS INTEGER) FROM trips t WHERE t.pattern_idx = patterns.pattern_idx)
      WHERE pattern_idx IN (${list(pats)})`,
-    ...lengthsSql(trips, [...touchedShapes], pats, perUnit)
+    ...lengthsSql(trips, [...touchedShapes], pats)
   );
   // Stop times first: the reshape names the trips whose rows it follows.
   gtfs.sort((x, y) => Number(x.role === "shapes") - Number(y.role === "shapes"));
