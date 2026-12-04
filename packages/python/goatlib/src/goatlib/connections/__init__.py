@@ -1,4 +1,6 @@
-"""Saved connections to external map services (WMS, WMTS, WFS, XYZ, COG).
+"""Saved connections to external map services (WMS, WMTS, WFS, XYZ, COG,
+OGC API Tiles) and OGC services entries, which group the services of one
+server.
 
 This file imports nothing on purpose. Core runs on a slim image with plain
 goatlib and may import only the modules here that need nothing beyond the

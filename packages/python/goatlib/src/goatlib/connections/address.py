@@ -114,7 +114,11 @@ OGC_REQUEST_PARAMS: frozenset[str] = frozenset(
     }
 )
 
-_OGC_KINDS = frozenset({"wms", "wmts", "wfs"})
+# An OGC services entry (``ogc``) is typed as one of its services' addresses.
+_OGC_KINDS = frozenset({"wms", "wmts", "wfs", "ogc"})
+# Kinds that may be typed as an OGC API address, whose ``f`` (the answer's
+# format) names no other service.
+_OGC_API_KINDS = frozenset({"ogc", "ogcapi_tiles"})
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
@@ -178,11 +182,12 @@ def normalize_address(kind: str, url: str) -> str:
     """The address two users would agree is the same service.
 
     Scheme and host in lower case, the default port dropped, the fragment
-    dropped. For ``wms``, ``wmts`` and ``wfs`` the OGC request parameters are
-    removed (matched by lower-cased name) and the others kept as typed, in
-    order; empty segments (``a=1&&b=2``) go. For any other kind (``xyz``,
-    ``cog``) path and query are left as they are. A subdomain placeholder in
-    the host stays as typed (see the module docstring). Raises ``ValueError``
+    dropped. For ``wms``, ``wmts``, ``wfs`` and ``ogc`` the OGC request
+    parameters are removed (matched by lower-cased name) and the others kept
+    as typed, in order; empty segments (``a=1&&b=2``) go. ``ogc`` and
+    ``ogcapi_tiles`` also lose ``f``. For any other kind (``xyz``, ``cog``)
+    path and query are left as they are. A subdomain placeholder in the
+    host stays as typed (see the module docstring). Raises ``ValueError``
     for an address ``urllib`` cannot parse, never naming the address.
     """
     try:
@@ -194,11 +199,14 @@ def normalize_address(kind: str, url: str) -> str:
 def _normalized(kind: str, url: str) -> str:
     split = urlsplit(url.strip())
     query = split.query
-    if kind in _OGC_KINDS:
+    dropped = OGC_REQUEST_PARAMS if kind in _OGC_KINDS else frozenset()
+    if kind in _OGC_API_KINDS:
+        dropped = dropped | {"f"}
+    if dropped:
         query = "&".join(
             segment
             for segment in query.split("&")
-            if segment and _name_of(segment).lower() not in OGC_REQUEST_PARAMS
+            if segment and _name_of(segment).lower() not in dropped
         )
     return urlunsplit((split.scheme, _canonical_netloc(split), split.path, query, ""))
 

@@ -19,6 +19,8 @@ ADAPTER_MODULES: dict[Kind, str] = {
     "wmts": "goatlib.connections.wmts",
     "wms": "goatlib.connections.wms",
     "wfs": "goatlib.connections.wfs",
+    "ogc": "goatlib.connections.ogc_server",
+    "ogcapi_tiles": "goatlib.connections.ogcapi_tiles",
 }
 
 # The order direct addresses are tried in, as the web tries them: a tile

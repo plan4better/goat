@@ -793,3 +793,27 @@ async def test_load_layer_source_with_an_unreadable_resource() -> None:
         with pytest.raises(ValueError) as refused:
             await load_layer_source(conn, SCRATCH, layer_id, settings())
     assert str(refused.value) == "The layer's link to its connection cannot be read"
+
+
+async def test_load_description_stops_mid_round_past_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from goatlib.connections.inspect import NeedDocuments
+
+    asked = [f"{ADDRESS}?REQUEST=GetCapabilities&n={n}" for n in range(3)]
+    monkeypatch.setattr(
+        source_module, "inspect_step", lambda *a, **k: NeedDocuments(urls=asked)
+    )
+    monkeypatch.setattr(source_module, "INSPECT_MAX_BYTES", 1)
+    upstream = Upstream()
+    client = UpstreamClient(
+        private_hosts=frozenset(), _transport=httpx.MockTransport(upstream)
+    )
+    try:
+        with pytest.raises(ServiceRefused) as refused:
+            await load_description(client, basic_source())
+    finally:
+        await client.aclose()
+    assert refused.value.reason == "document_refused"
+    # The first document passed the budget: the rest of the round was not read.
+    assert len(upstream.requests) == 1

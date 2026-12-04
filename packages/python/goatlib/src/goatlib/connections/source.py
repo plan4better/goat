@@ -35,6 +35,7 @@ from goatlib.connections.inspect import (
     inspect_step,
     service_host,
 )
+from goatlib.connections.limits import INSPECT_MAX_BYTES, fetched_bytes
 from goatlib.connections.model import (
     FetchedDocument,
     ServiceDescription,
@@ -236,7 +237,12 @@ async def load_description(
     ``MAX_ROUNDS``. A request that fails becomes the document the engine
     reads the failure from (``document_from_error``: a 401 stays a 401), so
     the result is the engine's ``ServiceRefused``, its detail redacted with
-    the sign-in's secrets."""
+    the sign-in's secrets.
+
+    Fetching stops mid-round once the bodies read pass
+    ``limits.INSPECT_MAX_BYTES``, so an inspection holds the budget plus at
+    most one document; the engine then gets one more step with what it has,
+    and an answer that still needs documents is ``document_refused``."""
     from goatlib.connections.fetch import (
         DOCUMENT_LIMITS,
         UpstreamError,
@@ -244,6 +250,7 @@ async def load_description(
     )
 
     documents: dict[str, FetchedDocument] = {}
+    over_budget = False
     for rounds in range(MAX_ROUNDS + 1):
         step = inspect_step(
             source.address,
@@ -253,6 +260,8 @@ async def load_description(
         )
         if isinstance(step, Described):
             return step.description
+        if over_budget:
+            raise ServiceRefused("document_refused")
         if rounds == MAX_ROUNDS:
             break
         for url in step.urls:
@@ -264,6 +273,9 @@ async def load_description(
                 documents[url] = document_from_error(url, error)
             else:
                 documents[url] = response.to_document(url)
+            if fetched_bytes(documents) > INSPECT_MAX_BYTES:
+                over_budget = True
+                break
     # The engine needs fewer rounds than MAX_ROUNDS for a WFS; a service
     # that keeps asking for more is not one.
     raise ServiceRefused("unrecognised")

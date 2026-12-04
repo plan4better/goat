@@ -27,11 +27,11 @@ from goatlib.connections.address import (
     strip_query_param,
 )
 from goatlib.connections.auth import append_query_segment
-from goatlib.connections.documents import DocumentRefused, parse_xml
+from goatlib.connections.documents import DocumentRefused, fetch_refusal, parse_xml
+from goatlib.connections.limits import INSPECT_MAX_BYTES, fetched_bytes
 from goatlib.connections.model import (
     DETAIL_MAX_CHARS,
     Delivery,
-    FailureReason,
     FetchedDocument,
     Kind,
     MapRequest,
@@ -46,7 +46,7 @@ from goatlib.connections.ogc import (
     http_address,
     kind_of_document,
 )
-from goatlib.connections.registry import adapter_for, detect_direct
+from goatlib.connections.registry import ADAPTER_MODULES, adapter_for, detect_direct
 from goatlib.connections.resources import LayerResource
 from goatlib.utils.credentials import (
     redact_credentials,
@@ -57,6 +57,10 @@ from goatlib.utils.credentials import (
 # The most rounds of documents one inspection asks for: the capabilities,
 # then for a WMS the WFS capabilities of the same address.
 MAX_ROUNDS = 3
+
+# The kinds whose adapters name every document themselves: ``inspect_step``
+# asks them for documents until they need none, then for the description.
+DOCUMENT_KINDS: frozenset[Kind] = frozenset({"ogc", "ogcapi_tiles", "vector_tiles"})
 
 # The parameters a pasted request names its layers in, lower case.
 _LAYER_PARAMS = frozenset({"layers", "layer", "typename", "typenames"})
@@ -147,22 +151,11 @@ def _preselect(address: str, description: ServiceDescription) -> list[str]:
 
 
 def _first_body(document: FetchedDocument) -> bytes:
-    """The body of the first document, or the refusal its fetch ended in:
-    ``refused_address`` for an address the guard refused, ``unreachable``
-    for a network failure, a timeout, a status of 400 or more or no body at
-    all, ``refused_sign_in`` for 401 and 403; with the status, if any."""
-    status = document.status
-    if document.failure == "refused":
-        raise ServiceRefused("refused_address", upstream_status=status)
-    if document.failure is not None:
-        raise ServiceRefused("unreachable", upstream_status=status)
-    if status is not None and status >= 400:
-        reason: FailureReason = (
-            "refused_sign_in" if status in (401, 403) else "unreachable"
-        )
-        raise ServiceRefused(reason, upstream_status=status)
-    if document.body is None:
-        raise ServiceRefused("unreachable", upstream_status=status)
+    """The body of the first document, or the refusal its fetch ended in
+    (``documents.fetch_refusal``)."""
+    refusal = fetch_refusal(document)
+    if refusal is not None or document.body is None:
+        raise refusal or ServiceRefused("unreachable")
     return document.body
 
 
@@ -213,6 +206,33 @@ def _first_kind(body: bytes, kind: Kind | None, secrets: Sequence[str]) -> OgcKi
     return found
 
 
+def _documents_step(
+    address: str, kind: Kind, documents: Mapping[str, FetchedDocument]
+) -> NeedDocuments | Described:
+    """A step for a kind of ``DOCUMENT_KINDS``: the documents its adapter
+    still names, else what it parses from them. Once the documents fetched
+    hold more than ``INSPECT_MAX_BYTES`` none is asked any more, and the
+    adapter parses what it has. ``ServiceRefused``:
+    ``invalid`` for an address that is not http or https, ``unrecognised``
+    for a kind without an adapter yet, ``document_refused`` for a document
+    refused (``DocumentRefused``), and whatever the adapter refuses with."""
+    http_address(address)
+    if kind not in ADAPTER_MODULES:
+        raise ServiceRefused("unrecognised")
+    adapter = adapter_for(kind)
+    try:
+        # Past the read budget nothing more is asked; the adapter refuses
+        # what it could not finish (``limits.INSPECT_MAX_BYTES``).
+        if fetched_bytes(documents) <= INSPECT_MAX_BYTES:
+            wanted = adapter.documents(address, documents)
+            missing = [url for url in dict.fromkeys(wanted) if url not in documents]
+            if missing:
+                return NeedDocuments(urls=missing)
+        return Described(description=adapter.parse(address, documents))
+    except DocumentRefused:
+        raise ServiceRefused("document_refused") from None
+
+
 def inspect_step(
     address: str,
     *,
@@ -225,13 +245,16 @@ def inspect_step(
 
     A direct address (a tile template, a COG; only ``kind`` when given) is
     described at once; an ``xyz`` or ``cog`` address that is none is
-    ``unrecognised``. Otherwise the first document is the capabilities
-    request of the address as typed (``capabilities_request_url``, which
-    reads the kind from the typed address and drops a pasted request
-    itself). Only the first document is checked here (``_first_body``,
-    ``_first_kind``); later ones are the adapter's business, so a failed WFS
-    capabilities only leaves ``also_wfs`` None, and a failed first document
-    ends the inspection before any later one is asked for. A server that
+    ``unrecognised``. A kind of ``DOCUMENT_KINDS`` (an OGC services entry,
+    OGC API Tiles, vector tiles) names every document through its adapter
+    (``_documents_step``): its rounds are its adapter's ``documents``, then
+    ``parse``. Otherwise the first document is the capabilities request of
+    the address as typed (``capabilities_request_url``, which reads the kind
+    from the typed address and drops a pasted request itself). Only the
+    first document is checked here (``_first_body``, ``_first_kind``); later
+    ones are the adapter's business, so a failed WFS capabilities only
+    leaves ``also_wfs`` None, and a failed first document ends the
+    inspection before any later one is asked for. A server that
     answers with another kind than the one asked for (an address naming no
     kind is asked as a WMS) is read as the kind it answered with: its answer
     stands for that kind's capabilities request too.
@@ -259,6 +282,8 @@ def inspect_step(
     direct = detect_direct(typed, kind)
     if direct is not None:
         return Described(description=direct)
+    if kind in DOCUMENT_KINDS:
+        return _documents_step(typed, kind, documents)
     if kind == "xyz" or kind == "cog":
         http_address(typed)
         raise ServiceRefused("unrecognised")
@@ -321,9 +346,9 @@ def _map_texts(
     description: ServiceDescription, change: Callable[[str], str]
 ) -> ServiceDescription:
     """The description with ``change`` applied to every text a person reads:
-    its title and provider, each layer's title, abstract, group title and
-    group id (a WMS builds the id from the titles of unnamed groups), and
-    each style's title. A change that gives the same text for the same text
+    its title, provider and attribution, each layer's title, abstract, group
+    title and group id (a WMS builds the id from the titles of unnamed
+    groups), and each style's title. A change that gives the same text for the same text
     keeps the layers of one group together."""
 
     def optional(text: str | None) -> str | None:
@@ -348,6 +373,7 @@ def _map_texts(
         update={
             "title": change(description.title),
             "provider": optional(description.provider),
+            "attribution": optional(description.attribution),
             "layers": layers,
         }
     )
@@ -357,9 +383,10 @@ def _map_urls(
     description: ServiceDescription, change: Callable[[str], str]
 ) -> ServiceDescription:
     """The description with ``change`` applied to every URL it holds:
-    ``address``, ``get_map_base``, ``tile_kvp_base``, each layer's
-    ``resource_template`` and ``browser`` request, each style's
-    ``legend_url``."""
+    ``address``, ``get_map_base``, ``tile_kvp_base``, ``tile_template``,
+    each offer's ``url``, each layer's ``resource_template`` and ``browser``
+    request, each style's ``legend_url``. Not the ``parts``: each is a
+    description of its own (``_per_part``)."""
 
     def optional(url: str | None) -> str | None:
         return None if url is None else change(url)
@@ -392,9 +419,26 @@ def _map_urls(
             "address": change(description.address),
             "get_map_base": optional(description.get_map_base),
             "tile_kvp_base": optional(description.tile_kvp_base),
+            "tile_template": optional(description.tile_template),
+            "offers": [
+                offer.model_copy(update={"url": change(offer.url)})
+                for offer in description.offers
+            ],
             "layers": layers,
         }
     )
+
+
+def _per_part(
+    description: ServiceDescription,
+    form: Callable[[ServiceDescription], ServiceDescription],
+) -> ServiceDescription:
+    """``form`` of an OGC services entry without its parts, and of each part
+    as the description of its own service. Only for a description with
+    parts: ``form`` calls back here for one with parts."""
+    parts = {kind: form(part) for kind, part in description.parts.items()}
+    entry = form(description.model_copy(update={"parts": {}}))
+    return entry.model_copy(update={"parts": parts})
 
 
 def _map_namespaces(
@@ -487,7 +531,32 @@ def for_browser(
     secrets. Browser delivery also replaces the secrets in the URL fields
     (``replace_secrets``); they are the sign-in's, so a key typed into the
     address stays.
+
+    An OGC services entry's parts each get the form of the service they
+    describe, with the part's own address and no legend path (none names a
+    part yet); the offers' URLs are treated as URL fields.
     """
+    if description.parts:
+        entry = for_browser(
+            description.model_copy(update={"parts": {}}),
+            delivery=delivery,
+            address=address,
+            secrets=secrets,
+            key_param=key_param,
+            legend_path=legend_path,
+        )
+        parts = {
+            kind: for_browser(
+                part,
+                delivery=delivery,
+                address=part.address,
+                secrets=secrets,
+                key_param=key_param,
+                legend_path=None,
+            )
+            for kind, part in description.parts.items()
+        }
+        return entry.model_copy(update={"parts": parts})
     adapter = adapter_for(description.kind)
     # The first layer of each name, the one ``description.layer`` finds.
     first: dict[str, ServiceLayer] = {}
@@ -578,8 +647,12 @@ def for_storage(
     builds it again).
     The URL fields are otherwise kept: the gateway builds upstream requests
     from them, ``from_storage`` puts back a key the connection's own address
-    carries, and ``apply_auth`` adds the sign-in to each request.
+    carries, and ``apply_auth`` adds the sign-in to each request. An OGC
+    services entry's parts are stored the same way, each on its own
+    (``_per_part``).
     """
+    if description.parts:
+        return _per_part(description, lambda one: for_storage(one, secrets=secrets))
 
     def stored_url(url: str) -> str:
         for name in key_params_in(url):
@@ -613,7 +686,10 @@ def from_storage(
     spelling and gets it back as the address writes it, appended to its
     query, placeholders kept. Nothing else changes. A sign-in key is never
     in the stored address and comes back per request through ``apply_auth``.
+    An OGC services entry's parts get the same keys back (``_per_part``).
     """
+    if description.parts:
+        return _per_part(description, lambda one: from_storage(one, address=address))
     names = key_params_in(address)
     if not names:
         return description

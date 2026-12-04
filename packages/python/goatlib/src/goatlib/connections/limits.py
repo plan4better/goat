@@ -14,8 +14,10 @@ layers is charged N times, and the build stops once the copies add up past
 Pydantic and goatlib.connections only, so core can import it on the slim image.
 """
 
+from collections.abc import Mapping
+
 from goatlib.connections.documents import DocumentRefused
-from goatlib.connections.model import ServiceDescription
+from goatlib.connections.model import FetchedDocument, ServiceDescription
 
 # The most layer or feature type elements a document may hold, named or not;
 # more refuse the document as too large.
@@ -44,6 +46,23 @@ STYLES_MAX = 32
 ENTRY_COST = 64
 # The most bytes a finished description's JSON may hold, in UTF-8.
 DESCRIPTION_MAX_BYTES = 10 * 1024 * 1024
+# The most bytes of documents one inspection reads, every body of every round
+# counted. Without it a GeoServer's OGC services entry (8 documents in round 1,
+# then a tilesets list and a tileset metadata per tiled collection, up to
+# ``ogcapi_tiles.TILESET_LISTS_MAX``) could hold about 90 documents of
+# ``DOCUMENT_MAX_BYTES``, near 1.8 GiB, in one inspection. goatlib's own fetch
+# loop (``source.load_description``) stops mid-round once the budget is passed,
+# so it holds at most the budget plus one document (84 MiB). geoapi's fetch
+# loops, the browser courier's included, still meet it only between rounds
+# (``inspect_step`` asks nothing more past it): there the bound is the budget
+# plus one whole round.
+INSPECT_MAX_BYTES = 64 * 2**20
+
+
+def fetched_bytes(documents: Mapping[str, FetchedDocument]) -> int:
+    """The bytes of every body fetched so far, counted against
+    ``INSPECT_MAX_BYTES``."""
+    return sum(len(document.body or b"") for document in documents.values())
 
 
 def check_description_size(description: ServiceDescription) -> None:

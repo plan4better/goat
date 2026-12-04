@@ -22,20 +22,24 @@ and external references once more.
 Every parse here runs ``check_document`` and then the one parser
 ``_xml_parser`` builds, for a tree (``parse_xml``) and a stream of events
 (``declared_namespaces``) alike, so none depends on another running first.
-Other modules parse documents only through these two.
+JSON documents (OGC API) pass the same size cap and nothing else of it
+(``parse_json``): a JSON text may hold ``<!ENTITY`` as plain text, and
+``json`` expands nothing. Other modules parse documents only through these
+three.
 
 defusedxml belongs to goatlib's ``connections`` extra, which core does not
 install, so it is imported inside the functions that parse only.
 """
 
 import io
+import json
 import re
 from collections.abc import Collection, Iterator
 from contextlib import contextmanager
-from typing import Literal
+from typing import Any, Literal
 from xml.etree.ElementTree import Element, ParseError, TreeBuilder, XMLParser
 
-from goatlib.connections.model import ServiceRefused
+from goatlib.connections.model import FailureReason, FetchedDocument, ServiceRefused
 
 DOCUMENT_MAX_BYTES = 20 * 2**20
 
@@ -210,3 +214,43 @@ def declared_namespaces(body: bytes, prefixes: Collection[str]) -> dict[str, str
                 if len(found) == len(prefixes):
                     break
     return found
+
+
+def parse_json(body: bytes) -> Any:
+    """The JSON document's value, after ``check_document``'s size cap
+    (``DocumentRefused("too_large")``). ``ServiceRefused("unrecognised")``
+    for a document that is not JSON (an HTML page answering ``f=json``),
+    nested deeper than the parser's recursion allows included.
+    """
+    if len(body) > DOCUMENT_MAX_BYTES:
+        raise DocumentRefused("too_large")
+    try:
+        return json.loads(body)
+    except (ValueError, RecursionError) as exc:
+        raise ServiceRefused("unrecognised") from exc
+
+
+def fetch_refusal(document: FetchedDocument | None) -> ServiceRefused | None:
+    """The refusal a fetch ended in, before any body is read; None for a
+    document answered with a body and a status below 400.
+    ``refused_address`` for an address the guard refused, ``refused_sign_in``
+    for 401 and 403, ``unreachable`` for a document not fetched, a network
+    failure, a timeout, any other status of 400 or more or no body at all;
+    with the status, if any. The one rule for every kind's first document
+    (``inspect``'s capabilities path and the adapters that name their own
+    documents), so the web asks for the sign-in again on the same answers."""
+    if document is None:
+        return ServiceRefused("unreachable")
+    status = document.status
+    if document.failure == "refused":
+        return ServiceRefused("refused_address", upstream_status=status)
+    if document.failure is not None:
+        return ServiceRefused("unreachable", upstream_status=status)
+    if status is not None and status >= 400:
+        reason: FailureReason = (
+            "refused_sign_in" if status in (401, 403) else "unreachable"
+        )
+        return ServiceRefused(reason, upstream_status=status)
+    if document.body is None:
+        return ServiceRefused("unreachable", upstream_status=status)
+    return None

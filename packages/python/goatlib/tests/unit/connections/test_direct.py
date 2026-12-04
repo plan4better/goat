@@ -420,7 +420,16 @@ def test_parse_is_detect() -> None:
 
 
 def test_registry() -> None:
-    assert KINDS == ("wms", "wmts", "wfs", "xyz", "cog")
+    assert KINDS == (
+        "wms",
+        "wmts",
+        "wfs",
+        "xyz",
+        "cog",
+        "ogc",
+        "ogcapi_tiles",
+        "vector_tiles",
+    )
     assert DIRECT_ORDER == ("xyz", "wmts", "cog")
     assert set(ADAPTER_MODULES) <= set(KINDS)
     assert {"xyz", "cog"} <= set(ADAPTER_MODULES)

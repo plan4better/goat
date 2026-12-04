@@ -10,7 +10,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-Kind = Literal["wms", "wmts", "wfs", "xyz", "cog"]
+Kind = Literal[
+    "wms", "wmts", "wfs", "xyz", "cog", "ogc", "ogcapi_tiles", "vector_tiles"
+]
+# The services an OGC services entry (kind ``ogc``) finds on one server.
+OfferKind = Literal["wms", "wmts", "wfs", "ogcapi_tiles"]
+GeometryType = Literal["point", "line", "polygon"]
 Delivery = Literal["browser", "server"]
 # How one upstream request ended, for the gateway's metrics and the fetcher.
 Outcome = Literal["ok", "upstream_error", "refused", "timeout"]
@@ -115,6 +120,17 @@ class ServiceLayer(_Frozen):
     refusal: Refusal | None = None
     # Filled only in the form a browser receives.
     browser: MapRequest | None = None
+    # Vector tiles: the geometry type of a source layer, None when unknown.
+    geometry_type: GeometryType | None = None
+    # Vector tiles: field name to type as the service names it, and whether
+    # the service names them at all (a bare template does not).
+    fields: dict[str, str] = {}
+    fields_known: bool = True
+    minzoom: int | None = None
+    maxzoom: int | None = None
+    # OGC API Tiles: the tile matrix set of the tileset the layer is drawn
+    # from (``WebMercatorQuad``).
+    tileset: str | None = None
 
 
 class AlsoWfs(_Frozen):
@@ -122,6 +138,19 @@ class AlsoWfs(_Frozen):
 
     version: str | None = None
     count: int
+
+
+class OgcOffer(_Frozen):
+    """One service an OGC services entry found on the server: its address and
+    version, and how many layers it lists (refused ones included)."""
+
+    kind: OfferKind
+    url: str
+    version: str | None
+    count: int
+    # The Features offer: the protocol its feature types are read with; WFS
+    # until OGC API Features copies exist.
+    protocol: Literal["wfs", "ogcapi_features"] | None = None
 
 
 class ServiceDescription(_Frozen):
@@ -154,6 +183,19 @@ class ServiceDescription(_Frozen):
     # The layers a pasted GetMap address names that the service offers, in
     # that order.
     preselect: list[str] = []
+    # An OGC services entry: the services found, in the order WMS, WMTS,
+    # WFS, OGC API Tiles, and the description of each by offer kind. The
+    # entry itself lists no layers.
+    offers: list[OgcOffer] = []
+    parts: dict[str, "ServiceDescription"] = {}
+    # Vector tiles: the tile encoding, the template every layer shares (None
+    # for PMTiles and for OGC API Tiles, whose layers carry their own), the
+    # zoom levels and the attribution.
+    tile_format: Literal["mvt", "pmtiles"] | None = None
+    tile_template: str | None = None
+    minzoom: int | None = None
+    maxzoom: int | None = None
+    attribution: str | None = None
 
     def layer(self, name: str) -> ServiceLayer | None:
         """The layer with this name, or None when the service lists none."""

@@ -503,11 +503,12 @@ stack, so validation runs in core too.
 
 ## Saved connections (`connections/`)
 
-A saved connection keeps the address of a WMS, WMTS, XYZ, COG or WFS service
-and, optionally, an encrypted sign-in (core's `customer.connection`). core
-validates and stores connections, geoapi's gateway reads the services and
-proxies their tiles, and the tools workers copy WFS feature types; all three
-share this package, so a rule exists once.
+A saved connection keeps the address of a WMS, WMTS, XYZ, COG, WFS or OGC API
+Tiles service, or of a whole server (an OGC services entry), and, optionally,
+an encrypted sign-in (core's `customer.connection`). core validates and stores
+connections, geoapi's gateway reads the services and proxies their tiles, and
+the tools workers copy WFS feature types; all three share this package, so a
+rule exists once.
 
 - **One adapter per kind, and adapters never fetch** (`base.py`, `registry.py`).
   An adapter detects its kind from an address, names the documents it needs,
@@ -542,7 +543,18 @@ share this package, so a rule exists once.
   internal subset beyond harmless declarations, and a passing DOCTYPE cut out
   whole (WMS 1.1.1 carries one by specification). What a document describes is
   bounded while it is built (`limits.py`), so a small document cannot describe
-  much more than it holds.
+  much more than it holds. OGC API documents are JSON, read with
+  `documents.parse_json` under the same size cap.
+- **One entry per server** (`ogc_server.py`). An OGC services entry (kind
+  `ogc`) asks each service of a server (WMS, WMTS, WFS, OGC API Tiles) and
+  describes each with its own kind's adapter into `parts`, so a part is the
+  description a standalone connection of that kind gets, and `offers` lists
+  what answered; a service that fails is left out, not an error. The address
+  decides what is asked, so an OGC API is never sent KVP requests and every
+  shape fits `inspect.MAX_ROUNDS`. OGC API Tiles (`ogcapi_tiles.py`) builds
+  every request on the API's root as typed, never on a link the documents
+  name, so the sign-in only ever goes to the address's host; only
+  WebMercatorQuad vector tiles are drawn, other tilesets are listed refused.
 - **Normalising an address** (`address.normalize_address`) defines "the same
   connection" for the duplicate notice, core's backfill and the project
   import: scheme and host in lower case, default port gone, the OGC request

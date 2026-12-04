@@ -59,12 +59,24 @@ class WfsResource(_Resource):
     srs: str | None = None
 
 
+class OgcApiTilesResource(_Resource):
+    """One source layer of an OGC API vector tileset: the collection (None
+    for tiles of the whole dataset), the tile matrix set and the layer's id
+    in the tiles."""
+
+    collection: str | None
+    tileset: str
+    source_layer: str
+
+
 class EmptyResource(_Resource):
     """A direct address (an XYZ or WMTS REST template, a COG): the address is
     the layer."""
 
 
-LayerResource = WmsResource | WmtsResource | WfsResource | EmptyResource
+LayerResource = (
+    WmsResource | WmtsResource | WfsResource | OgcApiTilesResource | EmptyResource
+)
 
 RESOURCE_MODELS: dict[str, type[BaseModel]] = {
     "wms": WmsResource,
@@ -72,6 +84,7 @@ RESOURCE_MODELS: dict[str, type[BaseModel]] = {
     "wfs": WfsResource,
     "xyz": EmptyResource,
     "cog": EmptyResource,
+    "ogcapi_tiles": OgcApiTilesResource,
 }
 
 

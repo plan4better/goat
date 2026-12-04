@@ -14,6 +14,7 @@ from goatlib.connections.resources import (
     STYLE_LEGEND_URL_MAX,
     STYLE_TEXT_MAX,
     EmptyResource,
+    OgcApiTilesResource,
     WfsResource,
     WmsResource,
     WmtsResource,
@@ -45,6 +46,7 @@ def test_every_kind_has_a_resource_model() -> None:
         "wfs": WfsResource,
         "xyz": EmptyResource,
         "cog": EmptyResource,
+        "ogcapi_tiles": OgcApiTilesResource,
     }
 
 

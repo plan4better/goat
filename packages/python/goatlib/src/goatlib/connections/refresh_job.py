@@ -373,7 +373,8 @@ async def copy_state(conn: Any, schema: str, layer_id: UUID) -> CopyState | None
 async def may_swap(conn: Any, schema: str, run_id: UUID, layer_id: UUID) -> bool:
     """Whether the run is still running and its layer still there and not
     in the trash, checked right before the swap: a layer deleted while its
-    source was read gets no new table."""
+    source was read gets no new table. Best effort: a delete between this
+    check and the swap's commit is not caught."""
     schema = _schema(schema)
     return bool(
         await conn.fetchval(
@@ -390,10 +391,13 @@ async def may_swap(conn: Any, schema: str, run_id: UUID, layer_id: UUID) -> bool
 def empty_read(con: duckdb.DuckDBPyConnection, table: str, parquet: Path) -> Path:
     """A read of no rows with the columns of the copy ``table``: what an
     empty first page (``CopyEmpty``) means for the checks and, with "Keep it
-    empty", for the swap."""
+    empty", for the swap. Written with the shared parquet options, so its
+    geometry column stays a GEOMETRY without rows."""
+    from goatlib.io.config import parquet_copy_options
+
     con.execute(
         f"COPY (SELECT * FROM {table} LIMIT 0) TO '{_quoted_path(parquet)}' "
-        "(FORMAT parquet)"
+        f"{parquet_copy_options()}"
     )
     return parquet
 
