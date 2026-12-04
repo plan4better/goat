@@ -109,6 +109,13 @@ check_common() {
   # The private hosts: core and geoapi check addresses against them, and the
   # tools jobs that copy a service (layer_import, layer_update) fetch from them.
   jq -e '[.services | to_entries[] | select(.value.environment | has("CONNECTION_PRIVATE_HOSTS")) | .key] | sort == ["core","geoapi","windmill-worker-tools"]' <<<"$json" >/dev/null || fail "CONNECTION_PRIVATE_HOSTS held by other services than core, geoapi and the tools worker"
+  # Scheduled refreshes of copies: processes alone dispatches them, and the
+  # deployment's time zone (schedules set without a browser time zone) reaches
+  # core, processes and the tools worker, whose refresh job computes the next
+  # slot itself, so its jobs get it too.
+  jq -e '[.services | to_entries[] | select(.value.environment | has("CONNECTION_REFRESH_DISPATCH")) | .key] == ["processes"]' <<<"$json" >/dev/null || fail "CONNECTION_REFRESH_DISPATCH held by other services than processes"
+  jq -e '[.services | to_entries[] | select(.value.environment | has("TZ")) | .key] | sort == ["core","processes","windmill-worker-tools"]' <<<"$json" >/dev/null || fail "TZ held by other services than core, processes and the tools worker"
+  jq -e '.services["windmill-worker-tools"].environment.WHITELIST_ENVS | split(",") | index("TZ")' <<<"$json" >/dev/null || fail "windmill-worker-tools does not whitelist TZ"
   # A tools job gets its database login (and the connection's sign-in) from
   # processes through its grant: neither the tools worker nor its jobs hold the
   # database password, a URI with it, the connection key or the web client's
@@ -135,9 +142,10 @@ check_common() {
   jq -e '.services.processes.environment | .JOB_STORAGE_ISSUER == "garage" and .JOB_STORAGE_ADMIN_URL == "http://garage:3903" and has("JOB_STORAGE_ADMIN_TOKEN")' <<<"$json" >/dev/null || fail "processes lacks the job storage settings"
   # The whitelists: maintenance and print take the workflows worker's list as
   # it is; the tools worker's is that list without the secrets above and the
-  # names only print and maintenance jobs read, plus the private hosts.
+  # names only print and maintenance jobs read, plus the private hosts and the
+  # time zone.
   jq -e '.services as $s | ["windmill-worker-maintenance", "windmill-worker-print"] | all(. as $w | ($s[$w].environment.WHITELIST_ENVS | split(",")) == ($s["windmill-worker-workflows"].environment.WHITELIST_ENVS | split(",")))' <<<"$json" >/dev/null || fail "maintenance or print whitelist differs from the workflows worker's"
-  jq -e '.services as $s | ($s["windmill-worker-workflows"].environment.WHITELIST_ENVS | split(",") - ["POSTGRES_PASSWORD", "POSTGRES_DATABASE_URI", "KEYCLOAK_CLIENT_SECRET", "KEYCLOAK_SERVER_URL", "REALM_NAME", "KEYCLOAK_CLIENT_ID", "ATLAS_BATCH_SIZE", "PRINT_BASE_URL", "GOAT_BASE_DATA_URL"]) + ["CONNECTION_PRIVATE_HOSTS"] == ($s["windmill-worker-tools"].environment.WHITELIST_ENVS | split(","))' <<<"$json" >/dev/null || fail "tools worker whitelist is not the workflows worker's without the secrets and the print and maintenance names, plus CONNECTION_PRIVATE_HOSTS"
+  jq -e '.services as $s | ($s["windmill-worker-workflows"].environment.WHITELIST_ENVS | split(",") - ["POSTGRES_PASSWORD", "POSTGRES_DATABASE_URI", "KEYCLOAK_CLIENT_SECRET", "KEYCLOAK_SERVER_URL", "REALM_NAME", "KEYCLOAK_CLIENT_ID", "ATLAS_BATCH_SIZE", "PRINT_BASE_URL", "GOAT_BASE_DATA_URL"]) + ["CONNECTION_PRIVATE_HOSTS", "TZ"] == ($s["windmill-worker-tools"].environment.WHITELIST_ENVS | split(","))' <<<"$json" >/dev/null || fail "tools worker whitelist is not the workflows worker's without the secrets and the print and maintenance names, plus CONNECTION_PRIVATE_HOSTS and TZ"
   # CI's e2e and workflow-chains jobs read the first folded WHITELIST_ENVS list
   # of compose.yaml with sed: it must be the workflows worker's.
   first=$(sed -n '/WHITELIST_ENVS: >-/{n;s/^ *//;p;q}' "$here/compose.yaml")
@@ -188,7 +196,10 @@ check_common() {
 
 variant=auto
 d=$(make_variant --public-url https://goat.example.org --tls auto --acme-email ops@plan4better.de)
-j=$(render "$d"); check_common "$j"
+# Rendered without the host's TZ (compose prefers a shell variable over
+# .env), so the default TZ checked below is the bundle's own on any host. An
+# unset in the subshell, since render is a function and env -u cannot run it.
+j=$(unset TZ; render "$d"); check_common "$j"
 jq -e '.services.web.environment.NEXT_PUBLIC_GEOAPI_URL == "https://goat.example.org/geoapi"' <<<"$j" >/dev/null || fail "geoapi url"
 jq -e '.services.web.environment.NEXT_PUBLIC_KEYCLOAK_ISSUER == "https://goat.example.org/keycloak/realms/goat"' <<<"$j" >/dev/null || fail "issuer"
 jq -e '.services.core.environment.KEYCLOAK_SERVER_URL == "http://keycloak:8080/keycloak"' <<<"$j" >/dev/null || fail "core keycloak url"
@@ -211,6 +222,10 @@ jq -e '[.services | (.core, .geoapi, .processes, .catalog) | .environment.AUTH_A
 jq -e '[.services | (.geoapi, .processes) | .environment.RASTER_PRIVATE_HOSTS] | all(. == "")' <<<"$j" >/dev/null || fail "raster private hosts not empty by default"
 # Saved connections reach only public hosts by default: their private-host list is empty for core, geoapi and the tools worker.
 jq -e '[.services | (.core, .geoapi, .["windmill-worker-tools"]) | .environment.CONNECTION_PRIVATE_HOSTS] | all(. == "")' <<<"$j" >/dev/null || fail "connection private hosts not empty by default"
+# processes dispatches scheduled refreshes, and schedules without a browser
+# time zone run in UTC (an empty TZ is unset).
+jq -e '.services.processes.environment.CONNECTION_REFRESH_DISPATCH == "true"' <<<"$j" >/dev/null || fail "refresh dispatch not on by default"
+jq -e '[.services | (.core, .processes, .["windmill-worker-tools"]) | .environment.TZ] | all(. == "")' <<<"$j" >/dev/null || fail "TZ not empty by default"
 # core asks geoapi for a COG layer's bounds on geoapi's in-network port.
 jq -e '.services.core.environment.GOAT_GEOAPI_URL == "http://geoapi:8000"' <<<"$j" >/dev/null || fail "core lacks the geoapi URL"
 
@@ -335,6 +350,17 @@ echo "CONNECTION_PRIVATE_HOSTS=wms.example.org,maps.example.com" >> "$d/.env"
 j=$(render "$d"); check_common "$j"
 jq -e '[.services | (.core, .geoapi, .["windmill-worker-tools"]) | .environment.CONNECTION_PRIVATE_HOSTS] | all(. == "wms.example.org,maps.example.com")' <<<"$j" >/dev/null || fail "connection private hosts not passed to core, geoapi and the tools worker"
 jq -e '[.services | (.geoapi, .processes) | .environment.RASTER_PRIVATE_HOSTS] | all(. == "garage")' <<<"$j" >/dev/null || fail "connection private hosts changed the raster list"
+
+variant=refresh-schedules
+# Two installs sharing one database: one switches its dispatch off. The time
+# zone set in .env reaches core, processes and the tools worker unchanged.
+d=$(make_variant --public-url https://goat.example.org --tls off)
+sed -i '/^TZ=/d; /^CONNECTION_REFRESH_DISPATCH=/d' "$d/.env"
+printf 'TZ=Europe/Berlin\nCONNECTION_REFRESH_DISPATCH=false\n' >> "$d/.env"
+# A TZ in the host shell would win over .env in compose interpolation.
+j=$(unset TZ; render "$d"); check_common "$j"
+jq -e '.services.processes.environment.CONNECTION_REFRESH_DISPATCH == "false"' <<<"$j" >/dev/null || fail "refresh dispatch switch not passed to processes"
+jq -e '[.services | (.core, .processes, .["windmill-worker-tools"]) | .environment.TZ] | all(. == "Europe/Berlin")' <<<"$j" >/dev/null || fail "TZ not passed to core, processes and the tools worker"
 
 variant=migrate-storage-hosts
 # core-migrate gets the storage addresses set in .env, not only the defaults.

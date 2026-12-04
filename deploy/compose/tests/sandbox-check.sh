@@ -7,8 +7,10 @@
 # through processes, each with its grant (layer_create, buffer, a workflow of
 # two steps, and a layer_import of a WFS behind a sign-in), checks that a
 # grant serves only its own job and only once, that Caddy closes processes'
-# internal routes and the Keycloak admin pages, and runs a scheduled task on
-# the maintenance worker.
+# internal routes and the Keycloak admin pages, lets processes' dispatcher
+# refresh the WFS copy on its schedule (and end a refresh whose grant expired
+# in the queue without counting it), and runs a scheduled task on the
+# maintenance worker.
 #
 #   bash deploy/compose/tests/sandbox-check.sh [--keep]
 #
@@ -413,6 +415,76 @@ replay=$(run "$maintenance_path" "$(jq -n --arg u "$redeem_url" '{redeem_url: $u
 [ "$replay" = 404 ] || fail "the import's grant is still there after the import (HTTP $replay)"
 counts=$(compose exec -T processes python -c "import urllib.request; print(urllib.request.urlopen('http://wfs-double:8080/counts', timeout=10).read().decode())")
 jq -e '.answered >= 2' <<<"$counts" >/dev/null || fail "the WFS double answered no signed-in request: $counts"
+
+# --- The copy kept updated, refreshed by processes' dispatcher ----------------
+# The dispatcher (CONNECTION_REFRESH_DISPATCH, on in the bundle) claims the due
+# copies every minute and submits each refresh as the layer's owner, with a
+# grant for the copy's connection, to the same tools worker whose jobs hold no
+# secret (the probe above). The import stored its read's fingerprint and the
+# double answers the same two points, so the copy forgets it: the refresh then
+# replaces the copy (ok) instead of ending unchanged.
+tick=60
+copy_id=$(jq -r .layer_id <<<"$imported")
+copy_row="customer.connection_layer WHERE layer_id = '$copy_id'"
+[ "$(psql -c "SELECT connection_id FROM $copy_row")" = "$connection_id" ] || fail "the WFS copy is not linked to its connection"
+answered=$(compose exec -T processes python -c "import urllib.request; print(urllib.request.urlopen('http://wfs-double:8080/counts', timeout=10).read().decode())" | jq .answered)
+since=$(psql -c "SELECT now()")
+psql -c "UPDATE customer.connection_layer SET schedule_freq = 'daily', next_refresh_at = now(), source_version = NULL WHERE layer_id = '$copy_id'" >/dev/null
+scheduled_run() {
+  # scheduled_run SECONDS -> "outcome reason job_id" of the copy's first
+  # scheduled run since $since, once it ended; fails after SECONDS
+  local row deadline=$((SECONDS + $1))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    row=$(psql -c "SELECT outcome, coalesce(reason, '-'), coalesce(job_id, '-') FROM customer.connection_refresh_run WHERE layer_id = '$copy_id' AND trigger = 'schedule' AND started_at >= '$since' ORDER BY started_at LIMIT 1")
+    case "$row" in ''|running\ *) sleep 2 ;; *) echo "$row"; return ;; esac
+  done
+  fail "the copy's scheduled run did not end within $1 s (last: ${row:-no run})"
+}
+# Within two ticks: the first one after the copy fell due claims it.
+ran=$(scheduled_run $((2 * tick)))
+read -r outcome reason refresh_job <<<"$ran"
+[ "$outcome $reason" = "ok -" ] || fail "the scheduled refresh ended $outcome ($reason), not ok"
+[ "$refresh_job" != - ] || fail "the scheduled refresh has no job"
+granted "$refresh_job"
+done_job=$(finished "$refresh_job")
+jq -e '.tag == "tools"' <<<"$done_job" >/dev/null || fail "the scheduled refresh ran on $(jq -r .tag <<<"$done_job")"
+jq -e '.args | keys == ["_grant_id", "_grant_key", "layer_id", "run_id", "user_id"]' <<<"$done_job" >/dev/null \
+  || fail "the refresh job's arguments are not the copy, its run, its owner and the grant: $(jq -c '.args | keys' <<<"$done_job")"
+! grep -qF "$wfs_password" <<<"$done_job" || fail "Windmill holds the connection's password in the refresh job"
+[ "$(psql -c "SELECT refresh_status, failure_count, next_refresh_at > now(), source_version IS NOT NULL FROM $copy_row")" = "updated 0 t t" ] \
+  || fail "the refreshed copy is not updated with its next slot: $(psql -c "SELECT refresh_status, failure_count, next_refresh_at, source_version FROM $copy_row")"
+counts=$(compose exec -T processes python -c "import urllib.request; print(urllib.request.urlopen('http://wfs-double:8080/counts', timeout=10).read().decode())")
+jq -e --argjson a "$answered" '.answered > $a' <<<"$counts" >/dev/null || fail "the refresh read nothing signed in from the WFS double: $counts"
+
+# A refresh job that starts after its grant expired: the probe holds the one
+# tools worker, so the job waits in the queue while its grant expires (here
+# set to now; an hour in production). Its redeem answers 410 and ends the run
+# skipped (queue_wait), or the next tick's housekeeping does when the grant
+# goes first; either way the copy's failure count stays as it was.
+sleeper=$(start "$path" "$(jq -n --argjson s $((2 * tick + 30)) '{sleep_seconds: $s}')")
+for _ in $(seq 1 60); do call "$w/jobs_u/get/$sleeper" | jq -e '.running == true' >/dev/null && break; sleep 1; done
+since=$(psql -c "SELECT now()")
+psql -c "UPDATE customer.connection_layer SET failure_count = 1, next_refresh_at = now() WHERE layer_id = '$copy_id'" >/dev/null
+queued_job=
+for _ in $(seq 1 $((tick + 30))); do
+  queued_job=$(psql -c "SELECT job_id FROM customer.connection_refresh_run WHERE layer_id = '$copy_id' AND outcome = 'running' AND job_id IS NOT NULL AND started_at >= '$since'")
+  [ -n "$queued_job" ] && break
+  sleep 1
+done
+[ -n "$queued_job" ] || fail "the dispatcher did not submit the copy's second refresh"
+expired=0
+for _ in $(seq 1 10); do
+  expired=$(psql -c "WITH e AS (UPDATE customer.connection_job_grant SET expires_at = now() WHERE job_id = '$queued_job' RETURNING id) SELECT count(*) FROM e")
+  [ "$expired" = 1 ] && break
+  sleep 1
+done
+[ "$expired" = 1 ] || fail "no grant of the queued refresh job $queued_job"
+finished "$sleeper" >/dev/null
+ran=$(scheduled_run $((2 * tick + 60)))
+read -r outcome reason _ <<<"$ran"
+[ "$outcome $reason" = "skipped queue_wait" ] || fail "the refresh whose grant expired ended $outcome ($reason), not skipped (queue_wait)"
+[ "$(psql -c "SELECT failure_count FROM $copy_row")" = 1 ] || fail "the expired grant changed the copy's failure count to $(psql -c "SELECT failure_count FROM $copy_row")"
+[ "$(psql -c "SELECT count(*) FROM customer.connection_job_grant WHERE job_id = '$queued_job'")" = 0 ] || fail "the expired grant of $queued_job is still there"
 
 # --- A scheduled task on the maintenance worker --------------------------------
 rollup=$(finished "$(start f/goat/tasks/compute_rollup '{}')")

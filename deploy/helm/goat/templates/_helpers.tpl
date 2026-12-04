@@ -434,6 +434,21 @@ CONNECTION_PRIVATE_HOSTS: {{ $hosts | quote }}
 {{- end }}
 
 {{/*
+TZ for core and processes: `global.timeZone`, the zone of a kept-updated
+copy's schedule set without a browser time zone, rendered when it is not
+empty and the service sets no TZ in its `config` or `extraEnv` (the tools
+worker gets it from goat.worker.appEnv). Empty: nothing, and those
+schedules run in UTC. Param: dict with "root" and "values" (the service's
+values block).
+*/}}
+{{- define "goat.timeZone" -}}
+{{- $zone := toString (.root.Values.global.timeZone | default "") -}}
+{{- if and $zone (not (include "goat.env.userSet" (dict "values" .values "key" "TZ"))) }}
+TZ: {{ $zone | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
 CONNECTION_SECRETS_KEY for core, geoapi and processes, an env entry (indent with
 nindent) from the Secret `connections.secretsKey.existingSecret` names,
 never a literal. Renders nothing without that Secret or when the service

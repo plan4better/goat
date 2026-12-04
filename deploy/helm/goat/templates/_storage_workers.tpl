@@ -108,7 +108,9 @@ from the grant processes issues (PROCESSES_INTERNAL_URL, where the job
 redeems it). It keeps the database host and user, and the object storage
 key pairs, which jobs still use until processes issues storage credentials
 per job. It also gets saved connections' private hosts
-(CONNECTION_PRIVATE_HOSTS, comma-separated, when set); the key that
+(CONNECTION_PRIVATE_HOSTS, comma-separated, when set) and the time zone of
+schedules set without a browser time zone (TZ, from global.timeZone, when
+set), since a copy's refresh job computes its next slot itself; the key that
 decrypts sign-ins (CONNECTION_SECRETS_KEY) stays with core, geoapi and
 processes.
 */}}
@@ -117,7 +119,7 @@ processes.
 The GOAT env entries of one worker. Params: root, values (the worker's
 values block), credentials (false for the tools worker: no database
 password, no Keycloak client, no print address), connections (true for the
-tools worker: CONNECTION_PRIVATE_HOSTS), processes (true for the tools and
+tools worker: CONNECTION_PRIVATE_HOSTS and TZ), processes (true for the tools and
 workflows workers: PROCESSES_INTERNAL_URL, the in-cluster processes service,
 for grants and child jobs).
 */}}
@@ -139,6 +141,7 @@ for grants and child jobs).
 {{- $conn := $r.Values.connections | default dict -}}
 {{- if .connections -}}
 {{- $plain = append $plain (list "CONNECTION_PRIVATE_HOSTS" (join "," ($conn.privateHosts | default list))) -}}
+{{- $plain = append $plain (list "TZ" $r.Values.global.timeZone) -}}
 {{- end -}}
 {{- range $plain -}}
 {{- $name := index . 0 -}}

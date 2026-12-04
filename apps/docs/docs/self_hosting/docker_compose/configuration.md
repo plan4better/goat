@@ -183,6 +183,8 @@ See [Saved connections](./external_services.md#connections) for how these work t
 | Setting | Default | Meaning |
 |---|---|---|
 | `CONNECTION_SECRETS_KEY` | set by setup.sh | Encrypts the user names, passwords and API keys of saved connections to WMS, WMTS, XYZ and WFS services; geoapi also signs the tile and legend addresses of the layers it shows for them with keys derived from it. One or more Fernet keys, comma-separated, newest first. Read by core, geoapi and processes, which seals a sign-in into the job that uses it; no Windmill worker holds it. Empty: no sign-in can be stored, and a service that browsers cannot load cannot be shown through GOAT; connections the browsers load, COG layers and WFS copies without a sign-in work as before. Keep it with your backups; see [The key of saved connections](./operations.md#connection-key). |
+| `CONNECTION_REFRESH_DISPATCH` | `true` | Scheduled refreshes of copies run in processes: once a minute it starts the WFS copies kept updated that are due, once across its replicas. Switch off only when two installs share one database, in all of them but one: an install switched off still clears expired job grants and logins, but starts no scheduled refresh. |
+| `TZ` | empty | Time zone for schedules set without a browser time zone; empty means UTC. An IANA name such as `Europe/Berlin`, set for core, processes and the Windmill tools worker, whose refresh job computes a copy's next refresh itself. A schedule saved with the browser's time zone keeps that zone. An unknown name counts as UTC and is logged. `TZ` is also the whole local time of these services, so their log timestamps, for example, follow it. |
 
 ## Backups {#backups}
 

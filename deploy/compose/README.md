@@ -157,6 +157,15 @@ may reach (a WMS on your intranet), comma separated; a sign-in may then also use
 plain http to them. `core-migrate` gets the S3 and assets addresses as well: the
 upgrade that links existing layers to connections needs them to tell GOAT's own
 files from external ones.
+WFS copies kept updated are refreshed by processes on their schedule: once a
+minute it starts the copies that are due, once across its replicas.
+`CONNECTION_REFRESH_DISPATCH=false` switches that off; do so only when two
+installs share one database, in all of them but one (the install switched off
+still clears expired job grants and logins). `TZ` is the time zone of
+schedules set without a browser time zone, an IANA name such as
+`Europe/Berlin`, for core, processes and the tools worker; empty means UTC.
+`TZ` is also the whole local time of these services, so their log timestamps,
+for example, follow it.
 
 **Jobs and their credentials.** Analyses run as Windmill jobs on the tools
 worker, which holds neither the database password nor the connection key.

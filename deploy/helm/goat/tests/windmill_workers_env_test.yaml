@@ -179,6 +179,49 @@ tests:
           path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
           pattern: (^|,)CONNECTION_PRIVATE_HOSTS(,|$)
 
+  # global.timeZone: a copy's refresh job computes its next slot in that
+  # zone when its schedule has none, so the tools worker and its jobs get it.
+  # Empty (the default) renders nothing: UTC.
+  - it: gives the tools worker no time zone by default
+    template: windmill/worker-tools/deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TZ
+          any: true
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)TZ(,|$)
+
+  - it: gives the tools worker global.timeZone as TZ, whitelisted
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      global.timeZone: Europe/Berlin
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TZ
+            value: Europe/Berlin
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)TZ(,|$)
+
+  - it: leaves the time zone out of the print, workflows and maintenance workers
+    templates:
+      - windmill/worker-print/deployment.yaml
+      - windmill/worker-workflows/deployment.yaml
+      - windmill/worker-maintenance/deployment.yaml
+    set:
+      global.timeZone: Europe/Berlin
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TZ
+          any: true
+
   - it: leaves the connections' settings out of the print, workflows and maintenance workers and their jobs
     templates:
       - windmill/worker-print/deployment.yaml

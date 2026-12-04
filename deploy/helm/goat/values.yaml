@@ -20,6 +20,14 @@ global:
   # object store in the cluster holding COGs). Rendered as RASTER_PRIVATE_HOSTS
   # for geoapi and processes; a service's own config value wins.
   rasterPrivateHosts: []           # e.g. [garage.goat.svc.cluster.local]
+  # The time zone of a kept-updated copy's schedule set without a browser
+  # time zone (an IANA name such as Europe/Berlin). Rendered as TZ for core,
+  # processes and the tools worker (whose refresh job computes the next slot
+  # itself, so it is whitelisted for its jobs); a service's own config.TZ
+  # wins. Empty: nothing is rendered and those schedules run in UTC. TZ is
+  # also the whole local time of these services, so their log timestamps,
+  # for example, follow it.
+  timeZone: ""
 
   # ── Authentication (OIDC / Keycloak) — ONE switch for the whole release ──
   # core, web, geoapi, processes, catalog and assistant all follow `global.auth.enabled`
@@ -673,6 +681,12 @@ processes:
     # search) gets this budget; with the mirror lists' fixed 256 MB they stay
     # around 3/4 of `resources.limits.memory`. Raise it with the limit.
     PROCESSES_DUCKDB_MEMORY_LIMIT: "1GB"
+    # Starts the copies kept updated when they are due, once a minute and
+    # once across replicas (a transaction-scoped advisory lock, so a
+    # transaction pooler is fine). "false" only where another install that
+    # shares this database dispatches them; the cleanup of expired grants
+    # and job logins still runs.
+    CONNECTION_REFRESH_DISPATCH: "true"
   extraEnv: []
   # OIDC/Keycloak — per-service override of `global.auth` (see there). NEW in
   # 0.5.1: before, the chart set no AUTH here, so the processes code default

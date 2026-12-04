@@ -28,6 +28,9 @@ data:
   {{- include "goat.postgresql.configEnv" (dict "root" $ "config" .Values.core.config) | nindent 2 }}
   {{- /* Saved connections: a sign-in over plain http only to these hosts. */}}
   {{- include "goat.connectionPrivateHosts" (dict "root" $ "config" .Values.core.config) | nindent 2 }}
+  {{- /* The zone of a copy's schedule set without a browser time zone
+         (global.timeZone; a core.config value renders above). */}}
+  {{- include "goat.timeZone" (dict "root" $ "values" .Values.core) | nindent 2 }}
   {{- /* Wired: AUTH=true comes from the deployment env. Set explicitly in
          core.config / core.extraEnv: that value is used as is. */}}
   {{- if not (or $authWired (include "goat.env.userSet" (dict "values" .Values.core "key" "AUTH"))) }}

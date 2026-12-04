@@ -35,6 +35,11 @@
           },
           "description": "Hosts geoapi and processes may read raster files from although they resolve to a private address (RASTER_PRIVATE_HOSTS)."
         },
+        "timeZone": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*)?$",
+          "description": "IANA time zone of kept-updated copies' schedules set without a browser time zone (TZ for core, processes and the tools worker). Empty: UTC."
+        },
         "auth": {
           "type": "object",
           "properties": {
@@ -801,7 +806,22 @@
           ]
         },
         "config": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "CONNECTION_REFRESH_DISPATCH": {
+              "type": [
+                "string",
+                "boolean"
+              ],
+              "enum": [
+                "true",
+                "false",
+                true,
+                false
+              ],
+              "description": "Whether processes starts the due refreshes of kept-updated copies. \"false\" only where another install sharing the database dispatches them."
+            }
+          }
         },
         "extraEnv": {
           "type": "array"

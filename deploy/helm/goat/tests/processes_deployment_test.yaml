@@ -312,3 +312,67 @@ tests:
     asserts:
       - isKind:
           of: Deployment
+
+  # The copies kept updated: processes starts the due refreshes once a
+  # minute, once across its replicas, unless another install sharing the
+  # database does (processes.config.CONNECTION_REFRESH_DISPATCH "false").
+  - it: dispatches the scheduled refreshes by default
+    template: processes/configmap.yaml
+    asserts:
+      - equal:
+          path: data.CONNECTION_REFRESH_DISPATCH
+          value: "true"
+
+  - it: keeps the dispatch off when processes.config switches it off
+    template: processes/configmap.yaml
+    set:
+      processes.config.CONNECTION_REFRESH_DISPATCH: "false"
+    asserts:
+      - equal:
+          path: data.CONNECTION_REFRESH_DISPATCH
+          value: "false"
+
+  # global.timeZone: the zone of a schedule set without a browser time zone.
+  # Empty (the default) renders nothing, and the schedules run in UTC.
+  - it: has no time zone by default
+    template: processes/configmap.yaml
+    asserts:
+      - notExists:
+          path: data.TZ
+
+  - it: gets global.timeZone as TZ
+    template: processes/configmap.yaml
+    set:
+      global.timeZone: Europe/Berlin
+    asserts:
+      - equal:
+          path: data.TZ
+          value: Europe/Berlin
+
+  - it: a TZ in processes.config wins and renders once
+    template: processes/configmap.yaml
+    set:
+      global.timeZone: Europe/Berlin
+      processes.config.TZ: Europe/Vienna
+    asserts:
+      - equal:
+          path: data.TZ
+          value: Europe/Vienna
+
+  - it: a TZ in processes.extraEnv leaves the ConfigMap without one
+    template: processes/configmap.yaml
+    set:
+      global.timeZone: Europe/Berlin
+      processes.extraEnv:
+        - name: TZ
+          value: Europe/Vienna
+    asserts:
+      - notExists:
+          path: data.TZ
+
+  - it: refuses a time zone that is not an IANA name
+    template: processes/configmap.yaml
+    set:
+      global.timeZone: "Europe Berlin"
+    asserts:
+      - failedTemplate: {}

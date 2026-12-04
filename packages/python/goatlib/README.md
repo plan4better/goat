@@ -601,6 +601,24 @@ share this package, so a rule exists once.
   Core's schedule and review actions write their own columns. `refresh.py`
   imports nothing beyond the standard library at load, so core can read the
   vocabulary on its slim image.
+- **One schedule implementation** (`schedule.py`). processes claims due copies
+  with it and the refresh job sets the next slot with it when a run ends, so
+  both agree on every instant; it imports only the standard library and
+  pydantic, so core can validate schedules with it on its slim image. Each
+  layer gets its own minute inside its window (from a hash of the layer id),
+  so the copies of one server spread over the night instead of starting
+  together. A schedule's zone is the one the browser sent, else the
+  deployment's `TZ`, else UTC: an empty `TZ` counts as unset and an unknown
+  one as UTC (logged once per process). processes and the tools worker
+  (whitelisted for its jobs) read `TZ`, so every place that computes a slot
+  today uses the same zone.
+- **Where a column is used** (`columns_in_use.py`). A refresh that would drop
+  a column holds while something still names it: the refresh job asks this
+  function and names those columns in the held run's review detail. The check
+  is conservative: a column counts as used when its name occurs in a document
+  of the layer (styles, labels, popups, filters, table settings, reports,
+  workflows; the module's docstring lists them), so a false positive asks a
+  person and a direct reference is never missed.
 - **Safe refresh** (`refresh_job.py`, the `run_id` branch of
   `tools/layer_update.py`). A refresh never replaces the last good copy
   before the new read is validated: Unchanged, zero rows, another geometry
