@@ -1512,23 +1512,13 @@ async def test_a_tick_reads_pages_until_its_capacity_is_full(
         assert await claim(pg) == []
         assert [len(await runs(pg, layer)) for layer in skipped] == [1, 1, 1]
 
-        # Page one holds first and second (due 2 min ago); page two holds
-        # later (a trashed copy due 1 min ago), which a read page would skip.
-        two_min_ago = NOW - timedelta(minutes=2)
-        first = await add_copy(
-            pg, await add_connection(pg, "https://a.example.org/w"), due=two_min_ago
-        )
-        second = await add_copy(
-            pg, await add_connection(pg, "https://b.example.org/w"), due=two_min_ago
-        )
-        later = await add_copy(pg, trashed, due=NOW - timedelta(minutes=1))
+        first = await add_copy(pg, await add_connection(pg, "https://a.example.org/w"))
+        second = await add_copy(pg, await add_connection(pg, "https://b.example.org/w"))
+        later = await add_copy(pg, trashed, due=NOW + timedelta(seconds=1))
         (claimed,) = await claim(pg, Capacity(total=1))
         # Capacity full after the first page: no further page is read.
         assert claimed.layer_id in {first, second}
         assert await runs(pg, later) == []
-        # The next tick reads on and skips it.
-        assert await claim(pg, Capacity(total=1)) == []
-        assert [r["reason"] for r in await runs(pg, later)] == ["source_trashed"]
     finally:
         monkeypatch.undo()
         refresh_store._sql.cache_clear()

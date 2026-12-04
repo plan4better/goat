@@ -10,9 +10,11 @@ AS $$
     --
     -- - Reads: the tables tools read, and the tables customer.can() and the
     --   triggers on the written tables read as the caller; connection to the
-    --   columns named. Never the sign-in or its hint (refused even if a list
-    --   names them), the sealed job grants, any other table, or the
-    --   assistant's schema.
+    --   columns named; project_public to project_id and config only (a
+    --   refresh holds before a column a published snapshot uses is dropped).
+    --   Never the sign-in or its hint, nor a public project's password
+    --   (refused even if a list names them), the sealed job grants, any other
+    --   table, or the assistant's schema.
     -- - Writes: the named tables, to the column where a table carries
     --   ownership, placement or sign-in state. No authorization, identity or
     --   billing table. On connection: new entries without a parent or a
@@ -38,7 +40,8 @@ AS $$
     -- - It ends by checking what the role can do in the end, PUBLIC
     --   included, and fails rather than warns: CREATE on a schema, a write on
     --   ducklake_metadata, setval on a sequence, the sign-in columns, a
-    --   function kept back, a guard trigger missing or disabled.
+    --   public project's password, a function kept back, a guard trigger
+    --   missing or disabled.
     --
     -- Run by the schemas' owner, at migration and at every processes start.
     -- It first takes back everything the role holds in both schemas, so each
@@ -115,6 +118,9 @@ AS $$
                     'reached_at', 'user_id', 'space_id', 'folder_id', 'parent_id',
                     'deleted_at', 'restricted', 'gallery_id', 'created_at',
                     'updated_at']),
+                -- Published snapshots, for the columns a refresh would drop
+                -- (goatlib.connections.columns_in_use). Never the password.
+                ('project_public', 'SELECT', ARRAY['project_id', 'config']),
                 ('layer', 'INSERT', NULL::text[]),
                 ('layer', 'UPDATE', ARRAY[
                     'name', 'description', 'tags', 'type', 'feature_layer_type',
@@ -178,6 +184,12 @@ AS $$
                OR (w.tbl = 'connection' AND w.cols IS NULL)
                OR w.tbl = 'connection_job_grant' THEN
                 RAISE EXCEPTION 'goat_job_grants: % on %.% would reach a sign-in',
+                    w.priv, app_schema, w.tbl;
+            END IF;
+            -- A public project's password never reaches a job either.
+            IF w.tbl = 'project_public'
+               AND (w.cols IS NULL OR w.cols && ARRAY['password']) THEN
+                RAISE EXCEPTION 'goat_job_grants: % on %.% would reach a public project''s password',
                     w.priv, app_schema, w.tbl;
             END IF;
             -- Only processes records the jobs that may start jobs, and for whom.
@@ -462,6 +474,18 @@ AS $$
                'SELECT, INSERT, UPDATE') THEN
             RAISE EXCEPTION 'goat_job_grants: % can read the sign-in (%)',
                 role_name, COALESCE(breach, 'connection_job_grant');
+        END IF;
+        -- to_regclass, not ::regclass: a schema without project_public
+        -- (goatlib's scratch schemas) has nothing to check.
+        IF EXISTS (
+               SELECT 1 FROM pg_attribute a
+               WHERE a.attrelid = to_regclass(format('%I.project_public', app_schema))
+                 AND a.attname = 'password'
+                 AND NOT a.attisdropped
+                 AND has_column_privilege(role_name, a.attrelid, a.attnum, 'SELECT')
+           ) THEN
+            RAISE EXCEPTION 'goat_job_grants: % can read a public project''s password (project_public.password)',
+                role_name;
         END IF;
         IF to_regclass(format('%I.child_job_parent', app_schema)) IS NOT NULL
            AND (has_table_privilege(

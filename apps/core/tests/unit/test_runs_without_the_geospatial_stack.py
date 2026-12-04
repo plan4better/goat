@@ -194,8 +194,10 @@ def test_connections_import_without_the_extra(
     """core validates a layer's resource and normalises a connection's address
     with goatlib's connections modules; the adapters behind them need goatlib's
     `connections` extra (defusedxml, httpx), which core never installs."""
+    # goatlib.style and goatlib.raster afresh too: columns_in_use reads Liquid
+    # with goatlib.style.data_check, which another test may have loaded.
     for name in list(sys.modules):
-        if name.startswith("goatlib.connections"):
+        if name.startswith(("goatlib.connections", "goatlib.style", "goatlib.raster")):
             monkeypatch.delitem(sys.modules, name)
     for name in (
         "goatlib.connections",
@@ -205,6 +207,7 @@ def test_connections_import_without_the_extra(
         "goatlib.connections.base",
         "goatlib.connections.schedule",
         "goatlib.connections.refresh",
+        "goatlib.connections.columns_in_use",
     ):
         importlib.import_module(name)
 
@@ -214,6 +217,9 @@ def test_connections_import_without_the_extra(
     assert schedule.Schedule(freq="daily", tz="Europe/Berlin").tz == "Europe/Berlin"
     refresh = sys.modules["goatlib.connections.refresh"]
     assert "geometry_changed" in refresh.STOPS_SCHEDULE
+    columns_in_use = sys.modules["goatlib.connections.columns_in_use"]
+    label = {"symbol": {"label": {"text": "{betreiber}"}}}
+    assert columns_in_use.field_names_in(label, ["betreiber"]) == {"betreiber"}
     assert "goatlib.connections.documents" not in sys.modules
 
 

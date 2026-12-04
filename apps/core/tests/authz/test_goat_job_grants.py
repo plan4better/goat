@@ -214,6 +214,10 @@ CONNECTION_READ = (
     "updated_at",
 )
 
+# What jobs read of project_public: a published snapshot, for the columns a
+# refresh would drop (goatlib.connections.columns_in_use); never the password.
+PROJECT_PUBLIC_READ = ("project_id", "config")
+
 # A refusal on this object, as opposed to "permission denied for schema",
 # which a missing USAGE would raise for every object alike.
 DENIED = "permission denied for table {}$"
@@ -484,9 +488,10 @@ async def test_goat_job_cannot_write_authorization_identity_or_billing(
 async def test_goat_job_reads_only_what_jobs_read(
     db: AsyncSession, goat_job_login: asyncpg.Connection
 ) -> None:
-    """A table no job reads is not readable, whatever it holds (a public
-    project's password, invitations, the credit ledger)."""
-    readable = set(WRITES) | set(READS_ONLY)
+    """A table no job reads is not readable, whatever it holds (invitations,
+    the credit ledger); project_public only to the columns named, so a
+    whole-row read is refused too."""
+    readable = set(WRITES) | set(READS_ONLY) | {"project_public"}
     for table in await _app_tables(goat_job_login):
         allowed = await goat_job_login.fetchval(
             "SELECT has_any_column_privilege($1, $2, 'SELECT')",
@@ -525,6 +530,31 @@ async def test_goat_job_reads_the_named_connection_columns_only(
         PARENT,
     )
     assert row["entry_id"] == PARENT
+
+
+async def test_goat_job_reads_published_snapshots_but_never_the_password(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """A refresh reads published snapshots (project_id, config) to hold before
+    it drops a column a public page uses; the password stays unreadable."""
+    columns = await _columns(goat_job_login, "project_public")
+    assert set(PROJECT_PUBLIC_READ) <= set(columns)
+    assert "password" in columns
+    for column in columns:
+        actual = await goat_job_login.fetchval(
+            "SELECT has_column_privilege($1, $2, $3, 'SELECT')",
+            GROUP,
+            f"{S}.project_public",
+            column,
+        )
+        assert actual is (column in PROJECT_PUBLIC_READ), column
+    await _refused(
+        goat_job_login, f"SELECT password FROM {S}.project_public", "project_public"
+    )
+    await goat_job_login.fetch(
+        f"SELECT project_id, config FROM {S}.project_public "
+        "WHERE jsonb_path_exists(config, '$.layers[*] ? (@.layer_id == \"x\")')"
+    )
 
 
 async def test_goat_job_uses_only_the_sequences_of_tables_it_inserts_into(
@@ -857,6 +887,11 @@ async def test_goat_job_grants_fails_when_a_job_could_reach_more(
             "can read the sign-in",
         ),
         (
+            [f"GRANT SELECT (password) ON {S}.project_public TO PUBLIC"],
+            [f"REVOKE SELECT (password) ON {S}.project_public FROM PUBLIC"],
+            "can read a public project's password",
+        ),
+        (
             [f"GRANT INSERT ON {S}.child_job_parent TO PUBLIC"],
             [f"REVOKE INSERT ON {S}.child_job_parent FROM PUBLIC"],
             "can reach the recorded parent jobs",
@@ -882,6 +917,7 @@ async def test_goat_job_grants_fails_when_a_job_could_reach_more(
     [
         ("connection_job_grant", "would reach a sign-in"),
         ("child_job_parent", "would let a job start jobs for any user"),
+        ("project_public", "would reach a public project's password"),
     ],
 )
 async def test_goat_job_grants_refuses_to_list_a_guarded_table(
@@ -902,6 +938,36 @@ async def test_goat_job_grants_refuses_to_list_a_guarded_table(
             await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
         assert not await admin.fetchval(
             "SELECT has_table_privilege($1, $2, 'SELECT')", GROUP, f"{S}.{table}"
+        )
+    finally:
+        await admin.execute(original)
+        await admin.close()
+
+
+async def test_goat_job_grants_refuses_to_list_the_public_password(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """An edit that adds the password to project_public's column list fails
+    the run before anything is granted."""
+    admin = await _superuser()
+    function = f"{S}.goat_job_grants(text)"
+    original = await admin.fetchval(
+        "SELECT pg_get_functiondef($1::regprocedure)", function
+    )
+    listed = "ARRAY['project_id', 'config']"
+    assert original.count(listed) == 1
+    try:
+        await admin.execute(
+            original.replace(listed, "ARRAY['project_id', 'config', 'password']")
+        )
+        with pytest.raises(
+            asyncpg.RaiseError, match="would reach a public project's password"
+        ):
+            await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+        assert not await admin.fetchval(
+            "SELECT has_column_privilege($1, $2, 'password', 'SELECT')",
+            GROUP,
+            f"{S}.project_public",
         )
     finally:
         await admin.execute(original)
