@@ -17,6 +17,7 @@ service read, and that read is stored for the others.
 
 import asyncio
 import logging
+import re
 import time
 import weakref
 from collections import OrderedDict
@@ -28,6 +29,7 @@ from uuid import UUID
 
 from goatlib.connections.fetch import (
     DOCUMENT_LIMITS,
+    Limits,
     UpstreamClient,
     UpstreamError,
     document_from_error,
@@ -48,7 +50,9 @@ from goatlib.connections.model import (
     ServiceDescription,
     ServiceRefused,
 )
+from goatlib.connections.registry import kind_of_address
 from goatlib.connections.resources import LayerResource, WmsResource, WmtsResource
+from goatlib.connections.vector_tiles import RANGE_FRAGMENT, SAMPLE_TILE_MAX
 
 from geoapi.services.connection_store import (
     ConnectionRecord,
@@ -71,6 +75,64 @@ MAX_MAP_REQUESTS = 1000
 
 Key = tuple[UUID, int]
 
+# A vector tile template's sample tile: read up to the size the adapter
+# reads a tile at (``mvt.SAMPLE_TILE_MAX``), never a whole document's.
+SAMPLE_TILE_LIMITS = Limits(
+    SAMPLE_TILE_MAX,
+    30,
+    (),
+    accept="application/vnd.mapbox-vector-tile, application/x-protobuf;q=0.9, "
+    "*/*;q=0.5",
+)
+
+
+# The span of a ``RANGE_FRAGMENT``: ASCII digits only (``str.isdigit`` takes
+# other scripts' digits and superscripts too), at most 19 each (every byte
+# offset a file can have; a longer number would fail ``int`` past its digit
+# limit instead of being refused).
+_BYTE_RANGE = re.compile(r"([0-9]{1,19})-([0-9]{1,19})")
+
+
+def is_range(url: str) -> bool:
+    """Whether a document URL names a byte range (``RANGE_FRAGMENT``): a
+    PMTiles read, which only our server makes."""
+    return RANGE_FRAGMENT in url
+
+
+def range_request(url: str) -> tuple[str, dict[str, str] | None]:
+    """What geoapi sends for a document URL the engine names: a URL ending
+    in ``RANGE_FRAGMENT<start>-<end>`` goes without its fragment, with
+    ``Range: bytes=<start>-<end>`` and ``Accept-Encoding: identity`` (the
+    range counts bytes of the file as stored, not of an encoded answer);
+    any other URL as it is, with no extra header. The one place both of
+    geoapi's fetch loops (the inspect route's and ``fetch_description``)
+    read the rule from; ``fetch.py`` knows nothing of it.
+    ``ServiceRefused("invalid")`` for a range that is no ``<start>-<end>``
+    of ASCII digits, start first."""
+    base, found, span = url.partition(RANGE_FRAGMENT)
+    if not found:
+        return url, None
+    match = _BYTE_RANGE.fullmatch(span)
+    if match is None or int(match[1]) > int(match[2]):
+        raise ServiceRefused("invalid")
+    start, end = int(match[1]), int(match[2])
+    headers = {"Range": f"bytes={start}-{end}", "Accept-Encoding": "identity"}
+    return base, headers
+
+
+def document_limits(address: str, kind: Kind | None) -> Limits:
+    """The limits every document of one inspection is fetched with: a
+    vector tile template's one document, its sample tile, within
+    ``SAMPLE_TILE_LIMITS``; any other within ``DOCUMENT_LIMITS``."""
+    typed = address.strip()
+    if (
+        (kind or kind_of_address(typed)) == "vector_tiles"
+        and all(token in typed for token in ("{z}", "{x}"))
+        and ("{y}" in typed or "{-y}" in typed)
+    ):
+        return SAMPLE_TILE_LIMITS
+    return DOCUMENT_LIMITS
+
 
 class Report(Protocol):
     """``ConnectionStore.report``: where what the service answered goes."""
@@ -86,15 +148,18 @@ class Report(Protocol):
 
 
 async def _document(
-    url: str, connection: ConnectionRecord, client: UpstreamClient
+    url: str, connection: ConnectionRecord, client: UpstreamClient, limits: Limits
 ) -> tuple[FetchedDocument, Outcome, int | None]:
-    """The document, and how its fetch ended with the status it answered."""
+    """The document, and how its fetch ended with the status it answered; a
+    byte range read as ``range_request`` says."""
+    target, headers = range_request(url)
     try:
         response = await client.get(
-            url,
+            target,
             auth=connection.auth,
-            limits=DOCUMENT_LIMITS,
+            limits=limits,
             connection_id=connection.id,
+            extra_headers=headers,
         )
     except UpstreamError as error:
         # How it failed, as the engine reads it: a 401 stays a 401.
@@ -118,6 +183,7 @@ async def fetch_description(
     documents: dict[str, FetchedDocument] = {}
     secrets = connection.auth.secrets()
     kind = cast(Kind, connection.kind)
+    limits = document_limits(connection.url, kind)
     reported = False
     for rounds in range(MAX_ROUNDS + 1):
         step = await asyncio.to_thread(
@@ -132,7 +198,7 @@ async def fetch_description(
         if rounds == MAX_ROUNDS:
             break
         for url in step.urls:
-            document, outcome, status = await _document(url, connection, client)
+            document, outcome, status = await _document(url, connection, client, limits)
             documents[url] = document
             if report is not None and not reported:
                 reported = True

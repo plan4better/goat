@@ -113,7 +113,9 @@ CREATE TABLE {SCRATCH}.connection (
     updated_at timestamptz NOT NULL DEFAULT '2026-01-01T00:00:00Z',
     deleted_at timestamptz,
     service_description jsonb,
-    described_at timestamptz
+    described_at timestamptz,
+    parent_id uuid REFERENCES {SCRATCH}.connection (id),
+    reached_at timestamptz
 );
 CREATE TABLE {SCRATCH}.connection_layer (
     layer_id uuid PRIMARY KEY REFERENCES {SCRATCH}.layer (id),

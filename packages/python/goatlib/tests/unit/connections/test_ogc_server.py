@@ -2,7 +2,7 @@
 (WMS, WMTS, WFS, OGC API Tiles), each described by its own adapter."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import pytest
@@ -16,6 +16,7 @@ from goatlib.connections.inspect import (
     for_storage,
     from_storage,
     inspect_step,
+    part_for_browser,
 )
 from goatlib.connections.model import (
     FetchedDocument,
@@ -352,6 +353,64 @@ def test_storage_and_browser_forms_reach_the_parts() -> None:
     )
     layer = browser.parts["wms"].layers[0]
     assert layer.browser is not None and "apikey" not in layer.browser.template
+
+
+def test_server_form_of_a_part_names_the_entry_address() -> None:
+    """In server delivery no part's form names the address its service was
+    found at: it names the entry's own address, as the entry's form does.
+    Browser delivery keeps each part's address, which the browser reads."""
+    d = parse_all(OWS, geoserver_routes())
+    asked: list[str] = []
+
+    def per_offer(kind: str) -> Callable[[str, int], str]:
+        asked.append(kind)
+        return lambda layer, n: f"/legend/{kind}/{layer}/{n}"
+
+    shown = for_browser(
+        d,
+        delivery="server",
+        address=OWS,
+        secrets=[],
+        key_param=None,
+        legend_path=None,
+        part_legend_path=per_offer,
+    )
+    assert asked == ["wms", "wmts", "wfs", "ogcapi_tiles"]
+    assert {kind: part.address for kind, part in shown.parts.items()} == {
+        kind: OWS for kind in d.parts
+    }
+    dumped = shown.model_dump_json(exclude={"offers"})
+    assert GWC not in dumped and TILES not in dumped
+    wms = shown.parts["wms"].layers[0]
+    assert wms.styles[0].legend_url == f"/legend/wms/{wms.name}/0"
+    # The host check still reads the part's own address: no layer of a
+    # part on the entry's host is refused for it.
+    assert all(
+        layer.refusal is None or layer.refusal.reason != "other_host"
+        for part in shown.parts.values()
+        for layer in part.layers
+    )
+    alone = part_for_browser(
+        d.parts["ogcapi_tiles"],
+        delivery="server",
+        address=OWS,
+        secrets=[],
+        key_param=None,
+        legend_path=None,
+    )
+    assert alone == shown.parts["ogcapi_tiles"].model_copy()
+
+    browser = for_browser(
+        d,
+        delivery="browser",
+        address=OWS,
+        secrets=[],
+        key_param=None,
+        legend_path=None,
+        part_legend_path=per_offer,
+    )
+    assert browser.parts["ogcapi_tiles"].address == TILES
+    assert browser.parts["wmts"].address == OWS
 
 
 def test_normalize_address_of_an_entry() -> None:

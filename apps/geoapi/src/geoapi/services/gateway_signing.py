@@ -23,6 +23,9 @@ Subjects, by route:
 - `connection-legend`: `f"{connection_id}|{layer}|legend|{n}"`, the decoded
   layer name and `n` the style's index in that layer's styles. No version and
   no `v` in its query, so it is signed with `sign` directly.
+- `connection-offer-legend`: the same for a layer of one service of an OGC
+  services entry (`offer_legend_subject`): the entry's id, the offer kind
+  (in the query as `offer`), then as `connection-legend`.
 
 `version` is the connection's `updated_at` in epoch milliseconds and travels
 in the query as `v`. No tile matrix set or zoom prefix is signed: the gateway
@@ -41,7 +44,13 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 URL_TTL_SECONDS = 900
 
-Route = Literal["layer-tile", "layer-legend", "connection-preview", "connection-legend"]
+Route = Literal[
+    "layer-tile",
+    "layer-legend",
+    "connection-preview",
+    "connection-legend",
+    "connection-offer-legend",
+]
 
 _HKDF_INFO = b"goat-connection-url-signing-v1"
 
@@ -60,6 +69,12 @@ def preview_subject(
         return ",".join(name.replace("%", "%25").replace("|", "%7C") for name in names)
 
     return f"{connection_id}|{version}|{joined(layers)}|{joined(styles)}"
+
+
+def offer_legend_subject(connection_id: UUID, offer: str, layer: str, n: int) -> str:
+    """The `connection-offer-legend` subject. The offer kind is one of a
+    fixed set without "|", so it cannot shift the layer name."""
+    return f"{connection_id}|{offer}|{layer}|legend|{n}"
 
 
 def signing_keys(secret_keys: Sequence[str]) -> list[bytes]:

@@ -12,17 +12,27 @@ import base64
 import re
 from datetime import datetime
 from typing import Any, Literal, Self
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from goatlib.connections.model import Delivery, FailureReason, Kind
+from goatlib.connections.model import Delivery, FailureReason, Kind, OfferKind
+from goatlib.connections.ogcapi_tiles import TILESET_LISTS_MAX
 from pydantic import BaseModel, Field, SecretStr, model_validator
 
 AuthKind = Literal["none", "basic", "api_key"]
 
 URL_MAX_CHARS = 4096
-# Courier documents one inspect request carries at most: a service asks for
-# two per round (WMS: its capabilities, then the WFS capabilities).
-MAX_DOCUMENTS = 6
+# The documents of the first round of an OGC services entry on a GeoServer:
+# the WMS, WMTS and WFS capabilities, the WMTS under /gwc, the OGC API Tiles
+# landing page, conformance and collections, and the OGC API Features landing
+# page.
+_ENTRY_FIRST_ROUND = 8
+# Courier documents one inspect request carries at most: every round so far
+# goes again with each request. The most an inspection names is an OGC
+# services entry's: its first round, then a tilesets list and a tileset's
+# metadata per tiled collection (``ogcapi_tiles.TILESET_LISTS_MAX`` each).
+# The bytes stay bound by ``INSPECT_MAX_BODY``.
+MAX_DOCUMENTS = _ENTRY_FIRST_ROUND + 2 * TILESET_LISTS_MAX
 # An HTTP token (RFC 7230 tchar): the name a key travels under, as a query
 # parameter or a header, as core validates it.
 HTTP_TOKEN_PATTERN = r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$"
@@ -59,6 +69,16 @@ class CourierDocument(BaseModel):
         return base64.b64decode(self.body_base64, validate=True)
 
 
+def is_pmtiles(url: str) -> bool:
+    """Whether the address is a PMTiles file (its path ends in ``.pmtiles``,
+    the rule core's layer routes use): GOAT reads it by byte ranges, so it is
+    delivered through GOAT only."""
+    try:
+        return urlsplit(url.strip()).path.lower().endswith(".pmtiles")
+    except ValueError:
+        return False
+
+
 class InspectRequest(BaseModel):
     url: str = Field(min_length=1, max_length=URL_MAX_CHARS)
     kind: Kind | None = None
@@ -78,6 +98,18 @@ class InspectRequest(BaseModel):
     documents: list[CourierDocument] = Field(default=[], max_length=MAX_DOCUMENTS)
     # Read the service even when a stored description exists.
     refresh: bool = False
+    # With a saved OGC services entry: the one service of it to answer, from
+    # the entry's stored description or read at the offer's stored address
+    # with the entry's sign-in.
+    offer: OfferKind | None = None
+
+    @model_validator(mode="after")
+    def _pmtiles_through_goat(self) -> Self:
+        """A PMTiles file is read by byte ranges, on the server only: browser
+        delivery named for one is refused (without delivery it is server)."""
+        if self.delivery == "browser" and is_pmtiles(self.url):
+            raise ValueError("A PMTiles file is delivered through GOAT only")
+        return self
 
 
 class InspectResult(BaseModel):

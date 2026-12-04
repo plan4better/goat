@@ -23,14 +23,17 @@ from dataclasses import replace
 from typing import Any
 
 import asyncpg
+import httpx
 import pytest
 import pytest_asyncio
 from cryptography.fernet import Fernet
+from goatlib.connections.fetch import TILE_LIMITS, UpstreamClient, UpstreamError
 from goatlib.connections.inspect import Described, inspect_step
 from goatlib.connections.model import (
     NO_LONGER_OFFERED_BY_THE_SERVER,
     FetchedDocument,
     ServiceDescription,
+    ServiceRefused,
 )
 from goatlib.connections.resources import WmsResource
 from goatlib.secrets import SecretBox
@@ -42,7 +45,7 @@ from geoapi.services.connection_store import (
     ConnectionRecord,
     ConnectionStore,
 )
-from geoapi.services.description_cache import DescriptionCache
+from geoapi.services.description_cache import DescriptionCache, fetch_description
 from geoapi.services.layer_service import LayerService
 
 pytestmark = pytest.mark.integration
@@ -1172,3 +1175,76 @@ async def test_stored_read_writes_reached_at(
         await store.store_description(stale, _described(_CAPS_ECHOING_SECRETS)) is False
     )
     assert (await _row(conn, connection_id))["reached_at"].year == 2000
+
+
+class _Recorder:
+    """An upstream double that records each request's Authorization and
+    answers 404."""
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[str, str | None]] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.seen.append((request.url.host, request.headers.get("authorization")))
+        return httpx.Response(404, content=b"<html>no</html>")
+
+
+async def _requests_of(record: ConnectionRecord) -> list[tuple[str, str | None]]:
+    """What a tile or legend request (``client.get`` with the record's
+    sign-in, as the proxies send it) and a description read
+    (``fetch_description``, as the description cache, the access and
+    preview routes read) of the record send."""
+    recorder = _Recorder()
+    client = UpstreamClient(
+        private_hosts=frozenset(), _transport=httpx.MockTransport(recorder)
+    )
+    try:
+        with pytest.raises(UpstreamError):
+            await client.get(
+                record.url,
+                auth=record.auth,
+                limits=TILE_LIMITS,
+                connection_id=record.id,
+            )
+        with pytest.raises(ServiceRefused):
+            await fetch_description(record, client)
+    finally:
+        await client.aclose()
+    return recorder.seen
+
+
+async def test_child_on_another_host_is_sent_unsigned(
+    conn: asyncpg.Connection, store: ConnectionStore
+) -> None:
+    """The entry moved to a new host and its server no longer offers the
+    service: the child keeps its old address. The entry's sign-in is the
+    new host's and never goes there."""
+    _, child = await _entry_with_child(
+        conn, child_url="https://old.example.net/geoserver/wfs"
+    )
+    record = await store.connection(child)
+    assert record is not None
+    assert record.auth.kind == "basic"
+    assert record.auth.host == "geo.example.org"
+    seen = await _requests_of(record)
+    assert seen
+    assert {host for host, _ in seen} == {"old.example.net"}
+    assert all(authorization is None for _, authorization in seen)
+    layer_id = await _layer(conn, child, resource='{"type_name": "stadt:gebaeude"}')
+    layer = await store.layer(str(layer_id))
+    assert layer is not None and layer.connection.auth.host == "geo.example.org"
+
+
+async def test_child_on_the_entry_host_is_signed(
+    conn: asyncpg.Connection, store: ConnectionStore
+) -> None:
+    _, child = await _entry_with_child(conn)
+    record = await store.connection(child)
+    assert record is not None
+    seen = await _requests_of(record)
+    expected = "Basic " + base64.b64encode(b"reader:pw-s3cr3t").decode()
+    assert seen
+    assert all(
+        (host, authorization) == ("geo.example.org", expected)
+        for host, authorization in seen
+    )

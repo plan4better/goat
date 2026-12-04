@@ -21,8 +21,9 @@ template, anything else a TileJSON.
 
 A byte range is named in the document URL as a ``RANGE_FRAGMENT`` fragment,
 ``<address>#range=<start>-<end>``; the adapter protocol stays the one every
-kind uses. geoapi's inspect fetch loop sends such a URL as a ``Range``
-request without its fragment; nothing in goatlib fetches one
+kind uses. geoapi's fetch loops (inspect's and its description cache's)
+send such a URL as a ``Range`` request without its fragment, and never
+leave one to the browser; nothing in goatlib fetches one
 (``source.load_description`` reads WFS only). A fetch that ignores the
 fragment sends no ``Range`` and gets the whole file with 200, as does a
 server that ignores ``Range``: each range is then cut from the body at its

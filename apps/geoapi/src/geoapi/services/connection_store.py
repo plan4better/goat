@@ -18,7 +18,11 @@ through its entry (``COALESCE(parent_id, id)``, as core's rules read it): the
 entry's sign-in, settings, delivery, "Can be shown in published projects",
 trash state and space, the child's own id, kind, address and status. Its
 version is the newer of both rows' ``updated_at``, so a sign-in saved on the
-entry reads the child's service again.
+entry reads the child's service again. The sign-in is bound to the entry's
+host (``service_host`` of the entry's address, core's ``_sign_in_host``),
+never the child's: a service the entry's server no longer offers keeps its
+old address, which after the entry moved is on another host, and requests
+there go unsigned.
 
 Reads are cached per pod for ``CACHE_TTL_SECONDS``; a route that hands out
 signed URLs reads ``fresh``, so a URL is never signed for a version older than
@@ -264,6 +268,7 @@ class _Sql:
         columns = f"""
             c.id, c.kind, c.url, p.delivery, p.allow_public, c.status,
             p.auth_kind, p.secret_encrypted, p.config, p.id AS entry_id,
+            p.url AS entry_url,
             p.deleted_at IS NOT NULL AS deleted,
             {version} AS version,
             COALESCE(s.organization_id, t.organization_id, m.organization_id)
@@ -494,7 +499,7 @@ class ConnectionStore:
             return
         health = self._health_of(connection_id)
         if outcome == "ok":
-            await self._reached(connection_id, health)
+            await self._reached_logged(connection_id, health)
         verdict = _verdict(
             health,
             outcome,
@@ -542,6 +547,19 @@ class ConnectionStore:
             return
         health.reached_written_at = now
         await self._db.fetchrow(self._sql.reached, connection_id)
+
+    async def _reached_logged(self, connection_id: UUID, health: _Health) -> None:
+        """``_reached`` as bookkeeping: a database error is logged, never
+        raised, so the write that follows (a status) or came before (a
+        stored description) stands on its own."""
+        try:
+            await self._reached(connection_id, health)
+        except Exception as error:  # noqa: BLE001 - never fails what it follows
+            logger.warning(
+                "connection.reached_failed connection=%s error=%s",
+                connection_id,
+                type(error).__name__,
+            )
 
     async def record_layer_state(
         self, layer_id: str, state: Literal["ok", "no_longer_offered"]
@@ -632,14 +650,7 @@ class ConnectionStore:
         )
         if row is None:
             return False
-        try:
-            await self._reached(connection.id, self._health_of(connection.id))
-        except Exception as error:  # noqa: BLE001 - the description is stored
-            logger.warning(
-                "connection.reached_failed connection=%s error=%s",
-                connection.id,
-                type(error).__name__,
-            )
+        await self._reached_logged(connection.id, self._health_of(connection.id))
         return True
 
     # --- rows --------------------------------------------------------------
@@ -664,11 +675,14 @@ class ConnectionStore:
         )
 
     def _auth(self, row: Any, config: dict[str, Any]) -> UpstreamAuth:
-        """The decrypted sign-in for the connection's host. A sign-in the
-        configured keys cannot open signs nothing: the service then refuses
-        reading its capabilities and the connection shows that it needs its
-        sign-in again (``auth_kind`` keeps the row's kind)."""
-        host = service_host(row["url"]) or ""
+        """The decrypted sign-in for the host of the entry it was saved on
+        (``entry_url``: the row's own address for a connection that is no
+        entry's service), so it signs only requests to that host whatever
+        address a service row holds. A sign-in the configured keys cannot
+        open signs nothing: the service then refuses reading its
+        capabilities and the connection shows that it needs its sign-in
+        again (``auth_kind`` keeps the row's kind)."""
+        host = service_host(row["entry_url"]) or ""
         kind = row["auth_kind"]
         if kind not in ("basic", "api_key"):
             return UpstreamAuth(kind="none", host=host)

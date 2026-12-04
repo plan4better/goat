@@ -515,6 +515,7 @@ def for_browser(
     secrets: Sequence[str],
     key_param: str | None,
     legend_path: Callable[[str, int], str] | None,
+    part_legend_path: Callable[[str], Callable[[str, int], str] | None] | None = None,
 ) -> ServiceDescription:
     """The description as a browser receives it; secrets never leave the
     server.
@@ -548,9 +549,9 @@ def for_browser(
     (``replace_secrets``); they are the sign-in's, so a key typed into the
     address stays.
 
-    An OGC services entry's parts each get the form of the service they
-    describe, with the part's own address and no legend path (none names a
-    part yet); the offers' URLs are treated as URL fields.
+    An OGC services entry's parts each get ``part_for_browser``, with
+    ``part_legend_path(kind)`` as the legend path of the part of that offer
+    kind (none without it); the offers' URLs are treated as URL fields.
     """
     if description.parts:
         entry = for_browser(
@@ -562,13 +563,15 @@ def for_browser(
             legend_path=legend_path,
         )
         parts = {
-            kind: for_browser(
+            kind: part_for_browser(
                 part,
                 delivery=delivery,
-                address=part.address,
+                address=address,
                 secrets=secrets,
                 key_param=key_param,
-                legend_path=None,
+                legend_path=None
+                if part_legend_path is None
+                else part_legend_path(kind),
             )
             for kind, part in description.parts.items()
         }
@@ -650,6 +653,36 @@ def for_browser(
     elif key_param:
         form = _map_urls(form, without_key)
     return _map_namespaces(form, lambda uri: replace_secrets(without_key(uri), secrets))
+
+
+def part_for_browser(
+    part: ServiceDescription,
+    *,
+    delivery: Delivery,
+    address: str,
+    secrets: Sequence[str],
+    key_param: str | None,
+    legend_path: Callable[[str, int], str] | None,
+) -> ServiceDescription:
+    """One service of an OGC services entry as a browser receives it: the
+    ``for_browser`` form of the service it describes, built on the part's
+    own address (whose host decides which layers are refused
+    ``other_host``). Server delivery: the form then names ``address``, the
+    entry's own address, instead of the part's, so no upstream address
+    reaches the browser for a part either; browser delivery keeps the
+    part's address, which the browser requests. ``legend_path`` names this
+    part's legends (the entry and the offer kind)."""
+    form = for_browser(
+        part,
+        delivery=delivery,
+        address=part.address,
+        secrets=secrets,
+        key_param=key_param,
+        legend_path=legend_path,
+    )
+    if delivery == "server":
+        form = form.model_copy(update={"address": address})
+    return form
 
 
 def for_storage(

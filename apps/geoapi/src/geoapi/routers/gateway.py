@@ -68,9 +68,9 @@ import time
 import weakref
 from collections import OrderedDict, deque
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar, cast, get_args
 from urllib.parse import quote, urlsplit
 from uuid import UUID
 
@@ -80,8 +80,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from goatlib.connections.address import one_subdomain, strip_query_param
 from goatlib.connections.auth import UpstreamAuth
+from goatlib.connections.documents import DocumentRefused
 from goatlib.connections.fetch import (
-    DOCUMENT_LIMITS,
     LEGEND_LIMITS,
     TILE_LIMITS,
     Limits,
@@ -91,12 +91,14 @@ from goatlib.connections.fetch import (
     document_from_error,
 )
 from goatlib.connections.inspect import (
+    DOCUMENT_KINDS,
     MAX_ROUNDS,
     Described,
     NeedDocuments,
     for_browser,
     from_storage,
     inspect_step,
+    part_for_browser,
     resolve,
     service_host,
 )
@@ -107,13 +109,14 @@ from goatlib.connections.model import (
     FetchedDocument,
     Kind,
     MapRequest,
+    OfferKind,
     Outcome,
     ServiceDescription,
     ServiceLayer,
     ServiceRefused,
 )
 from goatlib.connections.ogc import OgcKind, capabilities_request_url
-from goatlib.connections.registry import adapter_for
+from goatlib.connections.registry import adapter_for, kind_of_address
 from goatlib.connections.resources import (
     LayerResource,
     WfsResource,
@@ -141,6 +144,7 @@ from geoapi.models.gateway import (
     ResolvedLayer,
     ResolveRequest,
     ResolveResult,
+    is_pmtiles,
 )
 from geoapi.services import gateway_state
 from geoapi.services.connection_store import (
@@ -150,13 +154,18 @@ from geoapi.services.connection_store import (
 )
 from geoapi.services.description_cache import (
     DESCRIPTION_MAX_AGE_SECONDS,
+    SAMPLE_TILE_LIMITS,
     DescriptionCache,
+    document_limits,
+    is_range,
     map_request_for,
+    range_request,
 )
 from geoapi.services.gateway_metrics import GatewayRoute, gateway_metrics
 from geoapi.services.gateway_signing import (
     URL_TTL_SECONDS,
     Route,
+    offer_legend_subject,
     preview_subject,
     sign,
     signing_keys,
@@ -220,6 +229,9 @@ _DOCUMENT_CHARSETS = frozenset(
 )
 
 M = TypeVar("M", bound=BaseModel)
+
+# The services an OGC services entry offers (``OfferKind``).
+_OFFER_KINDS: frozenset[str] = frozenset(get_args(OfferKind))
 
 
 def _clock() -> float:
@@ -433,6 +445,25 @@ def _preview_legends(
     return path
 
 
+def _offer_legends(
+    keys: list[bytes], connection_id: UUID, offer: OfferKind, exp: int
+) -> Callable[[str, int], str]:
+    """``_preview_legends`` for the service of an OGC services entry of one
+    offer kind: the same path with ``offer`` in its query, signed as a
+    ``connection-offer-legend`` (``offer_legend_subject``), so a path of one
+    offer opens no legend of another."""
+
+    def path(layer: str, n: int) -> str:
+        subject = offer_legend_subject(connection_id, offer, layer, n)
+        sig = sign(keys[0], "connection-offer-legend", subject, exp)
+        return (
+            f"/connections/{connection_id}/preview/legend/"
+            f"{quote(layer, safe='')}/{n}?exp={exp}&sig={sig}&offer={offer}"
+        )
+
+    return path
+
+
 def _legend_path(connection_id: UUID) -> Callable[[str, int], str] | None:
     """The signed path the gateway serves a style's legend of the connection
     under (``_preview_legends``); None without ``CONNECTION_SECRETS_KEY``."""
@@ -442,12 +473,34 @@ def _legend_path(connection_id: UUID) -> Callable[[str, int], str] | None:
     return _preview_legends(keys, connection_id, _epoch() + URL_TTL_SECONDS)
 
 
+def _offer_legend_path(
+    connection_id: UUID,
+) -> Callable[[str], Callable[[str, int], str] | None] | None:
+    """Per offer kind, the signed legend path of that service of the entry
+    (``_offer_legends``); None without ``CONNECTION_SECRETS_KEY``."""
+    keys = _keys()
+    if not keys:
+        return None
+    exp = _epoch() + URL_TTL_SECONDS
+
+    def per_offer(kind: str) -> Callable[[str, int], str] | None:
+        if kind not in _OFFER_KINDS:
+            return None
+        return _offer_legends(keys, connection_id, cast(OfferKind, kind), exp)
+
+    return per_offer
+
+
 def _probe_url(
     address: str, kind: Kind | None, description: ServiceDescription | None
 ) -> str | None:
     """What the browser loads to see whether it reaches the service: tile
-    0/0/0 of a tile template, else the first capabilities request. None for
-    a COG, a template with other placeholders, or an address that is none."""
+    0/0/0 of a tile template; for a kind whose adapter names its documents
+    (an OGC services entry, OGC API Tiles, vector tiles; the address's
+    shape names the kind when none is given) the first document it asks
+    for; else the first capabilities request. None for a COG, a template
+    with other placeholders, a byte range (a PMTiles file is read by our
+    server only) or an address that is none."""
     if description is not None and description.direct:
         if description.kind == "cog":
             return None
@@ -455,8 +508,17 @@ def _probe_url(
         for token in ("{z}", "{x}", "{y}", "{-y}"):
             tile = tile.replace(token, "0")
         return None if "{" in tile else tile
+    if kind is None:
+        kind = kind_of_address(address.strip())
     if kind in ("xyz", "cog"):
         return None
+    if kind in DOCUMENT_KINDS:
+        try:
+            wanted = adapter_for(kind).documents(address.strip(), {})
+        except (ServiceRefused, DocumentRefused, ValueError):
+            return None
+        first = wanted[0] if wanted else None
+        return None if first is None or is_range(first) else first
     try:
         return capabilities_request_url(address, cast(OgcKind | None, kind))
     except ServiceRefused:
@@ -585,11 +647,18 @@ async def _read_service(
     leaves the URL to the browser; any other failure goes to the engine as
     the document it gives. Without a ``client`` nothing is fetched: every
     URL not posted is left to the browser (a caller that just failed to read
-    the service on the server)."""
+    the service on the server).
+
+    A byte range (``is_range``: a PMTiles read) is read by our server only,
+    as ``range_request`` says: never taken from the courier's documents and
+    never left to the browser, so a range not fetched here ends the read as
+    ``unreachable``. A vector tile template's sample tile is fetched within
+    ``SAMPLE_TILE_LIMITS``; an answer past them is ``document_refused``."""
     read = _Read()
     documents: dict[str, FetchedDocument] = {}
     taken: dict[str, CourierDocument] = {}
     secrets = auth.secrets()
+    limits = document_limits(address, kind)
 
     def count_once() -> None:
         # Before the first server fetch or the first posted document taken.
@@ -602,17 +671,26 @@ async def _read_service(
         count_once()
         read.fetched = True
         first = read.first_outcome is None
+        target, headers = range_request(url)
         try:
             response = await client.get(
-                url, auth=auth, limits=DOCUMENT_LIMITS, connection_id=connection_id
+                target,
+                auth=auth,
+                limits=limits,
+                connection_id=connection_id,
+                extra_headers=headers,
             )
         except UpstreamError as error:
             if first:
                 read.first_outcome = error.outcome
                 read.first_status = error.upstream_status
                 read.timed_out = error.outcome == "timeout"
-            if error.network and courier:
+            if error.network and courier and not is_range(url):
                 return None
+            answered = error.upstream_status is not None and error.upstream_status < 300
+            if limits is SAMPLE_TILE_LIMITS and answered and not error.network:
+                # The sample tile came, larger than a tile is read at.
+                raise ServiceRefused("document_refused") from None
             return document_from_error(url, error)
         except Exception as error:  # noqa: BLE001 - never echo upstream content
             logger.warning("gateway.fetch_failed error=%s", type(error).__name__)
@@ -637,16 +715,21 @@ async def _read_service(
                 break
             missing: list[str] = []
             for url in step.urls:
-                if url in posted:
+                ranged = is_range(url)
+                if url in posted and not ranged:
                     count_once()
                     taken[url] = posted[url]
                     read.by_browser = True
+                elif ranged and (missing or client is None):
+                    # A byte range is our server's to read, never the browser's.
+                    raise ServiceRefused("unreachable")
                 elif missing or client is None:
                     # The server could not reach the service a moment ago.
                     missing.append(url)
                 else:
                     document = await fetch(url)
                     if document is None:
+                        # Never a range: ``fetch`` gives one to the engine.
                         missing.append(url)
                     else:
                         documents[url] = document
@@ -699,6 +782,12 @@ class _Plan:
     redact: list[str]
     # Whether the caller may edit the connection, once asked.
     may_write: bool | None = None
+    # The address read: the typed one, or an offer's stored address.
+    read_address: str = ""
+    # One service of a saved OGC services entry, and the legend paths of the
+    # entry's services by offer kind.
+    offer: OfferKind | None = None
+    part_legend_path: Callable[[str], Callable[[str, int], str] | None] | None = None
 
 
 async def _plan(body: InspectRequest, user_id: UUID, exchange: _Exchange) -> _Plan:
@@ -728,6 +817,12 @@ async def _plan(body: InspectRequest, user_id: UUID, exchange: _Exchange) -> _Pl
         kind = cast(Kind, connection.kind)
         uses_stored = body.auth_kind is None
         browsing = uses_stored and body.url == connection.url
+        if body.offer is not None and (connection.kind != "ogc" or not browsing):
+            raise HTTPException(
+                400,
+                "A service is read from a saved OGC services entry, with its "
+                "stored address and sign-in",
+            )
         if not browsing:
             # Another address, a typed sign-in, or none at all: the edit flow.
             if not await connection_store.can(connection.id, user_id, "write"):
@@ -740,11 +835,29 @@ async def _plan(body: InspectRequest, user_id: UUID, exchange: _Exchange) -> _Pl
                 raise HTTPException(400, "Enter the sign-in again for another host")
         else:
             auth = _typed_auth(body)
+    if body.offer is not None and connection is None:
+        raise HTTPException(
+            400,
+            "A service is read from a saved OGC services entry, with its "
+            "stored address and sign-in",
+        )
+    read_address = body.url
+    if body.offer is not None:
+        assert connection is not None
+        offered = _offer_url(connection, body.offer)
+        if offered is None:
+            raise HTTPException(404, "The connection does not offer this service")
+        read_address, kind = offered, body.offer
     signed_in = auth.kind != "none"
+    # A PMTiles file is read by byte ranges, on our server only (a browser
+    # delivery named for one is refused as the body is read).
+    pmtiles = is_pmtiles(read_address)
     if body.delivery is not None:
         delivery = body.delivery
-    elif signed_in or (
-        uses_stored and connection is not None and connection.delivery == "server"
+    elif (
+        signed_in
+        or pmtiles
+        or (uses_stored and connection is not None and connection.delivery == "server")
     ):
         delivery = "server"
     else:
@@ -754,6 +867,7 @@ async def _plan(body: InspectRequest, user_id: UUID, exchange: _Exchange) -> _Pl
     courier = (
         not signed_in
         and delivery == "browser"
+        and not pmtiles
         and not (
             browsing and connection is not None and connection.delivery == "server"
         )
@@ -763,6 +877,7 @@ async def _plan(body: InspectRequest, user_id: UUID, exchange: _Exchange) -> _Pl
     else:
         address = _without_key(body.url.strip(), auth)
     legend_path = None
+    part_legend_path = None
     if (
         browsing
         and connection is not None
@@ -770,6 +885,10 @@ async def _plan(body: InspectRequest, user_id: UUID, exchange: _Exchange) -> _Pl
         and delivery == "server"
     ):
         legend_path = _legend_path(connection.id)
+        part_legend_path = _offer_legend_path(connection.id)
+        if body.offer is not None and part_legend_path is not None:
+            # The service answered alone: its legends are the offer's.
+            legend_path = part_legend_path(body.offer)
     redact = auth.secrets()
     username = auth.username or ""
     if browsing and connection is not None and auth.kind == "basic":
@@ -790,7 +909,25 @@ async def _plan(body: InspectRequest, user_id: UUID, exchange: _Exchange) -> _Pl
         legend_path=legend_path,
         redact=redact,
         may_write=may_write,
+        read_address=read_address,
+        offer=body.offer,
+        part_legend_path=part_legend_path,
     )
+
+
+def _offer_url(connection: ConnectionRecord, offer: OfferKind) -> str | None:
+    """The stored address of the entry's service of this kind
+    (``config.offers``, which core checked to be on the entry's own host, so
+    the entry's sign-in goes nowhere else); None when it offers none."""
+    offers = connection.config.get("offers")
+    for item in offers if isinstance(offers, list) else []:
+        if (
+            isinstance(item, dict)
+            and item.get("kind") == offer
+            and isinstance(item.get("url"), str)
+        ):
+            return cast(str, item["url"])
+    return None
 
 
 async def _may_write(plan: _Plan, user_id: UUID) -> bool:
@@ -808,16 +945,29 @@ async def _described(
     described_at: datetime,
 ) -> InspectResult:
     secrets = plan.redact
-    form = await asyncio.to_thread(
-        for_browser,
-        description,
-        delivery=plan.delivery,
-        address=plan.address,
-        secrets=secrets,
-        key_param=_key_param(plan.auth),
-        legend_path=plan.legend_path,
-    )
-    probe = _probe_url(plan.address, plan.kind, description)
+    if plan.offer is not None:
+        # One service of an entry: its own form, on the entry's address.
+        form = await asyncio.to_thread(
+            part_for_browser,
+            description,
+            delivery=plan.delivery,
+            address=plan.address,
+            secrets=secrets,
+            key_param=_key_param(plan.auth),
+            legend_path=plan.legend_path,
+        )
+    else:
+        form = await asyncio.to_thread(
+            for_browser,
+            description,
+            delivery=plan.delivery,
+            address=plan.address,
+            secrets=secrets,
+            key_param=_key_param(plan.auth),
+            legend_path=plan.legend_path,
+            part_legend_path=plan.part_legend_path,
+        )
+    probe = _plan_probe(plan, description)
     return InspectResult(
         state="described",
         description=form.model_dump(mode="json"),
@@ -827,9 +977,22 @@ async def _described(
     )
 
 
+def _plan_probe(plan: _Plan, description: ServiceDescription | None) -> str | None:
+    """``_probe_url`` of what the plan reads. A service of an entry delivered
+    through GOAT has none: its address is not the entry's, and no upstream
+    address reaches the browser."""
+    if plan.offer is not None:
+        if plan.delivery == "server":
+            return None
+        return _probe_url(plan.read_address, plan.kind, description)
+    return _probe_url(plan.address, plan.kind, description)
+
+
 async def _from_storage(plan: _Plan) -> InspectResult | None:
     """The answer from the stored description of a browsed connection; None
-    when nothing is stored. An old one is read again in the background."""
+    when nothing is stored, or for one service of an entry, when the stored
+    entry lists no such service. An old one is read again in the
+    background."""
     connection = plan.connection
     assert connection is not None
     try:
@@ -847,6 +1010,11 @@ async def _from_storage(plan: _Plan) -> InspectResult | None:
     if age > DESCRIPTION_MAX_AGE_SECONDS:
         _refresh_in_background(connection)
     description = from_storage(stored.description, address=connection.url)
+    if plan.offer is not None:
+        part = description.parts.get(plan.offer)
+        if part is None:
+            return None
+        description = part
     return await _described(
         plan, description, fetched_by="stored", described_at=stored.described_at
     )
@@ -859,7 +1027,8 @@ async def _store(
     a courier round only for a caller who may edit the connection, so a
     reader's browser cannot change the layer list others see."""
     connection = plan.connection
-    if not plan.browsing or connection is None:
+    if not plan.browsing or connection is None or plan.offer is not None:
+        # One service read alone is no description of the entry.
         return
     try:
         if read.by_browser and not await _may_write(plan, user_id):
@@ -888,7 +1057,7 @@ async def _inspect(
             return stored, None
     connection = plan.connection
     read = await _read_service(
-        body.url,
+        plan.read_address,
         plan.kind,
         auth=plan.auth,
         client=client,
@@ -912,7 +1081,7 @@ async def _inspect(
             capabilities=True,
         )
     secrets = plan.redact
-    probe = _probe_url(plan.address, plan.kind, read.description)
+    probe = _plan_probe(plan, read.description)
     probe = None if probe is None else replace_secrets(probe, secrets)
     if read.description is not None:
         exchange.kind = read.description.kind
@@ -1634,6 +1803,19 @@ def _previewed(connection: ConnectionRecord | None) -> ConnectionRecord:
     return connection
 
 
+def _entry_previewed(connection: ConnectionRecord | None) -> ConnectionRecord:
+    """The OGC services entry when the gateway serves legends of its
+    services: live and delivered through GOAT; else 404."""
+    if (
+        connection is None
+        or connection.deleted
+        or connection.delivery != "server"
+        or connection.kind != "ogc"
+    ):
+        raise HTTPException(404, "Connection not found")
+    return connection
+
+
 def _picked(
     description: ServiceDescription, names: Sequence[str]
 ) -> ServiceDescription:
@@ -1879,17 +2061,25 @@ def _verified_preview(
 
 
 def _verified_legend(
-    connection_id: str, layer: str, n: int, exp: str, sig: str
+    connection_id: str, layer: str, n: int, exp: str, sig: str, offer: str = ""
 ) -> UUID:
     """The connection id a signed legend path names; 403 unless the
-    signature holds. No database access."""
+    signature holds: a ``connection-legend``, or with ``offer`` a
+    ``connection-offer-legend`` of that service of the entry. No database
+    access."""
     try:
         key = UUID(connection_id)
         expiry = int(exp)
     except ValueError:
         raise HTTPException(403, "The link is not valid") from None
+    route: Route = "connection-legend"
     subject = f"{key}|{layer}|legend|{n}"
-    if not verify(_keys(), "connection-legend", subject, expiry, sig, _epoch()):
+    if offer:
+        if offer not in _OFFER_KINDS:
+            raise HTTPException(403, "The link is not valid")
+        route = "connection-offer-legend"
+        subject = offer_legend_subject(key, offer, layer, n)
+    if not verify(_keys(), route, subject, expiry, sig, _epoch()):
         raise HTTPException(403, "The link is not valid")
     return key
 
@@ -1960,18 +2150,35 @@ async def connection_preview_legend(
     n: int,
     exp: str = "",
     sig: str = "",
+    offer: str = "",
 ) -> Response:
     """The legend of the service layer's ``n``-th style, from a path the
     inspect or the connection access route signed: the first legend of the
-    service's default resource for the layer, drawn in that style."""
+    service's default resource for the layer, drawn in that style. With
+    ``offer``, a layer of that service of an OGC services entry, from the
+    entry's description and with the entry's sign-in."""
     exchange = _Exchange(route="preview")
 
     async def serve() -> Response:
-        key = _verified_legend(connection_id, layer, n, exp, sig)
+        key = _verified_legend(connection_id, layer, n, exp, sig, offer)
         exchange.connection_id = key
-        connection = _previewed(await connection_store.connection(key))
-        _name_connection(exchange, connection)
-        description = _picked(await _description(connection, exchange), [layer])
+        found = await connection_store.connection(key)
+        if offer:
+            connection = _entry_previewed(found)
+            _name_connection(exchange, connection)
+            entry = await _description(connection, exchange)
+            part = entry.parts.get(offer)
+            if part is None or part.kind not in _TILE_KINDS:
+                raise HTTPException(404, "Legend not found")
+            # The service's own address: the requests are built on it, and
+            # the entry's sign-in signs only the entry's host.
+            connection = replace(connection, url=part.address, kind=part.kind)
+            whole = part
+        else:
+            connection = _previewed(found)
+            _name_connection(exchange, connection)
+            whole = await _description(connection, exchange)
+        description = _picked(whole, [layer])
         offered = description.layer(layer)
         if (
             offered is None
