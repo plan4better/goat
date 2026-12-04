@@ -142,6 +142,7 @@ def test_messages_are_the_spec_copy() -> None:
             "refreshes at its next slot."
         ),
         "upstream_error": "Could not start the refresh",
+        "source_trashed": "Not refreshed: the connection is in the trash or deleted.",
     }
 
 

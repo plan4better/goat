@@ -19,7 +19,9 @@ owner is refused (`ConnectionNotAllowed`: no read on the connection, an
 entry trashed since the claim, an unusable address) holds the run
 (`owner_missing`); any other failed submission ends it `failed`
 (`upstream_error`). Every claimed run thus leaves the tick either with its
-job or finished. A shutdown waits for a running tick.
+job or finished. A shutdown waits for a running tick. The refresh routes
+(Refresh now, Retry, Refresh all now) start their runs through the same
+path (`start_claimed`), with the same capacity (`REFRESH_CAPACITY`).
 
 After its claims the leader ends stale runs (`recover_stale`, asking this
 install's Windmill). Every tick then clears what expired (`housekeeping`:
@@ -79,6 +81,9 @@ REFRESH_SCRIPT = "f/goat/tools/layer_update"
 REFRESH_WORKER_TAG = "tools"
 #: The first tick after this time (UTC) each day also deletes old runs.
 DAILY_AFTER = clock(3, 0)
+#: Refresh jobs running at once (spec 12.3), for the dispatcher and for
+#: Refresh all now alike.
+REFRESH_CAPACITY = Capacity()
 
 
 @dataclass
@@ -95,6 +100,15 @@ class TickReport:
     leader: bool = False
 
 
+@dataclass(frozen=True)
+class Started:
+    """What became of a claimed run: its job, or how it ended before one."""
+
+    job_id: str | None = None
+    outcome: Literal["held", "skipped", "failed"] | None = None
+    reason: RefreshReason | None = None
+
+
 class RefreshDispatcher:
     """Starts due refreshes; one tick per ``TICK_SECONDS`` (`run_forever`).
 
@@ -106,7 +120,7 @@ class RefreshDispatcher:
         self,
         *,
         pool: Any = None,
-        capacity: Capacity = Capacity(),
+        capacity: Capacity = REFRESH_CAPACITY,
         windmill: WindmillClient | None = None,
     ) -> None:
         self._pool = pool
@@ -202,138 +216,12 @@ class RefreshDispatcher:
     async def _start(
         self, pool: Any, schema: str, claim: Claim, now: datetime, report: TickReport
     ) -> None:
-        """Checks, submits and attaches one claim, or ends its run."""
-        reason = await self._refused(pool, schema, claim)
-        if reason is not None:
-            outcome: Literal["held", "skipped"] = (
-                "held" if reason == "owner_missing" else "skipped"
-            )
-            await self._end(pool, schema, claim, now, report, outcome, reason)
-            return
-        assert claim.owner_id is not None
-        try:
-            job_id = await job_submit.submit_job(
-                REFRESH_SCRIPT,
-                {
-                    "layer_id": str(claim.layer_id),
-                    "run_id": str(claim.run_id),
-                    "user_id": str(claim.owner_id),
-                },
-                user_id=claim.owner_id,
-                worker_tag=REFRESH_WORKER_TAG,
-                connection_id=claim.connection_id,
-            )
-        except grants.ConnectionNotAllowed as error:
-            # The owner may not read the connection (or it went to the trash,
-            # or its address is unusable, since the claim): no grant, no job,
-            # and nothing the next try would change until someone acts.
-            logger.warning(
-                "refresh of layer %s (run %s) held: %s",
-                claim.layer_id,
-                claim.run_id,
-                error,
-            )
-            await self._end(pool, schema, claim, now, report, "held", "owner_missing")
-            return
-        except Exception as error:  # noqa: BLE001
-            # The message only: a refusal's text never names a secret, and
-            # a traceback would show the job's arguments.
-            logger.warning(
-                "refresh of layer %s (run %s) not started: %s: %s",
-                claim.layer_id,
-                claim.run_id,
-                type(error).__name__,
-                error,
-            )
-            await self._end(
-                pool, schema, claim, now, report, "failed", "upstream_error"
-            )
-            return
-        report.submitted += 1
-        try:
-            async with pool.acquire() as conn:
-                await attach_run_job(conn, schema, claim.run_id, job_id)
-        except Exception:
-            # The job is running and finishes its run by the run's id; only
-            # recovery, which waits for the job, ends a run without it.
-            logger.exception(
-                "job %s not attached to refresh run %s", job_id, claim.run_id
-            )
-
-    async def _refused(
-        self, pool: Any, schema: str, claim: Claim
-    ) -> RefreshReason | None:
-        """Why the claim may not start a job: ``owner_missing`` or
-        ``credits``; None when it may. A check that fails lets it start:
-        the job checks the owner's write access itself, and the credit gate
-        fails open."""
-        if claim.owner_id is None:
-            return "owner_missing"
-        try:
-            async with pool.acquire() as conn:
-                allowed = await conn.fetchval(
-                    f'SELECT EXISTS (SELECT 1 FROM "{schema}"."user" WHERE id = $2) '
-                    f'AND "{schema}".layer_write_allowed($1::uuid, $2::uuid)',
-                    claim.layer_id,
-                    claim.owner_id,
-                )
-            if not allowed:
-                return "owner_missing"
-        except Exception as error:  # noqa: BLE001
-            logger.warning(
-                "owner check of layer %s failed, starting the refresh (%s)",
-                claim.layer_id,
-                error,
-            )
-        if settings.BILLING_ENABLED and claim.organization_id is not None:
-            try:
-                async with pool.acquire() as conn:
-                    exhausted = await conn.fetchval(
-                        f'SELECT "{schema}".credits_exhausted($1::uuid)',
-                        claim.organization_id,
-                        timeout=CHECK_TIMEOUT_SECONDS,
-                    )
-                if exhausted:
-                    return "credits"
-            except Exception as error:  # noqa: BLE001
-                logger.warning(
-                    "credit check of layer %s failed, starting the refresh (%s)",
-                    claim.layer_id,
-                    error,
-                )
-        return None
-
-    async def _end(
-        self,
-        pool: Any,
-        schema: str,
-        claim: Claim,
-        now: datetime,
-        report: TickReport,
-        outcome: Literal["held", "skipped", "failed"],
-        reason: RefreshReason,
-    ) -> None:
-        """Ends the claim's run before any job, with the reason's message."""
-        report.skipped[reason] = report.skipped.get(reason, 0) + 1
-        try:
-            async with pool.acquire() as conn:
-                await record_skip(
-                    conn,
-                    schema,
-                    layer_id=claim.layer_id,
-                    trigger="schedule",
-                    outcome=outcome,
-                    reason=reason,
-                    requested_by=None,
-                    now=now,
-                    default_tz=default_tz(),
-                    run_id=claim.run_id,
-                )
-        except Exception:
-            # Left running without a job, recovery ends it once stale.
-            logger.exception(
-                "refresh run %s not ended (%s, %s)", claim.run_id, outcome, reason
-            )
+        """Starts one claim (`start_claimed`) and counts what became of it."""
+        started = await start_claimed(pool, schema, claim, now)
+        if started.job_id is not None:
+            report.submitted += 1
+        elif started.reason is not None:
+            report.skipped[started.reason] = report.skipped.get(started.reason, 0) + 1
 
     # Once per tick
 
@@ -393,6 +281,146 @@ class RefreshDispatcher:
         if job.get("type") != "CompletedJob":
             return False
         return "cancelled" if job.get("canceled") else True
+
+
+# Starting a claimed run: the dispatcher's claims, and the runs the refresh
+# routes start (Refresh now, Retry, Refresh all now).
+
+
+async def start_claimed(pool: Any, schema: str, claim: Claim, now: datetime) -> Started:
+    """Checks, submits and attaches one claimed run, or ends it before a job.
+
+    The checks a job cannot pass on its own come first (`_refused`); then
+    the refresh job is submitted as the layer's owner with the copy's
+    connection, and attached to its run right away. A grant the owner is
+    refused holds the run (``owner_missing``), any other failed submission
+    ends it ``failed`` (``upstream_error``)."""
+    reason = await _refused(pool, schema, claim)
+    if reason is not None:
+        outcome: Literal["held", "skipped"] = (
+            "held" if reason == "owner_missing" else "skipped"
+        )
+        await _end(pool, schema, claim, now, outcome, reason)
+        return Started(outcome=outcome, reason=reason)
+    assert claim.owner_id is not None
+    try:
+        job_id = await job_submit.submit_job(
+            REFRESH_SCRIPT,
+            {
+                "layer_id": str(claim.layer_id),
+                "run_id": str(claim.run_id),
+                "user_id": str(claim.owner_id),
+            },
+            user_id=claim.owner_id,
+            worker_tag=REFRESH_WORKER_TAG,
+            connection_id=claim.connection_id,
+        )
+    except grants.ConnectionNotAllowed as error:
+        # The owner may not read the connection (or it went to the trash,
+        # or its address is unusable, since the claim): no grant, no job,
+        # and nothing the next try would change until someone acts.
+        logger.warning(
+            "refresh of layer %s (run %s) held: %s",
+            claim.layer_id,
+            claim.run_id,
+            error,
+        )
+        await _end(pool, schema, claim, now, "held", "owner_missing")
+        return Started(outcome="held", reason="owner_missing")
+    except Exception as error:  # noqa: BLE001
+        # The message only: a refusal's text never names a secret, and
+        # a traceback would show the job's arguments.
+        logger.warning(
+            "refresh of layer %s (run %s) not started: %s: %s",
+            claim.layer_id,
+            claim.run_id,
+            type(error).__name__,
+            error,
+        )
+        await _end(pool, schema, claim, now, "failed", "upstream_error")
+        return Started(outcome="failed", reason="upstream_error")
+    try:
+        async with pool.acquire() as conn:
+            await attach_run_job(conn, schema, claim.run_id, job_id)
+    except Exception:
+        # The job is running and finishes its run by the run's id; only
+        # recovery, which waits for the job, ends a run without it.
+        logger.exception("job %s not attached to refresh run %s", job_id, claim.run_id)
+    return Started(job_id=job_id)
+
+
+async def _refused(pool: Any, schema: str, claim: Claim) -> RefreshReason | None:
+    """Why the claim may not start a job: ``owner_missing`` or
+    ``credits``; None when it may. A check that fails lets it start:
+    the job checks the owner's write access itself, and the credit gate
+    fails open."""
+    if claim.owner_id is None:
+        return "owner_missing"
+    try:
+        async with pool.acquire() as conn:
+            allowed = await conn.fetchval(
+                f'SELECT EXISTS (SELECT 1 FROM "{schema}"."user" WHERE id = $2) '
+                f'AND "{schema}".layer_write_allowed($1::uuid, $2::uuid)',
+                claim.layer_id,
+                claim.owner_id,
+            )
+        if not allowed:
+            return "owner_missing"
+    except Exception as error:  # noqa: BLE001
+        logger.warning(
+            "owner check of layer %s failed, starting the refresh (%s)",
+            claim.layer_id,
+            error,
+        )
+    if settings.BILLING_ENABLED and claim.organization_id is not None:
+        try:
+            async with pool.acquire() as conn:
+                exhausted = await conn.fetchval(
+                    f'SELECT "{schema}".credits_exhausted($1::uuid)',
+                    claim.organization_id,
+                    timeout=CHECK_TIMEOUT_SECONDS,
+                )
+            if exhausted:
+                return "credits"
+        except Exception as error:  # noqa: BLE001
+            logger.warning(
+                "credit check of layer %s failed, starting the refresh (%s)",
+                claim.layer_id,
+                error,
+            )
+    return None
+
+
+async def _end(
+    pool: Any,
+    schema: str,
+    claim: Claim,
+    now: datetime,
+    outcome: Literal["held", "skipped", "failed"],
+    reason: RefreshReason,
+) -> None:
+    """Ends the claim's run before any job, with the reason's message."""
+    try:
+        async with pool.acquire() as conn:
+            await record_skip(
+                conn,
+                schema,
+                layer_id=claim.layer_id,
+                # Unused: the run named by run_id keeps the trigger it was
+                # started with (schedule, manual or retry).
+                trigger="manual",
+                outcome=outcome,
+                reason=reason,
+                requested_by=None,
+                now=now,
+                default_tz=default_tz(),
+                run_id=claim.run_id,
+            )
+    except Exception:
+        # Left running without a job, recovery ends it once stale.
+        logger.exception(
+            "refresh run %s not ended (%s, %s)", claim.run_id, outcome, reason
+        )
 
 
 def start_refresh_dispatcher() -> asyncio.Task[None]:

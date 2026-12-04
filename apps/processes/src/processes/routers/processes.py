@@ -53,6 +53,11 @@ from processes.models.processes import (
     StatusCode,
     StatusInfo,
 )
+from processes.routers.refresh import (
+    REFRESH_ROUTE_HINT,
+    kept_updated_conflict,
+    linked_copy,
+)
 from processes.services.access import (
     RasterFile,
     analytics_references,
@@ -673,6 +678,25 @@ def _require_document_size(inputs: dict[str, Any]) -> None:
         )
 
 
+async def _refuse_connection_copy_updates(inputs: dict[str, Any]) -> None:
+    """A connection copy is refreshed only through its refresh route (409
+    naming it), and a copy kept updated takes no new upload (409, P7). Asked
+    after the access check, so only a caller who may write the layer learns
+    that it is a copy."""
+    if not (inputs.get("refresh_wfs") or inputs.get("s3_key")):
+        return
+    copy = await linked_copy(inputs.get("layer_id"))
+    if copy is None:
+        return
+    if inputs.get("refresh_wfs"):
+        raise HTTPException(status_code=409, detail=REFRESH_ROUTE_HINT)
+    if copy.schedule_freq != "off":
+        raise HTTPException(
+            status_code=409,
+            detail=kept_updated_conflict(copy.connection_id, copy.connection_name),
+        )
+
+
 @router.post(
     "/processes/{process_id}/execution",
     summary="Execute a process",
@@ -882,11 +906,26 @@ async def execute_process(
             },
         )
 
+    # A refresh run is started and finished only by the dispatcher and the
+    # refresh routes: no caller names the run a layer_update finishes.
+    if tool_info.name == "layer_update" and "run_id" in execute_request.inputs:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "type": OGC_EXCEPTION_INVALID_PARAMETER,
+                "title": "Invalid parameter",
+                "status": 422,
+                "detail": "run_id is not an input of layer_update",
+            },
+        )
+
     # The tool runs with service credentials: check here that the caller may
     # read every layer it names and write where it puts its result.
     await ensure_allowed(
         user_id, tool_references(tool_info.name, execute_request.inputs, user_id)
     )
+    if tool_info.name == "layer_update":
+        await _refuse_connection_copy_updates(execute_request.inputs)
     empty_copy = empty_copy_of_template(tool_info.name, execute_request.inputs)
     if empty_copy:
         await ensure_empty_copy_of_template(*empty_copy)

@@ -40,12 +40,14 @@ from goatlib.connections.refresh_store import (
     Claim,
     attach_run_job,
     claim_due,
+    claim_of_run,
     finish_run,
     finish_run_of_job,
     housekeeping,
     record_skip,
     recover_stale,
     start_run,
+    start_runs,
 )
 from goatlib.connections.schedule import Schedule, next_refresh_at
 
@@ -1512,13 +1514,23 @@ async def test_a_tick_reads_pages_until_its_capacity_is_full(
         assert await claim(pg) == []
         assert [len(await runs(pg, layer)) for layer in skipped] == [1, 1, 1]
 
-        first = await add_copy(pg, await add_connection(pg, "https://a.example.org/w"))
-        second = await add_copy(pg, await add_connection(pg, "https://b.example.org/w"))
-        later = await add_copy(pg, trashed, due=NOW + timedelta(seconds=1))
+        # Page one holds first and second (due 2 min ago); page two holds
+        # later (a trashed copy due 1 min ago), which a read page would skip.
+        two_min_ago = NOW - timedelta(minutes=2)
+        first = await add_copy(
+            pg, await add_connection(pg, "https://a.example.org/w"), due=two_min_ago
+        )
+        second = await add_copy(
+            pg, await add_connection(pg, "https://b.example.org/w"), due=two_min_ago
+        )
+        later = await add_copy(pg, trashed, due=NOW - timedelta(minutes=1))
         (claimed,) = await claim(pg, Capacity(total=1))
         # Capacity full after the first page: no further page is read.
         assert claimed.layer_id in {first, second}
         assert await runs(pg, later) == []
+        # The next tick reads on and skips it.
+        assert await claim(pg, Capacity(total=1)) == []
+        assert [r["reason"] for r in await runs(pg, later)] == ["source_trashed"]
     finally:
         monkeypatch.undo()
         refresh_store._sql.cache_clear()
@@ -1574,3 +1586,196 @@ async def test_one_failing_queue_wait_finish_does_not_stop_the_others(
 
     assert (counts["grants"], counts["queue_wait"]) == (2, 1)
     assert [r["reason"] for r in await runs(pg, layers[1])] == ["queue_wait"]
+
+
+# Refresh all now
+
+
+async def refresh_all(
+    pg: asyncpg.Connection,
+    layers: list[uuid.UUID],
+    *,
+    asker: uuid.UUID | None = None,
+    capacity: Capacity = Capacity(),
+) -> tuple[list[Claim], list[uuid.UUID]]:
+    return await start_runs(
+        pg,
+        SCHEMA,
+        layer_ids=layers,
+        trigger="manual",
+        requested_by=asker,
+        now=NOW,
+        capacity=capacity,
+    )
+
+
+async def test_start_runs_within_capacity(pg: asyncpg.Connection) -> None:
+    cid = await add_connection(pg)
+    owner = await add_user(pg)
+    org = await pg.fetchval(
+        f'SELECT organization_id FROM {SCHEMA}."user" WHERE id = $1', owner
+    )
+    later = NOW + timedelta(hours=5)
+    slots: dict[uuid.UUID, datetime | None] = {}
+    for freq, due in (("off", None), ("daily", later)) * 2:
+        slots[await add_copy(pg, cid, freq=freq, due=due, owner=owner)] = due
+    layers = sorted(slots)
+    asker = uuid.uuid4()
+
+    # In layer id order whatever order they are named in.
+    claims, queued = await refresh_all(pg, layers[::-1], asker=asker)
+
+    assert [c.layer_id for c in claims] == layers[:2]
+    assert queued == layers[2:]
+    assert len({c.batch_id for c in claims}) == 1
+    for c in claims:
+        assert (c.connection_id, c.entry_id, c.owner_id, c.organization_id) == (
+            cid,
+            cid,
+            owner,
+            org,
+        )
+        assert c.host == "geo.example.org"
+        (run,) = await runs(pg, c.layer_id)
+        assert run["id"] == c.run_id
+        assert (run["outcome"], run["trigger"], run["requested_by"]) == (
+            "running",
+            "manual",
+            asker,
+        )
+        assert (run["batch_id"], run["job_id"], run["started_at"]) == (
+            c.batch_id,
+            None,
+            NOW,
+        )
+        assert (await copy_row(pg, c.layer_id))["refresh_status"] == "refreshing"
+    # The started copies keep their slot; the queued ones are due now.
+    for layer in layers[:2]:
+        assert (await copy_row(pg, layer))["next_refresh_at"] == slots[layer]
+    for layer in queued:
+        row = await copy_row(pg, layer)
+        assert row["next_refresh_at"] == NOW
+        assert row["refresh_status"] == "updated"
+        assert await runs(pg, layer) == []
+
+
+async def test_start_runs_count_what_is_running(pg: asyncpg.Connection) -> None:
+    cid = await add_connection(pg)
+    busy = await add_copy(pg, cid, freq="off", due=None)
+    await manual(pg, busy)
+    other = await add_connection(pg, "https://maps.example.com/wfs")
+    elsewhere = await add_copy(pg, other, freq="off", due=None)
+    await manual(pg, elsewhere)
+    layers = sorted([await add_copy(pg, cid, freq="off", due=None) for _ in range(2)])
+
+    # One slot left for the entry.
+    claims, queued = await refresh_all(pg, layers)
+    assert [c.layer_id for c in claims] == layers[:1]
+    assert queued == layers[1:]
+
+    # None left in total.
+    more = await add_copy(pg, other, freq="off", due=None)
+    claims, queued = await refresh_all(
+        pg, [more], capacity=Capacity(total=3, per_connection=5, per_host=5)
+    )
+    assert (claims, queued) == ([], [more])
+
+
+async def test_start_runs_per_host(pg: asyncpg.Connection) -> None:
+    one = await add_connection(pg, "https://geo.example.org/wfs")
+    two = await add_connection(pg, "https://GEO.example.org/other")
+    await manual(pg, await add_copy(pg, two, freq="off", due=None))
+    layers = sorted([await add_copy(pg, one, freq="off", due=None) for _ in range(2)])
+
+    claims, queued = await refresh_all(pg, layers)
+
+    assert [c.layer_id for c in claims] == layers[:1]
+    assert queued == layers[1:]
+
+
+async def test_start_runs_leave_a_running_copy(pg: asyncpg.Connection) -> None:
+    cid = await add_connection(pg)
+    busy = await add_copy(pg, cid)
+    run = await manual(pg, busy)
+
+    claims, queued = await refresh_all(pg, [busy])
+
+    assert (claims, queued) == ([], [])
+    (row,) = await runs(pg, busy)
+    assert (row["id"], row["outcome"]) == (run, "running")
+    assert (await copy_row(pg, busy))["next_refresh_at"] == NOW
+
+
+async def test_start_runs_count_a_child_with_its_entry(pg: asyncpg.Connection) -> None:
+    parent = await add_connection(pg, "https://geo.example.org/ows")
+    wms = await add_connection(pg, "https://geo.example.org/wms", parent_id=parent)
+    wfs = await add_connection(pg, "https://geo.example.org/wfs", parent_id=parent)
+    await manual(pg, await add_copy(pg, wms, freq="off", due=None))
+    await manual(pg, await add_copy(pg, wms, freq="off", due=None))
+    layer = await add_copy(pg, wfs, freq="off", due=None)
+
+    claims, queued = await refresh_all(
+        pg, [layer], capacity=Capacity(total=10, per_connection=2, per_host=10)
+    )
+
+    assert (claims, queued) == ([], [layer])
+
+
+async def test_start_runs_skip_what_is_no_copy(pg: asyncpg.Connection) -> None:
+    claims, queued = await refresh_all(pg, [uuid.uuid4()])
+    assert (claims, queued) == ([], [])
+
+
+async def test_start_runs_wait_for_a_tick(pg: asyncpg.Connection) -> None:
+    cid = await add_connection(pg)
+    layer = await add_copy(pg, cid, freq="off", due=None)
+    holder = await connect()
+    try:
+        async with holder.transaction():
+            assert await holder.fetchval(
+                "SELECT pg_try_advisory_xact_lock("
+                "hashtextextended('goat.connection_refresh_dispatch', 0))"
+            )
+            started = asyncio.create_task(refresh_all(pg, [layer]))
+            await asyncio.sleep(0.3)
+            assert not started.done()
+        claims, _ = await asyncio.wait_for(started, timeout=5)
+    finally:
+        await holder.close()
+    assert [c.layer_id for c in claims] == [layer]
+
+
+async def test_claim_of_run(pg: asyncpg.Connection) -> None:
+    parent = await add_connection(pg, "https://geo.example.org/ows")
+    child = await add_connection(pg, "https://maps.example.com/wfs", parent_id=parent)
+    owner = await add_user(pg)
+    layer = await add_copy(pg, child, owner=owner)
+    run = await manual(pg, layer)
+
+    found = await claim_of_run(pg, SCHEMA, run)
+
+    assert found is not None
+    assert (found.run_id, found.layer_id, found.connection_id, found.entry_id) == (
+        run,
+        layer,
+        child,
+        parent,
+    )
+    assert (found.owner_id, found.host) == (owner, "maps.example.com")
+    assert found.trashed is False
+    (row,) = await runs(pg, layer)
+    assert found.batch_id == row["batch_id"]
+    assert await claim_of_run(pg, SCHEMA, uuid.uuid4()) is None
+
+
+async def test_claim_of_run_says_when_the_entry_is_in_the_trash(
+    pg: asyncpg.Connection,
+) -> None:
+    # A live child of a trashed parent: its trash is its entry's.
+    parent = await add_connection(pg, "https://geo.example.org/ows", deleted=True)
+    child = await add_connection(pg, "https://geo.example.org/wfs", parent_id=parent)
+    standalone = await add_connection(pg, "https://maps.example.com/wfs", deleted=True)
+    for cid in (child, standalone):
+        layer = await add_copy(pg, cid)
+        found = await claim_of_run(pg, SCHEMA, await manual(pg, layer))
+        assert found is not None and found.trashed is True

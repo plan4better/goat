@@ -46,12 +46,20 @@ BUNDLE_BUILDERS = frozenset(
 )
 ARTIFACT_BUILD_PATH = "f/goat/tools/bundle_artifact_rebuild"
 
+#: Registry tools that are never a workflow step. `layer_update` refreshes
+#: or replaces a layer's data: a connection copy is refreshed only through
+#: the refresh routes and the dispatcher, and the generic process route
+#: refuses its refresh and an upload onto a kept-updated copy. A workflow
+#: that needs it gets those checks in a shared place first.
+NOT_WORKFLOW_STEPS = frozenset({"f/goat/tools/layer_update"})
+
 #: The scripts a running job may start, by the script of the job. The runner
 #: starts each step's tool and the `finalize_layer` of its exports and
 #: appends (no registry tool, so named here; it runs on the tools workers and
 #: needs its grant like any step), always as its own children.
 CHILD_JOB_PARENTS: dict[str, frozenset[str]] = {
-    WORKFLOW_RUNNER_PATH: frozenset(_TOOL_TAGS) | {FINALIZE_LAYER_PATH},
+    WORKFLOW_RUNNER_PATH: (frozenset(_TOOL_TAGS) - NOT_WORKFLOW_STEPS)
+    | {FINALIZE_LAYER_PATH},
     **{parent: frozenset({ARTIFACT_BUILD_PATH}) for parent in BUNDLE_BUILDERS},
 }
 #: The parents whose children may be jobs of their own rather than children.

@@ -33,6 +33,7 @@ from processes.routers import (
     internal_router,
     processes_router,
     pt_network_router,
+    refresh_router,
     workflows_router,
 )
 from processes.services.access import close_pool as close_access_pool
@@ -172,6 +173,8 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.include_router(processes_router)
 app.include_router(workflows_router)
 app.include_router(pt_network_router)
+# Refresh now and Refresh all now of connection copies.
+app.include_router(refresh_router)
 # For Windmill jobs (grant redemption); ingress leaves /internal/ out.
 app.include_router(internal_router)
 

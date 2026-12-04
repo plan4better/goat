@@ -80,6 +80,7 @@ MESSAGES: dict[RefreshReason, str] = {
     ),
     # A job that could not be submitted.
     "upstream_error": "Could not start the refresh",
+    "source_trashed": "Not refreshed: the connection is in the trash or deleted.",
 }
 
 #: The status a connection gets from a run's reason; ok and unchanged set

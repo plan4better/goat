@@ -28,7 +28,7 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -60,6 +60,12 @@ logger = logging.getLogger(__name__)
 
 DISPATCH_LOCK_SQL = (
     "SELECT pg_try_advisory_xact_lock("
+    "hashtextextended('goat.connection_refresh_dispatch', 0))"
+)
+#: The same lock, waited for: "Refresh all now" counts running runs under it,
+#: so a tick never claims beside it on counts it has not seen.
+DISPATCH_LOCK_WAIT_SQL = (
+    "SELECT pg_advisory_xact_lock("
     "hashtextextended('goat.connection_refresh_dispatch', 0))"
 )
 #: The run message of a due copy whose stored schedule reads as off (a weekly
@@ -105,7 +111,9 @@ class Capacity:
 @dataclass(frozen=True)
 class Claim:
     """A due copy the dispatcher claimed: its ``running`` run, the entry and
-    host it counts against, and whom its job runs as (the layer's owner)."""
+    host it counts against, and whom its job runs as (the layer's owner).
+    ``trashed`` (``claim_of_run`` only; ``claim_due`` never claims such a
+    copy): the entry is in the trash, so the copy is not read."""
 
     run_id: UUID
     batch_id: UUID
@@ -115,6 +123,7 @@ class Claim:
     owner_id: UUID | None
     organization_id: UUID | None
     host: str
+    trashed: bool = False
 
 
 class _Sql:
@@ -156,6 +165,37 @@ class _Sql:
             ORDER BY cl.next_refresh_at, cl.layer_id
             LIMIT {DUE_LIMIT}
             FOR UPDATE OF cl SKIP LOCKED
+        """
+        # The copies "Refresh all now" names, locked in layer order (every
+        # writer locks a copy before its run), with what a claim carries.
+        self.named = f"""
+            SELECT cl.layer_id, cl.connection_id,
+                   COALESCE(c.parent_id, c.id) AS entry_id, c.url,
+                   l.user_id AS owner_id, u.organization_id,
+                   {running} AS running
+            FROM {copy} cl
+            JOIN {s}.layer l ON l.id = cl.layer_id AND l.deleted_at IS NULL
+            JOIN {s}.connection c ON c.id = cl.connection_id
+            LEFT JOIN {s}."user" u ON u.id = l.user_id
+            WHERE cl.layer_id = ANY($1::uuid[])
+            ORDER BY cl.layer_id
+            FOR UPDATE OF cl
+        """
+        self.queued = f"""
+            UPDATE {copy} SET next_refresh_at = $2 WHERE layer_id = $1
+        """
+        # As the due read: a child's trash is its entry's.
+        self.claim_of_run = f"""
+            SELECT r.id AS run_id, r.batch_id, r.layer_id, r.connection_id,
+                   COALESCE(c.parent_id, c.id) AS entry_id, c.url,
+                   e.deleted_at IS NOT NULL AS trashed,
+                   l.user_id AS owner_id, u.organization_id
+            FROM {run} r
+            JOIN {s}.layer l ON l.id = r.layer_id
+            JOIN {s}.connection c ON c.id = r.connection_id
+            JOIN {s}.connection e ON e.id = COALESCE(c.parent_id, c.id)
+            LEFT JOIN {s}."user" u ON u.id = l.user_id
+            WHERE r.id = $1
         """
         self.start_run = f"""
             INSERT INTO {run} (layer_id, connection_id, batch_id, trigger,
@@ -331,6 +371,36 @@ async def _update_copy(
 # Claims
 
 
+@dataclass
+class _Load:
+    """Refresh jobs running: in total, per entry and per upstream host."""
+
+    total: int
+    per_entry: Counter[UUID]
+    per_host: Counter[str]
+
+    def fits(self, capacity: Capacity, entry_id: UUID, host: str) -> bool:
+        return (
+            self.total < capacity.total
+            and self.per_entry[entry_id] < capacity.per_connection
+            and self.per_host[host] < capacity.per_host
+        )
+
+    def add(self, entry_id: UUID, host: str) -> None:
+        self.total += 1
+        self.per_entry[entry_id] += 1
+        self.per_host[host] += 1
+
+
+async def _load(conn: asyncpg.Connection, sql: _Sql) -> _Load:
+    running = await conn.fetch(sql.running_runs)
+    return _Load(
+        total=len(running),
+        per_entry=Counter(row["entry_id"] for row in running),
+        per_host=Counter(_host(row["url"]) for row in running),
+    )
+
+
 async def claim_due(
     conn: asyncpg.Connection,
     schema: str,
@@ -362,10 +432,7 @@ async def claim_due(
     async with conn.transaction():
         if not await conn.fetchval(DISPATCH_LOCK_SQL):
             return None
-        running = await conn.fetch(sql.running_runs)
-        total = len(running)
-        per_entry = Counter(row["entry_id"] for row in running)
-        per_host = Counter(_host(row["url"]) for row in running)
+        load = await _load(conn, sql)
         batches: dict[UUID, UUID] = {}
         claims: list[Claim] = []
         after: tuple[datetime | None, UUID | None] = (None, None)
@@ -380,11 +447,10 @@ async def claim_due(
                     capacity=capacity,
                     default_tz=default_tz,
                     batches=batches,
-                    counts=(per_entry, per_host),
-                    running=total + len(claims),
+                    load=load,
                 )
             )
-            if len(page) < DUE_LIMIT or total + len(claims) >= capacity.total:
+            if len(page) < DUE_LIMIT or load.total >= capacity.total:
                 return claims
             after = (page[-1]["next_refresh_at"], page[-1]["layer_id"])
 
@@ -398,13 +464,10 @@ async def _claim_page(
     capacity: Capacity,
     default_tz: str | None,
     batches: dict[UUID, UUID],
-    counts: tuple[Counter[UUID], Counter[str]],
-    running: int,
+    load: _Load,
 ) -> list[Claim]:
-    """``claim_due`` for one page of due rows; ``counts`` (running runs per
-    entry and per host) and ``batches`` carry over between pages."""
-    per_entry, per_host = counts
-    total = running
+    """``claim_due`` for one page of due rows; ``load`` (running runs, the
+    page's claims added) and ``batches`` carry over between pages."""
     claims: list[Claim] = []
     for row in page:
         layer_id: UUID = row["layer_id"]
@@ -432,11 +495,7 @@ async def _claim_page(
             await conn.execute(sql.skipped_at_claim, layer_id, following, now)
             continue
         host = _host(row["url"])
-        if (
-            total >= capacity.total
-            or per_entry[entry_id] >= capacity.per_connection
-            or per_host[host] >= capacity.per_host
-        ):
+        if not load.fits(capacity, entry_id, host):
             continue
         run_id = await conn.fetchval(
             sql.start_run,
@@ -454,9 +513,7 @@ async def _claim_page(
             schedule, layer_id, after=now, default_tz=default_tz
         )
         await conn.execute(sql.claimed, layer_id, following)
-        total += 1
-        per_entry[entry_id] += 1
-        per_host[host] += 1
+        load.add(entry_id, host)
         claims.append(
             Claim(
                 run_id=run_id,
@@ -520,6 +577,97 @@ async def attach_run_job(
         logger.warning(
             "refresh run %s is not running; job %s not attached", run_id, run_job_id
         )
+
+
+async def start_runs(
+    conn: asyncpg.Connection,
+    schema: str,
+    *,
+    layer_ids: Sequence[UUID],
+    trigger: RefreshTrigger,
+    requested_by: UUID | None,
+    now: datetime,
+    capacity: Capacity,
+) -> tuple[list[Claim], list[UUID]]:
+    """Start runs of the copies ``layer_ids`` now ("Refresh all now"), as
+    many as ``capacity`` allows (counted as ``claim_due`` counts), in one
+    batch and one transaction; the claims to submit, and the copies queued.
+
+    In layer order, each copy without a running run gets a ``running`` run
+    (``trigger``, ``requested_by``) and status Refreshing, its slot kept,
+    while it fits; the others get ``next_refresh_at = now``, so
+    ``claim_due`` starts them as capacity frees (logged ``manual`` for an
+    Off copy, ``schedule`` for a scheduled one). A copy with a running run
+    is left to it and a layer that is no copy (or deleted) is left out; both
+    are in neither list. The transaction waits for the dispatch lock, so a
+    tick claims after it, on counts that include its runs."""
+    _require_aware(now)
+    sql = _sql(schema)
+    claims: list[Claim] = []
+    queued: list[UUID] = []
+    async with conn.transaction():
+        await conn.execute(DISPATCH_LOCK_WAIT_SQL)
+        load = await _load(conn, sql)
+        batch_id = uuid4()
+        for row in await conn.fetch(sql.named, list(layer_ids)):
+            if row["running"]:
+                continue
+            layer_id: UUID = row["layer_id"]
+            entry_id: UUID = row["entry_id"]
+            host = _host(row["url"])
+            if not load.fits(capacity, entry_id, host):
+                await conn.execute(sql.queued, layer_id, now)
+                queued.append(layer_id)
+                continue
+            run_id = await conn.fetchval(
+                sql.start_run,
+                layer_id,
+                row["connection_id"],
+                batch_id,
+                trigger,
+                now,
+                requested_by,
+            )
+            if run_id is None:
+                continue
+            await conn.execute(sql.refreshing, layer_id)
+            load.add(entry_id, host)
+            claims.append(
+                Claim(
+                    run_id=run_id,
+                    batch_id=batch_id,
+                    layer_id=layer_id,
+                    connection_id=row["connection_id"],
+                    entry_id=entry_id,
+                    owner_id=row["owner_id"],
+                    organization_id=row["organization_id"],
+                    host=host,
+                )
+            )
+    return claims, queued
+
+
+async def claim_of_run(
+    conn: asyncpg.Connection, schema: str, run_id: UUID
+) -> Claim | None:
+    """The run ``run_id`` as a claim (its copy's connection, entry, host,
+    owner, and whether the entry is in the trash), for submitting a run
+    ``start_run`` started; None for a run that does not exist or whose
+    connection is gone."""
+    row = await conn.fetchrow(_sql(schema).claim_of_run, run_id)
+    if row is None:
+        return None
+    return Claim(
+        run_id=row["run_id"],
+        batch_id=row["batch_id"],
+        layer_id=row["layer_id"],
+        connection_id=row["connection_id"],
+        entry_id=row["entry_id"],
+        owner_id=row["owner_id"],
+        organization_id=row["organization_id"],
+        host=_host(row["url"]),
+        trashed=row["trashed"],
+    )
 
 
 async def finish_run(

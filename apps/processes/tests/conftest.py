@@ -25,6 +25,19 @@ def _access_check_allows_everything(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("processes.services.access.denied_references", allow_all)
 
 
+@pytest.fixture(autouse=True)
+def _no_layer_is_a_connection_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The generic process route asks Postgres whether a `layer_update`
+    names a connection copy; in the mocked suite none is. Tests of that
+    refusal (test_generic_refresh_refused.py) answer it themselves; the SQL
+    runs in tests/integration/test_refresh_all_queue.py."""
+
+    async def no_copy(layer_id: object) -> None:
+        return None
+
+    monkeypatch.setattr("processes.routers.processes.linked_copy", no_copy)
+
+
 class FakeGrantPool:
     """The grant store's SQL, in memory: what `processes.services.grants`
     and `job_submit` send to `connection`, `connection_layer` and

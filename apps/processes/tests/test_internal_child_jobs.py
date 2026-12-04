@@ -407,9 +407,43 @@ def test_runner_may_start_every_registry_tool_and_finalize_layer() -> None:
             for t in TOOL_REGISTRY
             if t.windmill_path.startswith("f/goat/tools/")
         }
+        - {"f/goat/tools/layer_update"}
         | {FINALIZE}
     )
     assert RUNNER not in allowed
+
+
+def test_runner_cannot_start_layer_update(
+    parent: Parent, submitted: list[dict[str, Any]]
+) -> None:
+    """A copy's refresh and its Update dataset go only through processes'
+    own checks (the refresh routes, the dispatcher, the generic route's
+    refusals); no workflow step is a layer_update."""
+    assert_refused(
+        post(
+            {
+                "script_path": "f/goat/tools/layer_update",
+                "args": {
+                    "layer_id": str(uuid.uuid4()),
+                    "refresh_wfs": True,
+                    "user_id": str(USER),
+                },
+            }
+        )
+    )
+    assert_refused(
+        post(
+            {
+                "script_path": "f/goat/tools/layer_update",
+                "args": {
+                    "layer_id": str(uuid.uuid4()),
+                    "run_id": str(uuid.uuid4()),
+                    "user_id": str(USER),
+                },
+            }
+        )
+    )
+    assert submitted == []
 
 
 def test_child_jobs_go_to_the_worker_their_script_is_deployed_on() -> None:
