@@ -190,13 +190,15 @@ _SERVICE_KEYS = ("tile_size",)
 #: core's `layer_links`: a layer of a service of an OGC services entry keeps
 #: the service's id and kind and takes the entry's (`e`) name, delivery,
 #: "Can be shown in published projects" and trash state, and a sign-in the
-#: entry asks for.
+#: entry asks for. Of the resource only a vector tile layer's source layer.
 _LINK_COLUMNS = """
                 cl.layer_id AS link_layer_id,
                 cl.connection_id AS link_connection_id,
                 cl.state AS link_state,
                 cl.legend_urls AS link_legend_urls,
                 cl.styles::text AS link_styles,
+                CASE WHEN jsonb_typeof(cl.resource -> 'source_layer') = 'string'
+                     THEN cl.resource ->> 'source_layer' END AS link_source_layer,
                 c.id AS connection_summary_id,
                 e.name AS connection_name,
                 c.kind AS connection_kind,
@@ -210,6 +212,12 @@ _LINK_JOINS = """
             LEFT JOIN customer.connection_layer cl ON cl.layer_id = l.id
             LEFT JOIN customer.connection c ON c.id = cl.connection_id
             LEFT JOIN customer.connection e ON e.id = COALESCE(c.parent_id, c.id)"""
+
+
+#: The connection kinds whose layers are vector tiles (`data_type` mvt), as
+#: core's `crud_connection.VECTOR_TILE_KINDS`: their payload names the source
+#: layer the page draws.
+_VECTOR_TILE_KINDS = frozenset({"vector_tiles", "ogcapi_tiles"})
 
 
 def _offered_style(entry: Any, browser: bool) -> dict[str, Any] | None:
@@ -229,10 +237,11 @@ def _offered_style(entry: Any, browser: bool) -> dict[str, Any] | None:
 def _connection_fields(row: dict[str, Any]) -> dict[str, Any]:
     """What a layer read says of the layer's saved connection, by the rules
     core reads layers with: the connection's summary, whether the layer can be
-    drawn from it, and its legends and offered styles (legend URLs only for
-    browser delivery: the gateway serves a server delivered layer's). Empty
-    for a layer without a link, so its payload and its thumbnail's hash stay
-    as they were."""
+    drawn from it, its legends and offered styles (legend URLs only for
+    browser delivery: the gateway serves a server delivered layer's), and a
+    vector tile layer's source layer. Empty for a layer without a link, and
+    without the source layer key for every other linked layer, so their
+    payload and their thumbnail's hash stay as they were."""
     if row.get("link_layer_id") is None:
         return {}
     summary = (
@@ -270,6 +279,12 @@ def _connection_fields(row: dict[str, Any]) -> dict[str, Any]:
         if isinstance(styles, list)
         else None
     )
+    vector_tiles = summary is not None and summary["kind"] in _VECTOR_TILE_KINDS
+    source_layer = (
+        {"connection_source_layer": row.get("link_source_layer")}
+        if vector_tiles
+        else {}
+    )
     return {
         "connection": summary,
         "connection_state": state,
@@ -283,6 +298,7 @@ def _connection_fields(row: dict[str, Any]) -> dict[str, Any]:
             if offered is not None
             else None
         ),
+        **source_layer,
     }
 
 

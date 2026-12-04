@@ -32,7 +32,9 @@ from goatlib.connections.fetch import (
     DOCUMENT_LIMITS,
     FEATURE_LIMITS,
     LEGEND_LIMITS,
+    RANGE_LIMITS,
     TILE_LIMITS,
+    VECTOR_TILE_LIMITS,
     Limits,
     UpstreamClient,
     UpstreamError,
@@ -757,6 +759,60 @@ async def test_two_content_type_headers_refused(limits: Limits) -> None:
     async with open_client(Upstream(two)) as client:
         with pytest.raises(UpstreamError):
             await get(client, limits=limits)
+
+
+@pytest.mark.parametrize(
+    ("content_type", "taken"),
+    [
+        ("application/vnd.mapbox-vector-tile", True),
+        ("application/x-protobuf", True),
+        ("application/octet-stream", True),
+        ("image/png", False),
+        ("text/html", False),
+        ("application/x-protobuf, text/html", False),
+    ],
+)
+async def test_vector_tiles_take_vector_tile_types_only(
+    content_type: str, taken: bool
+) -> None:
+    upstream = Upstream(answer(content_type=content_type, content=b"\x1a\x00"))
+    async with open_client(upstream) as client:
+        if taken:
+            response = await get(client, limits=VECTOR_TILE_LIMITS)
+            assert response.body == b"\x1a\x00"
+        else:
+            with pytest.raises(UpstreamError):
+                await get(client, limits=VECTOR_TILE_LIMITS)
+    assert upstream.requests[0].headers["accept"] == VECTOR_TILE_LIMITS.accept
+    # An image tile is never a vector tile either.
+    upstream = Upstream(answer(content_type="application/x-protobuf"))
+    async with open_client(upstream) as client:
+        with pytest.raises(UpstreamError):
+            await get(client, limits=TILE_LIMITS)
+
+
+async def test_a_range_takes_any_type_and_names_its_etag() -> None:
+    upstream = Upstream(
+        answer(
+            status=206,
+            content_type="binary/octet-stream",
+            content=b"PMTiles",
+            headers={"ETag": '"abc"'},
+        )
+    )
+    async with open_client(upstream) as client:
+        response = await client.get(
+            URL,
+            auth=NONE,
+            limits=RANGE_LIMITS,
+            connection_id=None,
+            extra_headers={"Range": "bytes=0-6", "Accept-Encoding": "identity"},
+        )
+    assert (response.status, response.body, response.etag) == (206, b"PMTiles", '"abc"')
+    sent = upstream.requests[0].headers
+    assert (sent["range"], sent["accept-encoding"]) == ("bytes=0-6", "identity")
+    async with open_client(Upstream(png)) as client:
+        assert (await get(client)).etag is None
 
 
 async def test_the_checked_media_type_is_what_comes_back() -> None:

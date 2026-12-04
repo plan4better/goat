@@ -330,6 +330,31 @@ def test_the_state_follows_the_connection() -> None:
     assert gone["connection_legend_urls"] is None
 
 
+def test_a_vector_tile_layer_names_its_source_layer() -> None:
+    """The page draws a vector tile layer's tiles with the layer's source
+    layer, as a layer read names it; other linked layers carry no such key,
+    so their hash stays."""
+    payload = layer_payload(
+        linked(
+            9,
+            "server",
+            type="feature",
+            data_type="mvt",
+            feature_layer_geometry_type="polygon",
+            connection_kind="vector_tiles",
+            link_source_layer="buildings",
+        )
+    )
+    assert payload["connection_source_layer"] == "buildings"
+    assert payload["data_type"] == "mvt"
+    tiles = layer_payload(
+        linked(9, "server", connection_kind="ogcapi_tiles", link_source_layer="roads")
+    )
+    assert tiles["connection_source_layer"] == "roads"
+    wms = layer_payload(linked(9, "server", link_source_layer="ignored"))
+    assert "connection_source_layer" not in wms
+
+
 def test_payload_of_unlinked_layer_unchanged() -> None:
     """No connection keys for a layer without a link, so its thumbnail's hash
     stays what it was."""

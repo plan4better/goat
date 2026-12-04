@@ -68,7 +68,8 @@ CREATE TABLE {SCHEMA}.connection_layer (
     connection_id uuid REFERENCES {SCHEMA}.connection (id) ON DELETE SET NULL,
     state text NOT NULL DEFAULT 'ok',
     legend_urls text[],
-    styles jsonb
+    styles jsonb,
+    resource jsonb NOT NULL DEFAULT '{{}}'
 );
 """
 
@@ -115,14 +116,17 @@ async def _connection(pg: asyncpg.Connection, **cols: Any) -> uuid.UUID:
     return values["id"]
 
 
-async def _linked_layer(pg: asyncpg.Connection, connection_id: uuid.UUID) -> uuid.UUID:
+async def _linked_layer(
+    pg: asyncpg.Connection, connection_id: uuid.UUID, resource: str = "{}"
+) -> uuid.UUID:
     layer_id = uuid.uuid4()
     await pg.execute(f"INSERT INTO {SCHEMA}.layer (id) VALUES ($1)", layer_id)
     await pg.execute(
-        f"INSERT INTO {SCHEMA}.connection_layer (layer_id, connection_id) "
-        "VALUES ($1, $2)",
+        f"INSERT INTO {SCHEMA}.connection_layer (layer_id, connection_id, resource) "
+        "VALUES ($1, $2, $3::jsonb)",
         layer_id,
         connection_id,
+        resource,
     )
     return layer_id
 
@@ -188,3 +192,27 @@ async def test_a_standalone_connection_reads_itself(pg: asyncpg.Connection) -> N
     assert fields["connection"]["name"] == "Luftbild"
     assert fields["connection"]["status"] == "failed"
     assert fields["connection_state"] == "ok"
+
+
+async def test_a_vector_tile_layer_reads_its_source_layer(
+    pg: asyncpg.Connection,
+) -> None:
+    """As core's layer reads: the resource's source layer of a vector tile
+    layer, a service of an entry's too; nothing for a resource without one."""
+    standalone = await _connection(pg, kind="vector_tiles", delivery="server")
+    layer_id = await _linked_layer(pg, standalone, '{"source_layer": "buildings"}')
+    assert (await _fields(pg, layer_id))["connection_source_layer"] == "buildings"
+
+    entry = await _connection(pg, delivery="server")
+    tiles = await _connection(pg, kind="ogcapi_tiles", parent_id=entry)
+    layer_id = await _linked_layer(
+        pg,
+        tiles,
+        '{"collection": "gebaeude", "tileset": "WebMercatorQuad", '
+        '"source_layer": "roads"}',
+    )
+    assert (await _fields(pg, layer_id))["connection_source_layer"] == "roads"
+
+    odd = await _connection(pg, kind="vector_tiles", delivery="server")
+    layer_id = await _linked_layer(pg, odd, '{"source_layer": 3}')
+    assert (await _fields(pg, layer_id))["connection_source_layer"] is None

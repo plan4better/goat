@@ -34,7 +34,8 @@ with the layer, the connection's version and the chosen service style. The proxi
 behind them check the signature before anything else, then build the
 upstream request at request time from the connection row, the cached
 description and the layer's resource: nothing of an upstream URL comes from
-the request or reaches the browser.
+the request or reaches the browser. A vector tile layer's tiles are passed on
+as vector tiles, a PMTiles file's read by range (``services/remote_pmtiles``).
 
 ``GET /connections/{id}/access`` does the same for a preview: a reader of a
 server delivered connection gets signed paths that draw service layers of
@@ -84,6 +85,7 @@ from goatlib.connections.documents import DocumentRefused
 from goatlib.connections.fetch import (
     LEGEND_LIMITS,
     TILE_LIMITS,
+    VECTOR_TILE_LIMITS,
     Limits,
     UpstreamClient,
     UpstreamError,
@@ -115,10 +117,12 @@ from goatlib.connections.model import (
     ServiceLayer,
     ServiceRefused,
 )
+from goatlib.connections.mvt import GZIP_MAGIC
 from goatlib.connections.ogc import OgcKind, capabilities_request_url
 from goatlib.connections.registry import adapter_for, kind_of_address
 from goatlib.connections.resources import (
     LayerResource,
+    VectorTileResource,
     WfsResource,
     WmsResource,
     WmtsResource,
@@ -172,6 +176,7 @@ from geoapi.services.gateway_signing import (
     verify,
 )
 from geoapi.services.gateway_templates import fill_template
+from geoapi.services.remote_pmtiles import PMTilesRefused, remote_pmtiles
 
 logger = logging.getLogger(__name__)
 
@@ -1299,9 +1304,15 @@ async def resolve_layers(request: Request) -> JSONResponse:
 
 # --- layer access and the tile and legend proxies ------------------------------------
 
-# The kinds whose layers the gateway draws as tiles. A WFS layer is a copy in
-# GOAT, and a COG is read by geoapi's raster routes, not through here.
-_TILE_KINDS = frozenset({"wms", "wmts", "xyz"})
+# The kinds whose layers the gateway draws as tiles: images, and vector
+# tiles (a template's or a PMTiles file's). A WFS layer is a copy in GOAT, and
+# a COG is read by geoapi's raster routes, not through here.
+_IMAGE_KINDS = frozenset({"wms", "wmts", "xyz"})
+_VECTOR_KINDS = frozenset({"vector_tiles", "ogcapi_tiles"})
+_TILE_KINDS = _IMAGE_KINDS | _VECTOR_KINDS
+# What a vector tile is answered as, whichever vector tile type the service
+# named.
+MVT_MEDIA_TYPE = "application/vnd.mapbox-vector-tile"
 MAX_ZOOM = 24
 # Tiles and legends: the browser may keep them a while; nothing shared does.
 PROXY_CACHE_CONTROL = "private, max-age=300"
@@ -1435,9 +1446,36 @@ def _offers_style(
     return layer is None or any(offered.name == style for offered in layer.styles)
 
 
+def _is_pmtiles(description: ServiceDescription) -> bool:
+    """Whether the description is of a PMTiles file: its tiles are read by
+    range (``remote_pmtiles``), with no template."""
+    return bool(description.tile_format == "pmtiles")
+
+
+def _pmtiles_request(
+    description: ServiceDescription,
+    resource: LayerResource,
+    connection: ConnectionRecord,
+) -> MapRequest | None:
+    """What stands for a map request of a PMTiles file: the file's address
+    (never answered), no legends, no tile size; None when the file no longer
+    lists the source layer or refuses it."""
+    if not isinstance(resource, VectorTileResource):
+        return None
+    layer = description.layer(resource.source_layer)
+    if layer is None or layer.refusal is not None:
+        return None
+    return MapRequest(template=connection.url)
+
+
 def _map_request(
     layer: LayerConnection, description: ServiceDescription, style: str
 ) -> MapRequest | None:
+    if _is_pmtiles(description):
+        # A vector tile layer takes no service style.
+        if style:
+            return None
+        return _pmtiles_request(description, layer.resource, layer.connection)
     try:
         return map_request_for(layer, description, style=style)
     except ValueError:
@@ -1618,12 +1656,34 @@ async def _get(
     )
 
 
+def _tile_limits(connection: ConnectionRecord) -> Limits:
+    """What a tile of the connection may be: a vector tile for the vector
+    tile kinds, an image for every other."""
+    return VECTOR_TILE_LIMITS if connection.kind in _VECTOR_KINDS else TILE_LIMITS
+
+
+async def _report_failure(
+    connection: ConnectionRecord, error: UpstreamError, exchange: _Exchange
+) -> None:
+    """Names how an upstream request failed, and reports it to the
+    connection's status when it says something about the connection."""
+    exchange.outcome = error.outcome
+    if _says_about_connection(error):
+        await connection_store.report(
+            connection.id,
+            outcome=error.outcome,
+            upstream_status=error.upstream_status,
+        )
+
+
 async def _forward(
     connection: ConnectionRecord, url: str, limits: Limits, exchange: _Exchange
 ) -> Response:
-    """The upstream image at ``url``, with the connection's sign-in, as the
-    answer; a neutral error otherwise. What the service answered goes to the
-    connection's status when it says something about the connection."""
+    """The upstream tile or legend at ``url``, with the connection's
+    sign-in, as the answer; a neutral error otherwise. With
+    ``VECTOR_TILE_LIMITS`` a vector tile, answered as ``MVT_MEDIA_TYPE``,
+    else an image. What the service answered goes to the connection's
+    status when it says something about the connection."""
     if not _on_connection_host(url, connection):
         raise HTTPException(403, "The request was refused")
     client = gateway_state.upstream_client
@@ -1632,13 +1692,7 @@ async def _forward(
     try:
         response = await _get(client, url, connection, limits)
     except UpstreamError as error:
-        exchange.outcome = error.outcome
-        if _says_about_connection(error):
-            await connection_store.report(
-                connection.id,
-                outcome=error.outcome,
-                upstream_status=error.upstream_status,
-            )
+        await _report_failure(connection, error, exchange)
         raise _not_answered(error.status, error.retry_after) from None
     except Exception as error:  # noqa: BLE001 - never echo upstream content
         logger.warning(
@@ -1651,9 +1705,23 @@ async def _forward(
         raise _not_answered(502) from None
     exchange.add_seconds(response.seconds)
     media_type = response.content_type
-    if not media_type.startswith("image/") or "svg" in media_type:
-        # The client's limits allow single image types only; never echo
-        # anything else from the gateway's origin.
+    headers = {
+        "Cache-Control": PROXY_CACHE_CONTROL,
+        "X-Content-Type-Options": "nosniff",
+    }
+    if limits is VECTOR_TILE_LIMITS:
+        # The client's limits allow the vector tile types only.
+        taken = media_type in VECTOR_TILE_LIMITS.content_types
+        if response.body[: len(GZIP_MAGIC)] == GZIP_MAGIC:
+            # The client decoded the coding the service named; a body still
+            # gzip is a tile stored so and sent without its coding.
+            headers["Content-Encoding"] = "gzip"
+        media_type = MVT_MEDIA_TYPE
+    else:
+        # The client's limits allow single image types only.
+        taken = media_type.startswith("image/") and "svg" not in media_type
+    if not taken:
+        # Never echo anything else from the gateway's origin.
         exchange.outcome = "upstream_error"
         raise _not_answered(502)
     await connection_store.report(
@@ -1662,14 +1730,93 @@ async def _forward(
     exchange.outcome = "ok"
     exchange.status = 200
     exchange.bytes_sent = len(response.body)
-    return Response(
-        content=response.body,
-        media_type=media_type,
-        headers={
-            "Cache-Control": PROXY_CACHE_CONTROL,
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    return Response(content=response.body, media_type=media_type, headers=headers)
+
+
+# Tile codings a browser names in Accept-Encoding when it decodes them
+# (Chromium and Firefox name both on https, Safari no zstd); gzip every
+# browser decodes.
+_NEGOTIATED_CODINGS = frozenset({"br", "zstd"})
+
+
+def _accepts_coding(request: Request, coding: str) -> bool:
+    """Whether the request's ``Accept-Encoding`` names the coding with a
+    weight above 0."""
+    for part in request.headers.get("accept-encoding", "").split(","):
+        name, _, params = part.strip().partition(";")
+        if name.strip().lower() != coding:
+            continue
+        weight = params.strip().lower().removeprefix("q=").strip()
+        try:
+            return not params or float(weight) > 0
+        except ValueError:
+            return False
+    return False
+
+
+async def _pmtiles_tile(
+    connection: ConnectionRecord,
+    z: int,
+    x: int,
+    y: int,
+    request: Request,
+    exchange: _Exchange,
+) -> Response:
+    """Tile z/x/y of the connection's PMTiles file, read by range: its bytes
+    as stored with their ``Content-Encoding``, 204 for a tile the file does
+    not hold. Brotli and zstd tiles go only to a browser that names the
+    coding (406 otherwise): nothing here decodes them. A neutral error for a
+    failed read or a file that cannot be served; what the service answered
+    goes to the connection's status as a tile's does."""
+    if not _on_connection_host(connection.url, connection):
+        raise HTTPException(403, "The request was refused")
+    if gateway_state.upstream_client is None:
+        raise HTTPException(503, "The gateway is not ready")
+    reader = remote_pmtiles(connection, connection.url)
+    started = time.monotonic()
+    try:
+        found = await reader.tile(z, x, y)
+    except UpstreamError as error:
+        exchange.add_seconds(time.monotonic() - started)
+        await _report_failure(connection, error, exchange)
+        raise _not_answered(error.status, error.retry_after) from None
+    except Exception as error:  # noqa: BLE001 - never echo upstream content
+        # A refusal's text is fixed and names no address.
+        detail = str(error) if isinstance(error, PMTilesRefused) else ""
+        logger.warning(
+            "gateway.pmtiles_failed connection=%s layer=%s error=%s %s",
+            connection.id,
+            exchange.layer_id,
+            type(error).__name__,
+            detail,
+        )
+        exchange.outcome = "upstream_error"
+        raise _not_answered(502) from None
+    exchange.add_seconds(time.monotonic() - started)
+    await connection_store.report(connection.id, outcome="ok", upstream_status=None)
+    exchange.outcome = "ok"
+    headers = {
+        "Cache-Control": PROXY_CACHE_CONTROL,
+        "X-Content-Type-Options": "nosniff",
+    }
+    if found is None:
+        exchange.status = 204
+        return Response(status_code=204, headers=headers)
+    data, encoding = found
+    if encoding in _NEGOTIATED_CODINGS:
+        headers["Vary"] = "Accept-Encoding"
+        if not _accepts_coding(request, encoding):
+            exchange.outcome = "refused"
+            raise HTTPException(
+                406,
+                "The tiles are compressed in a way this browser does not read",
+                headers={"Vary": "Accept-Encoding"},
+            )
+    if encoding is not None:
+        headers["Content-Encoding"] = encoding
+    exchange.status = 200
+    exchange.bytes_sent = len(data)
+    return Response(content=data, media_type=MVT_MEDIA_TYPE, headers=headers)
 
 
 def _meter(exchange: _Exchange, request: Request) -> None:
@@ -1726,7 +1873,8 @@ async def layer_tile(
     exp: str = "",
     sig: str = "",
 ) -> Response:
-    """Tile z/x/y of the layer, from a path the access route signed."""
+    """Tile z/x/y of the layer, from a path the access route signed: an
+    image, or a vector tile (a PMTiles file's read by range)."""
     exchange = _Exchange(route="tile")
 
     async def serve() -> Response:
@@ -1734,9 +1882,16 @@ async def layer_tile(
         exchange.layer_id = key
         _check_tile(z, x, y)
         layer = await _signed_layer(key, version, exchange)
-        upstream = await _upstream_request(layer, style, exchange)
+        description = await _description(layer.connection, exchange)
+        upstream = _map_request(layer, description, style)
+        if upstream is None:
+            raise HTTPException(404, "no_longer_offered")
+        if _is_pmtiles(description):
+            return await _pmtiles_tile(layer.connection, z, x, y, request, exchange)
         url = fill_template(upstream.template, z, x, y)
-        return await _forward(layer.connection, url, TILE_LIMITS, exchange)
+        return await _forward(
+            layer.connection, url, _tile_limits(layer.connection), exchange
+        )
 
     return await _proxied(exchange, request, serve)
 
@@ -1893,7 +2048,9 @@ def _server_request(
 ) -> MapRequest | None:
     """What the gateway requests upstream for the resource: only what the
     adapter builds for it on the connection's own host; None when the
-    description does not offer it."""
+    description does not offer it. For a PMTiles file the file itself."""
+    if _is_pmtiles(description):
+        return _pmtiles_request(description, resource, connection)
     return resolve(
         description,
         resource,
@@ -2131,8 +2288,10 @@ async def connection_preview_tile(
         )
         if upstream is None:
             raise HTTPException(404, "no_longer_offered")
+        if _is_pmtiles(description):
+            return await _pmtiles_tile(connection, z, x, y, request, exchange)
         url = fill_template(upstream.template, z, x, y)
-        return await _forward(connection, url, TILE_LIMITS, exchange)
+        return await _forward(connection, url, _tile_limits(connection), exchange)
 
     return await _proxied(exchange, request, serve)
 
@@ -2168,7 +2327,7 @@ async def connection_preview_legend(
             _name_connection(exchange, connection)
             entry = await _description(connection, exchange)
             part = entry.parts.get(offer)
-            if part is None or part.kind not in _TILE_KINDS:
+            if part is None or part.kind not in _IMAGE_KINDS:
                 raise HTTPException(404, "Legend not found")
             # The service's own address: the requests are built on it, and
             # the entry's sign-in signs only the entry's host.

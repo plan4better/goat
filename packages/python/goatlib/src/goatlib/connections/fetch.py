@@ -136,6 +136,23 @@ class Limits:
 # carry script: never one of those.
 TILE_LIMITS = Limits(10 * 2**20, 20, ("image/",), ("image/svg",), "image/*")
 LEGEND_LIMITS = Limits(2 * 2**20, 20, ("image/",), ("image/svg",), "image/*")
+# A vector tile of a template (TileJSON, OGC API Tiles, a {z}/{x}/{y} path):
+# the vector tile types and the generic binary one many file hosts answer
+# with; never an image, never anything a browser would render.
+VECTOR_TILE_LIMITS = Limits(
+    10 * 2**20,
+    20,
+    (
+        "application/vnd.mapbox-vector-tile",
+        "application/x-protobuf",
+        "application/octet-stream",
+    ),
+    (),
+    accept="application/vnd.mapbox-vector-tile, application/x-protobuf;q=0.9",
+)
+# A byte range of a PMTiles file (its header or a directory): any content
+# type, the file's own bytes.
+RANGE_LIMITS = Limits(2**20, 20, (), accept="*/*")
 # Any content type: an HTML page must reach inspect_step and become
 # "unrecognised" (not a WMS) instead of a 502.
 DOCUMENT_LIMITS = Limits(
@@ -271,12 +288,15 @@ def document_from_error(url: str, error: UpstreamError) -> FetchedDocument:
 class UpstreamResponse:
     """A successful upstream answer. ``content_type`` is the header as the
     service sent it, ``seconds`` the time from the first request to the
-    end of the body, redirects included."""
+    end of the body, redirects included. ``etag`` is the last hop's
+    ``ETag`` header as sent (a PMTiles reader compares it between range
+    reads), None without one."""
 
     status: int
     content_type: str
     body: bytes
     seconds: float
+    etag: str | None = None
 
     def to_document(self, url: str) -> FetchedDocument:
         return FetchedDocument(url=url, status=self.status, body=self.body)
@@ -781,10 +801,10 @@ class UpstreamClient:
         ``limits.accept`` unless ``extra_headers`` name one."""
         async with self._slot(connection_id):
             body: list[bytes] = []
-            status, content_type, seconds = await self._fetch(
+            status, content_type, seconds, etag = await self._fetch(
                 url, auth, limits, extra_headers, body.append
             )
-        return UpstreamResponse(status, content_type, b"".join(body), seconds)
+        return UpstreamResponse(status, content_type, b"".join(body), seconds, etag)
 
     async def download(
         self, url: str, dest: Path, *, auth: UpstreamAuth, limits: Limits
@@ -793,13 +813,13 @@ class UpstreamClient:
         file is removed when the request fails."""
         try:
             with dest.open("wb") as file:
-                status, content_type, seconds = await self._fetch(
+                status, content_type, seconds, etag = await self._fetch(
                     url, auth, limits, None, file.write
                 )
         except BaseException:
             dest.unlink(missing_ok=True)
             raise
-        return UpstreamResponse(status, content_type, b"", seconds)
+        return UpstreamResponse(status, content_type, b"", seconds, etag)
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -837,7 +857,7 @@ class UpstreamClient:
         limits: Limits,
         extra_headers: Mapping[str, str] | None,
         write: Callable[[bytes], object],
-    ) -> tuple[int, str, float]:
+    ) -> tuple[int, str, float, str | None]:
         started = time.monotonic()
         auth = _ascii_auth(auth)
         timeout = httpx.Timeout(
@@ -932,7 +952,8 @@ class UpstreamClient:
                     await _stream_body(response, limits, counted)
                 except httpx.HTTPError as exc:
                     raise _error_for(exc, body_started=body_started) from None
-                return status, content_type, time.monotonic() - started
+                etag = response.headers.get("etag")
+                return status, content_type, time.monotonic() - started, etag
             finally:
                 await response.aclose()
         raise AssertionError("the last hop returns or raises")
