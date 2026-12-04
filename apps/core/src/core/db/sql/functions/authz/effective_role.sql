@@ -105,7 +105,11 @@ BEGIN
     ELSIF resource_type_input = 'template' THEN
         SELECT t.restricted INTO item_restricted FROM customer.template t WHERE t.id = resource_id_input;
     ELSIF resource_type_input = 'connection' THEN
-        SELECT c.restricted INTO item_restricted FROM customer.connection c WHERE c.id = resource_id_input;
+        /* a service of an OGC services entry is restricted when its entry is (spec 8) */
+        SELECT e.restricted INTO item_restricted
+          FROM customer.connection c
+          JOIN customer.connection e ON e.id = COALESCE(c.parent_id, c.id)
+         WHERE c.id = resource_id_input;
     END IF;
 
     SELECT EXISTS (
@@ -135,7 +139,10 @@ $$;
    Max role wins; the one exception is Restricted (D9), which withholds the space default. A
    soft-deleted item is visible to the space owner/admin only. A connection takes the item steps
    only (space, Restricted, grants, folder grants, trash), never a derived read; a gallery
-   connection is read by every signed-in user and written by nobody. Returns the rank: 3 owner,
+   connection is read by every signed-in user and written by nobody. A service of an OGC
+   services entry (`parent_id` set) has no access of its own: every step reads its entry
+   (`COALESCE(parent_id, id)`), so its role, Restricted and trash state are the entry's and a
+   grant written on the service row counts for nothing. Returns the rank: 3 owner,
    2 editor, 1 viewer, 0 none; `effective_role` below is the role name over it.
 
    `derived_reads` FALSE leaves out the layer reads that come from something holding the layer
@@ -154,6 +161,7 @@ DECLARE
     is_catalog  BOOLEAN := FALSE;
     is_gallery  BOOLEAN := FALSE;
     space_level INT := 0;
+    entry_ref   UUID;
 BEGIN
     IF resource_type_input = 'layer' THEN
         SELECT l.space_id, l.folder_id, l.deleted_at INTO space_ref, folder_ref, deleted FROM customer.layer l WHERE l.id = resource_id_input;
@@ -172,8 +180,15 @@ BEGIN
     ELSIF resource_type_input = 'template' THEN
         SELECT t.space_id, t.folder_id, t.deleted_at INTO space_ref, folder_ref, deleted FROM customer.template t WHERE t.id = resource_id_input;
     ELSIF resource_type_input = 'connection' THEN
-        SELECT c.space_id, c.folder_id, c.deleted_at, c.gallery_id IS NOT NULL AND c.space_id IS NULL
-          INTO space_ref, folder_ref, deleted, is_gallery FROM customer.connection c WHERE c.id = resource_id_input;
+        SELECT e.id, e.space_id, e.folder_id, e.deleted_at, e.gallery_id IS NOT NULL AND e.space_id IS NULL
+          INTO entry_ref, space_ref, folder_ref, deleted, is_gallery
+          FROM customer.connection c
+          JOIN customer.connection e ON e.id = COALESCE(c.parent_id, c.id)
+         WHERE c.id = resource_id_input;
+        /* the steps below (Restricted, grants) read the entry; an assignment leaves FOUND as is */
+        IF FOUND THEN
+            resource_id_input := entry_ref;
+        END IF;
     ELSE
         RAISE EXCEPTION 'effective_role: unknown resource_type %', resource_type_input;
     END IF;

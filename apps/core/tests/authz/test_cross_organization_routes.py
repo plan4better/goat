@@ -1,6 +1,7 @@
 """No route lets one organization reach another organization's resources.
 
-Organization A gets one resource of every kind a route can name; an admin of
+Organization A gets one resource of every kind a route can name (and an OGC
+service, which every connection route is called with too); an admin of
 organization B then calls every route that takes an id, with A's ids, through
 the real authorization (``auth_on``). Each answer must be a refusal (401, 403
 or 404). The routes come from the app itself, so a new route is covered as
@@ -27,6 +28,7 @@ from tests.authz.route_world import (
     fill,
     give_org_role,
     sweep_client,
+    with_services,
 )
 from tests.unit.test_route_authorization_inventory import ANONYMOUS, ROUTES
 
@@ -105,24 +107,24 @@ async def test_no_route_reaches_another_organizations_resources(
         for route in _cross_organization_routes()
         for caller in callers.items()
     ):
-        path = fill(pattern, ids)
-        response = await client.request(
-            method,
-            f"{API}/{path}",
-            headers=headers,
-            json=body(method, pattern, ids, world["caller_org"])
-            if method != "GET"
-            else None,
-        )
-        line = f"{response.status_code} {method} {pattern} ({who})"
-        if response.status_code in (401, 403, 404):
-            continue
-        if response.status_code == 422:
-            unproven.append(line)
-        elif response.status_code >= 500:
-            errors.append(line)
-        else:
-            leaks.append(f"{line}: {response.text[:120]}")
+        for variant, route_ids in with_services(pattern, ids):
+            response = await client.request(
+                method,
+                f"{API}/{fill(pattern, route_ids)}",
+                headers=headers,
+                json=body(method, pattern, route_ids, world["caller_org"])
+                if method != "GET"
+                else None,
+            )
+            line = f"{response.status_code} {method} {pattern} ({who}{variant})"
+            if response.status_code in (401, 403, 404):
+                continue
+            if response.status_code == 422:
+                unproven.append(line)
+            elif response.status_code >= 500:
+                errors.append(line)
+            else:
+                leaks.append(f"{line}: {response.text[:120]}")
 
     report = "\n".join(
         [f"LEAK  {x}" for x in leaks]

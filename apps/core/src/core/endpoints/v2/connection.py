@@ -11,6 +11,13 @@ the trash. "Apply to all" needs read on the connection and changes only the
 copies the caller may write. The Keep updated tab and the refresh log need
 read and show only the copies, and their runs, the caller can read. The
 sign-in never comes back, and nothing here logs a request body.
+
+A service of an OGC services entry (spec 7.2) has its entry's access. Reading
+it answers its entry; what belongs to the entry (sharing, renaming,
+publishing, the trash, the sign-in and the address) answers 409 with
+`{"code": "entry_only" | "entry_sign_in", "entry_id"}` on the service, so the
+web can send the person to the entry. Its status report, usage and layers
+stay its own.
 """
 
 import math
@@ -25,6 +32,7 @@ from pydantic import UUID4
 from core.core.authz import Action
 from core.crud import crud_keep_updated
 from core.crud.crud_connection import connection as crud_connection
+from core.crud.crud_connection import refuse_on_service
 from core.db.models.connection import Connection
 from core.db.session import AsyncSession, session_manager
 from core.deps.auth import auth_z
@@ -226,6 +234,7 @@ async def update_connection(
             detail=CHILD_DEFAULT_SCHEDULE,
         )
     if changes:
+        refuse_on_service(row)
         await crud_connection.update(async_session, row, changes)
     return await crud_connection.read(async_session, connection_id, user_id)
 
@@ -248,7 +257,9 @@ async def apply_connection(
     takes every live layer's new template (from `GET .../layers` and the
     resolve route); a server delivered one takes none. A secret left out
     keeps the stored sign-in, but not for a new host. `allow_public` stays
-    with PATCH."""
+    with PATCH. On a service of an OGC services entry, 409 `entry_sign_in`
+    with the entry's id: one sign-in serves the whole server; saving it on
+    the entry un-pauses the paused copies of all its services."""
     await crud_connection.get_readable(async_session, connection_id, user_id, "write")
     outcome = await crud_connection.apply(connection_id, connection_in)
     return ConnectionApplyResult(
@@ -407,8 +418,11 @@ async def delete_connection(
     connection_id: UUID = _ID,
 ) -> None:
     """Only the space's owner or admin; its layers show "Source missing"
-    until it is restored."""
-    await crud_connection.get_readable(async_session, connection_id, user_id, "delete")
+    until it is restored. An OGC services entry takes its services with it."""
+    row = await crud_connection.get_readable(
+        async_session, connection_id, user_id, "delete"
+    )
+    refuse_on_service(row)
     await crud_connection.soft_delete(async_session, connection_id)
 
 
@@ -507,7 +521,10 @@ async def share_connection(
     """Give a grantee viewer or editor; a second grant for the same grantee
     replaces its role. Needs share (editor). The grantee must be in the
     caller's organization (403). Answers with every grant."""
-    await crud_connection.get_readable(async_session, connection_id, user_id, "share")
+    row = await crud_connection.get_readable(
+        async_session, connection_id, user_id, "share"
+    )
+    refuse_on_service(row)
     await crud_connection.set_grant(
         async_session, connection_id, granted_by=user_id, obj_in=payload
     )
@@ -529,7 +546,10 @@ async def list_connection_grants(
     """Needs share, as the bundle and template grant lists do. Every reader
     still sees who a connection is shared with in `ConnectionRead.shared_with`,
     as for every item; this is the list the share dialog edits."""
-    await crud_connection.get_readable(async_session, connection_id, user_id, "share")
+    row = await crud_connection.get_readable(
+        async_session, connection_id, user_id, "share"
+    )
+    refuse_on_service(row)
     return await crud_connection.grants(async_session, connection_id)
 
 
@@ -548,7 +568,10 @@ async def delete_connection_grant(
     grantee_id: UUID = Path(..., description="The grantee's ID"),
 ) -> None:
     """Needs share; 404 when the grantee has no grant on the connection."""
-    await crud_connection.get_readable(async_session, connection_id, user_id, "share")
+    row = await crud_connection.get_readable(
+        async_session, connection_id, user_id, "share"
+    )
+    refuse_on_service(row)
     await crud_connection.delete_grant(
         async_session, connection_id, grantee_type, grantee_id
     )

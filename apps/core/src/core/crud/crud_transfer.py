@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.core import authz
 from core.core.config import settings
+from core.crud.crud_connection import children_follow
 from core.crud.crud_folder import folder as crud_folder
 from core.crud.crud_space import space as crud_space
 from core.db.models.space import Space, SpaceKind
@@ -64,7 +65,9 @@ class _Expanded:
     template_ids: set[UUID] = field(default_factory=set)
     # A connection moves as stored: its sign-in token is not re-encrypted,
     # and each user's `connection_user` row and the `connection_layer` rows
-    # of the layers drawn from it keep pointing at it.
+    # of the layers drawn from it keep pointing at it. Entries only: the
+    # services of an OGC services entry follow it (`children_follow`) and
+    # are not counted.
     connection_ids: set[UUID] = field(default_factory=set)
     # Already-trashed ids among the six sets above: a live folder moving
     # drags its trashed descendants along too (leaving them behind would
@@ -347,6 +350,7 @@ class CRUDTransfer:
                     "ids": list(expanded.connection_ids),
                 },
             )
+            await children_follow(db, expanded.connection_ids)
 
         await self._drop_user_grants(db, expanded)
 
@@ -516,6 +520,11 @@ class CRUDTransfer:
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="A layer that belongs to a bundle moves with the bundle, not on its own",
                 )
+            if item.type == "connection" and await self._is_service(db, item.id):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="A service of an OGC services entry moves with the entry, not on its own",
+                )
 
         return personal, target, user
 
@@ -558,6 +567,18 @@ class CRUDTransfer:
                 {"id": resource_id},
             )
         ).first()
+
+    async def _is_service(self, db: AsyncSession, connection_id: UUID) -> bool:
+        """Whether the connection is a service of an OGC services entry."""
+        return (
+            await db.execute(
+                text(
+                    f"SELECT 1 FROM {settings.SCHEMA}.connection "
+                    "WHERE id = :c AND parent_id IS NOT NULL"
+                ),
+                {"c": connection_id},
+            )
+        ).first() is not None
 
     async def _is_bundle_member(self, db: AsyncSession, layer_id: UUID) -> bool:
         return (
@@ -697,7 +718,7 @@ class CRUDTransfer:
             rows = await db.execute(
                 text(
                     f"SELECT id FROM {settings.SCHEMA}.connection "
-                    "WHERE folder_id = ANY(:f) AND space_id = :s"
+                    "WHERE folder_id = ANY(:f) AND space_id = :s AND parent_id IS NULL"
                 ),
                 {"f": folder_ids, "s": personal_space_id},
             )
@@ -706,7 +727,8 @@ class CRUDTransfer:
                 await db.execute(
                     text(
                         f"SELECT count(*) FROM {settings.SCHEMA}.connection "
-                        "WHERE folder_id = ANY(:f) AND space_id IS DISTINCT FROM :s"
+                        "WHERE folder_id = ANY(:f) AND space_id IS DISTINCT FROM :s "
+                        "AND parent_id IS NULL"
                     ),
                     {"f": folder_ids, "s": personal_space_id},
                 )

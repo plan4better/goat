@@ -186,7 +186,11 @@ def _json(value: Any) -> Any:
 _SERVICE_KEYS = ("tile_size",)
 
 #: What every layer query reads of the layer's saved connection, from the
-#: joins in `_LINK_JOINS` (layer alias `l`), for `_connection_fields`.
+#: joins in `_LINK_JOINS` (layer alias `l`), for `_connection_fields`. As
+#: core's `layer_links`: a layer of a service of an OGC services entry keeps
+#: the service's id and kind and takes the entry's (`e`) name, delivery,
+#: "Can be shown in published projects" and trash state, and a sign-in the
+#: entry asks for.
 _LINK_COLUMNS = """
                 cl.layer_id AS link_layer_id,
                 cl.connection_id AS link_connection_id,
@@ -194,16 +198,18 @@ _LINK_COLUMNS = """
                 cl.legend_urls AS link_legend_urls,
                 cl.styles::text AS link_styles,
                 c.id AS connection_summary_id,
-                c.name AS connection_name,
+                e.name AS connection_name,
                 c.kind AS connection_kind,
-                c.status AS connection_status,
-                c.delivery AS connection_delivery,
-                c.allow_public AS connection_allow_public,
-                c.deleted_at IS NOT NULL AS connection_trashed"""
+                CASE WHEN e.status = 'needs_sign_in' THEN e.status
+                     ELSE c.status END AS connection_status,
+                e.delivery AS connection_delivery,
+                e.allow_public AS connection_allow_public,
+                e.deleted_at IS NOT NULL AS connection_trashed"""
 
 _LINK_JOINS = """
             LEFT JOIN customer.connection_layer cl ON cl.layer_id = l.id
-            LEFT JOIN customer.connection c ON c.id = cl.connection_id"""
+            LEFT JOIN customer.connection c ON c.id = cl.connection_id
+            LEFT JOIN customer.connection e ON e.id = COALESCE(c.parent_id, c.id)"""
 
 
 def _offered_style(entry: Any, browser: bool) -> dict[str, Any] | None:

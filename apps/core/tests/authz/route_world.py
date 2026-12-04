@@ -58,6 +58,20 @@ def fill(pattern: str, ids: dict[str, Any]) -> str:
     return PLACEHOLDER.sub(lambda m: str(ids[m.group(1)]), pattern)
 
 
+def with_services(
+    pattern: str, ids: dict[str, Any]
+) -> list[tuple[str, dict[str, Any]]]:
+    """The ids a route is called with: the world's, and for a connection
+    route also with an OGC service's id in place of the connection's, since a
+    service has no access of its own (spec 8, the child case). Each with a
+    label for the report."""
+    variants = [("", ids)]
+    if "{connection_id}" in pattern:
+        service = {**ids, "connection_id": ids["service_connection_id"]}
+        variants.append((", OGC service", service))
+    return variants
+
+
 def sweep_client() -> AsyncClient:
     """A client on which an unhandled exception becomes a 500 response, so a
     sweep reports a crashing route instead of stopping at it."""
@@ -247,6 +261,22 @@ async def build_org_world(
     )
     db_session.add(grant)
     connection_id = await insert_connection(db_session, space_id, folder.id, a_owner.id)
+    # An OGC services entry and its WFS service: every connection route runs
+    # once more with the service's id (`with_services`).
+    entry_id = await insert_connection(
+        db_session,
+        space_id,
+        folder.id,
+        a_owner.id,
+        kind="ogc",
+        url="https://geo.example.org/geoserver/ows",
+    )
+    service_id = (
+        await db_session.execute(
+            text(f"SELECT {S}.connection_child(:p, 'wfs', :u, 'wfs')"),
+            {"p": entry_id, "u": "https://geo.example.org/geoserver/ows"},
+        )
+    ).scalar_one()
     if in_organization_space:
         for table, row_id in (
             ("folder", folder.id),
@@ -255,6 +285,8 @@ async def build_org_world(
             ("bundle", bundle.id),
             ("template", template.id),
             ("connection", connection_id),
+            ("connection", entry_id),
+            ("connection", service_id),
         ):
             await db_session.execute(
                 text(f"UPDATE {S}.{table} SET space_id = :s WHERE id = :i"),
@@ -272,6 +304,7 @@ async def build_org_world(
         "bundle_id": bundle.id,
         "template_id": template.id,
         "connection_id": connection_id,
+        "service_connection_id": service_id,
         "workflow_id": workflow.id,
         "layout_id": layout.id,
         "analytics_id": analytics.id,

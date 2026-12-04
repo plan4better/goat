@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.core import authz
 from core.core.config import settings
 from core.core.content import fetch_grants_by_resource, granted_ids
+from core.crud.crud_keep_updated import worst_status
 from core.crud.crud_space import space as crud_space
 from core.db.models.folder import Folder
 from core.db.models.layer import TILE_LEADING_LABEL, tile_addresses
@@ -305,7 +306,7 @@ WITH RECURSIVE scope AS (
            {_restricted_cols(schema, "connection", "c", "c.folder_id")},
            c.user_id AS created_by_id
       FROM {schema}.connection c
-     WHERE c.space_id = :space_id AND c.deleted_at IS NULL
+     WHERE c.space_id = :space_id AND c.deleted_at IS NULL AND c.parent_id IS NULL
        {_item_scope("c.folder_id")}
     -- A shortcut left behind in the source folder after a transfer.
     -- Joined to the real target row so the listing shows its actual name,
@@ -420,7 +421,7 @@ def _granted_items_cte(schema: str, *, shared_into_space: bool = False) -> str:
            {_restricted_cols(schema, "connection", "c", "c.folder_id")},
            c.user_id AS created_by_id
       FROM {schema}.connection c
-     WHERE c.deleted_at IS NULL AND c.id = ANY(:connection_ids) AND c.space_id IS NOT NULL{elsewhere.format("c")}
+     WHERE c.deleted_at IS NULL AND c.parent_id IS NULL AND c.id = ANY(:connection_ids) AND c.space_id IS NOT NULL{elsewhere.format("c")}
 """
 
 
@@ -500,7 +501,7 @@ WITH items AS (
            {_restricted_cols(schema, "connection", "c", "c.folder_id")},
            c.user_id AS created_by_id
       FROM {schema}.connection c
-     WHERE c.deleted_at IS NULL AND c.space_id IS NOT NULL
+     WHERE c.deleted_at IS NULL AND c.space_id IS NOT NULL AND c.parent_id IS NULL
        AND (c.space_id = ANY(:my_space_ids) OR c.id = ANY(:connection_ids))
 )
 {_ITEMS_TAIL.format(S=schema)}
@@ -1292,20 +1293,29 @@ class CRUDContent:
         """`connection_kind` and `connection_status` for the page's connection
         rows (empty for pages without connections): the card draws its icon
         and status badge from them. Only `kind` and `status` are read, never
-        the address, its settings or the sign-in."""
+        the address, its settings or the sign-in. An OGC services entry with
+        services shows the worst of their statuses, as connection reads do
+        (`crud_connection.to_reads`)."""
         if not connection_ids:
             return {}
         rows = (
             await db.execute(
                 text(
-                    f"SELECT id, kind, status FROM {settings.SCHEMA}.connection "
-                    "WHERE id = ANY(:ids)"
+                    f"SELECT c.id, c.kind, c.status, "
+                    f"(SELECT array_agg(k.status) FROM {settings.SCHEMA}.connection k "
+                    "WHERE k.parent_id = c.id) AS service_statuses "
+                    f"FROM {settings.SCHEMA}.connection c WHERE c.id = ANY(:ids)"
                 ),
                 {"ids": connection_ids},
             )
         ).all()
         return {
-            r.id: {"connection_kind": r.kind, "connection_status": r.status}
+            r.id: {
+                "connection_kind": r.kind,
+                "connection_status": worst_status(r.service_statuses)
+                if r.service_statuses
+                else r.status,
+            }
             for r in rows
         }
 
@@ -1327,7 +1337,9 @@ class CRUDContent:
         delivery) stores no url either, yet is linked: its `connection_layer`
         row says so. A layer drawn from a connection names the connection's
         host; a WFS import without one keeps the service address in
-        `other_properties.url`, which names where the copy came from.
+        `other_properties.url`, which names where the copy came from. A layer
+        of a service of an OGC services entry names the entry, the one the
+        person reads and opens, with its access and trash state.
         """
         if not layer_ids:
             return {}
@@ -1338,14 +1350,16 @@ class CRUDContent:
                     f"SELECT l.id, l.data_type::text AS data_type, l.url, "
                     f"COALESCE(c.url, l.other_properties->>'url') AS source_url, "
                     f"(cl.layer_id IS NOT NULL AND l.type::text = 'raster') "
-                    f"AS linked_raster, c.id AS connection_id, "
-                    f"c.name AS connection_name, "
-                    f"(c.id IS NOT NULL AND c.deleted_at IS NULL AND "
-                    f"COALESCE({schema}.can('connection', c.id, :u, 'read'), FALSE)) "
+                    f"AS linked_raster, e.id AS connection_id, "
+                    f"e.name AS connection_name, "
+                    f"(e.id IS NOT NULL AND e.deleted_at IS NULL AND "
+                    f"COALESCE({schema}.can('connection', e.id, :u, 'read'), FALSE)) "
                     f"AS connection_readable "
                     f"FROM {schema}.layer l "
                     f"LEFT JOIN {schema}.connection_layer cl ON cl.layer_id = l.id "
                     f"LEFT JOIN {schema}.connection c ON c.id = cl.connection_id "
+                    f"LEFT JOIN {schema}.connection e "
+                    f"ON e.id = COALESCE(c.parent_id, c.id) "
                     f"WHERE l.id = ANY(:ids)"
                 ),
                 {"ids": layer_ids, "u": user_id},

@@ -44,7 +44,7 @@ import functools
 import json
 import logging
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, time
 from typing import Any
@@ -115,8 +115,9 @@ BANNER_ORDER: tuple[BannerKind, ...] = (
 _REVIEW_BANNERS: frozenset[ReviewReason] = frozenset(
     {"geometry_changed", "column_removed", "zero_rows"}
 )
-#: Connection statuses, worst first.
-_STATUS_ORDER: tuple[ConnectionStatus, ...] = (
+#: Connection statuses, worst first: the banner's status over several
+#: connections, and the status an OGC services entry shows over its services.
+STATUS_SEVERITY: tuple[ConnectionStatus, ...] = (
     "needs_sign_in",
     "failed",
     "unknown",
@@ -911,8 +912,11 @@ async def entry_connections(db: Db, entry_id: UUID) -> dict[UUID, EntryConnectio
     }
 
 
-def _worst(statuses: Sequence[str]) -> str:
-    ranked = [status for status in _STATUS_ORDER if status in statuses]
+def worst_status(statuses: Iterable[str]) -> str:
+    """The worst of the statuses by `STATUS_SEVERITY`; unknown for none. A
+    value outside it counts as unknown."""
+    present = {s if s in STATUS_SEVERITY else "unknown" for s in statuses}
+    ranked = [status for status in STATUS_SEVERITY if status in present]
     return ranked[0] if ranked else "unknown"
 
 
@@ -952,7 +956,7 @@ def banner_of(
         return Banner(
             kind=kind,
             layer_ids=[row.layer_id for row in rows],
-            connection_status=_worst([source.status for source in sources]),
+            connection_status=worst_status([source.status for source in sources]),
             reached_at=max(reached) if reached else None,
         )
     return None

@@ -643,7 +643,10 @@ class TestConnectionPurge:
 
         begin, commit = events.index("BEGIN"), events.index("COMMIT")
         inside = events[begin + 1 : commit]
-        assert inside[0].endswith("AND deleted_at IS NOT NULL FOR UPDATE")
+        # Entries locked before their services, the order a restore writes.
+        assert inside[0].endswith(
+            "AND deleted_at IS NOT NULL ORDER BY parent_id IS NOT NULL, id FOR UPDATE"
+        )
         assert "SELECT id FROM customer.connection " in inside[0]
         assert "UPDATE customer.connection_layer " in inside[1]
         assert "DELETE FROM customer.resource_grant" in inside[2]

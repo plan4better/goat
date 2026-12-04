@@ -268,7 +268,10 @@ class PurgeTrashTask:
             "WHERE id = ANY($1::uuid[]) AND deleted_at IS NOT NULL"
         )
         async with conn.transaction():
-            await conn.execute(f"{purged} FOR UPDATE", ids)
+            # Entries before their services, the order a restore writes them.
+            await conn.execute(
+                f"{purged} ORDER BY parent_id IS NOT NULL, id FOR UPDATE", ids
+            )
             await conn.execute(
                 f"UPDATE {schema}.connection_layer "  # noqa: S608
                 "SET state = 'source_missing', schedule_freq = 'off', "

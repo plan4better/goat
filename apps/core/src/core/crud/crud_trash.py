@@ -12,12 +12,14 @@ from datetime import timedelta
 from typing import List, Union, cast
 from uuid import UUID
 
+from fastapi import HTTPException, status
 from sqlalchemy import select, text
 from sqlalchemy import update as sql_update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.core import authz
 from core.core.config import settings
+from core.crud.crud_connection import children_follow
 from core.crud.crud_folder import folder as crud_folder
 from core.crud.crud_keep_updated import resume_after_restore
 from core.db.models._link_model import BundleLayerLink
@@ -27,6 +29,7 @@ from core.db.models.folder import Folder
 from core.db.models.layer import Layer
 from core.db.models.project import Project
 from core.db.models.template import Template
+from core.db.session import session_manager
 from core.schemas.content import ResourceType, TrashItem
 
 _MODEL_BY_TYPE: dict[
@@ -53,7 +56,8 @@ class CRUDTrash:
         A trashed item whose own folder is also trashed is folded into that
         folder's entry rather than listed on its own — restoring the folder
         brings its whole subtree back, so there is one actionable row per
-        independently-trashed subtree, not one per row in it.
+        independently-trashed subtree, not one per row in it. A service of an
+        OGC services entry is never listed: it comes back with its entry.
         """
         # Read live, not as a module-level constant: settings.SCHEMA is
         # patched per test run (tests/conftest.py's set_test_mode, after this
@@ -101,6 +105,7 @@ class CRUDTrash:
                 UNION ALL
                 SELECT 'connection', c.id, c.name, c.deleted_at FROM {schema}.connection c
                  WHERE c.space_id = :s AND c.deleted_at IS NOT NULL
+                   AND c.parent_id IS NULL
                    AND NOT EXISTS (
                         SELECT 1 FROM {schema}.folder f
                          WHERE f.id = c.folder_id AND f.deleted_at IS NOT NULL)
@@ -154,8 +159,19 @@ class CRUDTrash:
         passed while it was in the trash starts no catch-up run: moved
         before a connection restored on its own leaves the trash, and after
         a folder's layers are back for one restored with its folder.
+
+        An OGC services entry brings its services back (a folder delete
+        stamps them with it) and they follow it where it lands; a service on
+        its own is no item of the trash (404).
         """
         for rtype, rid in items:
+            if rtype == "connection":
+                service = await db.get(Connection, rid)
+                if service is not None and service.parent_id is not None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Connection not found",
+                    )
             await authz.require(db, rtype, rid, user_id, "delete")
 
         for rtype, rid in items:
@@ -198,10 +214,14 @@ class CRUDTrash:
                     continue
                 batch_ts = obj.deleted_at
                 if rtype == "connection":
-                    await resume_after_restore(db, [rid])
-                await db.execute(
-                    sql_update(model).where(model.id == rid).values(deleted_at=None)
-                )
+                    if not await self._restore_connection(rid):
+                        # The purge took it meanwhile: nothing to restore.
+                        db.expunge(obj)
+                        continue
+                else:
+                    await db.execute(
+                        sql_update(model).where(model.id == rid).values(deleted_at=None)
+                    )
                 if rtype == "bundle":
                     await db.execute(
                         sql_update(Layer)
@@ -232,8 +252,51 @@ class CRUDTrash:
                             .values(deleted_at=None)
                         )
                 await self._rehome_if_folder_trashed(db, model, rid)
+                if rtype == "connection":
+                    await db.flush()
+                    await children_follow(db, [rid])
 
         await db.commit()
+
+    async def _restore_connection(self, connection_id: UUID) -> bool:
+        """Bring a connection and, for an OGC services entry, its services
+        back from the trash, in one transaction (the request session commits
+        every statement on its own). The invariant: the purge never sees the
+        entry live and its services still stamped, else it would delete the
+        services of a live entry. The rows are locked first, entries before
+        services, the order the purge locks them in; a purge that holds them
+        first is waited out and leaves nothing (False). Every stamp on a
+        service is cleared: a service is never trashed on its own, only with
+        its entry or its folder. The copies resume at their next slot
+        (`resume_after_restore`) before they are live again."""
+        schema = settings.SCHEMA
+        async with session_manager.transaction() as conn:
+            family = (
+                (
+                    await conn.execute(
+                        text(
+                            f"SELECT id FROM {schema}.connection "
+                            "WHERE (id = :c AND deleted_at IS NOT NULL) "
+                            "OR parent_id = :c "
+                            "ORDER BY parent_id IS NOT NULL, id FOR UPDATE"
+                        ),
+                        {"c": connection_id},
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if connection_id not in family:
+                return False
+            await resume_after_restore(conn, [connection_id])
+            await conn.execute(
+                text(
+                    f"UPDATE {schema}.connection SET deleted_at = NULL "
+                    "WHERE id = ANY(:ids) AND deleted_at IS NOT NULL"
+                ),
+                {"ids": list(family)},
+            )
+        return True
 
     async def _reparent_if_parent_trashed(
         self, db: AsyncSession, folder_id: UUID

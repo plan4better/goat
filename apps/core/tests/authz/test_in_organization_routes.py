@@ -30,6 +30,7 @@ from tests.authz.route_world import (
     fill,
     give_org_role,
     sweep_client,
+    with_services,
 )
 from tests.unit.test_route_authorization_inventory import ANONYMOUS, ROUTES
 
@@ -116,14 +117,19 @@ async def _accepted(
     accepted = []
     for method, pattern in routes:
         for who, user_id in callers.items():
-            response = await client.request(
-                method,
-                f"{API}/{fill(pattern, ids)}",
-                headers=auth_on(user_id),
-                json=body(method, pattern, ids, org) if method != "GET" else None,
-            )
-            if response.status_code not in (401, 403, 404):
-                accepted.append(f"{response.status_code} {method} {pattern} ({who})")
+            for variant, route_ids in with_services(pattern, ids):
+                response = await client.request(
+                    method,
+                    f"{API}/{fill(pattern, route_ids)}",
+                    headers=auth_on(user_id),
+                    json=body(method, pattern, route_ids, org)
+                    if method != "GET"
+                    else None,
+                )
+                if response.status_code not in (401, 403, 404):
+                    accepted.append(
+                        f"{response.status_code} {method} {pattern} ({who}{variant})"
+                    )
     return accepted
 
 

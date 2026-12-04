@@ -486,6 +486,9 @@ async def test_rejects_a_short_search_or_an_unknown_type(
 
 
 @pytest.mark.asyncio
-async def test_the_url_gate_knows_the_route(db_session: AsyncSession) -> None:
-    """`seed_roles` registers the path, so `auth_z` finds it under AUTH."""
+async def test_the_url_gate_knows_the_route(
+    db_session: AsyncSession, authz_sql: None
+) -> None:
+    """`seed_roles` registers the path, so `auth_z` finds it under AUTH.
+    Seeded here, not by whichever test of this file ran first on the worker."""
     await find_resource(db_session, "content/search", "GET")

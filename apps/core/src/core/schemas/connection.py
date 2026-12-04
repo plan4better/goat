@@ -20,18 +20,29 @@ from typing import Annotated, Any, Literal, Self
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from goatlib.connections.address import one_subdomain
+from goatlib.connections.address import host_of, one_subdomain
+from goatlib.connections.model import OgcOffer
 from goatlib.connections.resources import (
     OFFERED_STYLES_MAX,
     STYLE_LEGEND_URL_MAX,
     STYLE_TEXT_MAX,
 )
-from pydantic import AfterValidator, BaseModel, Field, SecretStr, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    Field,
+    SecretStr,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 
 from core.schemas.content import SharedWith
 from core.schemas.keep_updated import ScheduleDefault
 
-ConnectionKind = Literal["wms", "wmts", "xyz", "cog", "wfs"]
+ConnectionKind = Literal[
+    "wms", "wmts", "xyz", "cog", "wfs", "ogc", "ogcapi_tiles", "vector_tiles"
+]
 AuthKind = Literal["none", "basic", "api_key"]
 Delivery = Literal["browser", "server"]
 ConnectionStatus = Literal["ok", "failed", "needs_sign_in", "unknown"]
@@ -191,6 +202,42 @@ class ConnectionConfig(BaseModel, extra="allow"):
         return self
 
 
+_OFFERS = TypeAdapter(list[OgcOffer])
+
+
+def check_offers(url: str, offers: Any) -> list[dict[str, Any]]:
+    """The offers of an OGC services entry (`config.offers`, goatlib's
+    `OgcOffer`), as stored; ValueError unless there is at least one, at most
+    one per kind, and each is an http or https address on the entry
+    address's own host, with no user name, backslash or blank in it.
+
+    The entry's sign-in is sent to the hosts its offers name
+    (`connection_child`), and the offers come from the client: only the
+    host the person typed is trusted. goatlib builds every offer from the
+    address, so a real server's offers are all on it. Scheme and port are
+    not compared, as `connection_child` compares hosts. No message repeats
+    an address."""
+    try:
+        parsed = _OFFERS.validate_python(offers)
+    except ValidationError:
+        raise ValueError("The services the server offers cannot be read") from None
+    if not parsed:
+        raise ValueError("An OGC services entry needs the services the server offers")
+    kinds = [offer.kind for offer in parsed]
+    if len(set(kinds)) != len(kinds):
+        raise ValueError("Each service kind is offered once")
+    host = host_of(url)
+    for offer in parsed:
+        if "\\" in offer.url or re.search(r"\s", offer.url):
+            raise ValueError("An offered address cannot be read")
+        check_service_url(offer.url)
+        if "@" in urlsplit(offer.url).netloc:
+            raise ValueError("An offered address carries a user name")
+        if host is None or host_of(offer.url) != host:
+            raise ValueError("Every offered service must be on the server's own host")
+    return [offer.model_dump(mode="json", exclude_none=True) for offer in parsed]
+
+
 class ConnectionCreate(BaseModel):
     name: PlainText = Field(min_length=1, max_length=255)
     kind: ConnectionKind
@@ -202,7 +249,19 @@ class ConnectionCreate(BaseModel):
     delivery: Delivery
     auth_kind: AuthKind = "none"
     secret: ConnectionSecretIn | None = None
+    #: For an OGC services entry (`ogc`), `offers`: what the server offers
+    #: (`check_offers`).
     config: ConnectionConfig = Field(default_factory=ConnectionConfig)
+
+    @model_validator(mode="after")
+    def _offers_of_an_entry(self) -> Self:
+        if self.kind == "ogc":
+            offers = (self.config.model_extra or {}).get("offers")
+            stored = check_offers(self.url, offers)
+            self.config = ConnectionConfig.model_validate(
+                {**self.config.model_dump(), "offers": stored}
+            )
+        return self
 
 
 class ConnectionUpdate(BaseModel):

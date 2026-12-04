@@ -47,7 +47,9 @@ from core.crud.crud_keep_updated import (
     LIVE_KINDS,
     shown_status,
     unpause_entry,
+    worst_status,
 )
+from core.crud.crud_keep_updated import STATUS_SEVERITY as STATUS_SEVERITY
 from core.crud.crud_share import share as crud_share
 from core.crud.crud_space import space as crud_space
 from core.db.models.connection import Connection
@@ -71,6 +73,7 @@ from core.schemas.connection import (
     GranteeType,
     OfferedStyle,
     check_legend_url,
+    check_offers,
     check_service_url,
 )
 from core.schemas.content import SharedWith
@@ -86,6 +89,16 @@ USERINFO_IN_ADDRESS = (
     "Remove the user name and password from the address and enter them under Sign-in"
 )
 NEW_HOST_NEEDS_SIGN_IN = "Enter the sign-in again for a new host"
+#: `detail.code` of the 409 of a write that belongs to the OGC services entry
+#: a service is part of (sharing, renaming, publishing, the trash): the body
+#: names the entry (`entry_id`), where the person makes it.
+ENTRY_ONLY = "entry_only"
+#: The same for a sign-in or address change: one sign-in serves the whole
+#: server, so the web opens the entry's sign-in.
+ENTRY_SIGN_IN = "entry_sign_in"
+#: The kinds the duplicate notice of a new OGC services entry looks for:
+#: phase 1 entries of one service of the same server count (spec 7.2).
+OGC_DUPLICATE_KINDS = frozenset({"ogc", "wms", "wmts", "wfs"})
 #: The kinds an old client's raster layer can be drawn from (spec 11.3).
 BROWSER_COMPAT_KINDS = frozenset({"wms", "wmts", "xyz", "cog"})
 #: A key shorter than this gets no `key_last4`: the hint would show most of it.
@@ -150,6 +163,19 @@ def _keep_counts_sql(schema: str, entry: str, user: str) -> str:
 )"""
 
 
+def _services_sql(schema: str, entry: str) -> str:
+    """The statuses and the latest "Last reached" of an entry's services
+    (`entry`, the SQL of its id), NULL for an entry without services:
+    `to_reads` shows the worst of them as the entry's status (spec 7.1).
+    Always one row."""
+    return f"""(
+    SELECT array_agg(k.status) AS service_statuses,
+           max(k.reached_at) AS service_reached_at
+      FROM {schema}.connection k
+     WHERE k.parent_id = {entry}
+)"""
+
+
 # `mine`: what lives in the caller's own spaces; `shared`: what only a grant
 # reaches, as the content feed's "shared with me".
 _SCOPE_FILTERS: dict[str, str] = {
@@ -164,8 +190,10 @@ def _list_sql(schema: str, scope: Scope) -> str:
     content search (`crud_content._content_search_sql`), never from every row
     of the installation: what lives in their spaces, what is granted to them,
     their teams or their organisation, and what sits in the folders below a
-    granted folder. `effective_role` then decides per connection. Each row
-    carries its entry's badge counts (`_keep_counts_sql`)."""
+    granted folder. `effective_role` then decides per connection. Entries
+    only: a service of an OGC services entry is never listed on its own.
+    Each row carries its badge counts (`_keep_counts_sql`) and its
+    services' statuses (`_services_sql`)."""
     return f"""
 WITH RECURSIVE granted AS MATERIALIZED (
     SELECT rg.resource_type, rg.resource_id
@@ -199,6 +227,7 @@ found AS MATERIALIZED (
       FROM reach r
       JOIN {schema}.connection c ON c.id = r.id
      WHERE c.deleted_at IS NULL
+       AND c.parent_id IS NULL
        AND {_SCOPE_FILTERS[scope]}
        AND (CAST(:kind AS text) IS NULL OR c.kind = CAST(:kind AS text))
        AND (CAST(:pattern AS text) IS NULL
@@ -206,10 +235,11 @@ found AS MATERIALIZED (
             OR c.kind ILIKE CAST(:pattern AS text)
             OR c.url ILIKE CAST(:pattern AS text))
 )
-SELECT f.*, cu.pinned_at, cu.last_used_at, keep.*
+SELECT f.*, cu.pinned_at, cu.last_used_at, keep.*, services.*
   FROM found f
   LEFT JOIN {schema}.connection_user cu ON cu.connection_id = f.id AND cu.user_id = :user_id
   CROSS JOIN LATERAL {_keep_counts_sql(schema, "f.entry_id", ":user_id")} keep
+  CROSS JOIN LATERAL {_services_sql(schema, "f.id")} services
  WHERE f.my_role IS NOT NULL
  ORDER BY lower(f.name), f.id
 """
@@ -345,7 +375,10 @@ def prepare_source(
       gateway signs its URLs with a key derived from it;
     - an API key sent as a query parameter leaves the stored address
       (stripped by its name before anything else reads the address), and an
-      API key may not appear anywhere else in it.
+      API key may not appear anywhere else in it;
+    - the offers of an OGC services entry are on the address's host
+      (`check_offers`; create requires them, an apply checks the merged
+      ones).
 
     With `stored` (apply), `secret` None keeps the stored sign-in, token and
     hint as they are, when the sign-in kind stays; 400 when the host changes
@@ -401,6 +434,17 @@ def prepare_source(
         key = secret.key.get_secret_value() if secret and secret.key else ""
         if not keep and _carries(url, key):
             raise _bad_request("Remove the key from the address")
+    offers = (config.model_extra or {}).get("offers")
+    if kind == "ogc" and offers is not None:
+        # The sign-in goes to the hosts the offers name: on an address
+        # change, offers kept from the old host are refused with it.
+        try:
+            checked = check_offers(url, offers)
+        except ValueError as error:
+            raise _bad_request(str(error)) from None
+        config = ConnectionConfig.model_validate(
+            {**config.model_dump(), "offers": checked}
+        )
     return PreparedSource(
         url=url,
         delivery=delivery,
@@ -618,6 +662,82 @@ UPDATE {schema}.connection_layer SET legend_urls = NULL,
 """
 
 
+# --- OGC services entries and their services (spec 7.2) ----------------------
+
+
+async def entry_of(
+    db: AsyncSession | AsyncConnection, connection_id: UUID
+) -> Connection:
+    """The OGC services entry a service is part of, else the connection
+    itself: what owns its sign-in, grants, trash state and place. 404 when
+    either row is gone. No access check: authorize first."""
+    not_found = HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found"
+    )
+    row = await _connection_row(db, connection_id)
+    if row is None:
+        raise not_found
+    if row.parent_id is None:
+        return row
+    entry = await _connection_row(db, row.parent_id)
+    if entry is None:
+        raise not_found
+    return entry
+
+
+async def _connection_row(
+    db: AsyncSession | AsyncConnection, connection_id: UUID
+) -> Connection | None:
+    if isinstance(db, AsyncSession):
+        return await db.get(Connection, connection_id)
+    row = (
+        await db.execute(
+            text(f"SELECT * FROM {settings.SCHEMA}.connection WHERE id = :id"),
+            {"id": connection_id},
+        )
+    ).one_or_none()
+    return None if row is None else Connection(**row._mapping)
+
+
+def entry_conflict(entry_id: UUID, code: str = ENTRY_ONLY) -> HTTPException:
+    """The 409 of a write on a service that belongs to its entry."""
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={"code": code, "entry_id": str(entry_id)},
+    )
+
+
+def refuse_on_service(row: Connection, code: str = ENTRY_ONLY) -> None:
+    """409 (`entry_conflict`) when `row` is a service of an OGC services
+    entry: it is never shared, renamed, published, trashed, restored or
+    moved on its own."""
+    if row.parent_id is not None:
+        raise entry_conflict(row.parent_id, code)
+
+
+async def children_follow(
+    db: AsyncSession | AsyncConnection, entry_ids: Iterable[UUID]
+) -> None:
+    """The entries' services take their entry's owner, space and folder
+    again (spec 7.2: kept equal by every update and transfer of the entry).
+    Raw SQL, so `updated_at` (the version geoapi signs and caches by) stays:
+    a move is no change of how the service is reached."""
+    ids = list(entry_ids)
+    if not ids:
+        return
+    await db.execute(
+        text(
+            f"UPDATE {settings.SCHEMA}.connection k SET user_id = e.user_id, "
+            "space_id = e.space_id, folder_id = e.folder_id "
+            f"FROM {settings.SCHEMA}.connection e "
+            "WHERE k.parent_id = e.id AND e.id = ANY(:ids) "
+            "AND (k.user_id, k.space_id, k.folder_id) "
+            "IS DISTINCT FROM (e.user_id, e.space_id, e.folder_id)"
+        ),
+        {"ids": ids},
+    )
+
+
 # --- reads and writes --------------------------------------------------------
 
 
@@ -691,14 +811,23 @@ class CRUDConnection:
         logger.info("Connection %s created in space %s", row.id, row.space_id)
         return row
 
+    async def entry_of(self, db: AsyncSession, connection_id: UUID) -> Connection:
+        """`entry_of` (module level), for the routes' instance."""
+        return await entry_of(db, connection_id)
+
     async def get_readable(
         self, db: AsyncSession, id: UUID, user_id: UUID, action: Action
     ) -> Connection:
         """The live connection if the caller may `action` it. 404 when it is
         missing, trashed or not readable (existence is not leaked), 403 when
-        it is readable but `action` needs more."""
+        it is readable but `action` needs more. A service of an OGC services
+        entry is trashed with its entry; the role is the entry's too
+        (`effective_role`)."""
         row = await db.get(Connection, id)
-        if row is None or row.deleted_at is not None:
+        entry = row
+        if row is not None and row.parent_id is not None:
+            entry = await db.get(Connection, row.parent_id)
+        if row is None or entry is None or entry.deleted_at is not None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found"
             )
@@ -727,18 +856,20 @@ class CRUDConnection:
         `pinned_at` and `last_used_at`. With `url`, only those whose
         normalised address equals the given one's once key parameters are
         left out on both sides (the web's duplicate notice; core holds the one
-        normaliser)."""
+        normaliser). The notice for a new OGC services entry (`kind` ogc) also
+        finds a phase 1 WMS, WMTS or WFS of that address (spec 7.2)."""
         # crud_layer_project imports crud_content, which layer reads may one
         # day bring back here; read where it is used, as crud_content does.
         from core.crud.crud_layer_project import contains_pattern
 
+        family = url is not None and kind == "ogc"
         rows = (
             await db.execute(
                 text(_list_sql(settings.SCHEMA, scope)),
                 {
                     "user_id": user_id,
                     "space_ids": await crud_content.my_space_ids(db, user_id),
-                    "kind": kind,
+                    "kind": None if family else kind,
                     "pattern": contains_pattern(search) if search else None,
                     "copy_kinds": list(COPY_KINDS),
                 },
@@ -749,28 +880,31 @@ class CRUDConnection:
         return [
             row
             for row in rows
-            if _same_address(row.kind, row.url, url, ignore_keys=True)
+            if (not family or row.kind in OGC_DUPLICATE_KINDS)
+            and _same_address(row.kind, row.url, url, ignore_keys=True)
         ]
 
     async def read_rows(
         self, db: AsyncSession, user_id: UUID, ids: Sequence[UUID]
     ) -> list[Row[Any]]:
-        """The given connections in the shape `list_for_user` returns."""
+        """The given entries in the shape `list_for_user` returns; a service
+        of an OGC services entry is not read on its own (`read` reads its
+        entry)."""
         return list(
             (
                 await db.execute(
                     text(
                         f"SELECT {_SELECT}, "
                         f"{settings.SCHEMA}.effective_role('connection', c.id, :u) AS my_role, "
-                        "cu.pinned_at, cu.last_used_at, keep.* "
+                        "cu.pinned_at, cu.last_used_at, keep.*, services.* "
                         f"FROM {settings.SCHEMA}.connection c "
                         f"LEFT JOIN {settings.SCHEMA}.connection_user cu "
                         "ON cu.connection_id = c.id AND cu.user_id = :u "
                         "CROSS JOIN LATERAL "
-                        + _keep_counts_sql(
-                            settings.SCHEMA, "COALESCE(c.parent_id, c.id)", ":u"
-                        )
-                        + " keep WHERE c.id = ANY(:ids)"
+                        + _keep_counts_sql(settings.SCHEMA, "c.id", ":u")
+                        + " keep CROSS JOIN LATERAL "
+                        + _services_sql(settings.SCHEMA, "c.id")
+                        + " services WHERE c.id = ANY(:ids) AND c.parent_id IS NULL"
                     ),
                     {"u": user_id, "ids": list(ids), "copy_kinds": list(COPY_KINDS)},
                 )
@@ -782,8 +916,11 @@ class CRUDConnection:
     ) -> list[ConnectionRead]:
         """`ConnectionRead`s of rows shaped as `list_for_user` returns them,
         with their grants and the space each lives in (its kind and owner).
-        `secret_hint` only for owners and editors. Only for rows the caller
-        may read: the list's own, or one authorized first."""
+        `secret_hint` only for owners and editors. An OGC services entry with
+        services shows the worst of their statuses (`STATUS_SEVERITY`) and
+        the latest time one was reached: its own row never serves a tile.
+        Only for rows the caller may read: the list's own, or one authorized
+        first."""
         grants = await fetch_grants_by_resource(
             db, "connection", [row.id for row in rows]
         )
@@ -793,6 +930,9 @@ class CRUDConnection:
         reads = []
         for row in rows:
             fields = {column: getattr(row, column) for column in _READ_COLUMNS}
+            if row.service_statuses:
+                fields["status"] = worst_status(row.service_statuses)
+                fields["reached_at"] = row.service_reached_at
             if row.my_role not in ("owner", "editor"):
                 fields["secret_hint"] = None
             space_kind, space_name = spaces.get(row.space_id, (None, None))
@@ -814,9 +954,12 @@ class CRUDConnection:
         return reads
 
     async def read(self, db: AsyncSession, id: UUID, user_id: UUID) -> ConnectionRead:
-        """One connection as the caller reads it (authorize first); 404 when
-        the row is gone by now."""
-        reads = await self.to_reads(db, await self.read_rows(db, user_id, [id]))
+        """One connection as the caller reads it (authorize first); for a
+        service of an OGC services entry, its entry (the one the person
+        manages). 404 when the row is gone by now."""
+        entry = await entry_of(db, id)
+        assert entry.id is not None
+        reads = await self.to_reads(db, await self.read_rows(db, user_id, [entry.id]))
         if not reads:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Connection not found"
@@ -827,16 +970,22 @@ class CRUDConnection:
         self, db: AsyncSession, ids: Iterable[UUID]
     ) -> dict[UUID, ConnectionSummary]:
         """What layer reads show of each connection, trashed ones included;
-        no access check (the caller reads the layers)."""
+        no access check (the caller reads the layers). A service of an OGC
+        services entry reads as `layer_links` reads it: the entry's name,
+        delivery, "Can be shown in published projects" and trash state."""
         wanted = list(dict.fromkeys(ids))
         if not wanted:
             return {}
         rows = (
             await db.execute(
                 text(
-                    "SELECT id, name, kind, status, delivery, allow_public, "
-                    "deleted_at IS NOT NULL AS trashed "
-                    f"FROM {settings.SCHEMA}.connection WHERE id = ANY(:ids)"
+                    "SELECT c.id, e.name, c.kind, "
+                    "CASE WHEN e.status = 'needs_sign_in' THEN e.status "
+                    "ELSE c.status END AS status, e.delivery, e.allow_public, "
+                    "e.deleted_at IS NOT NULL AS trashed "
+                    f"FROM {settings.SCHEMA}.connection c "
+                    f"JOIN {settings.SCHEMA}.connection e "
+                    "ON e.id = COALESCE(c.parent_id, c.id) WHERE c.id = ANY(:ids)"
                 ),
                 {"ids": wanted},
             )
@@ -848,11 +997,14 @@ class CRUDConnection:
     ) -> None:
         """Rename, "Can be shown in published projects" and the default
         schedule. `updated_at` moves, as for every change of the row through
-        the ORM."""
+        the ORM. An entry's services keep its owner, space and folder
+        (`children_follow`)."""
         for field in ("name", "allow_public", "default_schedule"):
             if field in changes:
                 setattr(row, field, changes[field])
         db.add(row)
+        assert row.id is not None
+        await children_follow(db, [row.id])
         await db.commit()
         logger.info("Connection %s updated", row.id)
 
@@ -918,6 +1070,10 @@ class CRUDConnection:
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="Connection not found",
                 )
+            # One sign-in and one address for the whole server: they change
+            # on the entry, never on one of its services.
+            if stored.parent_id is not None:
+                raise entry_conflict(stored.parent_id, ENTRY_SIGN_IN)
             source = prepare_apply_source(stored, obj_in)
             server = source.delivery == "server"
             wfs = stored.kind == "wfs"
@@ -1027,7 +1183,7 @@ class CRUDConnection:
                 )
             auth_kind = obj_in.auth_kind or stored.auth_kind
             if reaches_differently(stored, source, auth_kind):
-                unpaused = await unpause_entry(conn, stored.parent_id or id)
+                unpaused = await unpause_entry(conn, id)
                 if unpaused:
                     logger.info(
                         "Connection %s applied: %s paused copies due again",
@@ -1217,7 +1373,8 @@ class CRUDConnection:
         `tools/project_connections.py`). ValueError for a kind other
         than wms, wmts, xyz or cog, an address a connection cannot hold (not
         http or https, no host, a user name and password), or a folder that is
-        trashed or in another space.
+        trashed or in another space. A service of an OGC services entry is
+        never one: it is reached through its entry.
         """
         if kind not in BROWSER_COMPAT_KINDS:
             raise ValueError("Not a raster connection kind")
@@ -1239,6 +1396,7 @@ class CRUDConnection:
                     f"SELECT c.id, c.url FROM {settings.SCHEMA}.connection c "
                     "WHERE c.space_id = :s AND c.kind = :k AND c.delivery = 'browser' "
                     "AND c.auth_kind = 'none' AND c.deleted_at IS NULL "
+                    "AND c.parent_id IS NULL "
                     f"AND {settings.SCHEMA}.effective_role('connection', c.id, :u) "
                     "IS NOT NULL ORDER BY c.created_at, c.id"
                 ),
@@ -1344,7 +1502,12 @@ async def layer_links(
     """The links of the given layers by layer id, in one query; a layer
     without one is not in the result. Trashed connections are included, and
     there is no access check: the caller reads the layers. A connection
-    (`session_manager.transaction()`) reads the rows its transaction wrote."""
+    (`session_manager.transaction()`) reads the rows its transaction wrote.
+
+    A layer of a service of an OGC services entry keeps the service's id and
+    kind, and takes the rest from the entry (spec 7.2): its name, delivery,
+    "Can be shown in published projects" and trash state, and a sign-in the
+    entry asks for."""
     wanted = list(dict.fromkeys(layer_ids))
     if not wanted:
         return {}
@@ -1356,10 +1519,14 @@ async def layer_links(
                 "cl.schedule_monthday, cl.schedule_tz, cl.next_refresh_at, "
                 "cl.refresh_status, cl.review->>'reason' AS review_reason, "
                 "cl.last_refresh_at, cl.last_success_at, "
-                "c.id AS summary_id, c.name, c.kind, c.status, "
-                "c.delivery, c.allow_public, c.deleted_at IS NOT NULL AS trashed "
+                "c.id AS summary_id, e.name, c.kind, "
+                "CASE WHEN e.status = 'needs_sign_in' THEN e.status "
+                "ELSE c.status END AS status, "
+                "e.delivery, e.allow_public, e.deleted_at IS NOT NULL AS trashed "
                 f"FROM {settings.SCHEMA}.connection_layer cl "
                 f"LEFT JOIN {settings.SCHEMA}.connection c ON c.id = cl.connection_id "
+                f"LEFT JOIN {settings.SCHEMA}.connection e "
+                "ON e.id = COALESCE(c.parent_id, c.id) "
                 "WHERE cl.layer_id = ANY(:ids)"
             ),
             {"ids": wanted},
