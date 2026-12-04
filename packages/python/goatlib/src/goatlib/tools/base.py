@@ -141,6 +141,12 @@ def _cached_windmill_client(base_url: str, token: str, workspace: str) -> Any | 
 # Catalog connections a tool run's DuckLake attach keeps between reads.
 TOOLS_CATALOG_CONNECTIONS = 3
 
+# A job login's DuckLake ATTACH options, after the others: no inlined data or
+# deletes, so its writes create no catalog table (it may create none).
+JOB_ATTACH_OPTIONS = ", DATA_INLINING_ROW_LIMIT 0"
+# Catalog options a job found missing and could not store, warned once each.
+_UNSTORED_LAKE_OPTIONS_LOGGED: set[str] = set()
+
 #: The data a workflow preview's computed style values are stamped with: a
 #: preview has no layer, so no snapshot. Saving it computes them again.
 TEMP_FINGERPRINT = "temp"
@@ -609,13 +615,24 @@ class SimpleToolRunner:
         # node's worth of catalog connections for the whole job.
         cap_catalog_connections(con, TOOLS_CATALOG_CONNECTIONS)
         catalog_uri = postgres_attach_target(con, catalog_uri)
+        # A job's own login (its grant set postgres_role) may create no
+        # table, so its writes inline nothing: inlined data and deletes would
+        # go into catalog tables the write creates. Only the ATTACH option
+        # does this; a limit stored in the catalog would beat it.
+        job = bool(self.settings.postgres_role)
         con.execute(f"""
             ATTACH 'ducklake:postgres:{catalog_uri}' AS lake (
                 DATA_PATH '{storage_path}',
                 METADATA_SCHEMA '{self.settings.ducklake_catalog_schema}',
-                OVERRIDE_DATA_PATH true
+                OVERRIDE_DATA_PATH true{JOB_ATTACH_OPTIONS if job else ""}
             )
         """)
+        if job:
+            try:
+                self._refuse_stored_inlining_limit(con)
+            except Exception:
+                con.close()
+                raise
 
         # Configure DuckLake parquet options for optimal spatial performance:
         # - ZSTD compression: better compression ratio than Snappy
@@ -639,6 +656,28 @@ class SimpleToolRunner:
         )
 
         return con
+
+    def _refuse_stored_inlining_limit(
+        self: Self, con: duckdb.DuckDBPyConnection
+    ) -> None:
+        """Raises when the catalog stores a data_inlining_row_limit other
+        than 0 (any scope): it beats a job's attach option, and every write
+        of the job would then fail at the end with an opaque error. A stored
+        0 is what the job sets itself."""
+        if self.settings is None:
+            raise RuntimeError("Settings not initialized")
+        schema = self.settings.ducklake_catalog_schema
+        stored = con.execute(
+            f"SELECT count(*) FROM __ducklake_metadata_lake.{schema}.ducklake_metadata "  # noqa: S608
+            "WHERE key = 'data_inlining_row_limit' "
+            "AND TRY_CAST(trim(value) AS BIGINT) IS DISTINCT FROM 0"
+        ).fetchone()
+        if stored and stored[0]:
+            raise RuntimeError(
+                "The lake catalog stores a data_inlining_row_limit, so jobs "
+                "cannot write to it. Delete that key from the catalog's "
+                f"{schema}.ducklake_metadata table."
+            )
 
     def _ensure_lake_option(
         self: Self,
@@ -679,6 +718,18 @@ class SimpleToolRunner:
             rows = None
 
         if rows and all(row[0] == expected for row in rows):
+            return
+        if self.settings.postgres_role:
+            # A job's own login only reads ducklake_metadata. Said once per
+            # process: a job reconnects many times (recycle_duckdb_connection).
+            if key not in _UNSTORED_LAKE_OPTIONS_LOGGED:
+                _UNSTORED_LAKE_OPTIONS_LOGGED.add(key)
+                logger.warning(
+                    "DuckLake option %s is not %s in the catalog; a job cannot "
+                    "store it, so this job writes with the catalog's setting",
+                    key,
+                    expected,
+                )
             return
         try:
             con.execute(f"CALL lake.set_option('{key}', '{value}')")

@@ -11,7 +11,7 @@ from goatlib.config.postgres import (
     transaction_pooler_enabled,
 )
 from goatlib.utils.credentials import postgres_uri
-from pydantic import field_validator, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -121,6 +121,12 @@ class Settings(BaseSettings):
 
     # Schema settings
     CUSTOMER_SCHEMA: str = os.getenv("CUSTOMER_SCHEMA", "customer")
+
+    # The database login that creates each tools job's own login (a member of
+    # goat_job, valid for the job's limit) and drops it once expired; it
+    # needs CREATEROLE. Without a password processes creates no job logins.
+    JOB_ROLE_ADMIN_USER: str = "goat_job_admin"
+    JOB_ROLE_ADMIN_PASSWORD: SecretStr = SecretStr("")
 
     # Windmill settings for job execution
     WINDMILL_URL: str = os.getenv("WINDMILL_URL", "http://windmill-server:8000")

@@ -613,6 +613,14 @@ A grant that expired in the queue, or that housekeeping already deleted, ends
 the job as skipped (`queue_wait`). `ToolSettings` reads the names in
 `tools/base.py`'s `ENV_ONLY` from the environment only, never from a Windmill
 variable `f/goat/<name>`, so no variable can override a job's credentials.
+A job's login may create nothing and only reads the DuckLake catalog's
+`ducklake_metadata`, so with a grant's role set (`POSTGRES_ROLE`) the tool
+runner's lake attach turns data inlining off (`DATA_INLINING_ROW_LIMIT 0`,
+the ATTACH option; inlined rows would go into catalog tables the write
+creates), stores no catalog option (one the catalog lacks is logged once and
+left), and refuses a catalog that stores a `data_inlining_row_limit` other
+than 0, which beats the attach option and would fail every write of the job
+at the end.
 
 ## Styles of the layers goatlib creates
 

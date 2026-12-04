@@ -23,9 +23,10 @@ child, OGC entry or offers; it writes layers and DuckLake data, and only
 relative paths inside the lake into the catalog; it creates nothing and owns
 nothing, in the lake or anywhere else, so no trigger, policy, default or
 function of a job ever runs when the owner writes or reads; its DuckLake
-attach turns data inlining off (``DATA_INLINING_ROW_LIMIT 0``, which the job
-side of goatlib's attach has to add), and a catalog that stores its own
-inlining limit makes job writes fail; the owner, not a member of the group,
+attach turns data inlining off (``DATA_INLINING_ROW_LIMIT 0``; the tool
+runner's attach adds it for a job's login, stores no catalog option and
+refuses a catalog that stores its own inlining limit, which would make job
+writes fail); the owner, not a member of the group,
 reads, writes and drops what jobs wrote; the admin drops a login with a plain
 DROP ROLE; an expired login cannot connect.
 
@@ -49,6 +50,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import logging
 import os
 import secrets
 from collections.abc import Iterator
@@ -62,6 +64,8 @@ import asyncpg
 import duckdb
 import pytest
 from goatlib.storage import BaseDuckLakeManager
+from goatlib.tools import base
+from goatlib.tools.base import SimpleToolRunner, ToolSettings
 
 pytestmark = pytest.mark.integration
 
@@ -884,6 +888,153 @@ def test_a_stored_inlining_limit_stops_job_writes(
         )
     assert lake_tables() == before
     assert owned_by_the_family() == 0
+
+
+def tool_runner(login: Login, lake_path: Path, *, role: str | None) -> SimpleToolRunner:
+    """goatlib's tool runner on the scratch catalog as `login`; `role` is
+    what a job's grant sets (POSTGRES_ROLE), None for a worker's own login."""
+    server = _server()
+    runner = SimpleToolRunner()
+    runner.init(
+        ToolSettings(
+            postgres_server=server["host"],
+            postgres_port=server["port"],
+            postgres_user=login.user,
+            postgres_password=login.password,
+            postgres_db=DATABASE,
+            ducklake_postgres_uri=login.uri(),
+            ducklake_catalog_schema=LAKE,
+            ducklake_data_dir=str(lake_path),
+            postgres_role=role,
+        )
+    )
+    return runner
+
+
+def catalog_options() -> list[tuple[str, str]]:
+    return [
+        (r["key"], r["value"])
+        for r in _run(
+            _fetch_superuser(
+                f"SELECT key, value FROM {LAKE}.ducklake_metadata ORDER BY key"
+            )
+        )
+    ]
+
+
+def test_tool_runner_attach_writes_as_a_job(roles: Roles, lake_path: Path) -> None:
+    """The tool runner's own attach under a job's login: inlining off, so a
+    small write, a delete and a drop create no catalog table; catalog options
+    it would like set but cannot store (jobs only read ducklake_metadata)
+    are left as they are, not written."""
+    login = create_login(roles)
+    before, options = lake_tables(), catalog_options()
+    runner = tool_runner(login, lake_path, role=GROUP)
+    try:
+        con = runner.duckdb_con
+        con.execute(
+            "CREATE TABLE lake.main.runner_t AS SELECT range AS x FROM range(3)"
+        )
+        con.execute("INSERT INTO lake.main.runner_t VALUES (10)")
+        con.execute("DELETE FROM lake.main.runner_t WHERE x = 0")
+        assert con.execute("SELECT count(*) FROM lake.main.runner_t").fetchone() == (3,)
+        con.execute("DROP TABLE lake.main.runner_t")
+    finally:
+        runner.recycle_duckdb_connection()
+    assert lake_tables() == before
+    assert catalog_options() == options
+    assert owned_by_the_family() == 0
+
+
+def test_tool_runner_refuses_a_catalog_with_a_stored_inlining_limit(
+    roles: Roles, lake_path: Path
+) -> None:
+    """A stored inlining limit would fail every job write at commit with an
+    opaque error: the job's attach refuses up front, saying why, with an
+    error the runner does not retry."""
+    with Lake(roles.owner, lake_path) as lake:
+        lake.execute("CALL lake.set_option('data_inlining_row_limit', 50)")
+    login = create_login(roles)
+    runner = tool_runner(login, lake_path, role=GROUP)
+    try:
+        with pytest.raises(RuntimeError, match="data_inlining_row_limit") as refused:
+            runner.duckdb_con
+        assert not runner._is_retriable_ducklake_error(refused.value)
+    finally:
+        runner.recycle_duckdb_connection()
+        fetch(
+            roles.owner,
+            f"DELETE FROM {LAKE}.ducklake_metadata WHERE key = 'data_inlining_row_limit'",
+        )
+
+
+def test_tool_runner_accepts_a_stored_inlining_limit_of_zero(
+    roles: Roles, lake_path: Path
+) -> None:
+    """A stored limit of 0 is what the job's attach sets anyway: the job
+    writes, inlining nothing. A stored 50 is still refused."""
+    login = create_login(roles)
+    try:
+        with Lake(roles.owner, lake_path) as lake:
+            lake.execute("CALL lake.set_option('data_inlining_row_limit', 0)")
+        before = lake_tables()
+        runner = tool_runner(login, lake_path, role=GROUP)
+        try:
+            con = runner.duckdb_con
+            con.execute("CREATE TABLE lake.main.zero_t AS SELECT 1 AS x")
+            con.execute("INSERT INTO lake.main.zero_t VALUES (2)")
+            con.execute("DROP TABLE lake.main.zero_t")
+        finally:
+            runner.recycle_duckdb_connection()
+        assert lake_tables() == before
+        with Lake(roles.owner, lake_path) as lake:
+            lake.execute("CALL lake.set_option('data_inlining_row_limit', 50)")
+        runner = tool_runner(login, lake_path, role=GROUP)
+        try:
+            with pytest.raises(RuntimeError, match="data_inlining_row_limit"):
+                runner.duckdb_con
+        finally:
+            runner.recycle_duckdb_connection()
+    finally:
+        fetch(
+            roles.owner,
+            f"DELETE FROM {LAKE}.ducklake_metadata WHERE key = 'data_inlining_row_limit'",
+        )
+
+
+def test_tool_runner_warns_once_about_an_option_it_cannot_store(
+    roles: Roles, lake_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A job reconnects many times; a missing catalog option is said once."""
+    base._UNSTORED_LAKE_OPTIONS_LOGGED.clear()
+    login = create_login(roles)
+    runner = tool_runner(login, lake_path, role=GROUP)
+    with caplog.at_level(logging.WARNING, logger=base.__name__):
+        for _ in range(3):
+            runner.duckdb_con
+            runner.recycle_duckdb_connection()
+    said = [r.getMessage() for r in caplog.records if "a job cannot" in r.getMessage()]
+    assert len(said) == len(set(said)) == 3  # one per option, not per attach
+
+
+def test_tool_runner_attach_of_a_worker_login_is_unchanged(
+    roles: Roles, lake_path: Path
+) -> None:
+    """Without a job's role (a worker with its own login, the owner here) the
+    attach keeps inlining and stores the parquet options it wants."""
+    runner = tool_runner(roles.owner, lake_path, role=None)
+    try:
+        before = set(lake_tables())
+        runner.duckdb_con.execute("CREATE TABLE lake.main.worker_t (x int)")
+        runner.duckdb_con.execute("INSERT INTO lake.main.worker_t VALUES (1)")
+        made = set(lake_tables(OWNER)) - before
+        assert any(t.startswith("ducklake_inlined_data_") for t in made)
+        assert ("parquet_compression", "zstd") in [
+            (k, v.lower()) for k, v in catalog_options()
+        ]
+        runner.duckdb_con.execute("DROP TABLE lake.main.worker_t")
+    finally:
+        runner.recycle_duckdb_connection()
 
 
 def test_owner_reads_writes_and_drops_what_jobs_wrote(
