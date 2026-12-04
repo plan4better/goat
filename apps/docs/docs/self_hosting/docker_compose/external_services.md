@@ -71,6 +71,8 @@ Remove `garage` from `COMPOSE_PROFILES`, then set:
 
 `GARAGE_RPC_SECRET` and `GARAGE_ADMIN_TOKEN` are not used without the bundled Garage.
 
+`JOB_STORAGE_ISSUER`, `JOB_STORAGE_ADMIN_URL` and `JOB_STORAGE_ADMIN_TOKEN` name the store through which processes will create storage keys of each analysis job's own, and its admin API ([configuration reference](./configuration.md#storage)). They default to the bundled Garage, and processes does not use them yet: analysis jobs read and write your store with `S3_ACCESS_KEY_ID`. With your own store, leave them as they are.
+
 ## Your own Keycloak {#keycloak}
 
 GOAT can use a Keycloak you already run instead of the bundled one.

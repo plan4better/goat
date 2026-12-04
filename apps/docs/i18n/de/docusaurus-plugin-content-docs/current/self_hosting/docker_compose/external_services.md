@@ -71,6 +71,8 @@ Entfernen Sie `garage` aus `COMPOSE_PROFILES` und setzen Sie:
 
 `GARAGE_RPC_SECRET` und `GARAGE_ADMIN_TOKEN` werden ohne das mitgelieferte Garage nicht verwendet.
 
+`JOB_STORAGE_ISSUER`, `JOB_STORAGE_ADMIN_URL` und `JOB_STORAGE_ADMIN_TOKEN` nennen den Speicher, über den processes künftig Speicherschlüssel für jeden einzelnen Analyse-Job anlegt, und seine Admin-API ([Konfigurationsreferenz](./configuration.md#storage)). Sie zeigen standardmäßig auf das mitgelieferte Garage, und processes verwendet sie noch nicht: Analyse-Jobs lesen und schreiben Ihren Speicher mit `S3_ACCESS_KEY_ID`. Mit eigenem Speicher lassen Sie sie, wie sie sind.
+
 ## Eigenes Keycloak {#keycloak}
 
 GOAT kann statt des mitgelieferten Keycloak ein Keycloak verwenden, das Sie bereits betreiben.

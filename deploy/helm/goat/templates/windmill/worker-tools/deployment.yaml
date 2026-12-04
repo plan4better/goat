@@ -37,9 +37,12 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with $worker.podSecurityContext }}
+      # The workers need no Kubernetes API; a token in the pod would be one
+      # jail escape away from a job.
+      automountServiceAccountToken: false
+      {{- with include "goat.tools.podSecurityContext" . }}
       securityContext:
-        {{- toYaml . | nindent 8 }}
+        {{- . | nindent 8 }}
       {{- end }}
       {{- if include "goat.windmillDbInit.enabled" . }}
       initContainers:
@@ -49,9 +52,11 @@ spec:
         - name: windmill-worker-tools
           image: {{ include "goat.image" (dict "image" $worker.image "global" .Values.global "root" $) }}
           imagePullPolicy: {{ $worker.image.pullPolicy }}
-          {{- with $worker.securityContext }}
+          {{- /* With windmill.workers.tools.sandbox on: what nsjail needs
+                 to build each job's jail (_storage_workers.tpl). */}}
+          {{- with include "goat.tools.securityContext" . }}
           securityContext:
-            {{- toYaml . | nindent 12 }}
+            {{- . | nindent 12 }}
           {{- end }}
           envFrom:
             - configMapRef:
@@ -75,10 +80,10 @@ spec:
             - name: DATABASE_URL
               value: "postgres://$(_WMILL_DB_USER):$(_WMILL_DB_PASSWORD)@{{ include "windmill.postgresql.host" . }}:{{ include "windmill.postgresql.port" . }}/{{ include "windmill.postgresql.database" . }}?sslmode=prefer"
             # GOAT's settings for the jobs this worker runs, and the
-            # WHITELIST_ENVS that hands them on (_storage_workers.tpl). Saved
-            # connections' settings too: only this worker's jobs decrypt a
-            # sign-in.
-            {{- include "goat.worker.env" (dict "root" $ "values" $worker "connections" true) | trim | nindent 12 }}
+            # WHITELIST_ENVS that hands them on (_storage_workers.tpl). No
+            # database password: each job gets its own login from its grant,
+            # which it redeems at PROCESSES_INTERNAL_URL.
+            {{- include "goat.worker.env" (dict "root" $ "values" $worker "credentials" false "connections" true "processes" true) | trim | nindent 12 }}
             {{- with $worker.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

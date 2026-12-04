@@ -16,4 +16,6 @@ data:
   {{- if and (include "goat.caBundle.enabled" .) (not (include "goat.env.userSet" (dict "values" .Values.windmill.workers.tools "key" "GOAT_CA_BUNDLE"))) }}
   GOAT_CA_BUNDLE: {{ include "goat.caBundle.path" . | quote }}
   {{- end }}
+  {{- $rw := ternary "/app/data" "" (or .Values.data.enabled .Values.windmill.workers.tools.persistence.enabled) }}
+  {{- include "goat.worker.jailConfig" (dict "values" .Values.windmill.workers.tools "sandbox" (include "goat.tools.sandbox.enabled" .) "rwBinds" $rw) | trim | nindent 2 }}
 {{- end }}

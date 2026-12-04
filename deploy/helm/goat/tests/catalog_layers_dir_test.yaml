@@ -19,6 +19,7 @@ set:
   postgresql.cluster.enabled: false
   postgresql.external.host: "pg.example.com"
   postgresql.external.existingSecret: "pg-secret"
+  processes.jobCredentials.roleAdmin.existingSecret: goat-job-admin  # the tools worker needs it with an external Postgres
   windmill.db.reuseGoatConnection: false
   windmill.db.external.host: "pg.example.com"
   windmill.db.external.existingSecret: "windmill-pg-secret"

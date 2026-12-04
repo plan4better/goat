@@ -240,7 +240,9 @@ async def test_a_failed_windmill_lookup_is_logged_once(
     client = main.windmill_client
 
     class Broken:
-        def get_variable(self, path: str) -> str:
+        workspace = "goat"
+
+        def get(self, endpoint: str, raise_for_status: bool = True, **kwargs: object):
             raise RuntimeError("status 500")
 
     monkeypatch.setattr(client, "_get_client", lambda: Broken())

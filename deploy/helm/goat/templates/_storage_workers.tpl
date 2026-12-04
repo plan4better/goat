@@ -91,34 +91,46 @@ service's values block).
 {{- end }}
 
 {{/*
-──── Windmill workers that run GOAT's jobs (print, tools, workflows) ────────
-Windmill runs GOAT's tools, imports, workflows and prints as scripts inside
-these workers, and hands a script only the variables named in
+──── Windmill workers that run GOAT's jobs (print, tools, workflows, maintenance)
+Windmill runs GOAT's tools, imports, workflows, prints and scheduled tasks as
+scripts inside these workers, and hands a script only the variables named in
 WHITELIST_ENVS. The chart gives each of these workers what goatlib reads:
 the GOAT database and DuckLake, S3 (global.s3), the catalog bucket
 (catalog.s3), where materialized catalog layers and their PMTiles go
 (catalog.layersDir / catalog.tilesDir, the directories geoapi, processes and
 core read), the web app the print worker renders (PRINT_BASE_URL) and the
-Keycloak client it logs in with (global.auth). The tools worker also gets
-saved connections' secrets key and private hosts (`connections`:
-CONNECTION_SECRETS_KEY from its Secret, CONNECTION_PRIVATE_HOSTS
-comma-separated, each only when set): its jobs (layer_import, layer_update)
-are the only ones that decrypt a sign-in, so the print and workflows workers
-never hold the key. A variable set in the worker's `config` or `extraEnv`
-wins.
+Keycloak client it logs in with (global.auth). A variable set in the
+worker's `config` or `extraEnv` wins.
+
+The tools worker holds no database password and no Keycloak client: each
+tools job gets its own database login, and a stored sign-in sealed for it,
+from the grant processes issues (PROCESSES_INTERNAL_URL, where the job
+redeems it). It keeps the database host and user, and the object storage
+key pairs, which jobs still use until processes issues storage credentials
+per job. It also gets saved connections' private hosts
+(CONNECTION_PRIVATE_HOSTS, comma-separated, when set); the key that
+decrypts sign-ins (CONNECTION_SECRETS_KEY) stays with core, geoapi and
+processes.
 */}}
 
 {{/*
 The GOAT env entries of one worker. Params: root, values (the worker's
-values block), connections (true for the tools worker only: the connection
-settings above).
+values block), credentials (false for the tools worker: no database
+password, no Keycloak client, no print address), connections (true for the
+tools worker: CONNECTION_PRIVATE_HOSTS), processes (true for the tools and
+workflows workers: PROCESSES_INTERNAL_URL, the in-cluster processes service,
+for grants and child jobs).
 */}}
 {{- define "goat.worker.appEnv" -}}
 {{- $r := .root -}}
 {{- $v := .values -}}
+{{- $static := ne (toString .credentials) "false" -}}
 {{- $plain := list (list "POSTGRES_SERVER" (include "goat.postgresql.host" $r)) (list "POSTGRES_PORT" (include "goat.postgresql.port" $r)) (list "POSTGRES_DB" (include "goat.postgresql.database" $r)) (list "POSTGRES_TRANSACTION_POOLER" (include "goat.postgresql.transactionPooler" $r)) (list "DUCKLAKE_POSTGRES_SERVER" (include "goat.postgresql.ducklakeHost" $r)) (list "DUCKLAKE_POSTGRES_PORT" (include "goat.postgresql.ducklakePort" $r)) (list "DUCKLAKE_DATA_DIR" $r.Values.ducklakeBootstrap.dataDir) (list "DUCKLAKE_CATALOG_SCHEMA" $r.Values.ducklakeBootstrap.catalogSchema) (list "CATALOG_LAYERS_DIR" $r.Values.catalog.layersDir) (list "CATALOG_TILES_DIR" $r.Values.catalog.tilesDir) -}}
-{{- if $r.Values.web.enabled -}}
+{{- if and $static $r.Values.web.enabled -}}
 {{- $plain = append $plain (list "PRINT_BASE_URL" (printf "http://%s" (include "goat.serviceFullname" (dict "context" $r "component" "web")))) -}}
+{{- end -}}
+{{- if .processes -}}
+{{- $plain = append $plain (list "PROCESSES_INTERNAL_URL" (include "goat.processes.url" $r)) -}}
 {{- end -}}
 {{- $cat := $r.Values.catalog.s3 | default dict -}}
 {{- if $cat.bucket -}}
@@ -136,16 +148,15 @@ settings above).
   value: {{ $value | quote }}
 {{- end -}}
 {{- end -}}
-{{- $secrets := list (list "POSTGRES_USER" (include "goat.postgresql.secretName" $r) (include "goat.postgresql.userKey" $r)) (list "POSTGRES_PASSWORD" (include "goat.postgresql.secretName" $r) (include "goat.postgresql.passwordKey" $r)) -}}
+{{- $secrets := list (list "POSTGRES_USER" (include "goat.postgresql.secretName" $r) (include "goat.postgresql.userKey" $r)) -}}
+{{- if $static -}}
+{{- $secrets = append $secrets (list "POSTGRES_PASSWORD" (include "goat.postgresql.secretName" $r) (include "goat.postgresql.passwordKey" $r)) -}}
+{{- end -}}
 {{- if and $cat.bucket $cat.existingSecret -}}
 {{- $secrets = concat $secrets (list (list "CATALOG_S3_ACCESS_KEY_ID" $cat.existingSecret $cat.accessKeyIdKey) (list "CATALOG_S3_SECRET_ACCESS_KEY" $cat.existingSecret $cat.secretAccessKeyKey)) -}}
 {{- end -}}
-{{- $connKey := $conn.secretsKey | default dict -}}
-{{- if and .connections $connKey.existingSecret -}}
-{{- $secrets = append $secrets (list "CONNECTION_SECRETS_KEY" $connKey.existingSecret ($connKey.existingSecretKey | default "secrets-key")) -}}
-{{- end -}}
 {{- $auth := dict "values" (dict) "root" $r -}}
-{{- if include "goat.auth.wired" $auth -}}
+{{- if and $static (include "goat.auth.wired" $auth) -}}
 {{- $kc := include "goat.auth.secretName" $auth -}}
 {{- range $pair := list (list "KEYCLOAK_SERVER_URL" "serverUrl") (list "REALM_NAME" "realm") (list "KEYCLOAK_CLIENT_ID" "clientId") (list "KEYCLOAK_CLIENT_SECRET" "clientSecret") -}}
 {{- $secrets = append $secrets (list (index $pair 0) $kc (include "goat.auth.secretKey" (merge (dict "key" (index $pair 1)) $auth))) -}}
@@ -183,7 +194,7 @@ rendered goat.worker.appEnv).
 {{- if include "goat.caBundle.enabled" .root -}}
 {{- $names = append $names "GOAT_CA_BUNDLE" -}}
 {{- end -}}
-{{- $windmill := list "MODE" "WORKER_GROUP" "WORKER_TAGS" "WHITELIST_ENVS" "DISABLE_NSJAIL" "JOB_DEFAULT_TIMEOUT" "DATABASE_URL" "DATABASE_CONNECTIONS" "_WMILL_DB_USER" "_WMILL_DB_PASSWORD" -}}
+{{- $windmill := list "MODE" "WORKER_GROUP" "WORKER_TAGS" "WHITELIST_ENVS" "DISABLE_NSJAIL" "DISABLE_NUSER" "ADDITIONAL_PYTHON_PATHS" "NSJAIL_PATH" "NSJAIL_RW_BINDS" "NSJAIL_RLIMIT_AS" "NSJAIL_RLIMIT_CPU" "NSJAIL_RLIMIT_FSIZE" "JOB_DEFAULT_TIMEOUT" "DATABASE_URL" "DATABASE_CONNECTIONS" "_WMILL_DB_USER" "_WMILL_DB_PASSWORD" -}}
 {{- $out := list -}}
 {{- range ($names | uniq | sortAlpha) -}}
 {{- if not (has . $windmill) -}}{{- $out = append $out . -}}{{- end -}}
@@ -193,8 +204,8 @@ rendered goat.worker.appEnv).
 
 {{/*
 The env entries a GOAT worker gets from the chart: goat.worker.appEnv and,
-unless the worker sets it itself, WHITELIST_ENVS. Params: root, values,
-connections (as goat.worker.appEnv).
+unless the worker sets it itself, WHITELIST_ENVS. Params: as
+goat.worker.appEnv.
 */}}
 {{- define "goat.worker.env" -}}
 {{- $appEnv := include "goat.worker.appEnv" . -}}
@@ -203,4 +214,85 @@ connections (as goat.worker.appEnv).
 - name: WHITELIST_ENVS
   value: {{ include "goat.worker.whitelist" (dict "root" .root "values" .values "appEnv" $appEnv) | quote }}
 {{- end -}}
+{{- end }}
+
+
+{{/*
+──── The tools jail (windmill.workers.tools.sandbox) ─────────────────────────
+Windmill runs each tools job in nsjail when the worker sets
+DISABLE_NSJAIL=false, so a job cannot read the worker's environment, the
+pod's files or an earlier job's. Building the jail needs, in the worker
+container, SYS_ADMIN (namespaces, mounts), no seccomp filter (the runtime's
+default refuses pivot_root and mount) and no AppArmor profile (the default
+denies mount propagation changes), and no user namespace inside the jail
+(DISABLE_NUSER=true: a fresh /proc cannot be mounted in one in a pod). On
+SELinux nodes the container also needs a type that may mount
+(sandbox.seLinuxType); the chart names none, the probe on the cluster
+decides (README "The tools jail"). Off by default. A value the worker sets
+in its own `securityContext` / `podSecurityContext` / `config` wins.
+*/}}
+
+{{/* DISABLE_NSJAIL of a GOAT worker's ConfigMap and, with the jail on, what
+the jail needs to run GOAT's jobs: DISABLE_NUSER, ADDITIONAL_PYTHON_PATHS
+(the image's /venv and /python, which Windmill binds read-only into the
+jail) and NSJAIL_RW_BINDS (the data volume, which the image's NSJAIL_PATH
+wrapper binds read-write). A key the worker's `config` sets wins. Params:
+values (the worker's values block), sandbox (true: the jail is on),
+rwBinds (the directories to bind read-write, ":"-separated; may be empty). */}}
+{{- define "goat.worker.jailConfig" -}}
+{{- $cfg := .values.config | default dict -}}
+{{- $on := eq (toString .sandbox) "true" -}}
+{{- $out := list (list "DISABLE_NSJAIL" (ternary "false" "true" $on)) -}}
+{{- if $on -}}
+{{- $out = concat $out (list (list "DISABLE_NUSER" "true") (list "ADDITIONAL_PYTHON_PATHS" "/venv:/python") (list "NSJAIL_RW_BINDS" (toString (.rwBinds | default "")))) -}}
+{{- end -}}
+{{- range $out -}}
+{{- if and (index . 1) (not (hasKey $cfg (index . 0))) }}
+{{ index . 0 }}: {{ index . 1 | quote }}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/* Whether the tools jail is on: "true" or empty. Param: root. */}}
+{{- define "goat.tools.sandbox.enabled" -}}
+{{- if ((.Values.windmill.workers.tools.sandbox | default dict).enabled) -}}true{{- end -}}
+{{- end }}
+
+{{/* The tools worker's pod securityContext as YAML (empty for none):
+`podSecurityContext`, over the jail's seLinuxOptions when it is on. */}}
+{{- define "goat.tools.podSecurityContext" -}}
+{{- $w := .Values.windmill.workers.tools -}}
+{{- $out := dict -}}
+{{- if include "goat.tools.sandbox.enabled" . -}}
+{{- $se := dict "level" "s0" -}}
+{{- with $w.sandbox.seLinuxType -}}{{- $_ := set $se "type" . -}}{{- end -}}
+{{- $out = dict "seLinuxOptions" $se -}}
+{{- end -}}
+{{- $out = mergeOverwrite $out (deepCopy ($w.podSecurityContext | default dict)) -}}
+{{- if $out -}}{{- toYaml $out -}}{{- end -}}
+{{- end }}
+
+{{/* The tools worker container's securityContext as YAML (empty for none):
+`securityContext`, over what the jail needs when it is on. */}}
+{{- define "goat.tools.securityContext" -}}
+{{- $w := .Values.windmill.workers.tools -}}
+{{- $out := dict -}}
+{{- if include "goat.tools.sandbox.enabled" . -}}
+{{- $out = dict "capabilities" (dict "add" (list "SYS_ADMIN")) "seccompProfile" (dict "type" "Unconfined") "appArmorProfile" (dict "type" "Unconfined") -}}
+{{- end -}}
+{{- $out = mergeOverwrite $out (deepCopy ($w.securityContext | default dict)) -}}
+{{- if $out -}}{{- toYaml $out -}}{{- end -}}
+{{- end }}
+
+{{/*
+Whether the maintenance worker runs: `windmill.workers.maintenance.enabled`,
+or with null the tools worker's `enabled`. GOAT's scheduled tasks (syncs,
+rollups, cleanups) run on its `maintenance` tag with the static login; they
+park while no worker serves the tag. "true" or empty. Param: root.
+*/}}
+{{- define "goat.windmill.maintenance.enabled" -}}
+{{- $m := .Values.windmill.workers.maintenance | default dict -}}
+{{- $on := $m.enabled -}}
+{{- if kindIs "invalid" $on -}}{{- $on = .Values.windmill.workers.tools.enabled -}}{{- end -}}
+{{- if $on -}}true{{- end -}}
 {{- end }}

@@ -1,0 +1,126 @@
+suite: processes Ingress
+templates:
+  - processes/ingress.yaml
+tests:
+  - it: renders no processes ingress by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  # /internal/ is for Windmill jobs inside the cluster (grant redemption,
+  # child jobs). An Ingress cannot leave a sub-path out of a prefix, so the
+  # chart refuses a path that would route it.
+  - it: refuses a processes ingress path that exposes /internal
+    set:
+      processes.ingress.enabled: true
+      processes.ingress.hosts:
+        - host: processes.example.com
+          paths:
+            - path: /
+              pathType: Prefix
+    asserts:
+      - failedTemplate:
+          errorPattern: "processes.ingress: the path \"/\" on processes.example.com routes /internal/"
+
+  - it: refuses a path inside /internal
+    set:
+      processes.ingress.enabled: true
+      processes.ingress.hosts:
+        - host: processes.example.com
+          paths:
+            - path: /internal/grants
+              pathType: Prefix
+    asserts:
+      - failedTemplate:
+          errorPattern: "routes /internal/"
+
+  - it: refuses the service's path prefix as a whole (ROOT_PATH)
+    set:
+      processes.config.ROOT_PATH: /processes
+      processes.ingress.enabled: true
+      processes.ingress.hosts:
+        - host: goat.example.com
+          paths:
+            - path: /processes
+              pathType: Prefix
+    asserts:
+      - failedTemplate:
+          errorPattern: "routes /processes/internal/"
+
+  - it: refuses a regular expression it cannot judge
+    set:
+      processes.ingress.enabled: true
+      processes.ingress.hosts:
+        - host: goat.example.com
+          paths:
+            - path: /processes(/|$)(.*)
+              pathType: ImplementationSpecific
+    asserts:
+      - failedTemplate:
+          errorPattern: "regular expression"
+
+  - it: renders the public routes, listed one by one
+    set:
+      processes.ingress.enabled: true
+      processes.ingress.hosts:
+        - host: processes.example.com
+          paths:
+            - path: /
+              pathType: Exact
+            - path: /processes
+              pathType: Prefix
+            - path: /jobs
+              pathType: Prefix
+            - path: /int
+              pathType: Prefix
+    asserts:
+      - isKind:
+          of: Ingress
+      - equal:
+          path: spec.rules[0].http.paths[1].path
+          value: /processes
+      - equal:
+          path: spec.rules[0].http.paths[3].path
+          value: /int
+
+  - it: renders the public routes under the service's path prefix
+    set:
+      processes.config.ROOT_PATH: /processes
+      processes.ingress.enabled: true
+      processes.ingress.hosts:
+        - host: goat.example.com
+          paths:
+            - path: /processes/jobs
+              pathType: Prefix
+            - path: /processes/processes
+              pathType: Prefix
+    asserts:
+      - isKind:
+          of: Ingress
+
+  # ingress-nginx matches an ImplementationSpecific path as a plain string
+  # prefix: /int routes /internal/.
+  - it: refuses an ImplementationSpecific path that is a string prefix of /internal
+    set:
+      processes.ingress.enabled: true
+      processes.ingress.hosts:
+        - host: processes.example.com
+          paths:
+            - path: /int
+              pathType: ImplementationSpecific
+    asserts:
+      - failedTemplate:
+          errorPattern: "routes /internal/"
+
+  - it: normalizes ROOT_PATH as processes does before comparing
+    set:
+      processes.config.ROOT_PATH: " processes/ "
+      processes.ingress.enabled: true
+      processes.ingress.hosts:
+        - host: goat.example.com
+          paths:
+            - path: /processes
+              pathType: Prefix
+    asserts:
+      - failedTemplate:
+          errorPattern: "routes /processes/internal/"

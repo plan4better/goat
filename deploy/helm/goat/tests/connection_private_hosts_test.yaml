@@ -3,7 +3,8 @@ suite: saved connections to private hosts (connections.privateHosts)
 # unless listed; a sign-in may use plain http only to a listed host.
 # connections.privateHosts becomes CONNECTION_PRIVATE_HOSTS for core (the http
 # sign-in exemption), geoapi (the gateway's guard) and the tools worker (the
-# jobs that copy a WFS); the print and workflows workers run none of them.
+# jobs that copy a WFS); the print, workflows and maintenance workers run
+# none of them.
 # Empty (the default) renders nothing. It is never derived from
 # global.rasterPrivateHosts, which may list GOAT's own object store.
 templates:
@@ -13,13 +14,16 @@ templates:
   - windmill/worker-print/deployment.yaml
   - windmill/worker-tools/deployment.yaml
   - windmill/worker-workflows/deployment.yaml
+  - windmill/worker-maintenance/deployment.yaml
   - windmill/worker-print/configmap.yaml          # read by the pod checksum
+  - windmill/worker-maintenance/configmap.yaml          # read by the pod checksum
   - windmill/worker-tools/configmap.yaml          # read by the pod checksum
   - windmill/worker-workflows/configmap.yaml      # read by the pod checksum
 set:
   postgresql.cluster.enabled: false
   postgresql.external.host: "pg.example.com"
   postgresql.external.existingSecret: "pg-secret"
+  processes.jobCredentials.roleAdmin.existingSecret: goat-job-admin  # the tools worker needs it with an external Postgres
   windmill.db.reuseGoatConnection: false
   windmill.db.external.host: "pg.example.com"
   windmill.db.external.existingSecret: "windmill-pg-secret"
@@ -89,6 +93,12 @@ tests:
             name: CONNECTION_PRIVATE_HOSTS
           any: true
       - template: windmill/worker-workflows/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+      - template: windmill/worker-maintenance/deployment.yaml
         notContains:
           path: spec.template.spec.containers[0].env
           content:

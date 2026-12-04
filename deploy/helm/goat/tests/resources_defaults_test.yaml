@@ -15,6 +15,7 @@ templates:
   - windmill/worker-print/deployment.yaml
   - windmill/worker-tools/deployment.yaml
   - windmill/worker-workflows/deployment.yaml
+  - windmill/worker-maintenance/deployment.yaml
   - postgresql/cluster.yaml
   - geoapi/configmap.yaml
   - processes/configmap.yaml
@@ -27,6 +28,7 @@ templates:
   - windmill/worker-print/configmap.yaml          # read by the pod checksum
   - windmill/worker-tools/configmap.yaml          # read by the pod checksum
   - windmill/worker-workflows/configmap.yaml          # read by the pod checksum
+  - windmill/worker-maintenance/configmap.yaml          # read by the pod checksum
 set:
   windmill.workers.print.enabled: true
   windmill.workers.tools.enabled: true
@@ -45,6 +47,7 @@ tests:
       - windmill/worker-print/deployment.yaml
       - windmill/worker-tools/deployment.yaml
       - windmill/worker-workflows/deployment.yaml
+      - windmill/worker-maintenance/deployment.yaml
     asserts:
       - exists:
           path: spec.template.spec.containers[0].resources.requests.memory
@@ -92,3 +95,13 @@ tests:
           path: spec.resources.requests.memory
       - notExists:
           path: spec.resources.limits
+
+  # The scheduled tasks keep the ceiling they had on the chart's tools
+  # worker, so an upgrade gives none of them (DuckLake compaction above all)
+  # less room.
+  - it: the maintenance worker keeps the tools worker's memory limit
+    template: windmill/worker-maintenance/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].resources.limits.memory
+          value: 4Gi

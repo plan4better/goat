@@ -17,8 +17,8 @@
 #     --from-file=probe.py=deploy/compose/tests/sandbox/probe.py \
 #     --from-literal=whitelist="$wl"
 #   kubectl -n <namespace> apply -f deploy/helm/goat/ci/sandbox-probe-job.yaml
-#   until kubectl -n <namespace> get job/sandbox-probe \
-#     -o jsonpath='{.status.conditions[*].type}' | grep -qE 'Complete|Failed'; do sleep 5; done
+#   for i in $(seq 120); do kubectl -n <namespace> get job/sandbox-probe \
+#     -o jsonpath='{.status.conditions[*].type}' | grep -qE 'Complete|Failed' && break; sleep 5; done
 #   kubectl -n <namespace> logs job/sandbox-probe
 #   kubectl -n <namespace> get job/sandbox-probe   # Complete = PASS, Failed = FAIL
 #   kubectl -n <namespace> delete job/sandbox-probe configmap/sandbox-probe
@@ -36,9 +36,14 @@
 #                     nsjail_tmp_backing is disk (as in the Compose bundle),
 #                     "tmpfs" for Windmill's default
 #
-# The tools worker pods should set automountServiceAccountToken: false: the
-# workers need no Kubernetes API, and a token mounted into the worker is one
-# jail escape away from a job. The probe fails when a job can see that token.
+# The chart's worker pods set automountServiceAccountToken: false (a
+# deployment wired by hand must too): the workers need no Kubernetes API, and
+# a token mounted into the worker is one jail escape away from a job. The
+# probe fails when a job can see that token. This Job mounts none either.
+#
+# The chart turns the jail on with windmill.workers.tools.sandbox.enabled
+# (README "The tools jail"); on SELinux nodes, run this probe to pick
+# sandbox.seLinuxType.
 #
 # With several tools replicas the two runs can land on different workers, so
 # `can_read_peer` proves less there than on a single worker.
@@ -181,9 +186,9 @@ spec:
                   f"the worker's WHITELIST_ENVS is in the ConfigMap ({len(whitelist)} names)":
                       bool(whitelist),
                   f"the job sees no variable beyond the whitelist: {extra_env}":
-                      not extra_env,
+                      "env_names" in b and not extra_env,
                   f"the job sees none of the worker's database variables: {worker_env}":
-                      not worker_env,
+                      "env_names" in b and not worker_env,
                   f"the root holds only the runtime and JAIL_ROOT_EXTRA: {extra_root}":
                       "can_list_root_outside" in b and not extra_root,
                   f"the service account token is out of sight: {b.get('sa_token_paths')}":

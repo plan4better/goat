@@ -25,7 +25,7 @@ Schema migrations + SQL functions are applied by a Helm hook (job:
 before the new pods roll on upgrade.
 {{- end }}
 {{- $dlInit := and .Values.ducklakeBootstrap.enabled (or .Values.geoapi.enabled .Values.processes.enabled) }}
-{{- $wmInit := and (include "goat.windmillDbInit.enabled" .) (or .Values.windmill.server.enabled .Values.windmill.workers.default.enabled .Values.windmill.workers.tools.enabled .Values.windmill.workers.workflows.enabled .Values.windmill.workers.print.enabled) }}
+{{- $wmInit := and (include "goat.windmillDbInit.enabled" .) (or .Values.windmill.server.enabled .Values.windmill.workers.default.enabled .Values.windmill.workers.tools.enabled .Values.windmill.workers.workflows.enabled .Values.windmill.workers.print.enabled (include "goat.windmill.maintenance.enabled" .)) }}
 {{- if or $dlInit $wmInit }}
 
 One-time bootstrap runs in init containers, so no extra helm step is needed:
@@ -69,6 +69,21 @@ GOAT at, or assistant.config.ASSISTANT_CORS_ORIGINS.
 {{- if and .Values.core.enabled (not ((.Values.connections | default dict).secretsKey | default dict).existingSecret) (not (include "goat.env.userSet" (dict "values" .Values.core "key" "CONNECTION_SECRETS_KEY"))) }}
 
 Saved connections cannot store sign-ins yet: set connections.secretsKey.existingSecret.
+{{- end }}
+{{- if and .Values.windmill.workers.tools.enabled .Values.processes.enabled .Values.postgresql.cluster.enabled .Release.IsUpgrade }}
+{{- $jobAdmin := include "goat.jobAdmin.secretName" . }}
+{{- if not (lookup "v1" "Secret" .Release.Namespace $jobAdmin) }}
+
+The job role admin ({{ include "goat.jobAdmin.user" . }}) is created when the bundled Postgres
+first starts. A cluster an earlier chart created does not have it yet, and
+tools jobs fail until it does. Create it once, then restart processes so
+that it creates the role goat_job and grants it its privileges (both
+commands are safe to repeat):
+  kubectl -n {{ .Release.Namespace }} get secret {{ $jobAdmin }} -o jsonpath='{.data.sql}' | base64 -d \
+    | kubectl -n {{ .Release.Namespace }} exec -i {{ include "goat.fullname" . }}-pg-1 -c postgres -- psql -v ON_ERROR_STOP=1 -d postgres
+  kubectl -n {{ .Release.Namespace }} rollout restart deploy/{{ include "goat.fullname" . }}-processes
+(run the first on the primary, `kubectl -n {{ .Release.Namespace }} get cluster` names it).
+{{- end }}
 {{- end }}
 
 To check core health from inside the cluster:

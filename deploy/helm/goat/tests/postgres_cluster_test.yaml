@@ -112,3 +112,50 @@ tests:
     asserts:
       - notExists:
           path: spec.managed.roles
+
+  # goat_job_admin creates the role goat_job and each job's login, and PG16
+  # makes it an ADMIN member of each. CNPG reconciles a managed role's
+  # memberships to its `inRoles` and REVOKEs the rest, which would take that
+  # ADMIN away (no new job logins, none dropped). So neither role is a
+  # managed role: initdb creates the admin (postInitSQLRefs), processes the
+  # group.
+  - it: creates goat_job_admin at initdb, never as a managed role CNPG would strip of its memberships
+    set:
+      postgresql.cluster.enabled: true
+      windmill.db.reuseGoatConnection: false
+    asserts:
+      - equal:
+          path: spec.bootstrap.initdb.postInitSQLRefs.secretRefs
+          value:
+            - name: RELEASE-NAME-goat-pg-job-admin
+              key: sql
+      - notContains:
+          path: spec.managed.roles
+          content:
+            name: goat_job_admin
+          any: true
+      - notContains:
+          path: spec.managed.roles
+          content:
+            name: goat_job
+          any: true
+
+  - it: creates goat_job_admin at initdb when windmill reuses the goat connection too
+    set:
+      postgresql.cluster.enabled: true
+      windmill.db.reuseGoatConnection: true
+    asserts:
+      - equal:
+          path: spec.bootstrap.initdb.postInitSQLRefs.secretRefs[0].name
+          value: RELEASE-NAME-goat-pg-job-admin
+
+  - it: runs the SQL of the job role admin's own Secret when one is named
+    set:
+      postgresql.cluster.enabled: true
+      processes.jobCredentials.roleAdmin.existingSecret: goat-job-admin
+    asserts:
+      - equal:
+          path: spec.bootstrap.initdb.postInitSQLRefs.secretRefs
+          value:
+            - name: goat-job-admin
+              key: sql

@@ -1,4 +1,5 @@
 {{- if .Values.processes.enabled -}}
+{{- include "goat.jobAdmin.required" . -}}
 {{- $component := "processes" -}}
 {{- $ctx := dict "context" . "component" $component -}}
 apiVersion: apps/v1
@@ -109,6 +110,12 @@ spec:
             {{- include "goat.auth.backendEnv" (dict "values" .Values.processes "root" $ "fallback" true) | trim | nindent 12 }}
             {{- include "goat.s3.env" (dict "root" $ "values" .Values.processes "assets" false) | trim | nindent 12 }}
             {{- include "goat.catalogS3.env" (dict "root" $ "values" .Values.processes) | trim | nindent 12 }}
+            {{- /* Saved connections' key: processes seals a stored sign-in
+                   into the grant of the job that uses it. */}}
+            {{- include "goat.connections.secretsKeyEnv" (dict "root" $ "values" .Values.processes) | trim | nindent 12 }}
+            {{- /* The job role admin, which creates each tools job's own
+                   database login, and the storage issuer. */}}
+            {{- include "goat.processes.jobCredentialsEnv" $ | trim | nindent 12 }}
             {{- /* With global.caBundle: GDAL and boto3 trust the file the
                    ca-bundle init container builds. */}}
             {{- include "goat.caBundle.trustEnv" (dict "root" $ "values" .Values.processes) | nindent 12 }}

@@ -223,7 +223,8 @@ map:
 connections:
   # The Fernet keys that encrypt saved connections' sign-ins
   # (CONNECTION_SECRETS_KEY: comma separated, newest first), from a Secret in
-  # the release namespace, for core, geoapi and the tools worker. The chart
+  # the release namespace, for core, geoapi and processes (which seals a
+  # sign-in into the grant of the job that uses it; no worker holds it). The chart
   # never generates it: a new key makes every stored sign-in unreadable, so
   # keep it with your backups. Create it once:
   #   kubectl create secret generic goat-connections --from-literal=secrets-key="$(openssl rand -base64 32 | tr '+/' '-_')"
@@ -684,6 +685,35 @@ processes:
     enabled: null                  # null = global.auth.enabled; true/false overrides it
     existingSecret: ""             # "" = global.auth.existingSecret
     existingSecretKeys: {}         # per key; unset keys = global.auth.existingSecretKeys
+  # The credentials of jobs (README "Jobs and their credentials").
+  jobCredentials:
+    # The login that creates each tools job's own database login (a member
+    # of the role goat_job, which processes creates) and drops it once the
+    # job's limit has passed. It needs CREATEROLE and nothing else
+    # (JOB_ROLE_ADMIN_USER / JOB_ROLE_ADMIN_PASSWORD). With the bundled
+    # Postgres the chart generates its password (Secret
+    # <fullname>-pg-job-admin, kept on upgrades) and the cluster creates it
+    # at its first start; never declare it under the cluster's managed
+    # roles (README "Jobs and their credentials"). With an external
+    # Postgres, create it yourself (the README's external Postgres quick
+    # start has the SQL) and name its Secret here; while the tools worker
+    # runs the chart refuses to render without it. Set a Secret with the bundled Postgres too when Argo
+    # CD or `helm template` renders the chart: it then needs the keys
+    # `password` and `sql` the chart's own Secret holds.
+    roleAdmin:
+      user: goat_job_admin
+      existingSecret: ""
+      existingSecretKey: password
+    # Where processes will make each job's own object storage credentials
+    # (JOB_STORAGE_ISSUER, JOB_STORAGE_ADMIN_URL, JOB_STORAGE_ADMIN_TOKEN).
+    # processes reads none of it yet: jobs still use the workers' key pairs.
+    # With garage.enabled, empty values point at the bundled Garage's admin
+    # API and its admin token.
+    storageIssuer:
+      type: ""                     # e.g. garage
+      adminUrl: ""
+      existingSecret: ""
+      existingSecretKey: admin-token
   # When `windmill.server.enabled`, auto-inject WINDMILL_URL +
   # WINDMILL_WORKSPACE + WINDMILL_TOKEN (from the bootstrap-managed Secret)
   # into processes pods. Set to false to wire these yourself via
@@ -706,6 +736,11 @@ processes:
     port: 80
     targetPort: 8000
     annotations: {}
+  # processes' /internal/ routes are for Windmill jobs inside the cluster:
+  # list the public routes one by one (e.g. "/" Exact, /processes, /jobs,
+  # /workflows, /pt-network, /conformance, /api, /docs as Prefix; under
+  # config.ROOT_PATH each with that prefix). The chart refuses a path that
+  # would route /internal/ (such as "/" Prefix) and regular expressions.
   ingress:
     enabled: false
     className: ""
@@ -1209,12 +1244,17 @@ windmill:
   # (synthesized from `_WMILL_DB_USER` / `_WMILL_DB_PASSWORD`, internal env
   # vars whose values come from the windmill postgres secret).
   #
-  # The print, tools and workflows workers run GOAT's jobs, and the chart gives
-  # them what those jobs read: the GOAT database (POSTGRES_*, from the chart's
-  # PostgreSQL settings) and DuckLake, S3 (global.s3), the catalog bucket
-  # (catalog.s3), PRINT_BASE_URL (the web service) and, with auth wired to a
-  # Secret, the Keycloak client the print worker logs in with; the tools
-  # worker alone also gets saved connections' settings (`connections`). Windmill hands
+  # The print, tools, workflows and maintenance workers run GOAT's jobs, and
+  # the chart gives them what those jobs read: the GOAT database (POSTGRES_*,
+  # from the chart's PostgreSQL settings) and DuckLake, S3 (global.s3), the
+  # catalog bucket (catalog.s3), PRINT_BASE_URL (the web service) and, with
+  # auth wired to a Secret, the Keycloak client the print worker logs in
+  # with. The tools worker holds no database password and no Keycloak
+  # client: each tools job gets its own database login from processes
+  # (`processes.jobCredentials`) and redeems it at PROCESSES_INTERNAL_URL,
+  # the in-cluster processes service, which the workflows worker also gets;
+  # the tools worker alone gets saved connections' private hosts
+  # (`connections.privateHosts`). Windmill hands
   # a job only the variables named in WHITELIST_ENVS; the chart builds that
   # list from everything above plus every name in the worker's `config` and
   # `extraEnv`, so a variable added there reaches the jobs too. A variable
@@ -1324,8 +1364,25 @@ windmill:
           cpu: 250m
         limits:
           memory: 4Gi
+      # A value set here wins over the jail's (`sandbox`), key by key.
       podSecurityContext: {}
       securityContext: {}
+      # The jail each tools job runs in (nsjail): a job cannot read the
+      # worker's environment, the pod's files or an earlier job's. Off by
+      # default. On, the worker container gets what nsjail needs to build
+      # it: SYS_ADMIN, no seccomp filter, no AppArmor profile (Kubernetes
+      # 1.30 or later), DISABLE_NSJAIL "false" and DISABLE_NUSER "true", and
+      # the pod seLinuxOptions.level "s0"; and what GOAT's jobs need inside
+      # it: ADDITIONAL_PYTHON_PATHS "/venv:/python" (read-only) and, with a
+      # data volume, NSJAIL_RW_BINDS "/app/data" (read-write). A key set in
+      # `config` wins. Check it on your cluster with
+      # ci/sandbox-probe-job.yaml; README "The tools jail".
+      sandbox:
+        enabled: false
+        # SELinux nodes only: the type the worker container runs as, one
+        # that may mount (e.g. container_engine_t, or spc_t, which is not
+        # confined at all). The probe on your nodes decides; null sets none.
+        seLinuxType: null
       nodeSelector:
         node.kubernetes.io/server-usage: geodata
       tolerations:
@@ -1383,6 +1440,47 @@ windmill:
         size: 200Gi
         accessMode: ReadWriteOnce
         existingClaim: ""           # if set, uses this PVC; otherwise creates a new one named goat-windmill-workflows-data
+
+    # The "maintenance" worker runs GOAT's scheduled tasks (catalog, geoip and
+    # base data syncs, rollups, cleanups) on the `maintenance` tag, with the
+    # static database login the tools worker no longer holds. They park while
+    # no worker serves the tag. Same image, node and data volume as `tools`.
+    maintenance:
+      enabled: null                 # null = windmill.workers.tools.enabled
+      replicaCount: 1
+      image:
+        registry: ghcr.io
+        repository: plan4better/goat/windmill-worker-tools     # SAME image as tools, different group/tags
+        tag: ""                       # "" = .Chart.AppVersion
+        pullPolicy: IfNotPresent
+      config:
+        MODE: "worker"
+        WORKER_GROUP: "maintenance"
+        WORKER_TAGS: "maintenance"
+        # Syncs download and rewrite whole datasets.
+        JOB_DEFAULT_TIMEOUT: "2500"
+      extraEnv: []
+      # The ceiling these tasks had on the tools worker of this chart before
+      # they moved here (the Compose bundle keeps its own, 2g), so none of
+      # them gets less room after an upgrade. DuckLake compaction is why it
+      # matters: it grows with the lake. Raise it with a large lake.
+      resources:
+        requests:
+          memory: 512Mi
+          cpu: 100m
+        limits:
+          memory: 4Gi
+      podSecurityContext: {}
+      securityContext: {}
+      nodeSelector:
+        node.kubernetes.io/server-usage: geodata
+      tolerations:
+        - key: geodata
+          value: "true"
+          effect: NoSchedule
+      affinity: {}
+      podAnnotations: {}
+      podLabels: {}
 
 # ─── Caddy (custom-domains feature) ────────────────────────────────────────
 # Reverse proxy with on-demand TLS that handles the "customers point their
