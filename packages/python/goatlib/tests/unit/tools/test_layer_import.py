@@ -1102,6 +1102,42 @@ def scratch_db(runner_event_loop) -> Iterator[tuple[asyncpg.Connection, Any]]:
         loop.run_until_complete(conn.close())
 
 
+@pytest.mark.integration
+def test_a_linked_copy_always_gets_its_last_good_read(scratch_db) -> None:
+    """The import is a copy's last good read: `last_success_at` is the
+    database's clock, equal to the layer's `updated_at`, also when no
+    fingerprint was taken. Turning Keep updated on then asks nothing."""
+    conn, loop = scratch_db
+    connection_id = add_wfs_connection(conn, loop)
+    service = ToolDatabaseService(conn, schema=SCRATCH)
+    for fingerprint in ("3:7:abc", None):
+        layer_id = str(uuid.uuid4())
+        loop.run_until_complete(
+            service.create_layer(
+                layer_id=layer_id,
+                user_id=USER_ID,
+                folder_id=FOLDER_ID,
+                name="Parcels",
+                feature_layer_type="standard",
+                geometry_type="polygon",
+                connection_id=str(connection_id),
+                resource={"type_name": "ave:Flurstueck"},
+                source_version=fingerprint,
+            )
+        )
+        stamps = loop.run_until_complete(
+            conn.fetchrow(
+                f"SELECT cl.source_version, cl.last_success_at, l.updated_at "
+                f"FROM {SCRATCH}.connection_layer cl "
+                f"JOIN {SCRATCH}.layer l ON l.id = cl.layer_id WHERE l.id = $1",
+                uuid.UUID(layer_id),
+            )
+        )
+        assert stamps["source_version"] == fingerprint
+        assert stamps["last_success_at"] is not None
+        assert stamps["last_success_at"] == stamps["updated_at"]
+
+
 def add_wfs_connection(conn: asyncpg.Connection, loop: Any) -> uuid.UUID:
     connection_id = uuid.uuid4()
     loop.run_until_complete(

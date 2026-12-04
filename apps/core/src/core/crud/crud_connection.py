@@ -111,6 +111,8 @@ _READ_COLUMNS = (
     "described_at",
     "created_at",
     "updated_at",
+    "default_schedule",
+    "reached_at",
 )
 _SELECT = ", ".join(f"c.{column}" for column in _READ_COLUMNS)
 
@@ -775,9 +777,10 @@ class CRUDConnection:
     async def update(
         self, db: AsyncSession, row: Connection, changes: Mapping[str, Any]
     ) -> None:
-        """Rename and "Can be shown in published projects". `updated_at`
-        moves, as for every change of the row through the ORM."""
-        for field in ("name", "allow_public"):
+        """Rename, "Can be shown in published projects" and the default
+        schedule. `updated_at` moves, as for every change of the row through
+        the ORM."""
+        for field in ("name", "allow_public", "default_schedule"):
             if field in changes:
                 setattr(row, field, changes[field])
         db.add(row)

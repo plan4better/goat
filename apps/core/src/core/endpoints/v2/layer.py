@@ -28,6 +28,7 @@ from core.core.content import (
     read_content_by_id,
 )
 from core.core.layer_address import shortened_layers
+from core.crud import crud_keep_updated
 from core.crud.crud_connection import (
     LAYER_READ_FIELDS,
     LayerLink,
@@ -42,11 +43,12 @@ from core.db.models._link_model import BundleLayerLink
 from core.db.models.folder import Folder
 from core.db.models.layer import Layer, LayerType, RasterDataType
 from core.db.models.user import User
-from core.db.session import AsyncSession
+from core.db.session import AsyncSession, session_manager
 from core.deps.auth import auth, auth_z
 from core.endpoints.deps import get_db, get_user_id
 from core.schemas.common import OrderEnum
 from core.schemas.error import FolderNotFoundError, HTTPErrorHandler
+from core.schemas.keep_updated import ScheduleIn, ScheduleOut
 from core.schemas.layer import (
     ILayerGet,
     ILayerRead,
@@ -88,6 +90,10 @@ _LINKED_LAYER_KEYS = frozenset({*_LINK_NAMED_KEYS, *_CONNECTION_FIELDS, *SERVICE
 SERVER_LAYER_URL = (
     "A layer shown through GOAT has no address of its own: leave out the url"
 )
+#: The 400 of a schedule for a layer that is no copy.
+NOT_A_COPY = "Only copies can be kept updated"
+#: `detail.code` of the 409 asking before a schedule replaces edits (P7).
+EDITS_SINCE_REFRESH = "edits_since_refresh"
 
 
 async def _store_cog_extent(
@@ -607,3 +613,49 @@ async def delete_layer(
     async_session.add(layer)
     await async_session.commit()
     return None
+
+
+@router.put(
+    "/{layer_id}/schedule",
+    summary="Set how often a copy is kept updated",
+    response_model=ScheduleOut,
+    status_code=200,
+    dependencies=[Depends(auth_z)],
+)
+async def set_layer_schedule(
+    async_session: AsyncSession = Depends(get_db),
+    user_id: UUID4 = Depends(get_user_id),
+    layer_id: UUID4 = Path(..., description="The ID of the copy"),
+    schedule_in: ScheduleIn = Body(...),
+) -> ScheduleOut:
+    """Needs write on the layer, which must be a copy (a WFS connection's,
+    standalone or in an OGC services entry). Turning the schedule on for a
+    copy with edits since its last good read answers 409
+    `{"code": "edits_since_refresh", "since"}` unless `confirm_replace_edits`:
+    the next refresh replaces them. Answers the stored schedule and its next
+    refresh (None while Off, paused or stopped by a review)."""
+    await authz.require(async_session, "layer", layer_id, user_id, "write")
+    schedule = schedule_in.schedule(schedule_in.tz)
+    async with session_manager.transaction() as conn:
+        copy = await crud_keep_updated.copy_of_layer(conn, layer_id, lock=True)
+        if copy is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=NOT_A_COPY
+            )
+        if (
+            crud_keep_updated.asks_before(copy, schedule)
+            and not schedule_in.confirm_replace_edits
+        ):
+            since = copy.last_success_at
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": EDITS_SINCE_REFRESH,
+                    "since": since.astimezone(timezone.utc).isoformat()
+                    if since
+                    else None,
+                },
+            )
+        now = await crud_keep_updated.database_now(conn)
+        row = await crud_keep_updated.set_schedule(conn, copy, schedule, now=now)
+    return ScheduleOut.of(row)

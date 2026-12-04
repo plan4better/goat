@@ -428,6 +428,11 @@ RESOURCES_PERMISSIONS = [
         "permissions": ["update-layer"],
     },
     {
+        "url_pattern": "layer/{layer_id}/schedule",
+        "method": ["PUT"],
+        "permissions": ["update-layer"],
+    },
+    {
         "url_pattern": "project/{project_id}/bundle/{bundle_id}",
         "method": ["POST"],
         "permissions": ["update-project"],
@@ -870,6 +875,10 @@ RESOURCES_PERMISSIONS = [
     {
         "url_pattern": "connection/{connection_id}/share/{grantee_type}/{grantee_id}",
         "method": ["DELETE"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/schedule/apply",
+        "method": ["POST"],
     },
 ]
 

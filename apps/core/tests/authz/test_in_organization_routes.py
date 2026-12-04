@@ -70,6 +70,10 @@ READER_WRITES: dict[tuple[str, str], str] = {
         "POST",
         "connection/{connection_id}/status",
     ): "the caller's browser reports whether the service answered it",
+    (
+        "POST",
+        "connection/{connection_id}/schedule/apply",
+    ): "changes only the copies the caller may write, and counts the rest as skipped",
 }
 
 

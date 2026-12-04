@@ -7,7 +7,9 @@ read to open, pin, mark used, count usage and report a status; write to
 rename, change the address, sign-in or delivery and list what its layers show
 of the service; share to share it, list or remove its grants and set "Can be
 shown in published projects"; delete (the space owner or admin) to move it to
-the trash. The sign-in never comes back, and nothing here logs a request body.
+the trash. "Apply to all" needs read on the connection and changes only the
+copies the caller may write. The sign-in never comes back, and nothing here
+logs a request body.
 """
 
 import math
@@ -20,8 +22,9 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, status
 from pydantic import UUID4
 
 from core.core.authz import Action
+from core.crud import crud_keep_updated
 from core.crud.crud_connection import connection as crud_connection
-from core.db.session import AsyncSession
+from core.db.session import AsyncSession, session_manager
 from core.deps.auth import auth_z
 from core.endpoints.deps import get_db, get_user_id
 from core.schemas.connection import (
@@ -42,10 +45,19 @@ from core.schemas.connection import (
     ConnectionUsage,
     GranteeType,
 )
+from core.schemas.keep_updated import (
+    ScheduleApplyIn,
+    ScheduleApplyResult,
+)
 
 router = APIRouter()
 
 _ID = Path(..., description="The connection's ID")
+#: The 422 of a default schedule sent for a service of an OGC services entry.
+CHILD_DEFAULT_SCHEDULE = (
+    "The default schedule belongs to the OGC services entry this service is part "
+    "of: set it on the entry."
+)
 
 # Status reports per user and connection, per pod, in a sliding window, as
 # geoapi counts its inspect requests: any reader of a shared browser delivered
@@ -181,15 +193,20 @@ async def update_connection(
     connection_id: UUID = _ID,
     connection_in: ConnectionUpdate = Body(...),
 ) -> ConnectionRead:
-    """The name needs write, `allow_public` needs share. The address and the
-    sign-in change only through apply; keys for them here are ignored."""
+    """The name and the default schedule need write, `allow_public` needs
+    share. The address and the sign-in change only through apply; keys for
+    them here are ignored. A `default_schedule` of null gives back the
+    connector's default."""
     changes = {
         field: value
         for field, value in connection_in.model_dump(exclude_unset=True).items()
         if value is not None
     }
+    if "default_schedule" in connection_in.model_fields_set:
+        default = connection_in.default_schedule
+        changes["default_schedule"] = default.model_dump() if default else None
     needed: list[Action] = []
-    if "name" in changes:
+    if "name" in changes or "default_schedule" in changes:
         needed.append("write")
     if "allow_public" in changes:
         needed.append("share")
@@ -199,6 +216,11 @@ async def update_connection(
             async_session, connection_id, user_id, action
         )
     assert row is not None
+    if "default_schedule" in changes and row.parent_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=CHILD_DEFAULT_SCHEDULE,
+        )
     if changes:
         await crud_connection.update(async_session, row, changes)
     return await crud_connection.read(async_session, connection_id, user_id)
@@ -230,6 +252,60 @@ async def apply_connection(
         updated=outcome.updated,
         no_longer_offered=outcome.no_longer_offered,
     )
+
+
+@router.post(
+    "/{connection_id}/schedule/apply",
+    summary="Give a connection's default schedule to all its copies",
+    response_model=ScheduleApplyResult,
+    dependencies=[Depends(auth_z)],
+)
+async def apply_connection_schedule(
+    *,
+    async_session: AsyncSession = Depends(get_db),
+    user_id: UUID4 = Depends(get_user_id),
+    connection_id: UUID = _ID,
+    apply_in: ScheduleApplyIn = Body(...),
+) -> ScheduleApplyResult:
+    """The "Apply to all" of the Keep updated tab: needs read on the
+    connection, and acts on each copy
+    of its entry (for an OGC services child, the parent's) the caller may
+    write. The default is the entry's `default_schedule`, else its
+    connector's, in the zone `tz` (None: the deployment's). Copies with edits
+    since their last good read are left out unless `confirm_replace_edits`,
+    since the schedule turning on would replace them."""
+    row = await crud_connection.get_readable(
+        async_session, connection_id, user_id, "read"
+    )
+    entry = row
+    if row.parent_id is not None:
+        entry = await crud_connection.get_readable(
+            async_session, row.parent_id, user_id, "read"
+        )
+    assert entry.id is not None
+    default = crud_keep_updated.entry_default(
+        entry.id, entry.kind, entry.default_schedule
+    )
+    schedule = default.schedule(apply_in.tz)
+
+    applied = skipped = with_edits = 0
+    async with session_manager.transaction() as conn:
+        copies = await crud_keep_updated.copies_of_entry(
+            conn, entry.id, user_id=user_id, lock=True
+        )
+        now = await crud_keep_updated.database_now(conn)
+        for copy in copies:
+            if not copy.can_write:
+                skipped += 1
+            elif (
+                crud_keep_updated.asks_before(copy, schedule)
+                and not apply_in.confirm_replace_edits
+            ):
+                with_edits += 1
+            else:
+                await crud_keep_updated.set_schedule(conn, copy, schedule, now=now)
+                applied += 1
+    return ScheduleApplyResult(applied=applied, skipped=skipped, with_edits=with_edits)
 
 
 @router.get(

@@ -29,6 +29,7 @@ from goatlib.connections.resources import (
 from pydantic import AfterValidator, BaseModel, Field, SecretStr, model_validator
 
 from core.schemas.content import SharedWith
+from core.schemas.keep_updated import ScheduleDefault
 
 ConnectionKind = Literal["wms", "wmts", "xyz", "cog", "wfs"]
 AuthKind = Literal["none", "basic", "api_key"]
@@ -205,11 +206,14 @@ class ConnectionCreate(BaseModel):
 
 
 class ConnectionUpdate(BaseModel):
-    """Rename, and "Can be shown in published projects". The address and the
-    sign-in change only through the apply route; other keys are ignored."""
+    """Rename, "Can be shown in published projects" and the "Default for new
+    layers" schedule. The address and the sign-in change only through the
+    apply route; other keys are ignored."""
 
     name: PlainText | None = Field(default=None, min_length=1, max_length=255)
     allow_public: bool | None = None
+    #: The schedule new copies get; null gives back the connector's default.
+    default_schedule: ScheduleDefault | None = None
 
 
 class ConnectionSummary(BaseModel):
@@ -253,6 +257,11 @@ class ConnectionRead(BaseModel):
     deleted_at: datetime | None = None
     #: When the service description geoapi stores was read ("checked <time>").
     described_at: datetime | None = None
+    #: The schedule new copies get, `{"freq", "time", "weekday", "monthday"}`;
+    #: None means the connector's default.
+    default_schedule: dict[str, Any] | None = None
+    #: The last successful contact with the service ("Last reached").
+    reached_at: datetime | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
     my_role: str | None = None
