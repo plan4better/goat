@@ -96,3 +96,53 @@ def test_a_refused_grant_fails_the_job(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(grants.GrantRefused):
         main(user_id=U, input_layer_id=U, _grant_id="g")
     assert built == []
+
+
+# The finalize step's script is hand-written (sync_windmill), not generated,
+# and runs on the tools workers too: processes submits it with a grant, and
+# it enters the grant the same way before finalize_layer loads.
+
+
+def _finalize_main(monkeypatch: pytest.MonkeyPatch, enter: Any) -> tuple[Any, list]:
+    import goatlib.tools.finalize_layer as finalize_layer
+    from goatlib.tools.sync_windmill import windmill_script
+
+    ran: list[dict[str, Any]] = []
+    monkeypatch.setattr(grants, "enter_grant", enter)
+    monkeypatch.setattr(finalize_layer, "main", lambda **kw: ran.append(kw) or {})
+    namespace: dict[str, Any] = {}
+    script = windmill_script("f/goat/tools/finalize_layer")
+    exec(compile(script, "<finalize script>", "exec"), namespace)
+    return namespace["main"], ran
+
+
+FINALIZE_ARGS = {
+    "user_id": U,
+    "workflow_id": "wf",
+    "node_id": "n1",
+    "project_id": U,
+    "folder_id": U,
+}
+
+
+def test_finalize_script_enters_grant(monkeypatch: pytest.MonkeyPatch) -> None:
+    entered: list[tuple[Any, Any]] = []
+    main, ran = _finalize_main(monkeypatch, lambda i, k: entered.append((i, k)))
+    main(**FINALIZE_ARGS, _grant_id="g-1", _grant_key="key-1")
+    assert entered == [("g-1", "key-1")]
+    [kwargs] = ran
+    assert "_grant_id" not in kwargs and "_grant_key" not in kwargs
+
+
+@pytest.mark.parametrize("error", [GrantExpired, GrantUnavailable])
+def test_finalize_script_queue_wait(
+    monkeypatch: pytest.MonkeyPatch, error: type[GrantError]
+) -> None:
+    def enter(grant_id: Any, grant_key: Any) -> None:
+        raise error("gone")
+
+    main, ran = _finalize_main(monkeypatch, enter)
+    assert main(**FINALIZE_ARGS, _grant_id="g", _grant_key="k")["reason"] == (
+        "queue_wait"
+    )
+    assert ran == []

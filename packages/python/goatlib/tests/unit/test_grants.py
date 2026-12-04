@@ -42,6 +42,8 @@ JOB_USER = "goat_job_0123456789ab"
 JOB_PASSWORD = "s3cr3t-pw-91"
 PROCESSES = "http://processes.example.org"
 GRANT_ID = "0b6f7c1e-3d2a-4f8e-9a1b-2c3d4e5f6a7b"
+#: The hosts processes seals a sign-in to.
+HOSTS = ("geo.example.org",)
 
 #: Every name ``enter_grant`` may write, so each test starts and ends with
 #: the environment it found.
@@ -112,7 +114,7 @@ def test_seal_round_trip() -> None:
     k = new_key()
     b = GrantBundle(
         connection_id="c",
-        signin=SignIn(auth_kind="basic", username="u", password="p"),
+        signin=SignIn(auth_kind="basic", username="u", password="p", hosts=HOSTS),
         db=None,
         storage=None,
     )
@@ -131,7 +133,12 @@ def test_seal_round_trip_with_everything() -> None:
     )
     b = bundle(
         signin=SignIn(
-            auth_kind="api_key", key="k-1", key_in="header", key_name="X-Key"
+            auth_kind="api_key",
+            key="k-1",
+            key_in="header",
+            key_name="X-Key",
+            hosts=HOSTS,
+            https_only=True,
         ),
         storage=StorageCredentials(
             access_key_id="id",
@@ -190,9 +197,11 @@ def test_key_encoding() -> None:
 
 def test_repr_has_no_secret() -> None:
     assert "s3cr3t-pw-91" not in repr(
-        SignIn(auth_kind="basic", username="u", password="s3cr3t-pw-91")
+        SignIn(auth_kind="basic", username="u", password="s3cr3t-pw-91", hosts=HOSTS)
     )
-    assert "k3y-77-zz" not in repr(SignIn(auth_kind="api_key", key="k3y-77-zz"))
+    assert "k3y-77-zz" not in repr(
+        SignIn(auth_kind="api_key", key="k3y-77-zz", hosts=HOSTS)
+    )
     assert "s3cr3t-pw-91" not in repr(
         DbLogin(user="goat_job_0123456789ab", password="s3cr3t-pw-91", valid_until=NOW)
     )
@@ -397,7 +406,7 @@ def test_enter_grant_without_processes_address_fails(
 def test_current_signin_other_connection(
     fake_redeem: FakeRedeem,
 ) -> None:
-    signin = SignIn(auth_kind="basic", username="u", password="p")
+    signin = SignIn(auth_kind="basic", username="u", password="p", hosts=HOSTS)
     fake_redeem.answer = bundle(connection_id="A", signin=signin)
     enter_grant(GRANT_ID, encode_key(new_key()))
     assert current_signin("A") == signin
@@ -421,9 +430,58 @@ def test_current_signin_without_a_grant() -> None:
 def test_bundle_json_is_what_seal_encrypts() -> None:
     """The plaintext is the bundle's JSON; the secrets are in it (so the job
     gets them) while the repr keeps them out."""
-    b = bundle(signin=SignIn(auth_kind="basic", username="u", password="pw-x"))
+    b = bundle(
+        signin=SignIn(auth_kind="basic", username="u", password="pw-x", hosts=HOSTS)
+    )
     assert json.loads(b.model_dump_json())["signin"]["password"] == "pw-x"
     assert "pw-x" not in repr(b)
+
+
+def test_a_sign_in_names_its_hosts() -> None:
+    """A sign-in without the hosts it may go to does not validate, so a
+    grant sealed without them does not open."""
+    with pytest.raises(ValueError):
+        SignIn(auth_kind="basic", username="u", password="p")
+    with pytest.raises(ValueError):
+        SignIn(auth_kind="api_key", key="k", hosts=("",))
+    assert SignIn(auth_kind="none").hosts == ()
+    k = new_key()
+    # Built without validation, as a sealer that forgot the hosts would.
+    unsealed = GrantBundle.model_construct(
+        connection_id="c",
+        signin=SignIn.model_construct(
+            auth_kind="basic", username="u", password="p", hosts=(), https_only=False
+        ),
+        db=None,
+        storage=None,
+    )
+    with pytest.raises(GrantRefused):
+        unseal(seal(unsealed, k, grant_id="g"), k, grant_id="g")
+
+
+@pytest.mark.parametrize(
+    ("address", "https_only", "sealed"),
+    [
+        ("https://geo.example.org/wfs", True, True),
+        ("https://GEO.example.org:8443/wfs", True, True),
+        ("http://geo.example.org/wfs", True, False),
+        ("http://geo.example.org/wfs", False, True),
+        ("https://other.example.org/wfs", False, False),
+        ("https://geo.example.org.other.example.org/wfs", False, False),
+        ("https://geo.example.org@other.example.org/wfs", False, False),
+        ("ftp://geo.example.org/wfs", False, False),
+        ("not an address", False, False),
+    ],
+)
+def test_sealed_for(address: str, https_only: bool, sealed: bool) -> None:
+    signin = SignIn(
+        auth_kind="basic",
+        username="u",
+        password="p",
+        hosts=HOSTS,
+        https_only=https_only,
+    )
+    assert signin.sealed_for(address) is sealed
 
 
 def test_seal_refuses_a_short_key() -> None:

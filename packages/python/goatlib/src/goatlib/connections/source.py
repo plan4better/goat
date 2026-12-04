@@ -103,7 +103,14 @@ def _auth(row: Any, connection_id: str) -> UpstreamAuth:
     as the connection's stored ``config`` says. A grant whose sign-in is not
     of the connection's kind fails the copy: the copy would otherwise run
     unsigned and the service would refuse it, or answer what an anonymous
-    caller may see."""
+    caller may see.
+
+    The grant seals the hosts the sign-in may go to (``SignIn.hosts``): a
+    connection whose address names another host, or plain http where the
+    seal asks for https, is refused before any request, whatever the row
+    says now."""
+    from goatlib.grants import GrantRefused
+
     host = service_host(row["url"]) or ""
     kind = row["auth_kind"]
     if kind not in ("basic", "api_key"):
@@ -111,12 +118,18 @@ def _auth(row: Any, connection_id: str) -> UpstreamAuth:
     signin = _signin(connection_id, str(row["entry_id"]))
     if signin.auth_kind != kind:
         raise ValueError("The connection's sign-in cannot be read")
+    if host not in signin.hosts:
+        raise GrantRefused("The grant is for another host")
+    if not signin.sealed_for(row["url"]):
+        # The host is sealed: the scheme is what the seal refuses.
+        raise GrantRefused("The grant's sign-in may not be sent over plain http")
     if kind == "basic":
         return UpstreamAuth(
             kind="basic",
             host=host,
             username=signin.username,
             password=signin.password,
+            https_only=signin.https_only,
         )
     config = _json_object(row["config"])
     key_in = config.get("api_key_in")
@@ -127,6 +140,7 @@ def _auth(row: Any, connection_id: str) -> UpstreamAuth:
         key=signin.key,
         key_in="header" if key_in == "header" else "query",
         key_name=key_name if isinstance(key_name, str) and key_name else "apikey",
+        https_only=signin.https_only,
     )
 
 
@@ -142,8 +156,9 @@ async def load_connection_source(
     ("Connection not found")`` for an id that names no connection or a
     trashed one, ``ValueError("The connection's sign-in cannot be read")``
     when the grant holds no sign-in of the connection's kind, the grant's
-    ``GrantMissing`` or ``GrantRefused`` when the job holds no grant or one
-    for another connection, and a ``ValueError`` for a connection of another
+    ``GrantMissing`` or ``GrantRefused`` when the job holds no grant, one
+    for another connection, or one sealed to another host or to https while
+    the address is http, and a ``ValueError`` for a connection of another
     kind, which has no features to copy.
     """
     try:

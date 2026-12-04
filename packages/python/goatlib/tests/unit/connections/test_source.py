@@ -431,7 +431,9 @@ def no_decryption(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(goatlib.secrets, "SecretBox", Refused)
 
 
-BASIC = SignIn(auth_kind="basic", username="reader", password=PASSWORD)
+#: Sealed as processes seals it: to the entry's host, https only.
+SEAL: dict[str, Any] = {"hosts": (HOST,), "https_only": True}
+BASIC = SignIn(auth_kind="basic", username="reader", password=PASSWORD, **SEAL)
 
 
 @pytest.mark.integration
@@ -446,7 +448,7 @@ async def test_source_signin_from_grant(
         )
     assert source.address == ADDRESS
     assert source.auth == UpstreamAuth(
-        "basic", HOST, username="reader", password=PASSWORD
+        "basic", HOST, username="reader", password=PASSWORD, https_only=True
     )
     # The password, and the credentials as the Authorization header carries them.
     assert source.secrets == [
@@ -466,11 +468,16 @@ async def test_load_source_with_a_key_in_a_header(
             auth_kind="api_key",
             config={"api_key_in": "header", "api_key_name": "X-Key"},
         )
-        grant_for(monkeypatch, cid, SignIn(auth_kind="api_key", key="k-123456"))
+        grant_for(monkeypatch, cid, SignIn(auth_kind="api_key", key="k-123456", **SEAL))
         source = await load_connection_source(conn, SCRATCH, cid, settings())
     # Where the key goes is the connection's stored placement.
     assert source.auth == UpstreamAuth(
-        "api_key", HOST, key="k-123456", key_in="header", key_name="X-Key"
+        "api_key",
+        HOST,
+        key="k-123456",
+        key_in="header",
+        key_name="X-Key",
+        https_only=True,
     )
     assert source.secrets == ["k-123456"]
 
@@ -520,7 +527,7 @@ async def test_load_source_with_a_grant_for_another_connection_refused(
 @pytest.mark.integration
 @pytest.mark.parametrize(
     "signin",
-    [None, SignIn(auth_kind="api_key", key="k-1")],
+    [None, SignIn(auth_kind="api_key", key="k-1", **SEAL)],
     ids=["grant without a sign-in", "another kind of sign-in"],
 )
 async def test_load_source_sign_in_not_in_the_grant(
@@ -575,11 +582,16 @@ async def test_child_source_uses_parent_signin(
             auth_kind="api_key",
             config={"api_key_in": "header", "api_key_name": "X-Key"},
         )
-        grant_for(monkeypatch, child, SignIn(auth_kind="api_key", key="k-777"))
+        grant_for(monkeypatch, child, SignIn(auth_kind="api_key", key="k-777", **SEAL))
         source = await load_connection_source(conn, SCRATCH, child, settings())
     assert source.address == CHILD_ADDRESS
     assert source.auth == UpstreamAuth(
-        "api_key", HOST, key="k-777", key_in="header", key_name="X-Key"
+        "api_key",
+        HOST,
+        key="k-777",
+        key_in="header",
+        key_name="X-Key",
+        https_only=True,
     )
 
 
@@ -598,7 +610,7 @@ async def test_child_source_with_a_grant_for_its_parent(
         with pytest.raises(GrantRefused):
             await load_connection_source(conn, SCRATCH, child, settings())
     assert source.auth == UpstreamAuth(
-        "basic", HOST, username="reader", password=PASSWORD
+        "basic", HOST, username="reader", password=PASSWORD, https_only=True
     )
 
 
@@ -622,6 +634,105 @@ async def test_the_parent_itself_is_no_wfs() -> None:
         parent, _ = await ogc_entry(conn, auth_kind="none", config={})
         with pytest.raises(ValueError, match="Only a WFS connection"):
             await load_connection_source(conn, SCRATCH, parent, settings())
+
+
+# The grant seals the hosts a sign-in may go to (spec 9.4): a connection
+# whose address names another host, or plain http under an https seal, is
+# refused before any request, whatever its row says.
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://elsewhere.example.org/wfs",
+        "https://geo.example.org.elsewhere.example.org/wfs",
+        "https://reader@elsewhere.example.org/wfs",
+    ],
+)
+async def test_source_on_a_host_outside_the_seal_refused(
+    monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
+    async with scratch_db() as conn:
+        cid = await add_connection(conn, auth_kind="basic", address=address)
+        grant_for(monkeypatch, cid, BASIC)
+        with pytest.raises(GrantRefused) as refused:
+            await load_connection_source(conn, SCRATCH, cid, settings())
+    assert str(refused.value) == "The grant is for another host"
+
+
+@pytest.mark.integration
+async def test_source_over_http_under_an_https_seal_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A downgrade: the seal says https, the address is http, even to a host
+    the administrator lists for plain http."""
+    async with scratch_db() as conn:
+        cid = await add_connection(
+            conn, auth_kind="basic", address="http://geo.example.org/wfs"
+        )
+        grant_for(monkeypatch, cid, BASIC)
+        with pytest.raises(GrantRefused) as refused:
+            await load_connection_source(
+                conn, SCRATCH, cid, settings(connection_private_hosts=HOST)
+            )
+    assert str(refused.value) == ("The grant's sign-in may not be sent over plain http")
+
+
+@pytest.mark.integration
+async def test_http_child_under_an_https_entry_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The child's host is sealed, its scheme is not: the message says so."""
+    async with scratch_db() as conn:
+        parent = await add_connection(conn, kind="ogc", auth_kind="basic")
+        child = await add_connection(
+            conn, kind="wfs", parent_id=parent, address="http://geo.example.org/ows"
+        )
+        grant_for(monkeypatch, parent, BASIC)
+        with pytest.raises(GrantRefused) as refused:
+            await load_connection_source(conn, SCRATCH, child, settings())
+    assert str(refused.value) == ("The grant's sign-in may not be sent over plain http")
+
+
+@pytest.mark.integration
+async def test_source_over_http_under_an_http_seal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A sign-in saved for an http address on a listed host stays usable."""
+    async with scratch_db() as conn:
+        cid = await add_connection(
+            conn, auth_kind="basic", address="http://geo.example.org/wfs"
+        )
+        signin = BASIC.model_copy(update={"https_only": False})
+        grant_for(monkeypatch, cid, signin)
+        source = await load_connection_source(
+            conn, SCRATCH, cid, settings(connection_private_hosts=HOST)
+        )
+    assert source.auth.https_only is False
+
+
+@pytest.mark.integration
+async def test_child_on_an_offer_host_in_the_seal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A child on a host the parent's offers name: processes sealed that
+    host into the grant, so the child's address passes."""
+    async with scratch_db() as conn:
+        parent = await add_connection(conn, kind="ogc", auth_kind="basic")
+        child = await add_connection(
+            conn,
+            kind="wfs",
+            parent_id=parent,
+            address="https://features.example.org/ows",
+        )
+        signin = BASIC.model_copy(update={"hosts": ("features.example.org",)})
+        grant_for(monkeypatch, child, signin)
+        source = await load_connection_source(conn, SCRATCH, child, settings())
+        grant_for(monkeypatch, child, BASIC)
+        with pytest.raises(GrantRefused, match="another host"):
+            await load_connection_source(conn, SCRATCH, child, settings())
+    assert source.auth.host == "features.example.org"
 
 
 async def link(

@@ -279,6 +279,19 @@ async def _drop_login(con: asyncpg.Connection, name: str, group: str) -> bool:
     return True
 
 
+async def drop_job_login(
+    name: str, *, group: str = JOB_GROUP_ROLE, admin: PgLogin | None = None
+) -> bool:
+    """Drops one job login now, its open sessions ended first (a login whose
+    job was never submitted); False when it was already gone."""
+    _role(name)
+    con = await _connect(_admin(admin))
+    try:
+        return await _drop_login(con, name, group)
+    finally:
+        await con.close()
+
+
 async def drop_expired_job_logins(
     *,
     now: datetime,

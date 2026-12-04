@@ -609,6 +609,16 @@ once at processes with the job's own Windmill token and puts the login and
 storage keys into the job process's environment, so every tool keeps reading
 `ToolSettings.from_env`. The sign-in never reaches the environment:
 `current_signin` hands it only to a copy of the connection the grant names.
+The sign-in is sealed to the hosts it may go to (`SignIn.hosts`, and
+`https_only` for one saved with an https address): the job refuses, before
+any request, a connection whose address names another host or is plain http
+under an https seal, and the upstream client never signs an http hop of such
+a sign-in, also not to a host in `CONNECTION_PRIVATE_HOSTS`. The row a job
+reads may have changed since processes sealed the grant; the seal is what
+processes checked. The finalize step's hand-written script
+(`tools/sync_windmill.py`) runs on the tools workers and enters its grant the
+same way; the workflow runner runs on the workflows workers, which keep their
+own credentials, and enters none.
 A grant that expired in the queue, or that housekeeping already deleted, ends
 the job as skipped (`queue_wait`). `ToolSettings` reads the names in
 `tools/base.py`'s `ENV_ONLY` from the environment only, never from a Windmill

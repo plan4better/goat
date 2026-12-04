@@ -15,6 +15,7 @@ import tracemalloc
 import zlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -600,6 +601,26 @@ async def test_https_to_http_redirect_drops_credentials(
     assert second.url.scheme == "http"
     assert "authorization" not in second.headers
     assert "apikey" not in str(second.url)
+
+
+async def test_https_only_sign_in_never_follows_to_http_on_a_listed_host() -> None:
+    """A grant seals an https sign-in as https only: a redirect to plain
+    http on the same host goes unsigned, even when the administrator lists
+    the host for plain http; without the seal it would be signed."""
+    location = "http://geo.example.org/wms"
+    listed = frozenset({"geo.example.org"})
+    sealed = replace(BASIC, https_only=True)
+    upstream = Upstream(redirect(location), png)
+    async with open_client(upstream, private_hosts=listed) as client:
+        await get(client, auth=sealed)
+    first, second = upstream.requests
+    assert signed(first)
+    assert second.url.scheme == "http"
+    assert not signed(second)
+    unsealed = Upstream(redirect(location), png)
+    async with open_client(unsealed, private_hosts=listed) as client:
+        await get(client, auth=BASIC)
+    assert signed(unsealed.requests[1])
 
 
 async def test_relative_redirect_keeps_the_sign_in() -> None:

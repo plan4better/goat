@@ -118,7 +118,7 @@ LAYER_PROJECT_FIELDS: tuple[str, ...] = (
     "source_layer_project_id",
 )
 # Saved connections a tool reads with their sign-in (a WFS copy): the job
-# names only the connection, and the worker decrypts its sign-in.
+# names only the connection, and its grant carries the sign-in.
 CONNECTION_READ_FIELDS: tuple[str, ...] = ("connection_id",)
 BUNDLE_READ_FIELDS: tuple[str, ...] = (
     "street_network_bundle_id",

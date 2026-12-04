@@ -1121,7 +1121,12 @@ def grant_for(monkeypatch: pytest.MonkeyPatch, connection_id: uuid.UUID) -> None
         "_entered",
         GrantBundle(
             connection_id=str(connection_id),
-            signin=SignIn(auth_kind="api_key", key=API_KEY),
+            signin=SignIn(
+                auth_kind="api_key",
+                key=API_KEY,
+                hosts=("geo.example.org",),
+                https_only=True,
+            ),
             db=DbLogin(
                 user="goat_job_x",
                 password="pw",

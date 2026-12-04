@@ -70,6 +70,12 @@ from processes.services.analytics_registry import (
 )
 from processes.services.analytics_service import AnalyticsService
 from processes.services.beta_access import get_beta_email_domains, is_beta_user_email
+from processes.services.grants import ConnectionNotAllowed, GrantIssueError
+from processes.services.job_submit import (
+    GRANT_ARGS,
+    StorageScopeRefused,
+    submit_job,
+)
 from processes.services.public_search_config import get_public_sql_scope
 from processes.services.tool_registry import tool_registry
 from processes.services.user_session import user_session_inputs
@@ -943,12 +949,17 @@ async def execute_process(
 
     await assert_credits_available(user_id, process_id)
 
-    # Submit job to Windmill
-    # Note: Worker tag is configured on the script during sync, not per-job
+    # Submit job to Windmill, with its grant when it runs on the tools
+    # workers. The worker tag is configured on the script during sync; the
+    # registry names the same one.
     try:
-        job_id = await windmill_client.run_script_async(
-            script_path=script_path,
-            args=job_inputs,
+        job_id = await submit_job(
+            script_path,
+            job_inputs,
+            user_id=user_id,
+            worker_tag=tool_info.worker_tag,
+            connection_id=_connection_input(job_inputs),
+            windmill=windmill_client,
         )
 
         logger.info(f"Job {job_id} created for process {process_id} by user {user_id}")
@@ -983,6 +994,26 @@ async def execute_process(
             headers={"Location": f"{base_url}/jobs/{job_id}"},
         )
 
+    except StorageScopeRefused:
+        logger.info("storage refused process=%s user=%s", process_id, user_id)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
+    except ConnectionNotAllowed:
+        # As the access check answers: "not yours" looks like "not there".
+        logger.info("connection refused process=%s user=%s", process_id, user_id)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found"
+        )
+    except GrantIssueError as e:
+        logger.error(f"No grant for {process_id}: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "type": "http://www.opengis.net/def/exceptions/ogcapi-processes-1/1.0/job-execution-failed",
+                "title": "Execution failed",
+                "status": 500,
+                "detail": str(e),
+            },
+        )
     except WindmillError as e:
         logger.error(f"Windmill error executing {process_id}: {e}")
         raise HTTPException(
@@ -994,6 +1025,18 @@ async def execute_process(
                 "detail": _sanitize_error_msg(str(e)),
             },
         )
+
+
+def _connection_input(inputs: dict[str, Any]) -> UUID | None:
+    """The saved connection a run names (`connection_id`, which the access
+    check already let through), whose sign-in its grant carries."""
+    value = inputs.get("connection_id")
+    if value in (None, ""):
+        return None
+    try:
+        return UUID(str(value))
+    except ValueError:
+        return None
 
 
 # === Job Management ===
@@ -1060,6 +1103,14 @@ def _node_errors(job: dict[str, Any]) -> dict[str, str]:
     if isinstance(result, dict):
         found.update(step_errors(result.get("errors")))
     return found
+
+
+def _shown_inputs(args: Any) -> Any:
+    """A job's arguments as its status shows them: without the grant's id
+    and key, which belong to the job alone."""
+    if not isinstance(args, dict):
+        return args
+    return {key: value for key, value in args.items() if key not in GRANT_ARGS}
 
 
 def _windmill_job_to_status_info(job: dict[str, Any], base_url: str) -> StatusInfo:
@@ -1134,7 +1185,7 @@ def _windmill_job_to_status_info(job: dict[str, Any], base_url: str) -> StatusIn
         created=created,
         started=started,
         finished=finished,
-        inputs=job.get("args"),
+        inputs=_shown_inputs(job.get("args")),
         hidden=hidden,
         links=links,
         workflow_as_code_status=job.get("flow_status", {}).get(

@@ -75,6 +75,19 @@ def test_private_host_may_use_http() -> None:
     ) == ("ftp://wms.internal.example/wms", {})
 
 
+def test_https_only_never_signs_http() -> None:
+    """The grant's seal for a sign-in saved with an https address: plain
+    http is refused even to a host the administrator lists."""
+    auth = UpstreamAuth("basic", "wms.internal.example", "u", "p", https_only=True)
+    hosts = {"wms.internal.example"}
+    assert apply_auth(
+        "http://wms.internal.example/wms", {}, auth, private_hosts=hosts
+    ) == ("http://wms.internal.example/wms", {})
+    assert apply_auth(
+        "https://wms.internal.example/wms", {}, auth, private_hosts=hosts
+    )[1] == {"Authorization": "Basic dTpw"}
+
+
 def test_private_hosts_must_be_a_collection_of_hosts() -> None:
     # "host in 'wms.internal.example'" would be a substring test.
     with pytest.raises(TypeError):

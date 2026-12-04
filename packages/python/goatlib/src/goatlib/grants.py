@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Literal
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 if TYPE_CHECKING:
     import httpx
@@ -69,7 +69,13 @@ class _Frozen(BaseModel):
 
 class SignIn(_Frozen):
     """A connection's sign-in as the job uses it. The secrets stay out of
-    the ``repr``."""
+    the ``repr``.
+
+    ``hosts`` is the seal processes puts on it: the hosts (as
+    ``connections.inspect.service_host`` gives them) the sign-in may be sent
+    to, and ``https_only`` refuses sending it over plain http (the entry's
+    address is https). A sign-in without hosts does not validate, so a
+    grant that names none cannot be opened."""
 
     auth_kind: Literal["none", "basic", "api_key"]
     username: str | None = None
@@ -77,6 +83,31 @@ class SignIn(_Frozen):
     key: str | None = Field(default=None, repr=False)
     key_in: Literal["query", "header"] = "query"
     key_name: str = "apikey"
+    hosts: tuple[str, ...] = ()
+    https_only: bool = False
+
+    @model_validator(mode="after")
+    def _sealed_to_hosts(self) -> SignIn:
+        if self.auth_kind != "none" and not any(self.hosts):
+            # No value in the message: pydantic would quote the input.
+            raise ValueError("a sign-in names the hosts it may be sent to")
+        return self
+
+    def sealed_for(self, address: str) -> bool:
+        """Whether this sign-in may be sent with ``address``: its host is
+        one of ``hosts``, and it is https when ``https_only``."""
+        from urllib.parse import urlsplit
+
+        from goatlib.connections.inspect import service_host
+
+        host = service_host(address)
+        if not host or host not in self.hosts:
+            return False
+        try:
+            scheme = urlsplit(address).scheme.lower()
+        except ValueError:
+            return False
+        return scheme == "https" or (scheme == "http" and not self.https_only)
 
 
 class DbLogin(_Frozen):

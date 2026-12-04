@@ -28,7 +28,12 @@ from processes.ducklake import (
     search_ducklake_manager,
 )
 from processes.models import HealthCheck
-from processes.routers import processes_router, pt_network_router, workflows_router
+from processes.routers import (
+    internal_router,
+    processes_router,
+    pt_network_router,
+    workflows_router,
+)
 from processes.services.access import close_pool as close_access_pool
 from processes.services.job_logins import prepare_job_roles
 from processes.services.windmill_client import WindmillError, windmill_client
@@ -158,6 +163,8 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.include_router(processes_router)
 app.include_router(workflows_router)
 app.include_router(pt_network_router)
+# For Windmill jobs (grant redemption); ingress leaves /internal/ out.
+app.include_router(internal_router)
 
 
 @app.get(

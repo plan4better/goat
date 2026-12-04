@@ -28,6 +28,7 @@ import asyncio
 import os
 import re
 import secrets
+import socket
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -43,11 +44,31 @@ from processes.services.job_logins import (
     admin_holds_group,
     create_job_login,
     drop_expired_job_logins,
+    drop_job_login,
     ensure_job_group,
     run_job_grants,
 )
 
-pytestmark = pytest.mark.integration
+
+def _database_reachable() -> bool:
+    try:
+        socket.create_connection(
+            (
+                os.getenv("POSTGRES_SERVER", "localhost"),
+                int(os.getenv("POSTGRES_PORT", "5432")),
+            ),
+            timeout=2,
+        ).close()
+    except OSError:
+        return False
+    return True
+
+
+# CI's processes job has no database: skipped there, like every file here.
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(not _database_reachable(), reason="no database reachable"),
+]
 
 DATABASE = "goat_unittest"
 PID = os.getpid()
@@ -363,6 +384,15 @@ async def test_drop_expired() -> None:
     assert await drop_expired_job_logins(now=now, group=GROUP, admin=ADMIN_LOGIN) >= 1
     assert await _role(expired.user) is None
     assert await _role(valid.user) is not None
+
+
+async def test_drop_one_login_now() -> None:
+    """The login of a job that was never submitted goes at once, not when it
+    expires; a second drop finds it gone."""
+    login = await create_job_login(now=_now(), group=GROUP, admin=ADMIN_LOGIN)
+    assert await drop_job_login(login.user, group=GROUP, admin=ADMIN_LOGIN) is True
+    assert await _role(login.user) is None
+    assert await drop_job_login(login.user, group=GROUP, admin=ADMIN_LOGIN) is False
 
 
 async def test_a_blocked_drop_leaves_the_admin_no_membership() -> None:

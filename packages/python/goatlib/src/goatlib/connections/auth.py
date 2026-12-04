@@ -23,7 +23,9 @@ class UpstreamAuth:
 
     ``host`` is ``inspect.service_host(connection.url)``. The password and
     the key stay out of the ``repr``, so a log line or a traceback that shows
-    the object does not show them.
+    the object does not show them. ``https_only`` (the job's grant seals it
+    for a sign-in saved with an https address) refuses signing plain http,
+    also to a host in ``CONNECTION_PRIVATE_HOSTS``.
     """
 
     kind: Literal["none", "basic", "api_key"]
@@ -33,6 +35,7 @@ class UpstreamAuth:
     key: str | None = field(default=None, repr=False)
     key_in: Literal["query", "header"] = "query"
     key_name: str = "apikey"
+    https_only: bool = False
 
     def secrets(self) -> list[str]:
         """The password and the key, the empty ones left out, and for a basic
@@ -64,10 +67,13 @@ def append_query_segment(url: str, segment: str) -> str:
     return f"{rest}{separator}{segment}{hash_sign}{fragment}"
 
 
-def _may_sign(url: str, host: str, private_hosts: Collection[str]) -> bool:
+def _may_sign(
+    url: str, host: str, private_hosts: Collection[str], *, https_only: bool = False
+) -> bool:
     """Whether a sign-in for ``host`` may go with this URL: the URL names that
     host, and is https, or http to a host the administrator lists (both sides
-    compared in the canonical form ``guard.parse_private_hosts`` gives)."""
+    compared in the canonical form ``guard.parse_private_hosts`` gives) unless
+    ``https_only``."""
     if not host or host_of(url) != host:
         return False
     # host_of split the URL already, so this does not raise.
@@ -75,7 +81,7 @@ def _may_sign(url: str, host: str, private_hosts: Collection[str]) -> bool:
     if scheme == "https":
         return True
     # parse_private_hosts reads a host with a comma as two hosts.
-    if scheme != "http" or "," in host:
+    if https_only or scheme != "http" or "," in host:
         return False
     # One host, never none: "." is empty once canonical, and an empty set
     # would be part of any list.
@@ -95,9 +101,10 @@ def apply_auth(
 
     Nothing is added (the URL comes back as it is, a stale key included, and
     the headers as a copy) when the URL's host is not ``auth.host``, when
-    the URL is plain http to a host outside ``private_hosts``, or when there
-    is no sign-in. Otherwise: basic -> ``Authorization: Basic`` of
-    ``username:password`` in UTF-8; a header key -> ``{key_name: key}``; a
+    the URL is plain http to a host outside ``private_hosts`` or the sign-in
+    is ``https_only``, or when there is no sign-in. Otherwise: basic ->
+    ``Authorization: Basic`` of ``username:password`` in UTF-8; a header key
+    -> ``{key_name: key}``; a
     query key -> every spelling of ``key_name`` removed from the query
     (``strip_query_param``), then ``key_name=key`` appended, percent-encoded,
     placeholders in the rest kept as they are. A header the sign-in sets
@@ -119,7 +126,7 @@ def apply_auth(
         added[auth.key_name] = auth.key
     elif not (auth.kind == "api_key" and auth.key):
         return url, sent
-    if not _may_sign(url, auth.host, private_hosts):
+    if not _may_sign(url, auth.host, private_hosts, https_only=auth.https_only):
         return url, sent
     if auth.kind == "api_key" and auth.key and auth.key_in == "query":
         segment = f"{quote(auth.key_name, safe='')}={quote(auth.key, safe='')}"
