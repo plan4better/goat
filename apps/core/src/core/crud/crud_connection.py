@@ -42,7 +42,12 @@ from core.core.authz import Action
 from core.core.config import settings
 from core.core.content import fetch_grants_by_resource
 from core.crud.crud_content import content as crud_content
-from core.crud.crud_keep_updated import COPY_KINDS, LIVE_KINDS, shown_status
+from core.crud.crud_keep_updated import (
+    COPY_KINDS,
+    LIVE_KINDS,
+    shown_status,
+    unpause_entry,
+)
 from core.crud.crud_share import share as crud_share
 from core.crud.crud_space import space as crud_space
 from core.db.models.connection import Connection
@@ -465,6 +470,30 @@ def _same_address(
         return False
 
 
+#: Where an API key goes, part of the sign-in: (config key, its default).
+_KEY_PLACEMENT = (("api_key_in", "query"), ("api_key_name", "apikey"))
+
+
+def reaches_differently(
+    stored: Row[Any], source: PreparedSource, auth_kind: str
+) -> bool:
+    """Whether an apply changes how the service is reached: the address, the
+    sign-in kind, the sign-in itself (a typed secret is encrypted afresh, a
+    kept one keeps its token) or where an API key goes. A rename or a
+    delivery change alone does not."""
+    if source.url != stored.url or auth_kind != stored.auth_kind:
+        return True
+    if source.secret_encrypted != stored.secret_encrypted:
+        return True
+    if auth_kind != "api_key":
+        return False
+    kept = stored.config if isinstance(stored.config, dict) else {}
+    return any(
+        source.config.get(key, default) != kept.get(key, default)
+        for key, default in _KEY_PLACEMENT
+    )
+
+
 # --- fixing an address (D18) -------------------------------------------------
 
 
@@ -861,7 +890,10 @@ class CRUDConnection:
         `no_longer_offered` and keeps its address. The connection gets status
         unknown, loses its stored service description (it described the old
         address or sign-in) and its `updated_at` moves, the version geoapi
-        caches and signs by. Project links are not touched.
+        caches and signs by. Project links are not touched. When the address
+        or the sign-in changes (`reaches_differently`), the entry's paused
+        copies are due again now (`crud_keep_updated.unpause_entry`, spec
+        12.7); a rename or a delivery change alone leaves them paused.
 
         The connection row is locked first and every value checked comes from
         inside the transaction, so two applies cannot interleave. The session
@@ -875,7 +907,7 @@ class CRUDConnection:
                 await conn.execute(
                     text(
                         "SELECT name, kind, url, config, delivery, auth_kind, "
-                        "secret_encrypted, secret_hint, deleted_at "
+                        "secret_encrypted, secret_hint, deleted_at, parent_id "
                         f"FROM {schema}.connection WHERE id = :id FOR UPDATE"
                     ),
                     {"id": id},
@@ -993,6 +1025,15 @@ class CRUDConnection:
                     updated=len(placements) - gone,
                     no_longer_offered=gone,
                 )
+            auth_kind = obj_in.auth_kind or stored.auth_kind
+            if reaches_differently(stored, source, auth_kind):
+                unpaused = await unpause_entry(conn, stored.parent_id or id)
+                if unpaused:
+                    logger.info(
+                        "Connection %s applied: %s paused copies due again",
+                        id,
+                        len(unpaused),
+                    )
             # Published snapshots show the new source in the same transaction
             # (spec 12); imported here, as crud_project imports this module.
             from core.crud.crud_project import patch_public_snapshots

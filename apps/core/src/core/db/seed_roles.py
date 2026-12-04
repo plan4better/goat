@@ -898,6 +898,12 @@ RESOURCES_PERMISSIONS = [
         "url_pattern": "connection/{connection_id}/refreshes",
         "method": ["GET"],
     },
+    # "Ask for it" on a connector GOAT does not offer yet: any signed-in
+    # user; the route stores the caller's own user and organization.
+    {
+        "url_pattern": "connector-requests",
+        "method": ["POST"],
+    },
 ]
 
 

@@ -307,6 +307,9 @@ def schedule_columns(
       else the deployment's `TZ`; None while Off, while a copy that stays on
       is paused (it waits for a fix), and while a review that stops the
       schedule holds.
+
+    `_unpause_sql` applies the same status and slot rules in SQL: change
+    both together.
     """
     resets = turns_on(copy, schedule) or schedule.freq == "off"
     failure_count = 0 if resets else copy.failure_count
@@ -437,6 +440,113 @@ def turn_off_columns(copy: CopyRow, *, now: datetime) -> dict[str, Any]:
 
 async def turn_off(db: Db, copy: CopyRow, *, now: datetime) -> Any:
     return await _write(db, copy.layer_id, turn_off_columns(copy, now=now))
+
+
+# --- the connection's own lifecycle (spec 12.7, 12.10) ------------------------
+
+
+def _unpause_sql() -> str:
+    s = settings.SCHEMA
+    return f"""
+UPDATE {s}.connection_layer cl
+   SET refresh_status = CASE WHEN cl.review IS NULL THEN 'updated'
+                             ELSE 'needs_review' END,
+       failure_count = 0,
+       next_refresh_at = CASE WHEN cl.review->>'reason' = ANY(:stops) THEN NULL
+                              ELSE now() END
+  FROM (SELECT p.layer_id
+          FROM {s}.connection_layer p
+          JOIN {s}.connection c ON c.id = p.connection_id
+          JOIN {s}.layer l ON l.id = p.layer_id
+         WHERE c.kind = ANY(:kinds)
+           AND l.deleted_at IS NULL
+           AND COALESCE(c.parent_id, c.id) = :entry
+           AND (p.refresh_status = 'paused'
+                OR (p.failure_count >= :pause_after
+                    AND p.schedule_freq <> 'off'
+                    AND p.refresh_status IS DISTINCT FROM 'refreshing'))
+         ORDER BY p.layer_id
+           FOR UPDATE OF p) paused
+ WHERE cl.layer_id = paused.layer_id
+RETURNING cl.layer_id
+"""
+
+
+async def unpause_entry(db: Db, entry_id: UUID) -> list[UUID]:
+    """The connection's address or sign-in was saved (spec 12.7, "Saving
+    restarts the schedule"): the entry's paused copies, its own and its
+    services', count no failure and are due now, so the dispatcher starts
+    them at its next tick. Paused is the engine's rule, as `schedule_columns`
+    reads it: status Paused, or a scheduled copy at `PAUSE_AFTER` failures
+    whatever status a later run left (a Retry of a paused copy that ended
+    held keeps the count and no slot); one whose run is going on is left to
+    that run. Only what the pause froze is reset: a copy still counting
+    toward the pause keeps its count. A review stays for the person
+    to answer, so such a copy shows Needs review again (the engine's own
+    status rule), and one whose review stops the schedule stays without a
+    slot. Returns the un-paused layers.
+
+    One statement, the paused rows locked in `layer_id` order. Other rows,
+    Refreshing ones included, are never locked: a run ending on a copy
+    (status Refreshing) holds its row and then writes the connection's
+    status, while the caller (apply) holds the connection row, so waiting on
+    that row could deadlock."""
+    result = await db.execute(
+        text(_unpause_sql()),
+        {
+            "kinds": list(COPY_KINDS),
+            "entry": entry_id,
+            "stops": list(STOPS_SCHEDULE),
+            "pause_after": PAUSE_AFTER,
+        },
+    )
+    return list(result.scalars().all())
+
+
+async def resume_after_restore(db: Db, entry_ids: Collection[UUID]) -> int:
+    """The entries come back from the trash (spec 12.10, "Restoring resumes
+    the schedules at their next slot"): a scheduled copy whose slot passed
+    while it was in the trash gets its next slot after the database's now,
+    so the restore does not start a catch-up run. A copy without a slot
+    (paused, Off, or held by a review that stops the schedule) keeps none,
+    and the failure count is not touched. Each row is written only while its
+    slot is still the one read, so a slot the dispatcher moved meanwhile
+    stays. Returns how many copies moved."""
+    if not entry_ids:
+        return 0
+    copies = _rows(
+        await db.execute(
+            text(
+                _copies_sql(
+                    "COALESCE(c.parent_id, c.id) = ANY(:entries) "
+                    "AND cl.schedule_freq <> 'off' AND cl.next_refresh_at <= now()",
+                    for_user=False,
+                    lock=False,
+                )
+            ),
+            {"kinds": list(COPY_KINDS), "entries": list(entry_ids)},
+        )
+    )
+    now = await database_now(db)
+    moved = 0
+    for copy in copies:
+        following = next_refresh_at(
+            stored_schedule(copy), copy.layer_id, after=now, default_tz=settings.TZ
+        )
+        result = await db.execute(
+            text(
+                f"UPDATE {settings.SCHEMA}.connection_layer "
+                "SET next_refresh_at = :following "
+                "WHERE layer_id = :layer AND next_refresh_at = :current"
+            ),
+            {
+                "layer": copy.layer_id,
+                "following": following,
+                "current": copy.next_refresh_at,
+            },
+        )
+        moved += result.rowcount
+    return moved
 
 
 async def import_inputs(db: Db, copy: CopyRow) -> dict[str, Any]:

@@ -242,22 +242,49 @@ class PurgeTrashTask:
         if not ids or params.dry_run:
             return
 
-        if resource_type == "connection":
-            # The layers drawn from a purged connection stay. Mark their
-            # links "Source missing" before the row goes: the delete then
-            # sets `connection_layer.connection_id` NULL (ON DELETE SET
-            # NULL), and each user's `connection_user` row goes with it
-            # (ON DELETE CASCADE). Only connections still trashed, like the
-            # row delete's own re-check: one restored since the select keeps
-            # its layers as they are.
+        if resource_type != "connection":
+            await self._delete_rows(conn, schema, resource_type, ids)
+            return
+
+        # The layers drawn from a purged connection stay. Mark their links
+        # "Source missing" and no longer kept updated (schedule Off, no slot,
+        # no run status, no review) before the row goes: the delete then sets
+        # `connection_layer.connection_id` NULL (ON DELETE SET NULL), and each
+        # user's `connection_user` row goes with it (ON DELETE CASCADE). An
+        # OGC services entry's services go by cascade with it (`parent_id` ON
+        # DELETE CASCADE), so their layers are marked here too. A service is
+        # trashed only with its entry: deleting the entry stamps the entry's
+        # row alone (the service is reached by `parent_id`), deleting their
+        # folder stamps both (the service may then be in `ids` itself). Only
+        # connections still trashed, like the row delete's own re-check: one
+        # restored since the select keeps its layers as they are.
+        #
+        # One transaction, the still-trashed rows locked first: a restore
+        # (which clears `deleted_at` on these rows) waits until the rows are
+        # gone, so it can never land between the mark and the delete and
+        # leave a live connection whose copies are Source missing and Off.
+        purged = (
+            f"SELECT id FROM {schema}.connection "  # noqa: S608
+            "WHERE id = ANY($1::uuid[]) AND deleted_at IS NOT NULL"
+        )
+        async with conn.transaction():
+            await conn.execute(f"{purged} FOR UPDATE", ids)
             await conn.execute(
                 f"UPDATE {schema}.connection_layer "  # noqa: S608
-                "SET state = 'source_missing', updated_at = now() "
-                "WHERE connection_id IN ("
-                f"SELECT id FROM {schema}.connection "
-                "WHERE id = ANY($1::uuid[]) AND deleted_at IS NOT NULL)",
+                "SET state = 'source_missing', schedule_freq = 'off', "
+                "next_refresh_at = NULL, refresh_status = NULL, review = NULL, "
+                "updated_at = now() "
+                f"WHERE connection_id IN (SELECT id FROM {schema}.connection "
+                f"WHERE id IN ({purged}) OR parent_id IN ({purged}))",
                 ids,
             )
+            await self._delete_rows(conn, schema, resource_type, ids)
+
+    @staticmethod
+    async def _delete_rows(
+        conn: asyncpg.Connection, schema: str, resource_type: str, ids: list[Any]
+    ) -> None:
+        """The rows' `resource_grant` rows, then the rows still trashed."""
         await conn.execute(
             f"DELETE FROM {schema}.resource_grant "  # noqa: S608
             f"WHERE resource_type = '{resource_type}' "

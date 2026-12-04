@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.core import authz
 from core.core.config import settings
 from core.crud.crud_folder import folder as crud_folder
+from core.crud.crud_keep_updated import resume_after_restore
 from core.db.models._link_model import BundleLayerLink
 from core.db.models.bundle import Bundle
 from core.db.models.connection import Connection
@@ -147,6 +148,12 @@ class CRUDTrash:
         before the folder delete. So every bulk clear here is scoped to rows
         whose `deleted_at` still equals the container's own `deleted_at`,
         read *before* it is cleared.
+
+        A restored connection's kept-updated copies resume at their next
+        slot (`crud_keep_updated.resume_after_restore`), so a slot that
+        passed while it was in the trash starts no catch-up run: moved
+        before a connection restored on its own leaves the trash, and after
+        a folder's layers are back for one restored with its folder.
         """
         for rtype, rid in items:
             await authz.require(db, rtype, rid, user_id, "delete")
@@ -158,12 +165,26 @@ class CRUDTrash:
                     continue
                 batch_ts = folder.deleted_at
                 ids = await crud_folder.subtree_ids(db, rid)
+                connection_ids = (
+                    (
+                        await db.execute(
+                            select(Connection.id).where(
+                                Connection.folder_id.in_(ids),
+                                Connection.deleted_at == batch_ts,
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
                 for model in (Layer, Project, Bundle, Template, Connection):
                     await db.execute(
                         sql_update(model)
                         .where(model.folder_id.in_(ids), model.deleted_at == batch_ts)
                         .values(deleted_at=None)
                     )
+                # After the layers: a copy trashed with the folder is one again.
+                await resume_after_restore(db, connection_ids)
                 await db.execute(
                     sql_update(Folder)
                     .where(Folder.id.in_(ids), Folder.deleted_at == batch_ts)
@@ -176,6 +197,8 @@ class CRUDTrash:
                 if obj is None or obj.deleted_at is None:
                     continue
                 batch_ts = obj.deleted_at
+                if rtype == "connection":
+                    await resume_after_restore(db, [rid])
                 await db.execute(
                     sql_update(model).where(model.id == rid).values(deleted_at=None)
                 )
