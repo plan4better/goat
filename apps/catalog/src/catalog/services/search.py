@@ -800,8 +800,8 @@ def _touches_sql(box: Box, geom: str) -> str:
 
 def _fit_sql(box: Box, geom: str) -> str:
     """How well a row fits the place, higher first: how close its rectangle is
-    to the place's size, times how much of its footprint lies inside. First
-    digit only, so the score decides ties. A point counts as the smallest place.
+    to the place's size, times how much of its footprint lies inside, rooted.
+    First digit only, so the score decides ties. A point counts as the smallest place.
     The size is that of the main piece where it reaches the place, so far
     islands do not make a dataset look larger than it is."""
     halves = _halves(box)
@@ -867,8 +867,8 @@ def _fit_sql(box: Box, geom: str) -> str:
         f"'a': CASE WHEN {reached} THEN {main_own} ELSE {own} END, "
         f"'s': {share}}})[1]"
     )
-    fit = f"GREATEST(x.o / (x.a + {area} - x.o) * x.s, 1e-12)"
-    point = _MIN_PLACE_AREA / area
+    fit = f"SQRT(GREATEST(x.o / (x.a + {area} - x.o) * x.s, 1e-12))"
+    point = math.sqrt(_MIN_PLACE_AREA / area)
     point = round(point, -math.floor(math.log10(point)))
     return (
         f"CASE WHEN COALESCE({own}, 0) = 0 THEN {point} "

@@ -472,6 +472,26 @@ class CRUDTemplate:
                 )
 
     @staticmethod
+    def _check_workflow_inputs(
+        detected: list[DetectedInput], inputs: list[TemplateInput]
+    ) -> None:
+        detected_by_key = {d.key: d for d in detected}
+        if {i.key for i in inputs} != set(detected_by_key):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="inputs do not match the dataset references detected in the source config",
+            )
+        for i in inputs:
+            if (
+                i.mode in DATASET_MODES
+                and i.layer_id != detected_by_key[i.key].layer_id
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"input {i.key!r} layer_id does not match the detected reference",
+                )
+
+    @staticmethod
     def _apply_project_choices(
         detected: list[TemplateInput], chosen: list[TemplateInput]
     ) -> list[TemplateInput]:
@@ -904,22 +924,9 @@ class CRUDTemplate:
 
         if payload_kind == "workflow":
             wf = await self._load_workflow(db, obj_in.source)
-            detected = detect_workflow_inputs(dict(wf.config or {}))
-            detected_by_key = {d.key: d for d in detected}
-            if {i.key for i in inputs} != set(detected_by_key):
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail="inputs do not match the dataset references detected in the source config",
-                )
-            for i in inputs:
-                if (
-                    i.mode in DATASET_MODES
-                    and i.layer_id != detected_by_key[i.key].layer_id
-                ):
-                    raise HTTPException(
-                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                        detail=f"input {i.key!r} layer_id does not match the detected reference",
-                    )
+            self._check_workflow_inputs(
+                detect_workflow_inputs(dict(wf.config or {})), inputs
+            )
             inputs = await self._with_layer_flags(db, inputs)
             config = freeze_workflow_config(dict(wf.config or {}), inputs)
             config = with_output_styles(
@@ -1395,7 +1402,12 @@ class CRUDTemplate:
         await db.commit()
 
     async def refresh(
-        self, db: AsyncSession, *, template_id: UUID, user_id: UUID
+        self,
+        db: AsyncSession,
+        *,
+        template_id: UUID,
+        user_id: UUID,
+        inputs: list[TemplateInput] | None = None,
     ) -> TemplateRead:
         # Owner-only (rank 3), same tier as delete.
         await authz.require(db, "template", template_id, user_id, "delete")
@@ -1445,29 +1457,33 @@ class CRUDTemplate:
             old_by_key = {i["key"]: TemplateInput(**i) for i in (row.inputs or [])}
             detected = detect_workflow_inputs(dict(wf.config or {}))
             reconciled: list[TemplateInput] = []
-            for d in detected:
-                old = old_by_key.get(d.key)
-                if old is not None:
-                    reconciled.append(
-                        old.model_copy(
-                            update={
-                                "label": d.label,
-                                "layer_type": d.layer_type,
-                                "geometry_type": d.geometry_type,
-                            }
+            if inputs is not None:
+                self._check_workflow_inputs(detected, inputs)
+                reconciled = list(inputs)
+            else:
+                for d in detected:
+                    old = old_by_key.get(d.key)
+                    if old is not None:
+                        reconciled.append(
+                            old.model_copy(
+                                update={
+                                    "label": d.label,
+                                    "layer_type": d.layer_type,
+                                    "geometry_type": d.geometry_type,
+                                }
+                            )
                         )
-                    )
-                else:
-                    reconciled.append(
-                        TemplateInput(
-                            key=d.key,
-                            label=d.label,
-                            mode="ask",
-                            layer_id=None,
-                            layer_type=d.layer_type,
-                            geometry_type=d.geometry_type,
+                    else:
+                        reconciled.append(
+                            TemplateInput(
+                                key=d.key,
+                                label=d.label,
+                                mode="ask",
+                                layer_id=None,
+                                layer_type=d.layer_type,
+                                geometry_type=d.geometry_type,
+                            )
                         )
-                    )
             reconciled = await self._with_layer_flags(db, reconciled)
             await self._assert_ship_inputs_readable(db, reconciled, user_id)
             await self._assert_copy_inputs_copyable(db, reconciled)
@@ -1511,9 +1527,11 @@ class CRUDTemplate:
             # as on a first save, and one removed from it is dropped.
             old_by_key = {i["key"]: TemplateInput(**i) for i in (row.inputs or [])}
             source_inputs = await self._project_inputs(db, project_id)
-            kept_choices = [
-                old_by_key[i.key] for i in source_inputs if i.key in old_by_key
-            ]
+            kept_choices = (
+                list(inputs)
+                if inputs is not None
+                else [old_by_key[i.key] for i in source_inputs if i.key in old_by_key]
+            )
             planned = self._apply_project_choices(source_inputs, kept_choices)
             await self._assert_ship_inputs_readable(db, planned, user_id)
             await self._assert_copy_inputs_copyable(db, planned)

@@ -617,6 +617,14 @@ async def test_refresh_keeps_each_inputs_copy_choice(
     assert by_key[f"layer:{districts.id}"]["mode"] == "ship"
     # A dataset added since ships, as on a first save.
     assert by_key[f"layer:{added_later.id}"]["mode"] == "ship"
+    refreshed = await client.post(
+        f"{API}/template/{project_template.json()['id']}/refresh",
+        json={"inputs": [_choice(districts, "copy")]},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    by_key = {i["key"]: i for i in refreshed.json()["inputs"]}
+    assert by_key[f"layer:{planned.id}"]["mode"] == "ship"
+    assert by_key[f"layer:{districts.id}"]["mode"] == "copy"
 
     # Workflow payload.
     workflow_id = await _create_workflow(
@@ -654,6 +662,12 @@ async def test_refresh_keeps_each_inputs_copy_choice(
         True,
         str(planned.id),
     )
+    refreshed = await client.post(
+        f"{API}/template/{workflow_template.json()['id']}/refresh",
+        json={"inputs": [{**kept, "mode": "ship"}]},
+    )
+    assert refreshed.status_code == 200, refreshed.text
+    assert refreshed.json()["inputs"][0]["mode"] == "ship"
 
 
 @pytest.mark.asyncio
