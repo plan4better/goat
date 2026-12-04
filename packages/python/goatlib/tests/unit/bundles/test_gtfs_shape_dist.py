@@ -231,3 +231,33 @@ def test_a_feed_in_metres_is_left_as_it_is(
     )
     tables = _import(feed, tmp_path)
     assert _dists(tables["stop_times"], "trip_id") == {"T1": [0, 1112, 2224]}
+
+
+def test_a_narrow_number_type_is_widened(tmp_path: Path) -> None:
+    # Tables written outside the import may type distances narrowly: a
+    # DECIMAL(4,3) holds kilometres but not the same in metres.
+    con = duckdb.connect()
+    paths = {
+        r: str(tmp_path / f"{r}.parquet")
+        for r in ("trips", "stop_times", "stops", "shapes")
+    }
+    con.execute(
+        f"COPY (SELECT 'T1' AS trip_id, 'SH' AS shape_id) TO '{paths['trips']}'"
+    )
+    con.execute(
+        f"""COPY (SELECT * FROM (VALUES ('S1', 48.00, 11.5), ('S2', 48.01, 11.5),
+                ('S3', 48.02, 11.5)) v(stop_id, stop_lat, stop_lon)) TO '{paths['stops']}'"""
+    )
+    con.execute(
+        f"""COPY (SELECT 'T1' AS trip_id, s AS stop_sequence, 'S' || s AS stop_id,
+                CAST(d AS DECIMAL(4,3)) AS shape_dist_traveled
+            FROM (VALUES (1, 0), (2, 1.112), (3, 2.224)) v(s, d)) TO '{paths['stop_times']}'"""
+    )
+    con.execute(
+        f"""COPY (SELECT 'SH' AS shape_id, lat AS shape_pt_lat, 11.5 AS shape_pt_lon,
+                s AS shape_pt_sequence, CAST(d AS DECIMAL(4,3)) AS shape_dist_traveled
+            FROM (VALUES (1, 48.00, 0), (2, 48.01, 1.112), (3, 48.02, 2.224)) v(s, lat, d))
+            TO '{paths['shapes']}'"""
+    )
+    assert shape_dist.shape_dist_to_metres(con, **paths) == 1
+    assert _dists(paths["stop_times"], "trip_id") == {"T1": [0, 1112, 2224]}

@@ -319,16 +319,18 @@ def _rewrite(con: "DuckDBPyConnection", path: str, key: str, factors: str) -> st
     factor in ``factors`` (``key``, ``factor``) where it has one; returns where."""
     tmp = f"{path}.metres.parquet"
     src = f"read_parquet('{_sql_text(path)}')"
-    # Back to the column's own type, so a table stored as text stays text.
+    # A table stored as text stays text; any number becomes DOUBLE, as a
+    # narrower type (a DECIMAL(4,3)) need not hold the value in metres.
     (dtype,) = con.execute(
         f'SELECT any_value(typeof("shape_dist_traveled")) FROM {src}'
     ).fetchone()
+    dtype = "VARCHAR" if dtype == "VARCHAR" else "DOUBLE"
     copy = f"""
         COPY (
             SELECT x.* REPLACE (
                 CASE WHEN f.factor IS NULL THEN x."shape_dist_traveled"
                      ELSE CAST(round(TRY_CAST(x."shape_dist_traveled" AS DOUBLE) * f.factor,
-                                     {_DECIMALS}) AS {dtype or "DOUBLE"})
+                                     {_DECIMALS}) AS {dtype})
                 END AS "shape_dist_traveled")
             FROM {src} x LEFT JOIN {factors} f ON f.key = CAST(x."{key}" AS VARCHAR)
         ) TO '{_sql_text(tmp)}' {parquet_copy_options()}
