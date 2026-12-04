@@ -556,7 +556,7 @@ async def test_upgrade_installs_functions(scratch: Scratch) -> None:
     and jobs call the other before initial_data has run. When the cluster
     already has the role goat_job, the upgrade's goat_job_grants() run also
     creates its two guard functions; both states are pinned. The downgrade
-    leaves those two behind on purpose: they act only for goat_job's logins."""
+    drops those two with their triggers, as it drops its own functions."""
     await scratch.step(scratch.m0028, "upgrade")
     names = (
         await scratch.run(

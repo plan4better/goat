@@ -79,35 +79,55 @@ $$;
 /* Restricted (spec D9): the resource itself is marked restricted, or any folder on its chain is,
    or — for a layer — a bundle holding it is (rule 5 propagates a bundle's grants to its member
    layers, so it propagates Restricted too). Suppresses the space-default step only; grants,
-   bundle and project paths still apply. An unknown resource type is never restricted: the CASE
-   falls through to NULL and COALESCE reads that as FALSE. The six known types are enforced by
-   the API (`ResourceType`) and by `authz.require`'s own allow-list, not here.
-   `folder_chain(NULL)` is empty, so a resource with no folder needs no guard. */
+   bundle and project paths still apply. An unknown resource type is never restricted: no branch
+   reads its row, so `item_restricted` stays NULL and COALESCE reads that as FALSE. The six known
+   types are enforced by the API (`ResourceType`) and by `authz.require`'s own allow-list, not here.
+   `folder_chain(NULL)` is empty, so a resource with no folder needs no guard.
+   plpgsql with one statement per type, like `bundle_is_catalog`: each lookup is resolved only
+   when its branch runs, so 0024 and 0026's downgrade can install this file while `connection`
+   is absent, and every other type keeps working there. */
 CREATE OR REPLACE FUNCTION customer.restricted_applies(resource_type_input TEXT, resource_id_input UUID, folder_ref UUID)
 RETURNS BOOLEAN
-LANGUAGE sql STABLE AS $$
-    SELECT COALESCE(
-               CASE resource_type_input
-                   WHEN 'layer'   THEN (SELECT l.restricted FROM customer.layer l   WHERE l.id = resource_id_input)
-                   WHEN 'project' THEN (SELECT p.restricted FROM customer.project p WHERE p.id = resource_id_input)
-                   WHEN 'bundle'  THEN (SELECT b.restricted FROM customer.bundle b  WHERE b.id = resource_id_input)
-                   WHEN 'folder'  THEN (SELECT f.restricted FROM customer.folder f  WHERE f.id = resource_id_input)
-                   WHEN 'template' THEN (SELECT t.restricted FROM customer.template t WHERE t.id = resource_id_input)
-                   WHEN 'connection' THEN (SELECT c.restricted FROM customer.connection c WHERE c.id = resource_id_input)
-                   ELSE NULL
-               END, FALSE)
-        OR EXISTS (
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    item_restricted   BOOLEAN;
+    chain_restricted  BOOLEAN := FALSE;
+    bundle_restricted BOOLEAN := FALSE;
+BEGIN
+    IF resource_type_input = 'layer' THEN
+        SELECT l.restricted INTO item_restricted FROM customer.layer l WHERE l.id = resource_id_input;
+    ELSIF resource_type_input = 'project' THEN
+        SELECT p.restricted INTO item_restricted FROM customer.project p WHERE p.id = resource_id_input;
+    ELSIF resource_type_input = 'bundle' THEN
+        SELECT b.restricted INTO item_restricted FROM customer.bundle b WHERE b.id = resource_id_input;
+    ELSIF resource_type_input = 'folder' THEN
+        SELECT f.restricted INTO item_restricted FROM customer.folder f WHERE f.id = resource_id_input;
+    ELSIF resource_type_input = 'template' THEN
+        SELECT t.restricted INTO item_restricted FROM customer.template t WHERE t.id = resource_id_input;
+    ELSIF resource_type_input = 'connection' THEN
+        SELECT c.restricted INTO item_restricted FROM customer.connection c WHERE c.id = resource_id_input;
+    END IF;
+
+    SELECT EXISTS (
                SELECT 1 FROM customer.folder_chain(folder_ref) fc
                  JOIN customer.folder f ON f.id = fc
                 WHERE f.restricted)
-        OR (resource_type_input = 'layer' AND EXISTS (
-               SELECT 1 FROM customer.bundle_layer bl
-                 JOIN customer.bundle b ON b.id = bl.bundle_id
-                WHERE bl.layer_id = resource_id_input
-                  AND (b.restricted
-                       OR EXISTS (SELECT 1 FROM customer.folder_chain(b.folder_id) bfc
-                                    JOIN customer.folder bf ON bf.id = bfc
-                                   WHERE bf.restricted))))
+      INTO chain_restricted;
+
+    IF resource_type_input = 'layer' THEN
+        SELECT EXISTS (
+                   SELECT 1 FROM customer.bundle_layer bl
+                     JOIN customer.bundle b ON b.id = bl.bundle_id
+                    WHERE bl.layer_id = resource_id_input
+                      AND (b.restricted
+                           OR EXISTS (SELECT 1 FROM customer.folder_chain(b.folder_id) bfc
+                                        JOIN customer.folder bf ON bf.id = bfc
+                                       WHERE bf.restricted)))
+          INTO bundle_restricted;
+    END IF;
+
+    RETURN COALESCE(item_restricted, FALSE) OR chain_restricted OR bundle_restricted;
+END;
 $$;
 
 /* THE rule (spec §3.2). Space owner/admin > space default for members > direct grant > ancestor-folder

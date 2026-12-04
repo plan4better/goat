@@ -323,6 +323,35 @@ def upgrade() -> None:
     conn.execute(sa.text(f"SELECT {S}.goat_job_grants()"))
 
 
+#: The guard trigger functions `goat_job_grants()` creates in this schema,
+#: with their triggers on tables that outlive this revision (0026's and the
+#: DuckLake catalog's), so the downgrade finds the triggers by function.
+GUARD_FUNCTIONS = ("connection_job_guard", "goat_job_path_guard")
+
+
+def _drop_job_guards(conn: sa.engine.Connection) -> None:
+    statements = conn.execute(
+        sa.text(
+            "SELECT format('DROP TRIGGER %I ON %I.%I', "
+            "t.tgname, n.nspname, c.relname) FROM pg_trigger t "
+            "JOIN pg_proc p ON p.oid = t.tgfoid "
+            "JOIN pg_namespace pn ON pn.oid = p.pronamespace "
+            "JOIN pg_class c ON c.oid = t.tgrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE pn.nspname = :s AND NOT t.tgisinternal "
+            "AND p.proname = ANY(:functions)"
+        ),
+        {"s": S, "functions": list(GUARD_FUNCTIONS)},
+    ).scalars()
+    # Not `sa.text`: a quoted name may hold a colon, which it would bind.
+    # psycopg still rewrites `%` in driver-level SQL, which no schema or
+    # trigger name here holds (they are fixed or come from settings).
+    for statement in list(statements):
+        conn.exec_driver_sql(statement)
+    for name in GUARD_FUNCTIONS:
+        conn.execute(sa.text(f"DROP FUNCTION IF EXISTS {S}.{name}()"))
+
+
 def downgrade() -> None:
     if h.column_exists("connection", "parent_id", S):
         children = (
@@ -339,6 +368,7 @@ def downgrade() -> None:
                 f"Refusing to downgrade: {children} OGC service connections have "
                 "a parent_id; delete their OGC services entries first"
             )
+    _drop_job_guards(op.get_bind())
     for function in FUNCTIONS:
         op.execute(sa.text(f"DROP FUNCTION IF EXISTS {S}.{function}"))
     h.drop_table_if_present("connector_request", S)

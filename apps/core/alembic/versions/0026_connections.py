@@ -38,6 +38,56 @@ depends_on = None
 
 S = settings.SCHEMA
 
+#: This revision adds the `connection` resource type, which `effective_role`
+#: must know, so the revision re-applies the file (as `0024_catalog_bundles`
+#: re-applied it for the bundle columns).
+EFFECTIVE_ROLE_SQL = (
+    Path(__file__).parents[2]
+    / "src"
+    / "core"
+    / "db"
+    / "sql"
+    / "functions"
+    / "authz"
+    / "effective_role.sql"
+)
+
+
+def _has_effective_role() -> bool:
+    """A fresh database gets its functions from `initial_data`, after the chain."""
+    return bool(
+        op.get_bind().scalar(
+            sa.text(
+                "SELECT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n "
+                "ON n.oid = p.pronamespace WHERE n.nspname = :s "
+                "AND p.proname = 'effective_role')"
+            ),
+            {"s": S},
+        )
+    )
+
+
+def _apply_effective_role() -> None:
+    """Re-apply the file where the database holds `effective_role`, as
+    `0028_connectors_2a` installs its functions: bodies not checked for this
+    revision's transaction and the setting put back right after, since the
+    current file may name tables a later revision adds (`initial_data`
+    recreates every function, checked, after head)."""
+    if not _has_effective_role():
+        return
+    conn = op.get_bind()
+    checked = conn.execute(
+        sa.text("SELECT current_setting('check_function_bodies')")
+    ).scalar_one()
+    conn.execute(sa.text("SELECT set_config('check_function_bodies', 'off', true)"))
+    sql = EFFECTIVE_ROLE_SQL.read_text().replace("customer.", f"{S}.")
+    conn.execute(sa.text(sql))
+    conn.execute(
+        sa.text("SELECT set_config('check_function_bodies', :checked, true)"),
+        {"checked": checked},
+    )
+
+
 #: `DateTimeBase.created_at`'s default, as `init` creates it.
 _CREATED_AT_DEFAULT = sa.text(
     "to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', "
@@ -177,9 +227,15 @@ def upgrade() -> None:
     h.create_index_if_missing(
         "ix_connection_layer_connection_id", "connection_layer", ["connection_id"], S
     )
+    _apply_effective_role()
 
 
 def downgrade() -> None:
     h.drop_table_if_present("connection_layer", S)
     h.drop_table_if_present("connection_user", S)
     h.drop_table_if_present("connection", S)
+    # Re-applying keeps one source of truth. The file still names the
+    # `connection` table, but only in plpgsql branches that run for that type
+    # alone, so every other type keeps working; asking about a connection
+    # would raise, and nothing does once the tables are gone.
+    _apply_effective_role()

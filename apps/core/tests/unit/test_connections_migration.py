@@ -7,6 +7,7 @@ second time without doing anything."""
 import contextlib
 import importlib.util
 import os
+import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from types import ModuleType
@@ -99,6 +100,9 @@ async def _scratch(
             await connection.execute(
                 sa.text(f'DROP SCHEMA IF EXISTS "{scratch}" CASCADE')
             )
+            # A test may turn body checks off for its session; the pool hands
+            # this backend to the next test, so the setting goes back here.
+            await connection.execute(sa.text("RESET check_function_bodies"))
 
 
 def _type(column_type: Any) -> str:
@@ -207,6 +211,101 @@ async def test_upgrade_is_idempotent_and_downgrade_drops() -> None:
 
         await connection.run_sync(_step(module, "downgrade"))
         assert await connection.run_sync(tables, scratch) == set(REFERENTS)
+
+
+@pytest.mark.asyncio
+async def test_upgrade_reapplies_effective_role_where_one_exists() -> None:
+    """The revision adds the `connection` resource type, so a database that
+    already holds `effective_role` (every migrated one; a fresh database gets
+    its functions from `initial_data` after the chain) gets the file
+    re-applied, or every connection authz call raises `unknown
+    resource_type`. The stand-in has the real signature; the file's SQL
+    bodies are not checked here, since the scratch schema holds only the
+    revision's referents."""
+    async with _scratch("authz") as (connection, module, scratch):
+        await _stub_effective_role(connection, scratch)
+        await connection.run_sync(_step(module, "upgrade"))
+        knows_connection = await connection.scalar(
+            sa.text(
+                "SELECT bool_or(p.prosrc LIKE '%connection%') FROM pg_proc p "
+                "JOIN pg_namespace n ON n.oid = p.pronamespace "
+                "WHERE n.nspname = :s AND p.proname = 'effective_rank'"
+            ),
+            {"s": scratch},
+        )
+        assert knows_connection is True
+
+
+async def _stub_effective_role(connection: AsyncConnection, scratch: str) -> None:
+    """An `effective_role` with the real signature, so the revision re-applies
+    the file; body checks off for the session, since the scratch schema holds
+    only the revision's referents."""
+    await connection.execute(sa.text("SET check_function_bodies = off"))
+    await connection.execute(
+        sa.text(
+            f'CREATE FUNCTION "{scratch}".effective_role('
+            "resource_type_input TEXT, resource_id_input UUID, "
+            "user_id_input UUID) RETURNS TEXT LANGUAGE sql STABLE "
+            "AS $$ SELECT 'none'::text $$"
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_downgrade_keeps_restricted_applies_working_for_other_types() -> None:
+    """The downgrade re-applies the file with the `connection` table gone.
+    `restricted_applies` still names that table, so it must resolve each
+    type's lookup only when asked about that type: a layer still gets an
+    answer, and only a connection raises. The scratch gets the columns and
+    tables the layer lookup reads (`folder_chain` included), nothing more."""
+    async with _scratch("downgrade_authz") as (connection, module, scratch):
+        await _stub_effective_role(connection, scratch)
+        await connection.run_sync(_step(module, "upgrade"))
+        await connection.run_sync(_step(module, "downgrade"))
+        for ddl in (
+            f'ALTER TABLE "{scratch}".layer ADD COLUMN restricted boolean',
+            f'ALTER TABLE "{scratch}".folder ADD COLUMN parent_id uuid, '
+            "ADD COLUMN restricted boolean",
+            f'CREATE TABLE "{scratch}".bundle '
+            "(id uuid PRIMARY KEY, restricted boolean, folder_id uuid)",
+            f'CREATE TABLE "{scratch}".bundle_layer (bundle_id uuid, layer_id uuid)',
+        ):
+            await connection.execute(sa.text(ddl))
+        restricted = await connection.scalar(
+            sa.text(
+                f'INSERT INTO "{scratch}".layer (id, restricted) '
+                "VALUES (gen_random_uuid(), TRUE) RETURNING id"
+            )
+        )
+
+        def applies(resource_type: str, resource_id: Any) -> sa.TextClause:
+            return sa.text(
+                f'SELECT "{scratch}".restricted_applies(:t, :id, NULL)'
+            ).bindparams(t=resource_type, id=resource_id)
+
+        assert await connection.scalar(applies("layer", restricted)) is True
+        assert await connection.scalar(applies("layer", uuid.uuid4())) is False
+        with pytest.raises(
+            sa.exc.ProgrammingError, match=r'relation ".*\.connection" does not exist'
+        ):
+            await connection.scalar(applies("connection", uuid.uuid4()))
+
+
+@pytest.mark.asyncio
+async def test_upgrade_of_a_fresh_database_installs_no_functions() -> None:
+    """Without an `effective_role` the revision leaves functions to
+    `initial_data`, as `0024_catalog_bundles` does."""
+    async with _scratch("fresh") as (connection, module, scratch):
+        await connection.run_sync(_step(module, "upgrade"))
+        count = await connection.scalar(
+            sa.text(
+                "SELECT count(*) FROM pg_proc p JOIN pg_namespace n "
+                "ON n.oid = p.pronamespace WHERE n.nspname = :s "
+                "AND p.proname IN ('effective_role', 'effective_rank')"
+            ),
+            {"s": scratch},
+        )
+        assert count == 0
 
 
 @pytest.mark.asyncio
