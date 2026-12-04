@@ -1,9 +1,18 @@
-from datetime import datetime
+from datetime import datetime, time
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Boolean, ForeignKey, Index, Text
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    SmallInteger,
+    Text,
+    Time,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, BYTEA, JSONB, TIMESTAMP
 from sqlalchemy.dialects.postgresql import UUID as UUID_PG
 from sqlmodel import Column, DateTime, Field, SQLModel, text
 
@@ -13,7 +22,9 @@ from core.db.models._base_class import DateTimeBase
 
 class Connection(DateTimeBase, table=True):
     """A saved way to reach one data source: a WMS, WMTS, XYZ, COG or WFS
-    service (connections spec section 6).
+    service (connections spec section 6), or an OGC service entry (kind
+    ``ogc``) and its children, one per service kind it has layers of
+    (connectors phase 2 spec 7.2).
 
     Scoped to a space like any other content: visibility and roles come from
     ``effective_role`` with ``connection`` as a resource type. ``kind``,
@@ -27,6 +38,15 @@ class Connection(DateTimeBase, table=True):
     __tablename__ = "connection"
     __table_args__ = (
         Index("ix_connection_space_id", "space_id"),
+        Index("ix_connection_parent_id", "parent_id"),
+        # One child per kind of an OGC service entry (connection_child).
+        Index(
+            "ux_connection_parent_kind",
+            "parent_id",
+            "kind",
+            unique=True,
+            postgresql_where=text("parent_id IS NOT NULL"),
+        ),
         {"schema": settings.SCHEMA},
     )
 
@@ -173,6 +193,33 @@ class Connection(DateTimeBase, table=True):
         sa_column=Column(DateTime(timezone=True), nullable=True),
         description="When service_description was read.",
     )
+    parent_id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            UUID_PG(as_uuid=True),
+            ForeignKey(f"{settings.SCHEMA}.connection.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
+        description=(
+            "The OGC service entry a child belongs to; NULL everywhere else. A "
+            "child resolves its sign-in, config, access and trash through it."
+        ),
+    )
+    default_schedule: dict[str, Any] | None = Field(
+        default=None,
+        sa_column=Column(JSONB(none_as_null=True), nullable=True),
+        description=(
+            'The schedule new copies get, {"freq", "time", "weekday", '
+            '"monthday"}; NULL means the connector\'s default.'
+        ),
+    )
+    reached_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+        description=(
+            "Last successful contact with the service; never moves updated_at."
+        ),
+    )
 
 
 class ConnectionUser(SQLModel, table=True):
@@ -224,6 +271,37 @@ class ConnectionLayer(SQLModel, table=True):
     __tablename__ = "connection_layer"
     __table_args__ = (
         Index("ix_connection_layer_connection_id", "connection_id"),
+        # The dispatcher's due copies; a copy queued by "Refresh all now" can
+        # be Off, so the predicate is the time, not the schedule.
+        Index(
+            "ix_connection_layer_due",
+            "next_refresh_at",
+            postgresql_where=text("next_refresh_at IS NOT NULL"),
+        ),
+        CheckConstraint(
+            "schedule_freq IN ('off', 'hourly', 'daily', 'weekly', 'monthly')",
+            name="ck_connection_layer_schedule_freq",
+        ),
+        CheckConstraint(
+            "schedule_time IN ('06:00', '12:00', '18:00')",
+            name="ck_connection_layer_schedule_time",
+        ),
+        CheckConstraint(
+            "schedule_weekday BETWEEN 1 AND 7",
+            name="ck_connection_layer_schedule_weekday",
+        ),
+        CheckConstraint(
+            "schedule_monthday IN (1, 5, 10, 15, 20, 28)",
+            name="ck_connection_layer_schedule_monthday",
+        ),
+        CheckConstraint(
+            "refresh_status IN ('updated', 'refreshing', 'paused', 'needs_review')",
+            name="ck_connection_layer_refresh_status",
+        ),
+        CheckConstraint(
+            "waive_check IN ('column_removed', 'zero_rows')",
+            name="ck_connection_layer_waive_check",
+        ),
         {"schema": settings.SCHEMA},
     )
 
@@ -272,3 +350,251 @@ class ConnectionLayer(SQLModel, table=True):
             TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")
         ),
     )
+    schedule_freq: str = Field(
+        default="off",
+        sa_column=Column(Text, nullable=False, server_default="off"),
+        description="off, hourly, daily, weekly or monthly; always off for live layers.",
+    )
+    schedule_time: time | None = Field(
+        default=None,
+        sa_column=Column(Time, nullable=True),
+        description="Daily only: 06:00, 12:00 or 18:00; NULL is at night.",
+    )
+    schedule_weekday: int | None = Field(
+        default=None,
+        sa_column=Column(SmallInteger, nullable=True),
+        description="Weekly only: 1 (Monday) to 7.",
+    )
+    schedule_monthday: int | None = Field(
+        default=None,
+        sa_column=Column(SmallInteger, nullable=True),
+        description="Monthly only: 1, 5, 10, 15, 20 or 28.",
+    )
+    schedule_tz: str | None = Field(
+        default=None,
+        sa_column=Column(Text, nullable=True),
+        description=(
+            "IANA zone the browser sent with the schedule; NULL falls back to "
+            "the deployment's TZ, else UTC."
+        ),
+    )
+    next_refresh_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+        description="When the next run is due; NULL while Off, paused or held.",
+    )
+    refresh_status: str | None = Field(
+        default=None,
+        sa_column=Column(Text, nullable=True),
+        description="updated, refreshing, paused or needs_review; NULL for live layers.",
+    )
+    failure_count: int = Field(
+        default=0,
+        sa_column=Column(SmallInteger, nullable=False, server_default=text("0")),
+        description="Consecutive failed or skipped runs.",
+    )
+    last_refresh_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+        description="When the last run ended.",
+    )
+    last_success_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(DateTime(timezone=True), nullable=True),
+        description="When the last successful run ended.",
+    )
+    review: dict[str, Any] | None = Field(
+        default=None,
+        sa_column=Column(JSONB(none_as_null=True), nullable=True),
+        description='While needs_review: {"reason", "detail"}.',
+    )
+    source_version: str | None = Field(
+        default=None,
+        sa_column=Column(Text, nullable=True),
+        description="ETag, Last-Modified or content hash of the last good read.",
+    )
+    waive_check: str | None = Field(
+        default=None,
+        sa_column=Column(Text, nullable=True),
+        description=(
+            'The check "Refresh anyway" skips for exactly the next run: '
+            "column_removed or zero_rows."
+        ),
+    )
+
+
+class ConnectionRefreshRun(SQLModel, table=True):
+    """One refresh of a kept-updated copy: the refresh log, and the lease
+    that keeps two runs of one layer from overlapping (at most one row per
+    layer is ``running``)."""
+
+    __tablename__ = "connection_refresh_run"
+    __table_args__ = (
+        Index(
+            "ux_connection_refresh_run_running",
+            "layer_id",
+            unique=True,
+            postgresql_where=text("outcome = 'running'"),
+        ),
+        CheckConstraint(
+            "char_length(message) <= 500", name="ck_connection_refresh_run_message"
+        ),
+        {"schema": settings.SCHEMA},
+    )
+
+    id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            UUID_PG(as_uuid=True),
+            primary_key=True,
+            nullable=False,
+            server_default=text("uuid_generate_v4()"),
+        ),
+    )
+    layer_id: UUID = Field(
+        sa_column=Column(
+            UUID_PG(as_uuid=True),
+            ForeignKey(f"{settings.SCHEMA}.layer.id", ondelete="CASCADE"),
+            nullable=False,
+        )
+    )
+    connection_id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            UUID_PG(as_uuid=True),
+            ForeignKey(f"{settings.SCHEMA}.connection.id", ondelete="SET NULL"),
+            nullable=True,
+        ),
+    )
+    batch_id: UUID = Field(
+        sa_column=Column(UUID_PG(as_uuid=True), nullable=False),
+        description="One dispatcher claim per connection per tick; the log groups by it.",
+    )
+    trigger: str = Field(
+        sa_column=Column(Text, nullable=False),
+        description="schedule, manual, retry, apply or import.",
+    )
+    started_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            DateTime(timezone=True), nullable=False, server_default=text("now()")
+        ),
+    )
+    finished_at: datetime | None = Field(
+        default=None, sa_column=Column(DateTime(timezone=True), nullable=True)
+    )
+    outcome: str = Field(
+        default="running",
+        sa_column=Column(Text, nullable=False, server_default="running"),
+        description="running, ok, unchanged, held, failed, skipped or cancelled.",
+    )
+    reason: str | None = Field(
+        default=None,
+        sa_column=Column(Text, nullable=True),
+        description="Why a run did not end ok, e.g. unreachable or zero_rows.",
+    )
+    message: str | None = Field(
+        default=None,
+        sa_column=Column(Text, nullable=True),
+        description="One neutral sentence, without URL query or secret.",
+    )
+    rows: int | None = Field(default=None, sa_column=Column(BigInteger, nullable=True))
+    bytes: int | None = Field(default=None, sa_column=Column(BigInteger, nullable=True))
+    pages: int | None = Field(default=None, sa_column=Column(BigInteger, nullable=True))
+    capped: bool = Field(
+        default=False,
+        sa_column=Column(Boolean, nullable=False, server_default=text("false")),
+    )
+    job_id: str | None = Field(
+        default=None,
+        sa_column=Column(Text, nullable=True),
+        description="The Windmill job id.",
+    )
+    requested_by: UUID | None = Field(
+        default=None,
+        sa_column=Column(UUID_PG(as_uuid=True), nullable=True),
+        description="Who started a manual run or retry; NULL for scheduled runs.",
+    )
+
+
+# The log of a connection, newest first. Declared on the table: a descending
+# column needs the column object.
+Index(
+    "ix_connection_refresh_run_connection",
+    ConnectionRefreshRun.__table__.c.connection_id,
+    ConnectionRefreshRun.__table__.c.started_at.desc(),
+)
+
+
+class ConnectionJobGrant(SQLModel, table=True):
+    """A sign-in sealed for one tools job, redeemed once by that job through
+    processes. Job logins have no privilege on this table."""
+
+    __tablename__ = "connection_job_grant"
+    __table_args__ = (
+        Index("ix_connection_job_grant_expires_at", "expires_at"),
+        {"schema": settings.SCHEMA},
+    )
+
+    id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            UUID_PG(as_uuid=True),
+            primary_key=True,
+            nullable=False,
+            server_default=text("uuid_generate_v4()"),
+        ),
+    )
+    connection_id: UUID | None = Field(
+        default=None, sa_column=Column(UUID_PG(as_uuid=True), nullable=True)
+    )
+    job_id: str | None = Field(
+        default=None,
+        sa_column=Column(Text, nullable=True),
+        description="Set as soon as Windmill returns the job id.",
+    )
+    ciphertext: bytes = Field(
+        # Kept out of the repr, like the connection's secret.
+        repr=False,
+        sa_column=Column(BYTEA, nullable=False),
+    )
+    expires_at: datetime = Field(
+        sa_column=Column(DateTime(timezone=True), nullable=False)
+    )
+
+
+class ConnectorRequest(SQLModel, table=True):
+    """A user's "Ask for it" on a connector GOAT does not offer yet."""
+
+    __tablename__ = "connector_request"
+    __table_args__ = (
+        CheckConstraint(
+            'char_length("text") <= 1000', name="ck_connector_request_text"
+        ),
+        {"schema": settings.SCHEMA},
+    )
+
+    id: UUID | None = Field(
+        default=None,
+        sa_column=Column(
+            UUID_PG(as_uuid=True),
+            primary_key=True,
+            nullable=False,
+            server_default=text("uuid_generate_v4()"),
+        ),
+    )
+    connector: str = Field(sa_column=Column(Text, nullable=False))
+    user_id: UUID | None = Field(
+        default=None, sa_column=Column(UUID_PG(as_uuid=True), nullable=True)
+    )
+    organization_id: UUID | None = Field(
+        default=None, sa_column=Column(UUID_PG(as_uuid=True), nullable=True)
+    )
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            DateTime(timezone=True), nullable=False, server_default=text("now()")
+        ),
+    )
+    # Declared last: the field name shadows sqlmodel's `text` in the class body.
+    text: str | None = Field(default=None, sa_column=Column(Text, nullable=True))

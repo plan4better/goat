@@ -36,6 +36,10 @@ MODELS = {
 #: The tables the new ones point at, as small as the foreign keys allow.
 REFERENTS = ("user", "space", "folder", "layer")
 
+#: Revision 0028 adds columns and indexes to two of the tables since
+#: (tests/unit/test_connectors_2a_migration.py compares them with the models).
+LATER = MIGRATION.with_name("0028_connectors_2a.py")
+
 
 def _load() -> ModuleType:
     spec = importlib.util.spec_from_file_location("m0026", MIGRATION)
@@ -43,6 +47,27 @@ def _load() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _as_of_0026(name: str, shape: dict[str, Any]) -> dict[str, Any]:
+    """A model's shape without what revision 0028 added to its table."""
+    spec = importlib.util.spec_from_file_location("m0028", LATER)
+    assert spec is not None and spec.loader is not None
+    later = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(later)
+    added = {
+        "connection": later._connection_columns(),
+        "connection_layer": later._layer_columns(),
+    }.get(name, [])
+    columns = {column.name for column in added}
+    return {
+        "columns": {k: v for k, v in shape["columns"].items() if k not in columns},
+        "primary_key": shape["primary_key"],
+        "indexes": {ix for ix in shape["indexes"] if not set(ix[1]) & columns},
+        "foreign_keys": {
+            fk for fk in shape["foreign_keys"] if not set(fk[0]) & columns
+        },
+    }
 
 
 def _step(module: ModuleType, step: str) -> Callable[[sa.Connection], None]:
@@ -177,7 +202,7 @@ async def test_upgrade_is_idempotent_and_downgrade_drops() -> None:
         )
         assert found["connection_layer"]["columns"]["styles"] == ("JSONB", True, False)
         for name, model in MODELS.items():
-            assert found[name] == _model_shape(model.__table__), name
+            assert found[name] == _as_of_0026(name, _model_shape(model.__table__)), name
         assert await connection.run_sync(layer_columns, scratch) == {"id"}
 
         await connection.run_sync(_step(module, "downgrade"))
