@@ -10,6 +10,8 @@ import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 import { type Job, dismissJob, useJobs } from "@/lib/api/processes";
 import { claimJobAnnouncement } from "@/lib/utils/jobAnnouncement";
 import { jobLabel } from "@/lib/utils/jobLabel";
+import { isSignedUrlExpired } from "@/lib/utils/signedUrl";
+import { isDownloadJob } from "@/lib/validations/jobs";
 
 import { ArrowPopper as JobStatusMenu } from "@/components/ArrowPoper";
 import { HeaderPopoverHeader, HeaderPopoverList } from "@/components/header/HeaderPopover";
@@ -85,6 +87,31 @@ export default function JobsPopper() {
         if (!downloadUrl) {
           throw new Error("No download_url in job payload");
         }
+        if (isSignedUrlExpired(downloadUrl)) {
+          toast.info(t("download_link_expired"));
+          return;
+        }
+
+        // A link signed to be saved as a file (S3's response-content-disposition)
+        // is opened as it is: the browser streams it to disk under the name the
+        // link carries, nothing held in memory. A large export, such as a GTFS
+        // feed, fails the fetch below otherwise. Opened in a hidden frame, so a
+        // link that fails anyway shows its error there rather than in place of
+        // the app; asked for its first byte first, so an error it answers with
+        // is said here.
+        if (new URL(downloadUrl).searchParams.has("response-content-disposition")) {
+          const probe = await fetch(downloadUrl, { headers: { Range: "bytes=0-0" } }).catch(() => undefined);
+          // No answer at all (a network or CORS refusal) says nothing about the
+          // link itself, which the frame may still open.
+          if (probe && !probe.ok) throw new Error(`Download link answered ${probe.status}`);
+          const frame = document.createElement("iframe");
+          frame.style.display = "none";
+          frame.src = downloadUrl;
+          document.body.appendChild(frame);
+          // Long enough for the download to have started; it runs on without the frame.
+          setTimeout(() => frame.remove(), 60000);
+          return;
+        }
 
         // Fetch the file and create a blob URL for proper download
         // This is needed for cross-origin URLs (like S3) where link.download doesn't work
@@ -120,13 +147,7 @@ export default function JobsPopper() {
     if (initialSuccessfulJobsRef.current === null) {
       initialSuccessfulJobsRef.current = new Set(
         jobs.jobs
-          .filter(
-            (job) =>
-              (job.processID === "layer_export" ||
-                job.processID === "print_report" ||
-                job.processID === "project_export") &&
-              job.status === "successful"
-          )
+          .filter((job) => isDownloadJob(job.processID) && job.status === "successful")
           .map((job) => job.jobID)
       );
       return;
@@ -134,14 +155,12 @@ export default function JobsPopper() {
 
     jobs.jobs.forEach((job) => {
       // Only auto-download jobs that:
-      // 1. Are layer_export or print_report
+      // 1. Produce a file (exports and print_report)
       // 2. Completed successfully
       // 3. Were NOT already successful on initial load
       // 4. Haven't been downloaded yet in this session
       if (
-        (job.processID === "layer_export" ||
-          job.processID === "print_report" ||
-          job.processID === "project_export") &&
+        isDownloadJob(job.processID) &&
         job.status === "successful" &&
         !initialSuccessfulJobsRef.current?.has(job.jobID) &&
         !downloadedJobsRef.current.has(job.jobID)
@@ -164,40 +183,27 @@ export default function JobsPopper() {
     });
   }, [jobs?.jobs, handleDownload, t]);
 
-  // Helper to render download button for export jobs
-  const renderExportDownloadButton = (job: Job) => {
+  // The download button of a finished export or print job. The tray lists
+  // jobs for longer than their links last (a day), so an expired link offers
+  // no download and says why.
+  const renderDownloadButton = (job: Job) => {
     const result = job.result as Record<string, unknown> | undefined;
     const canDownload = job.status === "successful" && result?.download_url;
 
     if (!canDownload) return undefined;
+    const expired = isSignedUrlExpired(result.download_url as string);
 
     return (
-      <Tooltip title={t("download")}>
-        <IconButton
-          size="small"
-          onClick={() => handleDownload(result)}
-          sx={{ fontSize: "1.2rem", color: "success.main" }}>
-          <DownloadIcon fontSize="small" />
-        </IconButton>
-      </Tooltip>
-    );
-  };
-
-  // Helper to render download button for print_report jobs
-  const renderPrintReportDownloadButton = (job: Job) => {
-    const result = job.result as Record<string, unknown> | undefined;
-    const canDownload = job.status === "successful" && result?.download_url;
-
-    if (!canDownload) return undefined;
-
-    return (
-      <Tooltip title={t("download")}>
-        <IconButton
-          size="small"
-          onClick={() => handleDownload(result)}
-          sx={{ fontSize: "1.2rem", color: "success.main" }}>
-          <DownloadIcon fontSize="small" />
-        </IconButton>
+      <Tooltip title={expired ? t("download_link_expired") : t("download")}>
+        <span>
+          <IconButton
+            size="small"
+            disabled={expired}
+            onClick={() => handleDownload(result)}
+            sx={{ fontSize: "1.2rem", color: "success.main" }}>
+            <DownloadIcon fontSize="small" />
+          </IconButton>
+        </span>
       </Tooltip>
     );
   };
@@ -254,11 +260,15 @@ export default function JobsPopper() {
       return renderCancelButton(job);
     }
     // For completed jobs, show type-specific buttons
-    if (job.processID === "layer_export" || job.processID === "project_export") {
-      return renderExportDownloadButton(job);
+    if (
+      job.processID === "layer_export" ||
+      job.processID === "bundle_export" ||
+      job.processID === "project_export"
+    ) {
+      return renderDownloadButton(job);
     }
     if (job.processID === "print_report") {
-      return renderPrintReportDownloadButton(job);
+      return renderDownloadButton(job);
     }
     return undefined;
   };

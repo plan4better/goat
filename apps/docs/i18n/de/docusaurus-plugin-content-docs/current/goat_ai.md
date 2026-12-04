@@ -1,5 +1,5 @@
 ---
-description: "Fragen Sie GOAT AI, den KI-Assistenten, zu Ihren Projekten und Daten: Er findet Datensätze in Ihrem Workspace und im Katalog, liest Layer und Statistiken, gestaltet Layer und ändert die Karte, erstellt, ändert und startet Workflows und erklärt GOAT selbst anhand dieser Dokumentation. Antworten von GOAT AI verbrauchen KI-Credits."
+description: "Fragen Sie GOAT AI, den KI-Assistenten, zu Ihren Projekten und Daten: Er findet Datensätze in Ihrem Workspace und im Katalog, liest Layer, Statistiken und angehängte PDFs und Bilder, gestaltet Layer und ändert die Karte, erstellt, ändert und startet Workflows und erklärt GOAT selbst anhand dieser Dokumentation. Antworten von GOAT AI verbrauchen KI-Credits."
 sidebar_position: 2.5
 ---
 
@@ -39,7 +39,8 @@ Geben Sie Ihre Frage in <code>Stellen Sie eine Frage</code> ein und drücken Sie
 - **Kontext.** Unter dem Text zeigen kleine Chips, was die Nachricht dem Assistenten über die Seite mitteilt, zum Beispiel Projekt und Ansicht, <code>Ausgewählter Layer</code>, <code>Kartenansicht</code>, <code>Ausgewählter Workflow</code> oder auf der Seite Katalog die Suche und die Filter. Entfernen Sie einen Chip, wenn der Assistent ihn nicht nutzen soll.
 - **Weitere Projekte als Quellen.** Klicken Sie auf <code>@ Quelle hinzufügen</code> oder geben Sie `@` ein, und wählen Sie ein anderes Projekt, das Sie öffnen können. Der Assistent darf dieses Projekt dann ebenfalls lesen, etwa um es mit dem geöffneten zu vergleichen. Eine Nachricht kann bis zu 10 Quellen nutzen.
 - **Während eine Antwort läuft.** <code>Stopp</code> beendet die Antwort. Sie können Ihre nächste Nachricht auch schreiben, während der Assistent noch antwortet: Sie wartet als <code>In Warteschlange</code> über dem Eingabefeld und wird gesendet, sobald die Antwort endet. <code>Jetzt senden</code> stoppt die laufende Antwort und sendet sie sofort; <code>Entfernen</code> legt ihren Text zurück in das Eingabefeld.
-- **Datendateien.** Legen Sie eine Datendatei auf dem Assistenten ab, öffnet GOAT den gewohnten Dialog zum Hochladen. Dateien werden nie an eine Nachricht angehängt.
+- **PDFs und Bilder.** Klicken Sie auf <code>PDF oder Bild anhängen</code> (die Büroklammer), um PDFs und Bilder (PNG, JPEG, WebP, GIF) an die Unterhaltung anzuhängen, auch mehrere auf einmal. Sie können sie auch auf dem Assistenten ablegen. Jede Datei erscheint als Chip mit ihrem Namen und, bei einem PDF, ihrer Seitenzahl, zum Beispiel <code>Plan.pdf · 12 Seiten</code>. Seiten mit gescanntem Text werden per Texterkennung (OCR) gelesen, sobald der Assistent sie öffnet. Eine Datei darf höchstens 50 MB groß sein, und eine Unterhaltung kann höchstens 10 Dateien enthalten (siehe [Angehängte Dateien lesen](#attached-files)).
+- **Datendateien.** Legen Sie eine Datendatei auf dem Assistenten ab, öffnet GOAT den gewohnten Dialog zum Hochladen: Eine Datendatei wird als Datensatz hochgeladen, nicht an die Nachricht angehängt.
 
 Der Assistent antwortet in der Sprache, in der Sie schreiben.
 
@@ -103,6 +104,18 @@ Die Zahlen stammen aus GOAT, nicht vom Modell: Statistiken, Anteile und Summen b
 
 Außerhalb eines Projekts können Sie nach jedem Projekt fragen, das Sie öffnen können, oder es mit <code>@ Quelle hinzufügen</code> als Quelle hinzufügen.
 
+### Angehängte Dateien lesen, Adressen suchen und Layer anlegen {#attached-files}
+
+Hängen Sie ein PDF oder ein Bild an Ihre Nachricht an und fragen Sie dazu, zum Beispiel <code>Fasse die Festsetzungen dieses Bebauungsplans zusammen</code> oder <code>Zeige die fünf Standorte aus dem PDF als Punkte auf der Karte</code>. Der Assistent:
+
+- **liest angehängte Dateien**: die Gliederung eines PDFs, die Seiten, die bestimmte Wörter enthalten, oder Seiten nach ihrer Nummer. Gescannte Seiten und Bilder liest er, sobald er sie öffnet. Seine Schritte zeigen das als <code>Angehängtes PDF gelesen</code>;
+- **sucht eine Adresse oder einen Ort** und kann die Karte dorthin bewegen. Seine Schritte zeigen das als <code>Adresse gesucht</code>;
+- **legt einen Layer im Projekt an** aus Features, die er nennt, zum Beispiel Standorten aus einem PDF oder Zeilen aus einer Tabelle, in der Ansicht `Karte` eines Projekts, das Sie bearbeiten dürfen. Seine Schritte zeigen das als <code>Layer im Projekt angelegt</code>. Die Beschreibung des Layers sagt, dass GOAT AI ihn angelegt hat und aus welcher Quelle.
+
+Features nach Adresse platziert der Assistent nur, wo Ihre Organisation einen eigenen Geocoder (Pelias) eingerichtet hat. Mit der Ortssuche von Mapbox allein kann er Ihnen zeigen, wo eine Adresse liegt, legt aber keine Features aus Adressen an. Eine Adresse, die er nicht findet, lässt er weg, und die Antwort nennt sie.
+
+Eine angehängte Datei gehört zu ihrer Unterhaltung: Sie wird nicht in Ihren Inhalten gespeichert. Sie wird mit der Unterhaltung gelöscht, oder nach 30 Tagen, in denen sie nicht gelesen wurde.
+
 ### Layer gestalten und die Karte ändern {#style-and-map}
 
 In der Ansicht `Karte` eines Projekts, das Sie bearbeiten dürfen, ändert der Assistent, wie Layer aussehen und was die Karte zeigt. Bitten Sie zum Beispiel: <code>Färbe die Stadtbezirke nach Bevölkerungsdichte</code>, <code>Beschrifte die Haltestellen ab Zoomstufe 13 mit ihrem Namen</code> oder <code>Zeige nur die Schulen in Pasing</code>. Er kann:
@@ -157,7 +170,7 @@ Eine Unterhaltung, die in einem Projekt begonnen wurde, gehört zu diesem Projek
 ## 6. Berechtigungen und Daten
 
 - **Ihre Berechtigungen.** Der Assistent nutzt für jeden Schritt Ihre Anmeldung. Er findet nur Inhalte, die Sie öffnen können, liest nie einen gesperrten Layer und ändert Stile, die Karte und Workflows, erstellt Workflows und fügt Datensätze nur in einem Projekt hinzu, das Sie bearbeiten dürfen. Er löscht nie ein Projekt, einen Datensatz oder einen Workflow. Einen Layer entfernt er nur, nachdem Sie es bestätigt haben.
-- **Was das Modell erreicht.** Ihre Nachrichten und die Daten, die der Assistent für die Antwort liest, werden an das KI-Modell übermittelt, das Ihre Organisation nutzt: alles, was Sie in GOAT sehen können, einschließlich Beispielzeilen und Abfrageergebnissen. Eine Organisation, deren Daten nicht an das Modell von GOAT AI gehen sollen, schaltet KI aus oder nutzt eine eigene Verbindung ohne Ausweichen auf GOAT AI, in den [KI-Einstellungen](./workspace/settings.md#ki).
+- **Was das Modell erreicht.** Ihre Nachrichten und die Daten, die der Assistent für die Antwort liest, werden an das KI-Modell übermittelt, das Ihre Organisation nutzt: alles, was Sie in GOAT sehen können, einschließlich Beispielzeilen und Abfrageergebnissen, und der Inhalt der Dateien, die Sie anhängen. Eine Organisation, deren Daten nicht an das Modell von GOAT AI gehen sollen, schaltet KI aus oder nutzt eine eigene Verbindung ohne Ausweichen auf GOAT AI, in den [KI-Einstellungen](./workspace/settings.md#ki).
 - **Welches Modell.** <code>GOAT AI (inklusive)</code> ist GOATs eigene Modellverbindung. Eine Organisation kann stattdessen eine eigene Verbindung mit eigenem Anbieter und Schlüssel nutzen; Anfragen daran unterliegen der Vereinbarung der Organisation mit diesem Anbieter. Fällt dieser Anbieter aus und lässt die Organisation es zu, kann eine Antwort auf GOAT AI ausweichen, und die Antwort weist dann darauf hin.
 
 ## 7. KI-Credits {#ai-credits}

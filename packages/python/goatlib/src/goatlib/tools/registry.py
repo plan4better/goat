@@ -739,6 +739,17 @@ TOOL_REGISTRY: tuple[ToolDefinition, ...] = (
         toolbox_hidden=True,
     ),
     ToolDefinition(
+        name="bundle_export",
+        display_name="Bundle Export",
+        description="Download a bundle in its source format (a GTFS feed for PT)",
+        module_path="goatlib.tools.bundle_export",
+        params_class_name="BundleExportParams",
+        windmill_path="f/goat/tools/bundle_export",
+        category="data",
+        keywords=("export", "download", "bundle", "gtfs"),
+        toolbox_hidden=True,
+    ),
+    ToolDefinition(
         name="layer_update",
         display_name="Layer Update",
         description="Update layer data from S3 file or refresh WFS source",

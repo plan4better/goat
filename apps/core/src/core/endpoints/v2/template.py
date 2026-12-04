@@ -18,6 +18,7 @@ from core.schemas.template import (
     TemplateGrantCreate,
     TemplateGrantRead,
     TemplateGrantsResponse,
+    TemplateInput,
     TemplatePage,
     TemplatePreview,
     TemplatePreviewRequest,
@@ -320,16 +321,17 @@ async def refresh_template(
     async_session: AsyncSession = Depends(get_db),
     user_id: UUID4 = Depends(get_user_id),
     template_id: UUID4,
+    inputs: list[TemplateInput] | None = Body(None, embed=True),
 ) -> TemplateRead:
     """Re-snapshot a template's payload from its recorded source (owner
-    only). 409 when the source workflow/layout/project no longer exists.
+    only). `inputs`, when sent, replaces the stored dataset choices. 409 when the source workflow/layout/project no longer exists.
     For a workflow payload, `inputs` is reconciled against the fresh
     config (a newly-detected dataset node defaults to "ask"); a
     reconciled ship input that would now need a share into the template's
     own space is never auto-granted, only reported back in
     `datasets_needing_share` (T6)."""
     return await crud_template.refresh(
-        async_session, template_id=template_id, user_id=user_id
+        async_session, template_id=template_id, user_id=user_id, inputs=inputs
     )
 
 

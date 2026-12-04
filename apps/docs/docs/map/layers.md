@@ -95,7 +95,7 @@ You can add layers from [different sources](../data/dataset_types) to your map:
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Search and filter the [Catalog](../workspace/catalog) for the dataset you need. The same filters as the Catalog page are available here.</div>
+  <div class="content">Search and filter the [Catalog](../workspace/catalog) for the dataset you need. The same filters as the Catalog page are available here. The datasets that touch the current map view come first. When only some of them do, the list shows them under <code>In this area (n)</code> and the others under <code>Elsewhere (n)</code>.</div>
 </div>
 
 <div class="step">
@@ -108,7 +108,7 @@ You can add layers from [different sources](../data/dataset_types) to your map:
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">On the left, choose a saved connection under <code>Pinned</code> or <code>Recent</code>, open <code>All connections</code>, or click <code>New connection</code> to connect a service by its address. Below them, under <code>Provided by GOAT</code>, choose <code>OpenStreetMap</code> or <code>Overture Maps</code> to add their features for an area, <code>Street Network</code> to cut GOAT's routing network to an area, or <code>Public Transport Network</code> to cut GOAT's public transport network to an area.</div>
+  <div class="content">Choose a source on the left:<ul><li>A saved connection under <code>Pinned</code> or <code>Recent</code>, <code>All connections</code> to see every one, or <code>New connection</code> to connect a service by its address.</li><li>Under <code>Provided by GOAT</code>: <code>OpenStreetMap</code> or <code>Overture Maps</code> to add their features for an area, <code>Street network</code> to cut GOAT's routing network to an area, or <code>Public transport network</code> to cut GOAT's public transport network to an area.</li></ul></div>
 </div>
 
 <Tabs>
@@ -135,34 +135,41 @@ What to expect from each kind of service:
 
 <Tabs>
   <TabItem value="WFS" label="WFS" default className="tabItemBox">
-    <div class="step">
-      <div class="content"><p>A WFS is added by its <strong>GetCapabilities</strong> link. Its features are <strong>copied into GOAT</strong> as a new dataset, which you can style, filter and analyse.</p>When a WMS server also runs a WFS at the same address, the form lets you choose between <code>Show live (WMS)</code> and <code>Import features (WFS)</code>.</div>
-    </div>
-  </TabItem>
 
+- Added by its **GetCapabilities** link.
+- Pick **one layer** at a time.
+- Its features are **copied into GOAT** as a new dataset, which you can style, filter and analyse.
+- When a WMS server also runs a WFS at the same address, the form lets you choose between <code>Show live (WMS)</code> and <code>Import features (WFS)</code>.
+
+</TabItem>
   <TabItem value="WMS" label="WMS" className="tabItemBox">
-    <div class="step">
-      <div class="content"><p>A WMS is added by its <strong>GetCapabilities</strong> link.</p>You can select several layers here, but GOAT <strong>draws them as one</strong>.</div>
-    </div>
-  </TabItem>
 
+- Added by its **GetCapabilities** link.
+- You can pick several layers, but GOAT **draws them as one** map layer, in the order you picked them.
+
+</TabItem>
   <TabItem value="WMTS" label="WMTS" className="tabItemBox">
-    <div class="step">
-      <div class="content"><p>A WMTS can be added by <strong>direct URL</strong> or <strong>GetCapabilities</strong> link.</p>The projection must be <strong>Web Mercator (EPSG:3857)</strong> and GoogleMaps compatible. Zoom levels differ otherwise, so a source that does not meet both cannot be added.</div>
-    </div>
-  </TabItem>
 
+- Add it by a **direct URL** or a **GetCapabilities** link.
+- Pick **one layer** at a time.
+- The projection must be **Web Mercator (EPSG:3857)** with the standard (GoogleMaps) zoom levels. A layer offered only in other projections or tile grids can't be shown, and the list says why.
+
+</TabItem>
   <TabItem value="XYZ" label="XYZ" className="tabItemBox">
-    <div class="step">
-      <div class="content"><p>An <strong>XYZ Tiles</strong> layer is any tile URL with <code>&#123;z&#125;/&#123;x&#125;/&#123;y&#125;</code> placeholders. For a service that counts its tile rows from the south (TMS), write <code>&#123;-y&#125;</code> instead of <code>&#123;y&#125;</code>; <code>&#123;s&#125;</code> spreads the requests over the subdomains a, b and c, and <code>&#123;switch:1,2,3&#125;</code> over the ones it names (16 at most). Layers shown through GOAT load every tile from the first of these subdomains; layers your browser loads spread their requests over all of them. The address is the layer, so there is no list to choose from; check that the preview shows what you expect.</p></div>
-    </div>
-  </TabItem>
 
+- Any tile URL with <code>&#123;z&#125;/&#123;x&#125;/&#123;y&#125;</code> placeholders is an **XYZ Tiles** layer.
+- For a service that counts its tile rows from the south (TMS), write <code>&#123;-y&#125;</code> instead of <code>&#123;y&#125;</code>.
+- <code>&#123;s&#125;</code> spreads the requests over the subdomains a, b and c; <code>&#123;switch:1,2,3&#125;</code> over the ones it names (16 at most). Layers shown through GOAT load every tile from the first of these subdomains; layers your browser loads spread their requests over all of them.
+- The address is the layer, so there is no list to pick from. Check that the preview shows what you expect.
+
+</TabItem>
   <TabItem value="COG" label="COG" className="tabItemBox">
-    <div class="step">
-      <div class="content"><p>A <strong>Cloud Optimized GeoTIFF (COG)</strong> is added by a direct <code>.tif</code>/<code>.tiff</code> link. The file is read in pieces straight from where it is stored, so nothing is uploaded to GOAT. A COG has no sign-in.</p></div>
-    </div>
-  </TabItem>
+
+- A **Cloud Optimized GeoTIFF (COG)** is added by a direct <code>.tif</code> or <code>.tiff</code> link.
+- The file is read in pieces straight from where it is stored, so nothing is uploaded to GOAT.
+- A COG has no sign-in.
+
+</TabItem>
 </Tabs>
 
   </TabItem>
@@ -173,22 +180,22 @@ GOAT keeps a copy of [OpenStreetMap](https://www.openstreetmap.org) and [Overtur
 
 <div class="step">
   <div class="step-number">4</div>
-  <div class="content">Pick what to add. For OpenStreetMap that is <code>Points</code>, <code>Lines</code> or <code>Polygons</code>; for Overture Maps one of its themes, such as <code>Places</code>, <code>Buildings</code> or <code>Divisions</code>. A layer has one geometry, so for a theme holding several, choose one under <code>Geometry type</code>.</div>
+  <div class="content">Choose the <code>Area</code>. It starts as the <code>Map view</code>: pan and zoom the map until the dashed box shows the area. To describe it another way, use <code>Add to area</code>:<ul><li><code>Regions</code>: pick them from a searchable list.</li><li><code>Draw polygon</code>: click its corners on the map, double-click to finish.</li><li><code>Point and radius</code>: click the centre, then set the radius under it. Its pen icon lets you drag the centre or the edge on the map.</li></ul><p>Regions, polygons and circles can be combined into one area. The map view replaces them, and they replace the map view. Remove a part with the cross on its row; <code>Cancel</code> or the Escape key stops drawing. Every feature that touches the area is added, including one that crosses its border.</p></div>
 </div>
 
 <div class="step">
   <div class="step-number">5</div>
-  <div class="content"><p>Choose the <code>Area</code>. It starts as the <code>Map view</code>: pan and zoom the map until the dashed box shows the area. Under <code>Add to area</code> you can instead pick <code>Regions</code> from a searchable list, <code>Draw polygon</code> on the map (click its corners, double-click to finish), or place a <code>Point and radius</code> (click the centre, then set the radius under it; its pen icon lets you drag the centre or the edge on the map). Regions, polygons and circles can be combined into one area; the map view replaces them, and they replace the map view. Remove a part with the cross on its row; <code>Cancel</code> or the Escape key stops drawing.</p>Every feature that touches the area is added, including one that crosses its border.</div>
+  <div class="content">Under <code>Features</code>, pick what to add:<ul><li>OpenStreetMap: <code>Points</code>, <code>Lines</code> or <code>Polygons</code> under <code>Geometry type</code>.</li><li>Overture Maps: a <code>Theme</code>, such as <code>Places</code>, <code>Buildings</code> or <code>Divisions</code>. A layer has one geometry, so for a theme holding several, choose one under <code>Geometry type</code>.</li></ul></div>
 </div>
 
 <div class="step">
   <div class="step-number">6</div>
-  <div class="content"><p>To add only some features, click <code>Add filter</code> under <code>Tag filters</code> (OpenStreetMap) or <code>Attribute filters</code> (Overture Maps). Choose a <code>Tag</code> or <code>Attribute</code>, then one or more <code>Values</code>; leave the values empty to keep every feature that has the tag. The lists show what is found in the area, with the number of features where it has been counted. With several filters, choose whether to keep features matching <code>all</code> or <code>any</code> of them. The info button next to a filter opens what the tag means in the OpenStreetMap wiki, or the Overture Maps documentation.</p>For a condition the builder cannot express, switch to <code>SQL</code> and write one, for example <code>tags['amenity'] IN ('school', 'kindergarten')</code>.</div>
+  <div class="content">Optionally, add only some features:<ul><li><code>Quick picks</code> (OpenStreetMap, and Overture Maps places) add common filters in one click, such as <code>Schools</code> or <code>Supermarkets</code>.</li><li>Under <code>Tag filters</code> (OpenStreetMap) or <code>Attribute filters</code> (Overture Maps), click <code>Add filter</code>. Choose a <code>Tag</code> or <code>Attribute</code>, then one or more <code>Values</code>. Leave the values empty to keep every feature that has the tag. The lists show what is found in the area, with the number of features where it has been counted.</li><li>With several filters, choose whether to keep features matching <code>all</code> or <code>any</code> of them.</li><li>The info button next to a filter opens what the tag means in the OpenStreetMap wiki, or the Overture Maps documentation.</li><li>For a condition the filters cannot express, switch from <code>Filters</code> to <code>SQL</code> and write one, for example <code>tags['amenity'] IN ('school', 'kindergarten')</code>.</li></ul></div>
 </div>
 
 <div class="step">
   <div class="step-number">7</div>
-  <div class="content">Check the <code>Layer name</code> and where to <code>Save to</code>, then click <code>Add layer</code>. The layer appears when the job is done.</div>
+  <div class="content">Under <code>Result</code>, check the <code>Layer name</code> and where to <code>Save to</code>, then click <code>Add layer</code>. The layer appears when the job is done.</div>
 </div>
 
 :::info
@@ -200,14 +207,60 @@ A layer holds up to 1,000,000 features. When the area holds more, or is too larg
 The licence of the data is shown at the top of the pane: OpenStreetMap is published under the ODbL, Overture Maps under the ODbL, with places under CDLA-Permissive 2.0. Credit the source when you share maps made with it.
 
   </TabItem>
-  <TabItem value="StreetNetwork" label="Street Network" className="tabItemBox">
+  <TabItem value="StreetNetwork" label="Street network" className="tabItemBox">
 
-<code>Street Network</code> cuts the network GOAT routes on to an area and saves it as a street network [bundle](../data/dataset_types#datasets-made-of-several-layers) with its edges and nodes. Every street touching the area is kept whole, with its slope, so routing tools pick the bundle like any other street network and route uphill and downhill as on GOAT's own network. Choose the area as for OpenStreetMap, give the bundle a name under <code>Bundle name</code> and click <code>Add layer</code>. The bundle is added as soon as its edges and nodes are in; its routing graph is built next, and routing tools use it once its status reads <code>Ready</code>. The area can be up to about 1,000 km²; for a larger one the pane says it is too large.
+<code>Street network</code> cuts the network GOAT routes on to an area and saves it as a street network [bundle](../data/dataset_types#datasets-made-of-several-layers) with its edges and nodes. Every street touching the area is kept whole, with its slope, so routing tools pick the bundle like any other street network and route uphill and downhill as on GOAT's own network.
+
+<div class="step">
+  <div class="step-number">4</div>
+  <div class="content">Choose the <code>Area</code>, as for OpenStreetMap. It can be up to about 1,000 km²; for a larger one the pane says it is too large.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">5</div>
+  <div class="content">Give the bundle a name under <code>Bundle name</code> and click <code>Add layer</code>.</div>
+</div>
+
+<p></p>
+
+The bundle is added as soon as its edges and nodes are in. Its routing graph is built next, and routing tools use it once its status reads <code>Build succeeded</code>.
 
   </TabItem>
-  <TabItem value="PublicTransportNetwork" label="Public Transport Network" className="tabItemBox">
+  <TabItem value="PublicTransportNetwork" label="Public transport network" className="tabItemBox">
 
-<code>Public Transport Network</code> cuts GOAT's public transport network to an area and saves it as a [GTFS](https://www.plan4better.de/en/glossary/gtfs) public transport network [bundle](../data/dataset_types#datasets-made-of-several-layers). Every line that serves a stop in the area is kept whole, with all its trips and every stop they call at, also outside the area, so a trip still runs from its first stop to its last. A stop counts with its station: a platform just outside the area is included when its station is inside it. Choose the area as for OpenStreetMap. Under <code>Modes</code>, choose the modes whose lines are kept; <code>Exclude long-distance lines</code>, on by default, leaves out high-speed and InterCity trains, night trains, long-distance coaches and long ferries, recognised by how far their trips run and how far apart they stop. Give the bundle a name under <code>Bundle name</code> and click <code>Add layer</code>. The bundle is added as soon as its layers are in. Its timetable and its links to GOAT's default street network are built next, which takes a few minutes: its status reads <code>Updating</code> until then, and once it reads <code>Ready</code> the bundle works for public transport catchments and heatmaps like an uploaded feed. If the build fails, the status reads <code>Update failed</code> and <code>Update bundle</code> builds it again. The area can be up to about 1,000 km²; for a larger one the pane says it is too large. As lines are kept whole, an area served by very many lines, such as several parts drawn around major stations, is also refused.
+<code>Public transport network</code> cuts GOAT's public transport network to an area and saves it as a [GTFS](https://www.plan4better.de/en/glossary/gtfs) public transport network [bundle](../data/dataset_types#datasets-made-of-several-layers). What the bundle keeps:
+
+- **Every line that serves a stop in the area, whole**: all its trips and every stop they call at, also outside the area, so a trip still runs from its first stop to its last.
+- **Stops with their station**: a platform just outside the area is included when its station is inside it.
+
+<div class="step">
+  <div class="step-number">4</div>
+  <div class="content">Choose the <code>Area</code>, as for OpenStreetMap. The map greys out where the public transport network has no data, since an area there holds no lines.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">5</div>
+  <div class="content">Under <code>Modes</code>, choose the modes whose lines are kept. <code>Exclude long-distance lines</code>, on by default, leaves out high-speed and InterCity trains, night trains, long-distance coaches and long ferries, recognised by how far their trips run and how far apart they stop.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">6</div>
+  <div class="content">Give the bundle a name under <code>Bundle name</code> and click <code>Add layer</code>.</div>
+</div>
+
+<p></p>
+
+The bundle is added as soon as its layers are in. Then:
+
+- Its timetable and its links to GOAT's default street network are built, which takes a few minutes. Its status reads <code>Building</code> until then.
+- Once it reads <code>Build succeeded</code>, the bundle works for public transport catchments and heatmaps like an uploaded feed.
+- If the build fails, the status reads <code>Build failed</code>, and <code>Rebuild bundle</code> builds it again.
+
+:::info Size of the area
+
+The area can be up to about 1,000 km²; for a larger one the pane says it is too large. As lines are kept whole, an area served by very many lines, such as several parts drawn around major stations, is also refused.
+
+:::
 
   </TabItem>
 </Tabs>
@@ -276,6 +329,16 @@ Want to change the design of your layers? See [Layer Style](../category/style).
 Only want to visualize parts of your dataset? See [Filter](./filter). 
 
 :::
+
+### Bundles
+
+A [bundle](../data/dataset_types#datasets-made-of-several-layers) shows in a project as a group holding its layers. Its <code>More options</code> menu offers <code>Zoom to</code>, which shows all of its layers, <code>Rename</code> and <code>Remove bundle</code>; a public transport network also offers <code>Explorer</code> and <code>Download</code>.
+
+A street network or public transport network builds the data GOAT routes on from its layers, after an import and after an edit. While that runs, a spinner shows on the bundle's row; if it fails, a warning names the parts that could not be built, for example <code>Build failed: Stop connections</code>. Click either, or the row, to open the bundle's settings. Under <code>Metadata</code>, each part's status reads <code>Building</code>, <code>Build succeeded</code>, <code>Build failed</code> or <code>Build outdated</code>, and <code>Rebuild bundle</code> builds it again. A build that has not finished after an hour counts as failed. Routing tools use a bundle once its status reads <code>Build succeeded</code>.
+
+<code>Download</code> saves a public transport network as a GTFS feed: a `.zip` with the feed's files as the bundle is saved now, which can be uploaded again. It is prepared in the background, like any [dataset download](../workspace/content.md#downloading-a-dataset).
+
+A bundle deleted from your content leaves every project it is in, and comes back to them if you restore it from the Trash.
 
 ### Edit Features
 

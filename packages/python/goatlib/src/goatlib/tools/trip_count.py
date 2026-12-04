@@ -90,28 +90,11 @@ class TripCountToolParams(ToolInputBase):
             section="calculation_time",
             field_order=1,
             label_key="weekday",
+            # Each line on its own typical date of the kind, on any network
+            # (`gtfs_tables_for_count`): the counts' own tip, as routing,
+            # sharing the label, does not do that.
+            description_key="pt_count_weekday",
             enum_labels=WEEKDAY_LABELS,
-            # For the default network: counted on the anchor date of the kind of
-            # day (analysis/pt_time.py). A bundle is counted on `pt_date` instead.
-            visible_when={"_pt_network_bundle_id_is_custom": False},
-        ),
-    )
-    pt_date: str | None = Field(
-        default=None,
-        description=(
-            "Date to count on (YYYY-MM-DD). A feed states its service per date, "
-            "so a holiday timetable is counted as the feed declares it."
-        ),
-        json_schema_extra=ui_field(
-            section="calculation_time",
-            field_order=1,
-            label_key="pt_date",
-            widget="date-picker",
-            visible_when={"_pt_network_bundle_id_is_custom": True},
-            widget_options={
-                "bounds_from": "pt_network_bundle_id",
-                "bounds_artifact": "pt_network_graph",
-            },
         ),
     )
     from_time: int = Field(
@@ -253,7 +236,6 @@ class TripCountToolRunner(BaseToolRunner[TripCountToolParams]):
             self,
             bundle_id=params.pt_network_bundle_id,
             user_id=params.user_id,
-            pt_date=params.pt_date,
             weekday=params.weekday,
             reference_area_path=reference_area_path,
             pt_network_base_path=self.settings.pt_network_base_path,

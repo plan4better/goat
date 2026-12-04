@@ -33,6 +33,7 @@ FREE_TOOLS = frozenset({"layer_delete", "layer_delete_multi", "bundle_artifact_d
 # the job, by the size field each export puts in its result.
 EXPORT_SIZE_FIELDS = {
     "f/goat/tools/layer_export": "file_size_bytes",
+    "f/goat/tools/bundle_export": "file_size_bytes",
     "f/goat/tools/project_export": "file_size",
 }
 # Results that say whether a run did work: a refresh of a kept-updated copy

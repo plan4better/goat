@@ -49,7 +49,7 @@ class Weekday(StrEnum):
 
 class PTTimeWindow(BaseModel):
     weekday: Weekday = Weekday.weekday
-    # A real date, for a timetable the weekday anchors do not fall inside — an
+    # A real date, for a timetable the default network's days do not fall inside — an
     # uploaded bundle's. Wins over `weekday` when set; see
     # `goatlib.analysis.pt_time`.
     on_date: str | None = Field(

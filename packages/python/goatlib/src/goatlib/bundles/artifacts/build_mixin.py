@@ -120,6 +120,7 @@ class BundleArtifactBuildMixin:
             row["layers_revision"],
             row.get("storage_path"),
             bool(row.get("dependencies_current", True)),
+            building_since=row.get("updated_at"),
         )
         if state is not BundleArtifactState.ready:
             return None, state
@@ -248,6 +249,18 @@ class BundleArtifactBuildMixin:
             if built_revision is not None
             else await db.get_bundle_revision(bundle_id)
         )
+        # Building from the start, not only once the builder has run: the build
+        # takes as long as the import did, and a bundle whose artifacts still
+        # read as failed or outdated all that time shows no sign of it. The
+        # guard in `create_artifact` leaves an artifact already built from this
+        # revision as it is, so a working graph is not taken offline.
+        for kind in spec.artifacts:
+            await db.create_artifact(
+                bundle_id=bundle_id,
+                kind=kind,
+                build_status=BundleArtifactBuildStatus.building,
+                built_revision=revision,
+            )
         with tempfile.TemporaryDirectory() as workdir:
             try:
                 # A builder reads either the uploaded source (GTFS: the feed is
@@ -282,6 +295,9 @@ class BundleArtifactBuildMixin:
                 logger.warning(
                     "Skipping artifact build for bundle %s: %s", bundle_id, e
                 )
+                # Not built after all: what was marked building above goes
+                # back to failed rather than promising a build that is over.
+                await db.mark_bundle_artifacts_failed(bundle_id, revision)
                 return True
             except Exception:
                 # The build died before reaching any artifact row. Mark them

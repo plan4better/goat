@@ -4,6 +4,10 @@ description: |
   Helm chart for GOAT (Geo Open Accessibility Tool) — a WebGIS platform for
   spatial analysis, accessibility modeling, and collaborative mapping.
 
+  v0.9.2:
+
+  - Tracks GOAT v3.2.2.
+
   v0.9.1:
 
   - Tracks GOAT v3.2.1.
@@ -319,8 +323,8 @@ description: |
     `NEXT_PUBLIC_AUTH` (inverted meaning), matching the upstream single
     AUTH switch.
 type: application
-version: 0.9.1
-appVersion: "v3.2.1"   # GOAT release every image defaults to; override per service with <service>.image.tag
+version: 0.9.2
+appVersion: "v3.2.2"   # GOAT release every image defaults to; override per service with <service>.image.tag
 icon: https://goat.plan4better.de/favicon.ico
 home: https://github.com/plan4better/goat/tree/main/deploy/helm/goat
 sources:

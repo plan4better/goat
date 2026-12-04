@@ -41,11 +41,11 @@ The ÖV-Güteklassen indicator is decisive and can be used to highlight deficits
   <div class="content">Under <code>Accessibility Indicators</code>, select <code>ÖV-Güteklassen</code> to open the settings menu.</div>
 </div>
 
-### Calculation Time
+### Calculation
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Set the <code>Day</code>, <code>Start Time</code>, and <code>End Time</code> for your analysis.</div>
+  <div class="content">Set the <code>Day</code> (weekday, Saturday or Sunday), <code>Start Time</code> and <code>End Time</code> for your analysis. Each line is counted on its own usual day of that kind, so a holiday or timetable change on a single date does not lower its count. A line that does not run on the network's reference day of that kind is left out, so that a service listed twice is not counted twice.</div>
 </div>
 
 ### Configuration

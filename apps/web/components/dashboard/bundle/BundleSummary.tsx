@@ -39,8 +39,10 @@ const BundleSummary: React.FC<BundleSummaryProps> = ({ bundle }) => {
   const aggregatedFields = ["type", "geographical_code", "distributor_name", "license"] as const;
 
   // Bundle-specific, so they have no aggregated-field equivalent to reuse.
-  const bundleAttributes: { key: string; heading: string; value?: string; icon: ICON_NAME }[] = [
-    ...bundleStatusRows(bundle, t, i18n),
+  type BundleAttribute = { key: string; heading: string; value?: string; icon: ICON_NAME };
+  // The build's status first, with its Update button right below it.
+  const statusRows: BundleAttribute[] = bundleStatusRows(bundle, t, i18n);
+  const bundleAttributes: BundleAttribute[] = [
     {
       key: "created_at",
       heading: t("created_at"),
@@ -48,6 +50,24 @@ const BundleSummary: React.FC<BundleSummaryProps> = ({ bundle }) => {
       icon: ICON_NAME.CALENDAR,
     },
   ];
+
+  const renderAttribute = ({ key, heading, value, icon }: BundleAttribute) => (
+    <div key={key} style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+      <Icon
+        iconName={icon}
+        style={{ fontSize: 14, flexShrink: 0 }}
+        htmlColor={theme.palette.text.secondary}
+      />
+      <div style={{ minWidth: 0 }}>
+        <Typography variant="caption" noWrap>
+          {heading}
+        </Typography>
+        <Typography variant="body2" fontWeight="bold" noWrap>
+          {value ?? " — "}
+        </Typography>
+      </div>
+    </div>
+  );
 
   return (
     <Stack spacing={2} sx={{ width: "100%" }}>
@@ -71,24 +91,9 @@ const BundleSummary: React.FC<BundleSummaryProps> = ({ bundle }) => {
           </div>
         </div>
       ))}
+      {statusRows.map(renderAttribute)}
       <BundleUpdateButton bundle={bundle} size="small" />
-      {bundleAttributes.map(({ key, heading, value, icon }) => (
-        <div key={key} style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-          <Icon
-            iconName={icon}
-            style={{ fontSize: 14, flexShrink: 0 }}
-            htmlColor={theme.palette.text.secondary}
-          />
-          <div style={{ minWidth: 0 }}>
-            <Typography variant="caption" noWrap>
-              {heading}
-            </Typography>
-            <Typography variant="body2" fontWeight="bold" noWrap>
-              {value ?? " — "}
-            </Typography>
-          </div>
-        </div>
-      ))}
+      {bundleAttributes.map(renderAttribute)}
     </Stack>
   );
 };

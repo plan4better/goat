@@ -1,9 +1,10 @@
 """``bound_duckdb`` on a connection that is bounded more than once.
 
-An import bounds the lake connection before every member layer and keeps one
-connection over several of them. DuckDB refuses to set the spill directory
+An import used to bound the lake connection before every member layer, keeping
+one connection over several of them. DuckDB refuses to set the spill directory
 once the connection has spilled, even to the directory it spills into, so a
-bundle failed at the first layer after one that spilled.
+bundle failed at the first layer after one that spilled. The lake connection
+is now bounded once by the runner; `bound_duckdb` still allows a second call.
 """
 
 from pathlib import Path

@@ -256,7 +256,7 @@ class HuffModelV2ToolParams(ToolInputBase, HuffmodelV2Params):
             label_key="weekday",
             enum_labels=WEEKDAY_LABELS,
             # Only for the default network. Its three choices resolve to three
-            # fixed anchor dates, which exist in that network's timetable and
+            # typical dates, which exist in that network's timetable and
             # almost certainly not in an uploaded feed's — so when a bundle is
             # chosen, `pt_date` replaces this rather than sitting beside it.
             visible_when={
@@ -657,6 +657,10 @@ class HuffModelV2ToolRunner(BaseToolRunner[HuffModelV2ToolParams]):
 
         arrival_time = None
         if params.routing_mode == HeatmapRoutingMode.pt:
+            if params.pt_network_bundle_id:
+                # Before the arrival time, which a run without a date would
+                # otherwise take from the default network.
+                ensure_pt_date(params.pt_network_bundle_id, params.pt_date)
             arrival_time = pt_anchor_unix_minutes(
                 params.pt_day, params.pt_arrival_time, params.pt_date
             )
@@ -737,7 +741,6 @@ class HuffModelV2ToolRunner(BaseToolRunner[HuffModelV2ToolParams]):
         # An uploaded PT bundle replaces the global network: its timetable and
         # its stop-to-street linkage, in the analysis layer's mode spelling.
         if params.routing_mode == HeatmapRoutingMode.pt and params.pt_network_bundle_id:
-            ensure_pt_date(params.pt_network_bundle_id, params.pt_date)
             apply_pt_bundle_override(
                 self,
                 analysis_params,

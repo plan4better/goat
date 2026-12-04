@@ -37,7 +37,7 @@
       "label": "Time"
     },
     "calculation_time": {
-      "label": "Calculation Time"
+      "label": "Calculation"
     },
     "area": {
       "label": "Area"
@@ -851,6 +851,9 @@
     "statistic_result_name_operation_first": {
       "label": "Result column name",
       "description": "Custom name for the result column. If empty, \"{operation}_{field}\" is used, or \"count\" for \"Count\"."
+    },
+    "pt_count_weekday": {
+      "description": "Type of day for the analysis. The most common timetable for this day-type is considered per line."
     }
   },
   "enums": {

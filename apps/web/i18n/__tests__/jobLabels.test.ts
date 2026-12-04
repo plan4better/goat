@@ -13,6 +13,7 @@ import en from "@/i18n/locales/en/common.json";
  */
 const JOB_PROCESS_IDS = [
   "bundle_artifact_delete",
+  "bundle_export",
   "bundle_import",
   "catalog_materialize",
   "finalize_layer",

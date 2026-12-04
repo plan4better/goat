@@ -158,7 +158,7 @@ This glossary lists the English and German labels of the main tools, features an
 | Accessibility Indicators | Erreichbarkeitsindikatoren | Accessibility measurements |
 | ÖV-Güteklassen | ÖV-Güteklassen | Public transport quality classes |
 | Station configuration | Haltestellenkonfiguration | ÖV-Güteklassen classification settings |
-| Calculation Time | Berechnungszeit | Day and time window of the calculation |
+| Calculation | Berechnung | Day and time window of the calculation |
 | Trip Count Platform | Anzahl Abfahrten Haltepunkte | Public transport departures |
 | **Travel Cost Matrix** | **Reisekostenmatrix** | Travel time or distance between origins and destinations |
 | Origins layer | Startpunkte-Layer | Starting points of the matrix |

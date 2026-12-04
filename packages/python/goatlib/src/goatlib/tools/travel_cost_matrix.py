@@ -310,7 +310,7 @@ class TravelCostMatrixWindmillParams(ToolInputBase):
             label_key="weekday",
             enum_labels=WEEKDAY_LABELS,
             # Only for the default network. Its three choices resolve to three
-            # fixed anchor dates, which exist in that network's timetable and
+            # typical dates, which exist in that network's timetable and
             # almost certainly not in an uploaded feed's — so when a bundle is
             # chosen, `pt_date` replaces this rather than sitting beside it.
             visible_when={
@@ -1025,8 +1025,8 @@ class TravelCostMatrixToolRunner(BaseToolRunner[TravelCostMatrixWindmillParams])
             if params.routing_mode == RoutingMode.pt:
                 time_window = PTTimeWindow(
                     weekday=params.pt_day,
-                    # Set only for a bundle, whose timetable the weekday
-                    # anchors do not fall inside; it wins when present.
+                    # Set only for a bundle, whose timetable the default network's
+                    # days do not fall inside; it wins when present.
                     on_date=params.pt_date,
                     from_time=params.pt_start_time,
                     to_time=params.pt_end_time,

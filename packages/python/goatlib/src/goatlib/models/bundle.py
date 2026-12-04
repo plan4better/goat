@@ -8,6 +8,7 @@ a ``bundle_type`` reference table, and it drifted the moment a spec changed.
 """
 
 import logging
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
@@ -91,12 +92,25 @@ class BundleStatus(str, Enum):
     ready = "ready"
 
 
+#: Longer than any build we have seen (a city's feed builds in about two
+#: minutes); a row still building this long after it was last written belongs
+#: to a build that stopped. A job killed outright (out of memory, a worker
+#: restart) writes nothing on its way out, and nothing records a job id or a
+#: heartbeat to ask instead, so left as building the bundle would promise a
+#: build for good and offer no rebuild. As core's `RUNNING_STALE_AFTER` does
+#: for catalog materialize jobs. A build that really runs longer reads as
+#: failed while it runs, and publishes normally when it finishes.
+BUILD_ABANDONED_AFTER = timedelta(hours=1)
+
+
 def artifact_state(
     build_status: "str | BundleArtifactBuildStatus | None",
     revision: int | None,
     layers_revision: int,
     storage_path: str | None,
     dependencies_current: bool = True,
+    building_since: datetime | None = None,
+    now: datetime | None = None,
 ) -> BundleArtifactState:
     """Where an artifact stands, from what its last build did and what it left.
 
@@ -114,6 +128,10 @@ def artifact_state(
     query that reads the artifact, because it is a join rather than a fact about
     this row. It defaults to true so a caller with no dependencies to consider
     says nothing about them.
+
+    ``building_since`` is the row's ``updated_at``. A build still marked
+    building past ``BUILD_ABANDONED_AFTER`` reads as failed: its job is gone.
+    Omitted, building stays building.
     """
     try:
         build = BundleArtifactBuildStatus(build_status)
@@ -123,6 +141,15 @@ def artifact_state(
         return BundleArtifactState.failed
 
     if build is BundleArtifactBuildStatus.building:
+        # `building_since` is the row's `updated_at`: when the build last wrote it.
+        if building_since is not None:
+            since = (
+                building_since
+                if building_since.tzinfo
+                else building_since.replace(tzinfo=timezone.utc)
+            )
+            if (now or datetime.now(timezone.utc)) - since > BUILD_ABANDONED_AFTER:
+                return BundleArtifactState.failed
         return BundleArtifactState.building
     if build is not BundleArtifactBuildStatus.complete or not storage_path:
         return BundleArtifactState.failed

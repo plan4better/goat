@@ -197,58 +197,220 @@ def test_the_date_decides_whatever_kind_of_day_the_window_names(
         }
 
 
-def test_the_default_network_is_counted_on_the_anchor_of_the_kind_of_day(
+def _network_stating(tables: Path, tmp_path: Path, **stated) -> str:
+    """The tables as a network whose info.json also states ``stated``; the
+    path of its timetable."""
+    out = tmp_path / "pt_network" / "gtfs_tables"
+    shutil.copytree(tables, out)
+    info = json.loads((out / "info.json").read_text())
+    (out / "info.json").write_text(json.dumps({**info, **stated}))
+    return str(out.parent / "gtfs.bin")
+
+
+def _default_network_count(network: str, kind: str, area: Path, out: Path) -> tuple:
+    return gtfs_tables_for_count(
+        None,
+        bundle_id=None,
+        user_id="u",
+        weekday=kind,
+        reference_area_path=area,
+        pt_network_base_path=network,
+        workdir=out / "work",
+    )
+
+
+def test_a_network_without_typical_days_is_counted_on_its_windows_day(
     tables: Path, area: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The first Saturday of the window its timetable covers, all lines on it."""
     monkeypatch.setattr(
         pt_network, "fetch_gtfs_tables", lambda *a: pytest.fail("not a bundle")
     )
-    timetable = tmp_path / "pt_network" / "gtfs.bin"
-    timetable.parent.mkdir()
-    (timetable.parent / "gtfs_tables").symlink_to(tables)
+    network = _network_stating(
+        tables, tmp_path, service_window={"start": TUESDAY, "days": 7}
+    )
+    paths, day = _default_network_count(network, "saturday", area, tmp_path)
+    assert day == SATURDAY
+    assert _ids(paths["trips"], "trip_id") == {"T2"}
+
+
+def test_a_network_naming_no_day_is_not_counted(
+    tables: Path, area: Path, tmp_path: Path
+) -> None:
+    """Neither typical days nor a window: no date is made up for it."""
+    network = _network_stating(tables, tmp_path)
+    with pytest.raises(ValueError, match="names no date"):
+        _default_network_count(network, "saturday", area, tmp_path)
+
+
+#: Each line's typical day per kind, as a network build writes them: R1 on the
+#: Tuesday and the Saturday; R2 on the Tuesday, and no Saturday or Sunday (it
+#: does not run then). The network's weekday is the holiday, on which the
+#: feed removes the weekday service (WK): a line keeps its own day.
+TYPICAL_DAYS = """SELECT route_id, kind, CAST(date AS DATE) AS date FROM (VALUES
+    ('R1', 'weekday', '2026-11-24'), ('R1', 'saturday', '2026-11-28'),
+    ('R2', 'weekday', '2026-11-24')
+) t(route_id, kind, date)"""
+
+
+@pytest.fixture
+def typical_network(tables: Path, tmp_path: Path) -> str:
+    """The tables, with typical days; the timetable path next to them."""
+    out = tmp_path / "pt_network" / "gtfs_tables"
+    out.mkdir(parents=True)
+    for role in TABLES:
+        (out / f"{role}.parquet").symlink_to(tables / f"{role}.parquet")
+    duckdb.connect().execute(
+        f"COPY ({TYPICAL_DAYS}) TO '{out / 'typical_days.parquet'}' (FORMAT PARQUET)"
+    )
+    info = json.loads((tables / "info.json").read_text())
+    info["typical_days"] = {
+        "file": "typical_days.parquet",
+        "weekday": HOLIDAY,
+        "saturday": SATURDAY,
+        "sunday": "2026-11-29",
+    }
+    (out / "info.json").write_text(json.dumps(info))
+    return str(out.parent / "gtfs.bin")
+
+
+def _default_count(network: str, kind: str, area: Path, out: Path) -> tuple:
     paths, day = gtfs_tables_for_count(
         None,
         bundle_id=None,
         user_id="u",
-        # A date picked for a bundle chosen before is not this network's.
-        pt_date="2026-03-01",
-        weekday="saturday",
+        weekday=kind,
         reference_area_path=area,
-        pt_network_base_path=str(timetable),
-        workdir=tmp_path / "work",
+        pt_network_base_path=network,
+        workdir=out / "work",
     )
-    assert day == "2026-06-20"
-    assert _ids(paths["trips"], "trip_id") == {"T2"}
+    return paths, day, _count(paths, area, day, kind, out / "count.parquet")
 
 
-def test_a_bundle_is_counted_from_its_own_tables_on_the_date_picked(
-    monkeypatch: pytest.MonkeyPatch,
+def test_each_line_is_counted_on_its_own_typical_day(
+    typical_network: str, area: Path, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(
-        pt_network, "fetch_gtfs_tables", lambda source, bundle, user: {"stops": bundle}
+    """The network's weekday is a holiday that removes the weekday service;
+    each line still counts the trips of its own typical day (T4 runs only on
+    R2's), stated as running on the network's weekday."""
+    paths, day, counts = _default_count(typical_network, "weekday", area, tmp_path)
+    assert day == HOLIDAY
+    assert _ids(paths["trips"], "trip_id") == {"T1", "T3", "T4"}
+    assert counts == {"S1": 2, "S2": 2}
+
+
+def test_a_line_without_a_day_of_the_kind_counts_nothing(
+    typical_network: str, area: Path, tmp_path: Path
+) -> None:
+    """R2 has no Saturday: only R1's Saturday trip is counted. No line has a
+    Sunday: the count is empty, not an error."""
+    paths, day, counts = _default_count(typical_network, "saturday", area, tmp_path)
+    assert (day, _ids(paths["trips"], "trip_id"), counts) == (
+        SATURDAY,
+        {"T2"},
+        {"S1": 1},
     )
+    paths, day, counts = _default_count(
+        typical_network, "sunday", area, tmp_path / "sun"
+    )
+    assert (day, _ids(paths["trips"], "trip_id"), counts) == ("2026-11-29", set(), {})
+
+
+def _bundle_tables(tables: Path) -> dict:
+    return {role: str(tables / f"{role}.parquet") for role in TABLES}
+
+
+def test_a_day_type_counts_each_line_of_a_bundle_on_its_typical_day(
+    tables: Path, area: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Four weeks from Monday 23 Nov: R1 runs one weekday trip, R2 one, plus a
+    second on Tuesday 24 Nov only, so neither line's typical weekday is that
+    Tuesday's and its one-off trip is not counted. Wednesday's holiday leaves
+    both lines out on that date, not on their typical one."""
+    monkeypatch.setattr(
+        pt_network,
+        "fetch_gtfs_tables",
+        lambda source, bundle, user: _bundle_tables(tables),
+    )
+    from datetime import date
+
+    def count(kind: str) -> tuple[dict, str]:
+        return gtfs_tables_for_count(
+            None,
+            bundle_id="b1",
+            user_id="u",
+            weekday=kind,
+            reference_area_path="unused",
+            pt_network_base_path="unused",
+            workdir=tmp_path / kind,
+            today=date(2026, 11, 23),
+        )
+
+    con = duckdb.connect()
+    paths, day = count("weekday")
+    assert day == "2026-11-23"
+    trips = con.execute(
+        f"SELECT trip_id FROM read_parquet('{paths['trips']}') ORDER BY 1"
+    ).fetchall()
+    assert trips == [("T1",), ("T3",)]
+    # The trips are stated as running on that date, so a count reads them so.
+    assert con.execute(
+        f"SELECT DISTINCT service_id, date FROM read_parquet('{paths['calendar_dates']}')"
+    ).fetchall() == [("WK", "20261123")]
+    assert "calendar" not in paths and paths["stops"].endswith("stops.parquet")
+    # And counted so, end to end: T1 at S1 and S2, T3 at S1 (its first stop
+    # is outside the area).
+    assert _count(paths, area, day, "weekday", tmp_path / "weekday.parquet") == {
+        "S1": 2,
+        "S2": 1,
+    }
+
+    paths, day = count("saturday")
+    assert day == "2026-11-28"
+    assert con.execute(
+        f"SELECT trip_id FROM read_parquet('{paths['trips']}')"
+    ).fetchall() == [("T2",)]
+    # No line runs on a Sunday: no trips, as on the default network, on the
+    # window's first Sunday.
+    paths, day = count("sunday")
+    assert day == "2026-11-29"
+    assert _ids(paths["trips"], "trip_id") == set()
+
+
+def test_a_bundle_with_calendar_dates_only_is_counted(
+    tables: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GTFS asks for one of the two calendars: a feed stating its service
+    days in calendar_dates alone (as DB's and SNCF's do) has a span and
+    typical days too."""
+    con = duckdb.connect()
+    dates = tmp_path / "calendar_dates.parquet"
+    con.execute(f"""COPY (
+        SELECT 'WK' AS service_id, strftime(d, '%Y%m%d') AS date, 1 AS exception_type
+        FROM range(DATE '2026-11-23', DATE '2026-12-21', INTERVAL 1 DAY) r(d)
+        WHERE dayofweek(d) BETWEEN 1 AND 5
+    ) TO '{dates}' (FORMAT PARQUET)""")
+    bundle = {
+        role: path
+        for role, path in _bundle_tables(tables).items()
+        if role not in ("calendar", "calendar_dates")
+    }
+    bundle["calendar_dates"] = str(dates)
+    monkeypatch.setattr(pt_network, "fetch_gtfs_tables", lambda source, b, user: bundle)
+    from datetime import date
+
     paths, day = gtfs_tables_for_count(
         None,
         bundle_id="b1",
         user_id="u",
-        pt_date=SATURDAY,
         weekday="weekday",
         reference_area_path="unused",
         pt_network_base_path="unused",
-        workdir="unused",
+        workdir=tmp_path / "work",
+        today=date(2026, 11, 23),
     )
-    assert (paths, day) == ({"stops": "b1"}, SATURDAY)
-    with pytest.raises(ValueError):
-        gtfs_tables_for_count(
-            None,
-            bundle_id="b1",
-            user_id="u",
-            pt_date=None,
-            weekday="weekday",
-            reference_area_path="unused",
-            pt_network_base_path="unused",
-            workdir="unused",
-        )
+    assert day == "2026-11-23"
+    assert _ids(paths["trips"], "trip_id") == {"T1", "T3"}
 
 
 # The area's edge. Lines in the area (lon 11.0-11.2, lat 48.0-48.2) whose

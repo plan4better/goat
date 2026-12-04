@@ -16,6 +16,7 @@ of it.
 The verb per tool is the point, and it is not always the obvious one:
 
 * a filtered copy *reads* its source and *writes* into its destination folder;
+* a download *reads* the bundle it writes out;
 * an ingest writes both the bundle it fills and the folder its layers land in;
 * a rebuild *writes* the bundle — it replaces the artifact everything routing
   reads, so read access is not enough;
@@ -160,6 +161,27 @@ async def authorize_bundle_rebuild(db: Any, *, user_id: str, bundle_id: str) -> 
         refusal=(
             f"Bundle {bundle_id} does not exist or is not yours to change, so "
             "its artifacts cannot be rebuilt."
+        ),
+    )
+
+
+async def authorize_bundle_export(db: Any, *, user_id: str, bundle_id: str) -> None:
+    """A download: read on the bundle.
+
+    Read, because nothing is changed: whoever can open the bundle can have
+    it as a file. It is still a check worth its own name,
+    because a download hands over every table of the bundle at once, to a
+    link that works outside GOAT.
+    """
+    await require_can(
+        db,
+        resource_type="bundle",
+        resource_id=bundle_id,
+        user_id=user_id,
+        action="read",
+        refusal=(
+            f"Bundle {bundle_id} does not exist or is not available to you, "
+            "so it cannot be downloaded."
         ),
     )
 

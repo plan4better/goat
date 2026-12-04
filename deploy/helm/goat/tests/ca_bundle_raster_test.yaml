@@ -65,7 +65,7 @@ tests:
             emptyDir: {}
       - equal:
           path: spec.template.spec.initContainers[?(@.name == "ca-bundle")].image
-          value: ghcr.io/plan4better/goat/geoapi:v3.2.1
+          value: ghcr.io/plan4better/goat/geoapi:v3.2.2
       - equal:
           path: spec.template.spec.initContainers[?(@.name == "ca-bundle")].volumeMounts
           value:
@@ -116,7 +116,7 @@ tests:
             emptyDir: {}
       - equal:
           path: spec.template.spec.initContainers[?(@.name == "ca-bundle")].image
-          value: ghcr.io/plan4better/goat/processes:v3.2.1
+          value: ghcr.io/plan4better/goat/processes:v3.2.2
       - contains:
           path: spec.template.spec.containers[0].volumeMounts
           content:

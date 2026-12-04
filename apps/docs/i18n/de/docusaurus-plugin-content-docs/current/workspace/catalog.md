@@ -32,7 +32,7 @@ Die Seitenleiste schränkt die Liste ein, in dieser Reihenfolge:
 - **Meine Favoriten anzeigen**: nur die Datensätze, die Sie mit einem Stern gespeichert haben
 - **Ort**: `Räumlichen Filter setzen` schränkt den Katalog auf Datensätze ein, die ein Gebiet abdecken, beschrieben auf [drei Wegen](#raeumlicher-filter)
 - **Kategorie**: das Thema des Datensatzes, etwa Verkehr, Umwelt, Bevölkerung oder Landnutzung. Die Seitenleiste zeigt alle Kategorien, die der Katalog derzeit enthält
-- **Datenart**: ob der Datensatz ein Feature-Layer, eine Tabelle, ein Raster, ein Kartendienst (WMS oder WMTS) oder ein Datenpaket ist
+- **Datenart**: ob der Datensatz ein Feature-Layer, eine Tabelle, ein Raster, ein Kartendienst (WMS oder WMTS) oder ein Datenpaket ist. Datenpakete einer bekannten Art stehen unter ihrem Namen, etwa `XPlan`
 - **Geometrie**: welche Art von Form seine Objekte haben
 - **Datengeber**: wer den Datensatz bereitstellt
 - **Lizenz**: zu welchen Bedingungen er veröffentlicht ist
@@ -45,7 +45,7 @@ Jeder Abschnitt zeigt die Werte, die der Katalog tatsächlich enthält, die häu
 
 `Räumlichen Filter setzen` schränkt den Katalog auf Datensätze ein, die ein bestimmtes Gebiet abdecken. Unter `Zum Gebiet hinzufügen` gibt es dafür drei Wege:
 
-- **Regionen**: nach Land, Bundesland oder Bezirk suchen und in der Liste ankreuzen. Mehrere lassen sich kombinieren; ein Datensatz passt, sobald er eine davon abdeckt.
+- **Regionen**: nach Land, Bundesland oder Bezirk suchen und in der Liste ankreuzen. Mehrere lassen sich kombinieren; ein Datensatz passt, sobald er eine davon abdeckt. Eine Suche umfasst höchstens 100 Regionen, und ihre Grenzen haben zusammen eine begrenzte Zahl von Punkten. Darüber bittet GOAT Sie, weniger Regionen oder eine Region auf einer höheren Ebene zu wählen.
 - **Punkt und Umkreis**: auf die Karte klicken, um einen Punkt zu setzen, dann den Umkreis unter seiner Zeile festlegen (unter 1 km in m, ab 1 km in km). Über sein Stiftsymbol lässt sich der Mittelpunkt ziehen, um den Kreis zu verschieben, oder der Punkt am Rand, um den Umkreis zu ändern.
 - **Polygon zeichnen**: auf die Karte klicken, um die Eckpunkte eines Gebiets zu setzen, und mit Doppelklick abschließen
 
@@ -61,7 +61,7 @@ Tippen Sie die ersten Buchstaben und wählen Sie aus den Vorschlägen; das geht 
 
 ### Sortierung und Ansichten
 
-Sortieren Sie nach **Relevanz**, **Zuletzt aktualisiert** oder Titel **A–Z** / **Z–A**, und wechseln Sie zwischen **Liste** und **Kacheln**. Die Relevanz stellt Datensätze mit deutschen Metadaten nach vorn, da der Katalog überwiegend deutschsprachig ist.
+Sortieren Sie nach **Relevanz**, **Zuletzt aktualisiert** oder Titel **A–Z** / **Z–A**, und wechseln Sie zwischen **Liste** und **Kacheln**. Unter gleich relevanten Datensätzen stellt die **Relevanz** die nach vorn, deren Metadaten in der Sprache der Oberfläche von GOAT sind: deutsche Metadaten, wenn GOAT auf Deutsch ist, sonst die Sprachen, die Ihr Browser anfragt. Die Sprache hebt nie einen Datensatz über einen relevanteren, und sie spielt keine Rolle, wenn Sie nach einem Wort suchen oder eine andere Sortierung wählen.
 
 ### Häufig genutzte Datensätze speichern
 
@@ -116,7 +116,11 @@ Ein Kartendienst (WMS oder WMTS) wird nicht kopiert. GOAT fügt ihn als Verknüp
 Ein aus dem Katalog hinzugefügter Layer ist mit `Katalog · schreibgeschützt` gekennzeichnet. Sie können ihn wie jeden anderen Layer gestalten, filtern, analysieren und herunterladen, seine Zeilen und Spalten lassen sich jedoch nicht bearbeiten, denn die Daten gehören dem Datengeber und bleiben so, wie er sie veröffentlicht hat.
 :::
 
-Sobald eine neuere Fassung eines Datensatzes veröffentlicht ist, zeigt ein Layer in Ihrem Projekt `Aktualisierung im Katalog verfügbar`. So entscheiden Sie selbst, wann Sie die neuen Daten übernehmen.
+Sobald eine neuere Fassung eines Datensatzes veröffentlicht ist, zeigt ein Layer in Ihrem Projekt `Aktualisierung im Katalog verfügbar`. So entscheiden Sie selbst, wann Sie die neuen Daten übernehmen. Dazu öffnen Sie das Menü <img src={require('/img/icons/3dots.png').default} alt="Optionen" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> `Weitere Optionen` des Layers und klicken auf `Auf die neue Version aktualisieren`. Diese Option sehen nur Bearbeiter des Projekts.
+
+- Der Layer wechselt an Ort und Stelle auf die neue Version. Er behält seinen Platz in der Layerliste, seinen Filter und den Stil, den Sie ihm gegeben haben. Haben Sie seinen Stil nie geändert, übernimmt er den Standardstil der neuen Version.
+- Die Workflows des Projekts folgen ihm und nutzen die neue Version.
+- Ist die neue Version eine andere Art von Layer, etwa ein anderer Layertyp oder eine andere Geometrie, wird die Aktualisierung abgelehnt: Fügen Sie den Datensatz dann erneut zum Projekt hinzu.
 
 :::tip Hinweis
 Nach dem Hinzufügen des Layers können Sie [Filter](../map/filter.md "Datensatz filtern") anwenden, um große Datensätze auf die für Ihre Analyse benötigten Gebiete oder Attribute einzuschränken.

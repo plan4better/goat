@@ -165,3 +165,34 @@ def test_each_type_names_the_member_that_stands_for_it(bundle_type, role) -> Non
     assert spec.thumbnail_role == role
     # And it has to be a role the type actually has, or nothing resolves.
     assert spec.role(spec.thumbnail_role) is not None
+
+
+def test_a_build_abandoned_long_ago_reads_as_failed():
+    """A job killed outright (out of memory, a worker restart) writes nothing
+    on its way out. Its rows would read building for good, and a bundle that is
+    building offers no rebuild, so long past any build seen they read as
+    failed again."""
+    from datetime import datetime, timedelta, timezone
+
+    from goatlib.models.bundle import BUILD_ABANDONED_AFTER, artifact_state
+
+    now = datetime(2026, 12, 1, 12, 0, tzinfo=timezone.utc)
+    recent = now - timedelta(minutes=5)
+    abandoned = now - BUILD_ABANDONED_AFTER - timedelta(seconds=1)
+
+    assert (
+        artifact_state("building", 4, 4, None, building_since=recent, now=now).value
+        == "building"
+    )
+    assert (
+        artifact_state("building", 4, 4, None, building_since=abandoned, now=now).value
+        == "failed"
+    )
+    # A timestamp without a zone is read as UTC, as the column stores it.
+    naive = abandoned.replace(tzinfo=None)
+    assert (
+        artifact_state("building", 4, 4, None, building_since=naive, now=now).value
+        == "failed"
+    )
+    # Without a timestamp the rule cannot tell, and building stays building.
+    assert artifact_state("building", 4, 4, None).value == "building"
