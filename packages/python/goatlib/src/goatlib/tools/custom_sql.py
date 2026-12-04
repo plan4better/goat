@@ -13,6 +13,9 @@ DDL/DML statements are rejected.
 
 import logging
 import re
+import threading
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Self
 
@@ -34,6 +37,74 @@ from goatlib.utils.container_memory import JOB_WORK_MEMORY_SHARE, set_memory_sha
 from goatlib.utils.sql_validation import validate_sql_query
 
 logger = logging.getLogger(__name__)
+
+_ALIAS = re.compile(r"[a-zA-Z_][a-zA-Z0-9_]*")
+#: A column type a mock table takes; any other text becomes VARCHAR, so a type
+#: string can never carry a second statement.
+_COLUMN_TYPE = re.compile(r"[a-zA-Z0-9_ ()\[\],]+")
+#: What a check or a prediction may spend on its mock tables.
+CHECK_SECONDS = 2.0
+CHECK_MEMORY = "256MB"
+
+
+def _quoted(name: str) -> str:
+    """``name`` as one DuckDB identifier, quotes doubled."""
+    return '"' + name.replace('"', '""') + '"'
+
+
+@contextmanager
+def _mock_connection(
+    seconds: float = CHECK_SECONDS,
+) -> Iterator[tuple[duckdb.DuckDBPyConnection, bool]]:
+    """An in-memory connection for mock tables and a query that is never
+    run on data: spatial loaded when it can be, then no file or network
+    access, one thread, a small memory limit, the configuration locked, and
+    an interrupt after ``seconds``. Yields the connection and whether spatial
+    is there."""
+    con = duckdb.connect()
+    set_memory_share(con, JOB_WORK_MEMORY_SHARE)
+    timer = threading.Timer(seconds, con.interrupt)
+    try:
+        has_spatial = True
+        try:
+            con.execute("INSTALL spatial; LOAD spatial;")
+            con.execute("SELECT ST_Point(0, 0)")
+        except Exception:
+            has_spatial = False
+            logger.debug("Spatial extension not available for the mock tables")
+        con.execute("SET threads=1")
+        con.execute(f"SET memory_limit='{CHECK_MEMORY}'")
+        con.execute("SET enable_external_access=false")
+        con.execute("SET lock_configuration=true")
+        timer.start()
+        yield con, has_spatial
+    finally:
+        timer.cancel()
+        con.close()
+
+
+def _create_mock_tables(
+    con: duckdb.DuckDBPyConnection,
+    tables: Mapping[str, Mapping[str, str] | None],
+    has_spatial: bool,
+) -> None:
+    """One table per alias with the given columns (name -> type), every
+    identifier quoted; a table without columns gets a placeholder."""
+    for alias, columns in tables.items():
+        if not _ALIAS.fullmatch(alias):
+            raise ValueError(f"Invalid table alias '{alias}'")
+        defs = []
+        for name, col_type in (columns or {}).items():
+            if "GEOMETRY" in col_type.upper():
+                kind = "GEOMETRY" if has_spatial else "BLOB"
+            elif _COLUMN_TYPE.fullmatch(col_type):
+                kind = col_type
+            else:
+                kind = "VARCHAR"
+            defs.append(f"{_quoted(name)} {kind}")
+        con.execute(
+            f"CREATE TABLE {_quoted(alias)} ({', '.join(defs) or '_placeholder INTEGER'})"
+        )
 
 
 class CustomSqlToolParams(ToolInputBase):
@@ -204,74 +275,42 @@ class CustomSqlToolRunner(BaseToolRunner[CustomSqlToolParams]):
         except ValueError:
             return {}
 
-        con = duckdb.connect()
-        set_memory_share(con, JOB_WORK_MEMORY_SHARE)
         try:
-            # Spatial extension is optional — needed only for geometry columns
-            try:
-                con.execute("INSTALL spatial; LOAD spatial;")
-            except Exception:
-                logger.debug("Spatial extension not available for schema prediction")
-
-            has_spatial = False
-            try:
-                con.execute("SELECT ST_Point(0, 0)")
-                has_spatial = True
-            except Exception:
-                pass
-
-            # Create mock tables from input schemas
-            for idx, (input_key, columns) in enumerate(input_schemas.items()):
-                alias = cls._resolve_input_alias(input_key, idx)
-
-                col_defs = []
-                if columns:
-                    for col_name, col_type in columns.items():
-                        # Normalize geometry columns
-                        if "GEOMETRY" in col_type.upper():
-                            if has_spatial:
-                                col_defs.append(f'"{col_name}" GEOMETRY')
-                            else:
-                                # Fall back to BLOB when spatial is unavailable
-                                col_defs.append(f'"{col_name}" BLOB')
-                        else:
-                            col_defs.append(f'"{col_name}" {col_type}')
-
-                if not col_defs:
-                    # Schema not yet available — create table with placeholder
-                    col_defs = ['"_placeholder" INTEGER']
-
-                create_sql = f'CREATE TABLE "{alias}" ({", ".join(col_defs)})'
-                con.execute(create_sql)
-
-            # Execute the user's SQL with LIMIT 0 to get column types
-            limited_sql = f"SELECT * FROM ({sql_query}) _pred LIMIT 0"
-            result = con.execute(limited_sql)
-
-            # Extract column names and types from the result description
-            columns: dict[str, str] = {}
-            if result.description:
-                for col_desc in result.description:
-                    col_name = col_desc[0]
-                    # DuckDB returns Python type objects in description[1]
-                    # We need the actual DuckDB type string
-                    columns[col_name] = "VARCHAR"  # Default
-
-                # Get actual types via DESCRIBE
-                describe_result = con.execute(
-                    f"DESCRIBE SELECT * FROM ({sql_query}) _pred LIMIT 0"
+            with _mock_connection() as (con, has_spatial):
+                _create_mock_tables(
+                    con,
+                    {
+                        cls._resolve_input_alias(key, idx): columns
+                        for idx, (key, columns) in enumerate(input_schemas.items())
+                    },
+                    has_spatial,
                 )
-                for row in describe_result.fetchall():
-                    col_name, col_type = row[0], row[1]
-                    columns[col_name] = col_type
+                # Execute the user's SQL with LIMIT 0 to get column types
+                limited_sql = f"SELECT * FROM ({sql_query}) _pred LIMIT 0"
+                result = con.execute(limited_sql)
 
-            return columns
+                # Extract column names and types from the result description
+                columns: dict[str, str] = {}
+                if result.description:
+                    for col_desc in result.description:
+                        col_name = col_desc[0]
+                        # DuckDB returns Python type objects in description[1]
+                        # We need the actual DuckDB type string
+                        columns[col_name] = "VARCHAR"  # Default
+
+                    # Get actual types via DESCRIBE
+                    describe_result = con.execute(
+                        f"DESCRIBE SELECT * FROM ({sql_query}) _pred LIMIT 0"
+                    )
+                    for row in describe_result.fetchall():
+                        col_name, col_type = row[0], row[1]
+                        columns[col_name] = col_type
+
+                return columns
 
         except Exception as e:
             logger.warning(f"Schema prediction failed for custom SQL: {e}")
             return {}
-        finally:
-            con.close()
 
     def _register_layer_as_view(
         self: Self,
