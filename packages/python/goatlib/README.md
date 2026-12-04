@@ -566,8 +566,10 @@ share this package, so a rule exists once.
   never join the two: any user could otherwise aim a connection at that store.
 - **WFS copies** (`copy.py`, `source.py`; the tools `layer_import` and
   `layer_update` call `source.py`). The job names only the connection; the
-  worker reads it, decrypts the sign-in with `CONNECTION_SECRETS_KEY` and
-  downloads GetFeature pages with the upstream client to local files. No schema
+  worker reads it (an OGC service's child through its parent, which holds the
+  sign-in kind, key placement and trash state), takes the sign-in from the
+  job's grant (below; nothing is decrypted in a job) and downloads GetFeature
+  pages with the upstream client to local files. No schema
   is requested: there is no DescribeFeatureType. A JSON output format, when the
   service offers one, is read by DuckDB's `read_json` (no GDAL); GML by
   DuckDB's `ST_Read` limited to the GML driver; and when DuckDB finds no
@@ -592,9 +594,25 @@ share this package, so a rule exists once.
 `MultiFernet` so a key setting may hold several keys, newest first, and
 `rotate` re-encrypts with the newest. Each service hands it its own key
 setting: `CONNECTION_SECRETS_KEY` for saved connections (core encrypts; geoapi
-and the tools workers decrypt; core's `rotate_connection_secrets` re-encrypts
-the rows), `ASSISTANT_SECRETS_KEY` for the assistant's model connections. It
+and processes decrypt; core's `rotate_connection_secrets` re-encrypts the
+rows), `ASSISTANT_SECRETS_KEY` for the assistant's model connections. It
 needs only `cryptography`, so core can import it.
+
+`grants.py` is how a tools job gets credentials without the worker holding
+any: processes seals the connection's sign-in, a database login of the job's
+own and scoped storage keys into a single-use grant (AES-GCM, a one-time key,
+the grant id as associated data, so a ciphertext opens only as the grant it
+was issued as). Only the grant's id and key travel in the job's arguments
+(`_grant_id`, `_grant_key`); the generated Windmill script (`tools/codegen.py`)
+calls `enter_grant` before the tool module loads, which redeems the grant
+once at processes with the job's own Windmill token and puts the login and
+storage keys into the job process's environment, so every tool keeps reading
+`ToolSettings.from_env`. The sign-in never reaches the environment:
+`current_signin` hands it only to a copy of the connection the grant names.
+A grant that expired in the queue, or that housekeeping already deleted, ends
+the job as skipped (`queue_wait`). `ToolSettings` reads the names in
+`tools/base.py`'s `ENV_ONLY` from the environment only, never from a Windmill
+variable `f/goat/<name>`, so no variable can override a job's credentials.
 
 ## Styles of the layers goatlib creates
 

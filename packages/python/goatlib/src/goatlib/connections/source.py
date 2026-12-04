@@ -1,9 +1,10 @@
 """Where a WFS copy's address and sign-in come from, and the one entry both
 tools (``layer_import``, ``layer_update``) copy through.
 
-A saved connection is read from ``customer.connection`` and its sign-in
-decrypted here, in the worker, with ``CONNECTION_SECRETS_KEY``: the job's
-arguments name only the connection. An address an old client, a script or an
+A saved connection is read from ``customer.connection``, an OGC service's
+child through its parent (spec 7.2), and its sign-in comes from the job's
+grant (``goatlib.grants.current_signin``): nothing is decrypted in a job, and
+the job's arguments name only the connection. An address an old client, a script or an
 API user sends as ``wfs_url``, and the address a layer that was never linked
 to a connection keeps in ``other_properties``, run the same pipeline without
 a sign-in. Either way the service is read with our own client
@@ -12,8 +13,7 @@ only for the connection's host, the limits) and the features are copied with
 ``copy_wfs_layer``; nothing hands a URL to GDAL or DuckDB.
 
 The database connection is the caller's (asyncpg, goatlib's ``full`` extra);
-the client and the decryption load where they are used (the ``connections``
-extra, and ``cryptography``).
+the client loads where it is used (the ``connections`` extra).
 """
 
 from __future__ import annotations
@@ -45,6 +45,7 @@ from goatlib.connections.resources import WfsResource, parse_resource
 
 if TYPE_CHECKING:
     from goatlib.connections.fetch import UpstreamClient
+    from goatlib.grants import SignIn
     from goatlib.tools.base import ToolSettings
 
 
@@ -84,33 +85,38 @@ def _json_object(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _auth(row: Any, settings: ToolSettings) -> UpstreamAuth:
-    """The connection's decrypted sign-in for its host. A sign-in the
-    configured keys cannot open fails the copy: the copy would otherwise run
+def _signin(connection_id: str, entry_id: str) -> SignIn:
+    """The grant's sign-in for the connection. A child has no sign-in of its
+    own, so a grant for its entry (the parent) serves it too."""
+    from goatlib.grants import GrantRefused, current_signin
+
+    try:
+        return current_signin(connection_id)
+    except GrantRefused:
+        if entry_id == connection_id:
+            raise
+        return current_signin(entry_id)
+
+
+def _auth(row: Any, connection_id: str) -> UpstreamAuth:
+    """The connection's sign-in for its host, from the job's grant, placed
+    as the connection's stored ``config`` says. A grant whose sign-in is not
+    of the connection's kind fails the copy: the copy would otherwise run
     unsigned and the service would refuse it, or answer what an anonymous
     caller may see."""
     host = service_host(row["url"]) or ""
     kind = row["auth_kind"]
     if kind not in ("basic", "api_key"):
         return UpstreamAuth(kind="none", host=host)
-    from goatlib.secrets import CredentialsUnreadable, SecretBox, parse_keys
-
-    try:
-        box = SecretBox.from_keys(parse_keys(settings.connection_secrets_key))
-        token = row["secret_encrypted"]
-        if box is None or not token:
-            raise CredentialsUnreadable()
-        values = box.decrypt(token)
-    except (CredentialsUnreadable, ValueError):
-        # A key that is no Fernet key raises ValueError; neither error says
-        # more than that the sign-in cannot be read.
-        raise ValueError("The connection's sign-in cannot be read") from None
+    signin = _signin(connection_id, str(row["entry_id"]))
+    if signin.auth_kind != kind:
+        raise ValueError("The connection's sign-in cannot be read")
     if kind == "basic":
         return UpstreamAuth(
             kind="basic",
             host=host,
-            username=values.get("username"),
-            password=values.get("password"),
+            username=signin.username,
+            password=signin.password,
         )
     config = _json_object(row["config"])
     key_in = config.get("api_key_in")
@@ -118,7 +124,7 @@ def _auth(row: Any, settings: ToolSettings) -> UpstreamAuth:
     return UpstreamAuth(
         kind="api_key",
         host=host,
-        key=values.get("key"),
+        key=signin.key,
         key_in="header" if key_in == "header" else "query",
         key_name=key_name if isinstance(key_name, str) and key_name else "apikey",
     )
@@ -127,28 +133,35 @@ def _auth(row: Any, settings: ToolSettings) -> UpstreamAuth:
 async def load_connection_source(
     conn: Any, schema: str, connection_id: str, settings: ToolSettings
 ) -> ConnectionSource:
-    """The saved WFS connection ``connection_id`` with its sign-in decrypted.
+    """The saved WFS connection ``connection_id`` with its sign-in from the
+    job's grant.
 
-    ``conn`` is an asyncpg connection or pool. ``ValueError("Connection not
-    found")`` for an id that names no connection or a trashed one,
-    ``ValueError("The connection's sign-in cannot be read")`` when the
-    configured keys do not open its sign-in, and a ``ValueError`` for a
-    connection of another kind, which has no features to copy.
+    ``conn`` is an asyncpg connection or pool. A child of an OGC service
+    entry reads its sign-in kind, key placement and trash state from its
+    parent; its own columns for these are never read. ``ValueError
+    ("Connection not found")`` for an id that names no connection or a
+    trashed one, ``ValueError("The connection's sign-in cannot be read")``
+    when the grant holds no sign-in of the connection's kind, the grant's
+    ``GrantMissing`` or ``GrantRefused`` when the job holds no grant or one
+    for another connection, and a ``ValueError`` for a connection of another
+    kind, which has no features to copy.
     """
     try:
         key = uuid.UUID(str(connection_id))
     except ValueError:
         raise ValueError("Connection not found") from None
     row = await conn.fetchrow(
-        f"SELECT kind, url, auth_kind, secret_encrypted, config "
-        f"FROM {schema}.connection WHERE id = $1 AND deleted_at IS NULL",
+        f"SELECT c.kind, c.url, e.id AS entry_id, e.auth_kind, e.config "
+        f"FROM {schema}.connection c "
+        f"JOIN {schema}.connection e ON e.id = COALESCE(c.parent_id, c.id) "
+        "WHERE c.id = $1 AND e.deleted_at IS NULL",
         key,
     )
     if row is None:
         raise ValueError("Connection not found")
     if row["kind"] != "wfs":
         raise ValueError("Only a WFS connection's features can be copied")
-    auth = _auth(row, settings)
+    auth = _auth(row, str(key))
     return ConnectionSource(
         address=row["url"],
         auth=auth,

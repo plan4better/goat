@@ -60,6 +60,9 @@ class GarageAdmin:
     """The admin API v2 calls a job key needs, plus a throwaway bucket."""
 
     def __init__(self) -> None:
+        # Ids of the keys this test created: the only keys its teardown may
+        # delete (a shared Garage also holds live jobs' goat-job-* keys).
+        self.created: list[str] = []
         self.http = httpx.Client(
             base_url=ADMIN_URL,
             headers={"Authorization": f"Bearer {os.environ['GARAGE_ADMIN_TOKEN']}"},
@@ -89,6 +92,7 @@ class GarageAdmin:
         )
         response.raise_for_status()
         body = response.json()
+        self.created.append(body["accessKeyId"])
         return JobKey(body["accessKeyId"], body["secretAccessKey"])
 
     def allow(self, key: JobKey, bucket: str, *, read: bool, write: bool) -> None:
@@ -112,10 +116,17 @@ class GarageAdmin:
         if response.status_code != 404:
             response.raise_for_status()
 
-    def job_keys(self) -> list[str]:
-        response = self.http.get("/v2/ListKeys")
-        response.raise_for_status()
-        return [k["id"] for k in response.json() if k["name"].startswith("goat-job-")]
+    def deny_static_key(self, bucket_id: str) -> None:
+        response = self.http.post(
+            "/v2/DenyBucketKey",
+            json={
+                "bucketId": bucket_id,
+                "accessKeyId": os.environ["S3_ACCESS_KEY_ID"],
+                "permissions": {"read": True, "write": True, "owner": True},
+            },
+        )
+        if response.status_code != 404:
+            response.raise_for_status()
 
 
 def s3(access_key_id: str, secret_access_key: str) -> Any:
@@ -149,11 +160,14 @@ def admin() -> Iterator[GarageAdmin]:
     # The uploads bucket the tests read must exist, or every refusal below
     # could come from a missing bucket instead of the key's grants.
     assert garage.bucket_id(BUCKET)
-    before = set(garage.job_keys())
-    yield garage
-    for key_id in set(garage.job_keys()) - before:
-        garage.http.post("/v2/DeleteKey", params={"id": key_id})
-    garage.http.close()
+    try:
+        yield garage
+    finally:
+        try:
+            for key_id in garage.created:
+                garage.delete_key(JobKey(key_id, ""))
+        finally:
+            garage.http.close()
 
 
 @pytest.fixture()
@@ -174,10 +188,15 @@ def other_bucket(admin: GarageAdmin) -> Iterator[str]:
         static.put_object(Bucket=alias, Key="other.txt", Body=b"other bucket")
         yield alias
     finally:
+        # Each step runs even when an earlier one fails, so neither the bucket
+        # nor the static key's grant on it is left behind.
         try:
             static.delete_object(Bucket=alias, Key="other.txt")
         finally:
-            admin.delete_bucket(bucket_id)
+            try:
+                admin.deny_static_key(bucket_id)
+            finally:
+                admin.delete_bucket(bucket_id)
 
 
 @pytest.fixture()
@@ -272,9 +291,14 @@ def test_job_key_stops_working_when_it_expires(
     )
 
 
-def test_job_key_name_carries_its_expiry(admin: GarageAdmin) -> None:
-    """revoke_expired (Task 7) finds expired job keys by name, without a table."""
+def test_job_key_expiry_is_stored_by_garage(admin: GarageAdmin) -> None:
+    """Garage keeps the requested expiration itself, and the expiry in the key's
+    name (which revoke_expired, Task 7, reads without a table) agrees with it."""
     expires_at = _in_one_hour()
     key = admin.create_key(expires_at=expires_at)
-    name = admin.key_info(key)["name"]
-    assert name.startswith(f"goat-job-{int(expires_at.timestamp())}-")
+    info = admin.key_info(key)
+    stored = datetime.fromisoformat(info["expiration"].replace("Z", "+00:00"))
+    assert abs((stored - expires_at).total_seconds()) <= 2
+    assert info["expired"] is False
+    name_epoch = int(info["name"].split("-")[2])
+    assert abs(name_epoch - stored.timestamp()) <= 2

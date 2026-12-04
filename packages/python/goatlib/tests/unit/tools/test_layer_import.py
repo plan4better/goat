@@ -14,6 +14,7 @@ import socket
 import sys
 import uuid
 from collections.abc import Iterable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -23,15 +24,15 @@ import duckdb
 import httpcore
 import httpx
 import pytest
-from cryptography.fernet import Fernet
+from goatlib import grants
 from goatlib.connections import source as source_module
 from goatlib.connections.auth import UpstreamAuth
 from goatlib.connections.fetch import UpstreamClient
 from goatlib.connections.model import ServiceRefused
 from goatlib.connections.resources import WfsResource
 from goatlib.connections.source import ConnectionSource, WfsCopy, source_from_address
+from goatlib.grants import DbLogin, GrantBundle, SignIn
 from goatlib.models.io import ConversionReport, ConvertedDataset, DatasetMetadata
-from goatlib.secrets import SecretBox
 from goatlib.tools.base import ToolSettings
 from goatlib.tools.db import ToolDatabaseService
 from goatlib.tools.layer_import import (
@@ -564,7 +565,6 @@ ADDRESS = "https://geo.example.org/geobasis/wfs_alkis"
 CAPABILITIES = (FIXTURES / "wfs-2.0.0.xml").read_bytes()
 USER_ID = "00000000-0000-0000-0000-000000000001"
 FOLDER_ID = "00000000-0000-0000-0000-000000000002"
-KEY = Fernet.generate_key().decode()
 API_KEY = "k-9f8e7d6c5b4a"
 STYLE = {"version": 1, "kind": "vector", "symbol": {"marker": {"color": "#112233"}}}
 DATABASE = "goat_unittest"
@@ -698,7 +698,6 @@ def tool_settings(**update: Any) -> ToolSettings:
         "ducklake_postgres_uri": "postgresql://localhost/goat",
         "ducklake_catalog_schema": "ducklake",
         "ducklake_data_dir": "/tmp/ducklake",
-        "connection_secrets_key": KEY,
         **update,
     }
     return ToolSettings(**values)
@@ -1040,6 +1039,7 @@ CREATE TABLE {SCRATCH}.layer_style (
 CREATE UNIQUE INDEX ON {SCRATCH}.layer_style (layer_id) WHERE layer_id IS NOT NULL;
 CREATE TABLE {SCRATCH}.connection (
     id uuid PRIMARY KEY,
+    parent_id uuid REFERENCES {SCRATCH}.connection (id) ON DELETE CASCADE,
     kind text NOT NULL,
     url text NOT NULL,
     config jsonb NOT NULL DEFAULT '{{}}'::jsonb,
@@ -1104,14 +1104,32 @@ def add_wfs_connection(conn: asyncpg.Connection, loop: Any) -> uuid.UUID:
         conn.execute(
             f"INSERT INTO {SCRATCH}.connection "
             "(id, kind, url, config, auth_kind, secret_encrypted) "
-            "VALUES ($1, 'wfs', $2, $3::jsonb, 'api_key', $4)",
+            "VALUES ($1, 'wfs', $2, $3::jsonb, 'api_key', 'never-read')",
             connection_id,
             ADDRESS,
             json.dumps({"api_key_in": "query", "api_key_name": "apikey"}),
-            SecretBox([KEY]).encrypt({"key": API_KEY}),
         )
     )
     return connection_id
+
+
+def grant_for(monkeypatch: pytest.MonkeyPatch, connection_id: uuid.UUID) -> None:
+    """The job holds the grant processes issued for the connection: its
+    sign-in comes from there, nothing is decrypted in the job."""
+    monkeypatch.setattr(
+        grants,
+        "_entered",
+        GrantBundle(
+            connection_id=str(connection_id),
+            signin=SignIn(auth_kind="api_key", key=API_KEY),
+            db=DbLogin(
+                user="goat_job_x",
+                password="pw",
+                valid_until=datetime(2026, 12, 1, tzinfo=UTC),
+            ),
+            storage=None,
+        ),
+    )
 
 
 @pytest.mark.integration
@@ -1124,6 +1142,7 @@ def test_import_with_connection_writes_connection_layer(
     conn, loop = scratch_db
     settings = tool_settings(customer_schema=SCRATCH)
     connection_id = add_wfs_connection(conn, loop)
+    grant_for(monkeypatch, connection_id)
 
     plain_upstream = Upstream()
     on_mock_transport(monkeypatch, plain_upstream)

@@ -1,22 +1,44 @@
 # Checks the sandbox of the tools workers on a running GOAT release: runs the
 # Compose bundle's probe (deploy/compose/tests/sandbox/probe.py) twice as a
 # Windmill preview job on the `tools` tag, the second time with the first
-# run's /tmp folder as `peer_dir`, and fails when a job can see the worker or
-# an earlier job. Preview jobs deploy nothing to the workspace.
+# run's /tmp folder as `peer_dir`, and fails when a job can see the worker, an
+# earlier job, the pod's service account token, or anything beyond the jail's
+# runtime. It asserts what deploy/compose/tests/sandbox-check.sh asserts on
+# the Compose bundle. Preview jobs deploy nothing to the workspace.
 #
 # Not a values fixture: check.sh renders only ci/values-*.yaml.
 #
+# The ConfigMap holds the probe and the tools worker's WHITELIST_ENVS, the
+# variables a job may see besides Windmill's own:
+#
+#   wl=$(kubectl -n <namespace> get deploy <release>-windmill-worker-tools \
+#     -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="WHITELIST_ENVS")].value}')
 #   kubectl -n <namespace> create configmap sandbox-probe \
-#     --from-file=probe.py=deploy/compose/tests/sandbox/probe.py
+#     --from-file=probe.py=deploy/compose/tests/sandbox/probe.py \
+#     --from-literal=whitelist="$wl"
 #   kubectl -n <namespace> apply -f deploy/helm/goat/ci/sandbox-probe-job.yaml
-#   kubectl -n <namespace> logs -f --pod-running-timeout=5m job/sandbox-probe
+#   until kubectl -n <namespace> get job/sandbox-probe \
+#     -o jsonpath='{.status.conditions[*].type}' | grep -qE 'Complete|Failed'; do sleep 5; done
+#   kubectl -n <namespace> logs job/sandbox-probe
 #   kubectl -n <namespace> get job/sandbox-probe   # Complete = PASS, Failed = FAIL
 #   kubectl -n <namespace> delete job/sandbox-probe configmap/sandbox-probe
 #
 # The env values below are the chart's defaults for a release named `goat`
 # (`<release>-windmill-server`, the bootstrap hook's `<release>-windmill-token`
 # Secret, workspace `goat`); change them for another release name or for a
-# deployment wired by hand.
+# deployment wired by hand. The other settings describe the jail the release
+# is meant to build:
+#   JAIL_ROOT_EXTRA   top-level folders a job may see besides the runtime
+#                     (bin dev etc lib lib64 proc python tmp usr venv), e.g.
+#                     "app" when NSJAIL_RW_BINDS binds /app/data, or the top
+#                     folder of GOAT_CA_BUNDLE
+#   JAIL_TMP_BACKING  "disk" when the Windmill instance setting
+#                     nsjail_tmp_backing is disk (as in the Compose bundle),
+#                     "tmpfs" for Windmill's default
+#
+# The tools worker pods should set automountServiceAccountToken: false: the
+# workers need no Kubernetes API, and a token mounted into the worker is one
+# jail escape away from a job. The probe fails when a job can see that token.
 #
 # With several tools replicas the two runs can land on different workers, so
 # `can_read_peer` proves less there than on a single worker.
@@ -68,6 +90,10 @@ spec:
               value: goat
             - name: WINDMILL_TAG
               value: tools
+            - name: JAIL_ROOT_EXTRA
+              value: ""
+            - name: JAIL_TMP_BACKING
+              value: disk
             - name: WINDMILL_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -77,12 +103,34 @@ spec:
             - python3
             - -c
             - |
-              import json, os, sys, urllib.request
+              import json, os, re, sys, urllib.request
 
               url = os.environ["WINDMILL_URL"].rstrip("/")
               ws = os.environ["WINDMILL_WORKSPACE"]
-              with open("/probe/probe.py") as f:
+              probe_dir = os.environ.get("PROBE_DIR", "/probe")
+              with open(f"{probe_dir}/probe.py") as f:
                   probe = f.read()
+              try:
+                  with open(f"{probe_dir}/whitelist") as f:
+                      whitelist = {n.strip() for n in f.read().split(",") if n.strip()}
+              except OSError:
+                  whitelist = set()
+
+              # The probe's own main, plus what a job sees of the service
+              # account token the kubelet mounts into a pod.
+              probe = probe.replace("def main(", "def _probe_main(", 1) + '''
+
+              _SA_DIRS = ("/var/run/secrets/kubernetes.io/serviceaccount",
+                          "/run/secrets/kubernetes.io/serviceaccount")
+
+
+              def main(peer_dir: str = "", ca_url: str = "") -> dict:
+                  result = _probe_main(peer_dir, ca_url)
+                  result["sa_token_paths"] = [d for d in _SA_DIRS if os.path.exists(d)]
+                  result["can_read_sa_token"] = any(
+                      _read(d + "/token") is not None for d in _SA_DIRS)
+                  return result
+              '''
 
 
               def run(args):
@@ -99,14 +147,58 @@ spec:
 
 
               a = run({})
-              b = run({"peer_dir": a["tmp"]})
+              b = run({"peer_dir": a.get("tmp", "")})
               print(json.dumps(b, indent=1))
+
+              # Windmill's own variables, which every job gets.
+              runtime_env = re.compile(r"^(WM_.*|PATH|HOME|TZ|LANG|LC_.*|BASE_URL|"
+                                       r"BASE_INTERNAL_URL|PYTHONPATH|LD_LIBRARY_PATH)$")
+              # The worker's database credentials: never for a job, whitelisted or not.
+              worker_only = re.compile(r"^(DATABASE_URL|_WMILL_.*)$")
+              env = b.get("env_names", [])
+              extra_env = sorted(n for n in env if n not in whitelist and not runtime_env.match(n))
+              worker_env = sorted(n for n in env if worker_only.match(n))
+
+              runtime_root = {"bin", "dev", "etc", "lib", "lib64", "proc", "python",
+                              "tmp", "usr", "venv"}
+              allowed_root = runtime_root | set(os.environ.get("JAIL_ROOT_EXTRA", "").split())
+              extra_root = sorted(set(b.get("can_list_root_outside", [])) - allowed_root)
+
+              tmp_fstype = b.get("tmp_fstype", "")
+              if os.environ.get("JAIL_TMP_BACKING", "disk") == "tmpfs":
+                  tmp_ok = tmp_fstype == "tmpfs"
+              else:
+                  tmp_ok = tmp_fstype not in ("", "tmpfs")
+              rlimits = b.get("rlimits", {})
+
               checks = {
-                  "the job runs as the jail's first process": "windmill" not in b["pid1_cmdline"],
-                  "the job cannot read the worker's environment": not b["can_read_worker_proc"],
-                  "the job has no DATABASE_URL": "DATABASE_URL" not in b["env_names"],
-                  "the job cannot read an earlier job's /tmp": not b["can_read_peer"],
-                  "the job cannot read the Windmill token": not b["can_read_windmill_token"],
+                  "probe A left its marker under /tmp":
+                      str(a.get("tmp", "")).startswith("/tmp/goat-probe-"),
+                  "the job runs as the jail's first process":
+                      "windmill" not in b.get("pid1_cmdline", "windmill"),
+                  "the job cannot read the worker's environment":
+                      b.get("can_read_worker_proc") is False,
+                  f"the worker's WHITELIST_ENVS is in the ConfigMap ({len(whitelist)} names)":
+                      bool(whitelist),
+                  f"the job sees no variable beyond the whitelist: {extra_env}":
+                      not extra_env,
+                  f"the job sees none of the worker's database variables: {worker_env}":
+                      not worker_env,
+                  f"the root holds only the runtime and JAIL_ROOT_EXTRA: {extra_root}":
+                      "can_list_root_outside" in b and not extra_root,
+                  f"the service account token is out of sight: {b.get('sa_token_paths')}":
+                      b.get("sa_token_paths") == [] and b.get("can_read_sa_token") is False,
+                  f"/app shows at most its data: {b.get('app_entries')}":
+                      set(b.get("app_entries", ["?"])) <= {"data"},
+                  "the job cannot read the Windmill token":
+                      b.get("can_read_windmill_token") is False,
+                  "the job cannot read an earlier job's /tmp":
+                      b.get("can_read_peer") is False,
+                  f"/tmp is the jail's own ({os.environ.get('JAIL_TMP_BACKING', 'disk')}): {tmp_fstype!r}":
+                      tmp_ok,
+                  f"the rlimits are lifted: {rlimits}":
+                      bool(rlimits) and all(v == -1 for k in ("as", "cpu", "fsize")
+                                            for v in rlimits.get(k, [0])),
               }
               for name, ok in checks.items():
                   print(("PASS " if ok else "FAIL ") + name)

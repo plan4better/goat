@@ -1,7 +1,8 @@
 """Where a WFS copy's address and sign-in come from, and the one pipeline both
 sources run through.
 
-A saved connection is read from ``customer.connection`` and its sign-in
+A saved connection is read from ``customer.connection`` (an OGC service's
+child through its parent) and its sign-in taken from the job's grant, never
 decrypted in the worker; an address an old client sends as ``wfs_url`` is
 used as it is, without a sign-in. Either way the copy reads the service with
 our own client (the guard, the sign-in, the limits) and copies with
@@ -20,13 +21,14 @@ import os
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import asyncpg
 import httpx
 import pytest
-from cryptography.fernet import Fernet
+from goatlib import grants
 from goatlib.connections import source as source_module
 from goatlib.connections.auth import UpstreamAuth
 from goatlib.connections.fetch import UpstreamClient
@@ -40,7 +42,13 @@ from goatlib.connections.source import (
     run_wfs_copy,
     source_from_address,
 )
-from goatlib.secrets import SecretBox
+from goatlib.grants import (
+    DbLogin,
+    GrantBundle,
+    GrantMissing,
+    GrantRefused,
+    SignIn,
+)
 from goatlib.tools.base import ToolSettings
 
 pytestmark = pytest.mark.unit
@@ -49,12 +57,9 @@ FIXTURES = Path(__file__).parents[2] / "fixtures" / "connections"
 ADDRESS = "https://geo.example.org/geobasis/wfs_alkis"
 HOST = "geo.example.org"
 CAPABILITIES = (FIXTURES / "wfs-2.0.0.xml").read_bytes()
-KEY = Fernet.generate_key().decode()
-# A key that opens nothing stored with KEY; fixed, so every test worker
-# collects the same test ids.
-OTHER_KEY = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
 PASSWORD = "s3cr3t-pa55"
 DATABASE = "goat_unittest"
+NOW = datetime(2026, 12, 1, tzinfo=UTC)
 SCRATCH = f"goatlib_wfs_source_{os.getpid()}"
 
 
@@ -68,7 +73,6 @@ def settings(**update: Any) -> ToolSettings:
         "ducklake_postgres_uri": "postgresql://localhost/goat",
         "ducklake_catalog_schema": "ducklake",
         "ducklake_data_dir": "/tmp/ducklake",
-        "connection_secrets_key": KEY,
         **update,
     }
     return ToolSettings(**values)
@@ -319,6 +323,7 @@ _DDL = f"""
 CREATE SCHEMA {SCRATCH};
 CREATE TABLE {SCRATCH}.connection (
     id uuid PRIMARY KEY,
+    parent_id uuid REFERENCES {SCRATCH}.connection (id) ON DELETE CASCADE,
     kind text NOT NULL,
     url text NOT NULL,
     config jsonb NOT NULL DEFAULT '{{}}'::jsonb,
@@ -363,37 +368,79 @@ async def add_connection(
     *,
     kind: str = "wfs",
     auth_kind: str = "none",
-    secret: dict[str, str] | None = None,
     config: dict[str, Any] | None = None,
     deleted: bool = False,
-    key: str = KEY,
+    parent_id: str | None = None,
+    address: str = ADDRESS,
 ) -> str:
     connection_id = uuid.uuid4()
-    token = SecretBox([key]).encrypt(secret) if secret is not None else None
+    # The stored secret is never read in a job: a placeholder that is no
+    # token at all proves it.
+    secret = "not-a-token" if auth_kind != "none" else None
     await conn.execute(
         f"INSERT INTO {SCRATCH}.connection "
-        "(id, kind, url, config, auth_kind, secret_encrypted, deleted_at) "
-        "VALUES ($1, $2, $3, $4::jsonb, $5, $6, "
-        "CASE WHEN $7 THEN now() END)",
+        "(id, parent_id, kind, url, config, auth_kind, secret_encrypted, "
+        "deleted_at) "
+        "VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, CASE WHEN $8 THEN now() END)",
         connection_id,
+        uuid.UUID(parent_id) if parent_id else None,
         kind,
-        ADDRESS,
+        address,
         json.dumps(config or {}),
         auth_kind,
-        token,
+        secret,
         deleted,
     )
     return str(connection_id)
 
 
+def grant_for(
+    monkeypatch: pytest.MonkeyPatch, connection_id: str | None, signin: SignIn | None
+) -> None:
+    """The job holds a redeemed grant for ``connection_id``."""
+    monkeypatch.setattr(
+        grants,
+        "_entered",
+        GrantBundle(
+            connection_id=connection_id,
+            signin=signin,
+            db=DbLogin(user="goat_job_x", password="pw", valid_until=NOW),
+            storage=None,
+        ),
+    )
+
+
+@pytest.fixture(autouse=True)
+def no_grant(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(grants, "_entered", None)
+
+
+@pytest.fixture
+def no_decryption(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Nothing is decrypted in a job: building a SecretBox fails the test."""
+    import goatlib.secrets
+
+    class Refused:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            raise AssertionError("a job decrypted a stored sign-in")
+
+        @classmethod
+        def from_keys(cls, *args: Any, **kwargs: Any) -> None:
+            raise AssertionError("a job decrypted a stored sign-in")
+
+    monkeypatch.setattr(goatlib.secrets, "SecretBox", Refused)
+
+
+BASIC = SignIn(auth_kind="basic", username="reader", password=PASSWORD)
+
+
 @pytest.mark.integration
-async def test_load_source_with_basic_sign_in() -> None:
+async def test_source_signin_from_grant(
+    monkeypatch: pytest.MonkeyPatch, no_decryption: None
+) -> None:
     async with scratch_db() as conn:
-        cid = await add_connection(
-            conn,
-            auth_kind="basic",
-            secret={"username": "reader", "password": PASSWORD},
-        )
+        cid = await add_connection(conn, auth_kind="basic")
+        grant_for(monkeypatch, cid, BASIC)
         source = await load_connection_source(
             conn, SCRATCH, cid, settings(connection_private_hosts="wfs.example.org")
         )
@@ -410,15 +457,18 @@ async def test_load_source_with_basic_sign_in() -> None:
 
 
 @pytest.mark.integration
-async def test_load_source_with_a_key_in_a_header() -> None:
+async def test_load_source_with_a_key_in_a_header(
+    monkeypatch: pytest.MonkeyPatch, no_decryption: None
+) -> None:
     async with scratch_db() as conn:
         cid = await add_connection(
             conn,
             auth_kind="api_key",
-            secret={"key": "k-123456"},
             config={"api_key_in": "header", "api_key_name": "X-Key"},
         )
+        grant_for(monkeypatch, cid, SignIn(auth_kind="api_key", key="k-123456"))
         source = await load_connection_source(conn, SCRATCH, cid, settings())
+    # Where the key goes is the connection's stored placement.
     assert source.auth == UpstreamAuth(
         "api_key", HOST, key="k-123456", key_in="header", key_name="X-Key"
     )
@@ -426,13 +476,11 @@ async def test_load_source_with_a_key_in_a_header() -> None:
 
 
 @pytest.mark.integration
-async def test_load_source_without_sign_in() -> None:
+async def test_load_source_without_sign_in(no_decryption: None) -> None:
     async with scratch_db() as conn:
         cid = await add_connection(conn)
-        # No key is needed to read a connection without a sign-in.
-        source = await load_connection_source(
-            conn, SCRATCH, cid, settings(connection_secrets_key="")
-        )
+        # No grant is needed to read a connection without a sign-in.
+        source = await load_connection_source(conn, SCRATCH, cid, settings())
     assert source.auth == UpstreamAuth("none", HOST)
     assert source.secrets == []
 
@@ -450,25 +498,41 @@ async def test_load_source_trashed_refused() -> None:
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize(
-    "configured",
-    [OTHER_KEY, "", "not a fernet key"],
-    ids=["another key", "no key", "not a key"],
-)
-async def test_load_source_unreadable_sign_in(configured: str) -> None:
+async def test_load_source_without_a_grant_refused() -> None:
     async with scratch_db() as conn:
-        cid = await add_connection(
-            conn,
-            auth_kind="basic",
-            secret={"username": "reader", "password": PASSWORD},
-        )
+        cid = await add_connection(conn, auth_kind="basic")
+        with pytest.raises(GrantMissing):
+            await load_connection_source(conn, SCRATCH, cid, settings())
+
+
+@pytest.mark.integration
+async def test_load_source_with_a_grant_for_another_connection_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with scratch_db() as conn:
+        cid = await add_connection(conn, auth_kind="basic")
+        other = await add_connection(conn, auth_kind="basic")
+        grant_for(monkeypatch, other, BASIC)
+        with pytest.raises(GrantRefused, match="another connection"):
+            await load_connection_source(conn, SCRATCH, cid, settings())
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "signin",
+    [None, SignIn(auth_kind="api_key", key="k-1")],
+    ids=["grant without a sign-in", "another kind of sign-in"],
+)
+async def test_load_source_sign_in_not_in_the_grant(
+    monkeypatch: pytest.MonkeyPatch, signin: SignIn | None
+) -> None:
+    """The copy would otherwise run unsigned, or with the wrong sign-in."""
+    async with scratch_db() as conn:
+        cid = await add_connection(conn, auth_kind="basic")
+        grant_for(monkeypatch, cid, signin)
         with pytest.raises(ValueError) as refused:
-            await load_connection_source(
-                conn, SCRATCH, cid, settings(connection_secrets_key=configured)
-            )
+            await load_connection_source(conn, SCRATCH, cid, settings())
     assert str(refused.value) == "The connection's sign-in cannot be read"
-    assert refused.value.__cause__ is None
-    assert refused.value.__suppress_context__
 
 
 @pytest.mark.integration
@@ -477,6 +541,87 @@ async def test_load_source_of_another_kind_refused() -> None:
         cid = await add_connection(conn, kind="wms")
         with pytest.raises(ValueError, match="Only a WFS connection"):
             await load_connection_source(conn, SCRATCH, cid, settings())
+
+
+# An OGC service's child resolves its sign-in, key placement and trash
+# state through its parent (spec 7.2); its own columns are never read.
+
+CHILD_ADDRESS = "https://geo.example.org/geobasis/ows?SERVICE=WFS"
+
+
+async def ogc_entry(
+    conn: asyncpg.Connection, *, auth_kind: str, config: dict[str, Any]
+) -> tuple[str, str]:
+    parent = await add_connection(conn, kind="ogc", auth_kind=auth_kind, config=config)
+    # The child's own columns say otherwise: none of them may be read.
+    child = await add_connection(
+        conn,
+        kind="wfs",
+        parent_id=parent,
+        address=CHILD_ADDRESS,
+        auth_kind="none",
+        config={"api_key_in": "query", "api_key_name": "child-name"},
+    )
+    return parent, child
+
+
+@pytest.mark.integration
+async def test_child_source_uses_parent_signin(
+    monkeypatch: pytest.MonkeyPatch, no_decryption: None
+) -> None:
+    async with scratch_db() as conn:
+        _, child = await ogc_entry(
+            conn,
+            auth_kind="api_key",
+            config={"api_key_in": "header", "api_key_name": "X-Key"},
+        )
+        grant_for(monkeypatch, child, SignIn(auth_kind="api_key", key="k-777"))
+        source = await load_connection_source(conn, SCRATCH, child, settings())
+    assert source.address == CHILD_ADDRESS
+    assert source.auth == UpstreamAuth(
+        "api_key", HOST, key="k-777", key_in="header", key_name="X-Key"
+    )
+
+
+@pytest.mark.integration
+async def test_child_source_with_a_grant_for_its_parent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The grant may name the entry (the parent): its sign-in is the one
+    every child uses."""
+    async with scratch_db() as conn:
+        parent, child = await ogc_entry(conn, auth_kind="basic", config={})
+        grant_for(monkeypatch, parent, BASIC)
+        source = await load_connection_source(conn, SCRATCH, child, settings())
+        other_parent, _ = await ogc_entry(conn, auth_kind="basic", config={})
+        grant_for(monkeypatch, other_parent, BASIC)
+        with pytest.raises(GrantRefused):
+            await load_connection_source(conn, SCRATCH, child, settings())
+    assert source.auth == UpstreamAuth(
+        "basic", HOST, username="reader", password=PASSWORD
+    )
+
+
+@pytest.mark.integration
+async def test_child_of_a_trashed_parent_refused() -> None:
+    async with scratch_db() as conn:
+        _, child = await ogc_entry(conn, auth_kind="none", config={})
+        await conn.execute(
+            f"UPDATE {SCRATCH}.connection SET deleted_at = now() "
+            "WHERE id = (SELECT parent_id FROM "
+            f"{SCRATCH}.connection WHERE id = $1)",
+            uuid.UUID(child),
+        )
+        with pytest.raises(ValueError, match="^Connection not found$"):
+            await load_connection_source(conn, SCRATCH, child, settings())
+
+
+@pytest.mark.integration
+async def test_the_parent_itself_is_no_wfs() -> None:
+    async with scratch_db() as conn:
+        parent, _ = await ogc_entry(conn, auth_kind="none", config={})
+        with pytest.raises(ValueError, match="Only a WFS connection"):
+            await load_connection_source(conn, SCRATCH, parent, settings())
 
 
 async def link(
@@ -494,13 +639,12 @@ async def link(
 
 
 @pytest.mark.integration
-async def test_load_layer_source_reads_the_link() -> None:
+async def test_load_layer_source_reads_the_link(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async with scratch_db() as conn:
-        cid = await add_connection(
-            conn,
-            auth_kind="basic",
-            secret={"username": "reader", "password": PASSWORD},
-        )
+        cid = await add_connection(conn, auth_kind="basic")
+        grant_for(monkeypatch, cid, BASIC)
         layer_id = await link(
             conn,
             cid,

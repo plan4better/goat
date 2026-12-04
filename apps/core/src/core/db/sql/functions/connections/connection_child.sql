@@ -6,7 +6,19 @@ CREATE OR REPLACE FUNCTION customer.connection_child(
 )
 RETURNS uuid
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
 AS $$
+    -- Privilege gate for jobs, on purpose: SECURITY DEFINER because jobs may
+    -- not write `parent_id` (a child row inserted directly would skip the
+    -- host check below and carry the parent's sign-in to another host), so
+    -- this function is the only way a job creates a child. It runs as the
+    -- schema's owner and treats every argument as hostile: the address,
+    -- kind and protocol are checked, the parent must be a live OGC entry,
+    -- and nothing is built into dynamic SQL. Every name in the body is
+    -- qualified; the pinned `search_path` leaves the data schema out because
+    -- the install rewrites only the literal `customer.`.
+    --
     -- The child of an OGC service entry for one service kind: the existing
     -- one, else a new row created here, in the caller's transaction (core's
     -- layer create, or a tools job's layer_import before it writes the
@@ -43,6 +55,12 @@ AS $$
                 USING ERRCODE = 'invalid_parameter_value';
         END IF;
         wanted := substring(lower(url_input) FROM host_pattern);
+        IF protocol_input IS NOT NULL
+           AND protocol_input NOT IN ('wfs', 'ogcapi_features') THEN
+            RAISE EXCEPTION 'connection_child: % is not a protocol of a Features offer',
+                protocol_input
+                USING ERRCODE = 'invalid_parameter_value';
+        END IF;
         IF kind_input IS NULL OR kind_input NOT IN (
             'wms', 'wmts', 'wfs', 'ogcapi_tiles', 'vector_tiles', 'xyz', 'cog'
         ) THEN

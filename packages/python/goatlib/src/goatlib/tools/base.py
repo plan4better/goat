@@ -97,6 +97,47 @@ from goatlib.utils.shared_disk import wait_for
 
 logger = logging.getLogger(__name__)
 
+#: Settings read from the job's own environment only, never from a Windmill
+#: variable `f/goat/<name>`: a job's database login and storage keys are what
+#: its grant put there (`goatlib.grants.enter_grant`), and the connection key
+#: is no worker's at all. A variable of that name must not override them.
+ENV_ONLY = frozenset(
+    {
+        "CONNECTION_SECRETS_KEY",
+        "POSTGRES_USER",
+        "POSTGRES_ROLE",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_DATABASE_URI",
+        "S3_ACCESS_KEY_ID",
+        "S3_SECRET_ACCESS_KEY",
+        "S3_SESSION_TOKEN",
+        "CATALOG_S3_ACCESS_KEY_ID",
+        "CATALOG_S3_SECRET_ACCESS_KEY",
+    }
+)
+
+
+def _windmill_client() -> Any | None:
+    """The Windmill client of this job, None outside a Windmill job (no
+    `WM_WORKSPACE`, `WM_TOKEN` or base URL) or without `wmill`."""
+    base_url = os.environ.get("BASE_INTERNAL_URL") or os.environ.get("WM_BASE_URL")
+    token = os.environ.get("WM_TOKEN")
+    workspace = os.environ.get("WM_WORKSPACE")
+    if not (base_url and token and workspace):
+        return None
+    return _cached_windmill_client(base_url, token, workspace)
+
+
+@functools.lru_cache(maxsize=1)
+def _cached_windmill_client(base_url: str, token: str, workspace: str) -> Any | None:
+    """One client for all of a job's settings reads."""
+    try:
+        from wmill.client import Windmill
+    except ImportError:
+        return None
+    return Windmill(base_url=base_url, token=token, workspace=workspace)
+
+
 # Catalog connections a tool run's DuckLake attach keeps between reads.
 TOOLS_CATALOG_CONNECTIONS = 3
 
@@ -236,6 +277,8 @@ class ToolSettings:
     s3_public_endpoint_url: str | None = None  # Public URL for presigned URLs
     s3_access_key_id: str | None = None
     s3_secret_access_key: str | None = None
+    # Set with temporary storage keys (a job's grant may carry them).
+    s3_session_token: str | None = field(default=None, repr=False)
     s3_region_name: str = "us-east-1"
     s3_bucket_name: str | None = None  # Bucket for user uploads/imports
     # Largest object a browser upload may be; checked before download.
@@ -262,11 +305,14 @@ class ToolSettings:
     pmtiles_min_zoom: int = 0
     pmtiles_max_zoom: int = 14  # Maximum zoom level for PMTiles generation
 
-    # Saved connections (WFS copies): the keys their stored sign-ins are
-    # encrypted with, newest first, and the hosts a connection may reach
-    # although they resolve to a private address. Never the raster list.
-    connection_secrets_key: str = field(default="", repr=False)
+    # Saved connections (WFS copies): the hosts a connection may reach
+    # although they resolve to a private address. Never the raster list. A
+    # copy's sign-in comes from the job's grant (`goatlib.grants`).
     connection_private_hosts: str = ""
+
+    # The role the job's login acts as (`SET ROLE`), from its grant; None for
+    # a login that is its own role.
+    postgres_role: str | None = None
 
     def get_s3_client(self: Self) -> Any:
         """boto3 S3 client for the configured store."""
@@ -276,6 +322,7 @@ class ToolSettings:
             "s3",
             aws_access_key_id=self.s3_access_key_id,
             aws_secret_access_key=self.s3_secret_access_key,
+            aws_session_token=self.s3_session_token,
             region_name=self.s3_region_name,
             **boto_client_kwargs(
                 endpoint_url=self.s3_endpoint_url,
@@ -295,6 +342,7 @@ class ToolSettings:
             "s3",
             aws_access_key_id=self.s3_access_key_id,
             aws_secret_access_key=self.s3_secret_access_key,
+            aws_session_token=self.s3_session_token,
             region_name=self.s3_region_name,
             **boto_client_kwargs(
                 endpoint_url=self.s3_public_endpoint_url or self.s3_endpoint_url,
@@ -309,46 +357,83 @@ class ToolSettings:
         """Keyword arguments for asyncpg.connect and asyncpg.create_pool.
 
         `application_name` is what operators see for the session in
-        pg_stat_activity.
+        pg_stat_activity. A job login's role is set at connect, except behind
+        a transaction pooler, which passes on no such startup setting: there
+        the login's own default role setting applies.
         """
+        args = asyncpg_connect_args(application_name, self.postgres_transaction_pooler)
+        if self.postgres_role and not self.postgres_transaction_pooler:
+            args["server_settings"]["role"] = self.postgres_role
         return {
             "host": self.postgres_server,
             "port": int(self.postgres_port),
             "user": self.postgres_user,
             "password": self.postgres_password,
             "database": self.postgres_db,
-            **asyncpg_connect_args(application_name, self.postgres_transaction_pooler),
+            **args,
         }
 
     @classmethod
-    def _get_secret(cls: type[Self], name: str, default: str = "") -> str:
-        """Get a secret value from Windmill or environment variable.
+    def _windmill_variable(cls: type[Self], name: str) -> str | None:
+        """The Windmill variable `f/goat/{name}`, None when there is none.
 
-        First tries Windmill variable (for secrets stored in Windmill),
-        then falls back to environment variable.
+        A variable that does not exist (404) is the normal case, a setting
+        nobody overrides: logged at debug. Any other failure is logged as an
+        error and the setting falls back to the environment. The lookup asks
+        Windmill directly rather than through `wmill.get_variable`, which
+        logs every 404 as an error itself.
         """
-        # Try Windmill variable first (path: f/goat/{name})
+        client = _windmill_client()
+        if client is None:
+            return None
+        path = f"f/goat/{name}"
         try:
-            import wmill
+            response = client.get(
+                f"/w/{client.workspace}/variables/get_value/{path}",
+                raise_for_status=False,
+            )
+        except Exception as error:  # noqa: BLE001
+            logger.error("Reading the Windmill variable %s failed: %s", path, error)
+            return None
+        if response.status_code == 404:
+            logger.debug("No Windmill variable %s; the environment applies", path)
+            return None
+        if response.is_error:
+            logger.error(
+                "Reading the Windmill variable %s failed with status %s",
+                path,
+                response.status_code,
+            )
+            return None
+        try:
+            value = response.json()
+        except ValueError:
+            logger.error("The Windmill variable %s is no JSON string", path)
+            return None
+        return value if isinstance(value, str) else None
 
-            path = f"f/goat/{name}"
-            value = wmill.get_variable(path)
+    @classmethod
+    def _get_secret(cls: type[Self], name: str, default: str = "") -> str:
+        """A setting from its Windmill variable, else the environment.
+
+        Names in `ENV_ONLY` are read from the environment only.
+        """
+        if name not in ENV_ONLY:
+            value = cls._windmill_variable(name)
             if value:
                 return value
-        except Exception:
-            pass  # wmill not available or variable doesn't exist
 
-        # Fall back to environment variable. Empty counts as unset: Windmill
-        # passes whitelisted variables the worker lacks as "".
+        # Empty counts as unset: Windmill passes whitelisted variables the
+        # worker lacks as "".
         return os.environ.get(name) or default
 
     @classmethod
     def from_env(cls: type[Self]) -> Self:
         """Load settings from environment variables and Windmill secrets.
 
-        Non-sensitive config is read from environment variables.
-        Sensitive values (passwords, keys) are read from Windmill secrets first,
-        falling back to environment variables for local development.
+        A Windmill variable `f/goat/<name>` overrides the environment for
+        every name but those in `ENV_ONLY`: the job's login and storage keys
+        are read from the environment its grant set.
         """
         # Get base connection info (try Windmill vars first, then env vars)
         pg_server = cls._get_secret("POSTGRES_SERVER", "db")
@@ -411,6 +496,7 @@ class ToolSettings:
             or None,
             s3_access_key_id=cls._get_secret("S3_ACCESS_KEY_ID", ""),
             s3_secret_access_key=cls._get_secret("S3_SECRET_ACCESS_KEY", ""),
+            s3_session_token=cls._get_secret("S3_SESSION_TOKEN", "") or None,
             s3_region_name=cls._get_secret("S3_REGION", "us-east-1"),
             s3_force_path_style=cls._get_secret("S3_FORCE_PATH_STYLE", "false").lower()
             in ("1", "true", "yes"),
@@ -432,8 +518,8 @@ class ToolSettings:
             in ("true", "1", "yes"),
             pmtiles_min_zoom=int(cls._get_secret("PMTILES_MIN_ZOOM", "0")),
             pmtiles_max_zoom=int(cls._get_secret("PMTILES_MAX_ZOOM", "14")),
-            connection_secrets_key=cls._get_secret("CONNECTION_SECRETS_KEY", ""),
             connection_private_hosts=cls._get_secret("CONNECTION_PRIVATE_HOSTS", ""),
+            postgres_role=cls._get_secret("POSTGRES_ROLE", "") or None,
         )
 
 
@@ -478,6 +564,8 @@ class SimpleToolRunner:
             logging.Formatter("%(name)s - %(levelname)s - %(message)s")
         )
         root_logger.addHandler(handler)
+        # httpx logs every request at INFO: one line per settings lookup.
+        logging.getLogger("httpx").setLevel(logging.WARNING)
 
     def init_from_env(self: Self) -> None:
         """Initialize settings from environment variables."""
@@ -506,6 +594,7 @@ class SimpleToolRunner:
                 endpoint_url=self.settings.s3_endpoint_url,
                 access_key=self.settings.s3_access_key_id,
                 secret_key=self.settings.s3_secret_access_key,
+                session_token=self.settings.s3_session_token,
                 region=self.settings.s3_region_name,
                 provider=self.settings.s3_provider,
                 force_path_style=self.settings.s3_force_path_style,
