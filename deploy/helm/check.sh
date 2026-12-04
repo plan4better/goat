@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Static checks of the GOAT Helm chart, the same ones CI runs:
 #   helm lint, helm unittest, the test of bump.sh (bump-check.sh), a render of
-#   every fixture under goat/ci/, and a kubeconform schema check of each render.
+#   every values fixture (goat/ci/values-*.yaml), and a kubeconform schema
+#   check of each render.
 # Needs helm (3.20), the helm-unittest plugin (1.1), kubeconform and python3.
 #   ./deploy/helm/check.sh
 set -euo pipefail
@@ -15,7 +16,7 @@ helm lint --strict "$chart"
 helm unittest "$chart"
 "$(dirname "$0")/bump-check.sh"
 
-for fixture in "$chart"/ci/*.yaml; do
+for fixture in "$chart"/ci/values-*.yaml; do
   name=$(basename "$fixture" .yaml)
   helm template ci-render "$chart" -f "$fixture" > "$out/$name.yaml"
   echo "rendered $name: $(wc -l < "$out/$name.yaml") lines"

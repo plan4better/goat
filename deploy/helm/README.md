@@ -15,9 +15,12 @@ of the documentation summarises what the chart includes and what you provide.
 ## Checks
 
 ```bash
-./deploy/helm/check.sh       # helm lint, helm unittest, render + kubeconform every goat/ci/ fixture
+./deploy/helm/check.sh       # helm lint, helm unittest, render + kubeconform every goat/ci/values-*.yaml fixture
 ./deploy/helm/smoke-k3d.sh   # install on a throwaway k3d cluster, upgrade, check every service
 ```
+
+[`goat/ci/sandbox-probe-job.yaml`](goat/ci/sandbox-probe-job.yaml) checks the sandbox of the
+tools workers on a running release; the file says how to run it.
 
 `check.sh` needs Helm 3.20, the helm-unittest plugin 1.1 and kubeconform, the
 versions CI pins in [`.github/actions/helm-tools`](../../.github/actions/helm-tools/action.yml),

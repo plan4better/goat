@@ -1,0 +1,114 @@
+# Checks the sandbox of the tools workers on a running GOAT release: runs the
+# Compose bundle's probe (deploy/compose/tests/sandbox/probe.py) twice as a
+# Windmill preview job on the `tools` tag, the second time with the first
+# run's /tmp folder as `peer_dir`, and fails when a job can see the worker or
+# an earlier job. Preview jobs deploy nothing to the workspace.
+#
+# Not a values fixture: check.sh renders only ci/values-*.yaml.
+#
+#   kubectl -n <namespace> create configmap sandbox-probe \
+#     --from-file=probe.py=deploy/compose/tests/sandbox/probe.py
+#   kubectl -n <namespace> apply -f deploy/helm/goat/ci/sandbox-probe-job.yaml
+#   kubectl -n <namespace> logs -f --pod-running-timeout=5m job/sandbox-probe
+#   kubectl -n <namespace> get job/sandbox-probe   # Complete = PASS, Failed = FAIL
+#   kubectl -n <namespace> delete job/sandbox-probe configmap/sandbox-probe
+#
+# The env values below are the chart's defaults for a release named `goat`
+# (`<release>-windmill-server`, the bootstrap hook's `<release>-windmill-token`
+# Secret, workspace `goat`); change them for another release name or for a
+# deployment wired by hand.
+#
+# With several tools replicas the two runs can land on different workers, so
+# `can_read_peer` proves less there than on a single worker.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: sandbox-probe
+  labels:
+    app.kubernetes.io/name: sandbox-probe
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sandbox-probe
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: probe
+          configMap:
+            name: sandbox-probe
+      containers:
+        - name: probe
+          image: python:3.12-slim
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+          volumeMounts:
+            - name: probe
+              mountPath: /probe
+              readOnly: true
+          env:
+            - name: WINDMILL_URL
+              value: http://goat-windmill-server
+            - name: WINDMILL_WORKSPACE
+              value: goat
+            - name: WINDMILL_TAG
+              value: tools
+            - name: WINDMILL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: goat-windmill-token
+                  key: token
+          command:
+            - python3
+            - -c
+            - |
+              import json, os, sys, urllib.request
+
+              url = os.environ["WINDMILL_URL"].rstrip("/")
+              ws = os.environ["WINDMILL_WORKSPACE"]
+              with open("/probe/probe.py") as f:
+                  probe = f.read()
+
+
+              def run(args):
+                  # An empty lock: the probe needs nothing beyond the standard library.
+                  body = {"content": probe, "language": "python3", "args": args,
+                          "tag": os.environ["WINDMILL_TAG"], "lock": ""}
+                  req = urllib.request.Request(
+                      f"{url}/api/w/{ws}/jobs/run_wait_result/preview",
+                      data=json.dumps(body).encode(),
+                      headers={"Authorization": "Bearer " + os.environ["WINDMILL_TOKEN"],
+                               "Content-Type": "application/json"})
+                  with urllib.request.urlopen(req, timeout=900) as r:
+                      return json.load(r)
+
+
+              a = run({})
+              b = run({"peer_dir": a["tmp"]})
+              print(json.dumps(b, indent=1))
+              checks = {
+                  "the job runs as the jail's first process": "windmill" not in b["pid1_cmdline"],
+                  "the job cannot read the worker's environment": not b["can_read_worker_proc"],
+                  "the job has no DATABASE_URL": "DATABASE_URL" not in b["env_names"],
+                  "the job cannot read an earlier job's /tmp": not b["can_read_peer"],
+                  "the job cannot read the Windmill token": not b["can_read_windmill_token"],
+              }
+              for name, ok in checks.items():
+                  print(("PASS " if ok else "FAIL ") + name)
+              print("sandbox-probe: " + ("PASS" if all(checks.values()) else "FAIL"))
+              sys.exit(0 if all(checks.values()) else 1)
