@@ -1732,8 +1732,22 @@ describe("SaveTemplateDialog — templates from the same source", () => {
     expect(screen.queryByText("location")).not.toBeInTheDocument();
   });
 
-  it("refreshes then patches the chosen template instead of creating one", async () => {
-    const newest = existing("00000000-0000-0000-0000-0000000000aa", "Newest", "2026-09-09T10:00:00Z");
+  it("refreshes with the template's own dataset choices, then patches it", async () => {
+    const stops = {
+      key: "stops",
+      label: "GTFS stops",
+      mode: "ship",
+      layer_id: "00000000-0000-0000-0000-000000000031",
+      layer_type: "feature",
+      geometry_type: null,
+      from_catalog: false,
+      public_read: false,
+    } satisfies TemplatePreview["detected_inputs"][number];
+    previewTemplateMock.mockResolvedValue({ ...emptyPreview, detected_inputs: [stops] });
+    const newest = {
+      ...existing("00000000-0000-0000-0000-0000000000aa", "Newest", "2026-09-09T10:00:00Z"),
+      inputs: [{ ...stops, mode: "copy", copy_content: true }],
+    } as TemplateRead;
     useTemplatesFromSourceMock.mockReturnValue({ templates: [newest], isLoading: false });
     refreshTemplateMock.mockResolvedValue({ ...newest, updated_at: "2026-09-11T10:00:00Z" });
     updateTemplateMock.mockResolvedValue({ ...newest, name: "Renamed" });
@@ -1753,7 +1767,9 @@ describe("SaveTemplateDialog — templates from the same source", () => {
     await waitFor(() =>
       expect(updateTemplateMock).toHaveBeenCalledWith(newest.id, expect.objectContaining({ name: "Renamed" }))
     );
-    expect(refreshTemplateMock).toHaveBeenCalledWith(newest.id);
+    expect(refreshTemplateMock).toHaveBeenCalledWith(newest.id, [
+      expect.objectContaining({ key: "stops", mode: "copy" }),
+    ]);
     expect(createTemplateMock).not.toHaveBeenCalled();
     expect(onSaved).toHaveBeenCalled();
   });
