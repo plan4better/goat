@@ -519,7 +519,7 @@ async def test_export_import_round_trip(
 
             # Manifest structure
             manifest = json.loads(zf.read("manifest.json"))
-            assert manifest["format_version"] == "1.2"
+            assert manifest["format_version"] == "1.3"
             assert manifest["project_name"] == "Test Export Project"
             assert manifest["layer_count"] == 2
             assert manifest["internal_layer_count"] == 1

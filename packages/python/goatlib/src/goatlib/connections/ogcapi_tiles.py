@@ -44,6 +44,7 @@ from goatlib.connections.documents import (
     parse_json,
 )
 from goatlib.connections.limits import (
+    FIELDS_MAX,
     INSPECT_MAX_BYTES,
     MAX_LAYERS,
     NAME_MAX_CHARS,
@@ -76,8 +77,6 @@ WEB_MERCATOR_QUAD = "WebMercatorQuad"
 # The most collections whose vector tilesets are asked for; a service with
 # more is refused as too large rather than shown in part.
 TILESET_LISTS_MAX = 40
-# The most fields a source layer keeps, the first ones its schema lists.
-FIELDS_MAX = 256
 
 # Link relations, by their last path segment: the OGC URI
 # (``http://www.opengis.net/def/rel/ogc/1.0/tilesets-vector``) or the bare

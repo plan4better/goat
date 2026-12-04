@@ -75,6 +75,8 @@ logger = logging.getLogger(__name__)
 REFRESH_ROUTE_ERROR = "Refresh it with POST /layers/{id}/refresh"
 #: A refresh run's message when the copy's connection is in the trash or gone.
 SOURCE_GONE_MESSAGE = "Not refreshed: the connection is in the trash or deleted."
+#: A refresh run's message when the layer has no `connection_layer` row any more.
+UNLINKED_MESSAGE = "Not refreshed: the layer is no longer a kept-updated copy."
 #: A refresh run's message when its layer went to the trash during the read.
 LAYER_GONE_MESSAGE = "Not refreshed: the layer was deleted during the refresh."
 
@@ -417,7 +419,7 @@ class LayerUpdateRunner(LayerReplaceMixin, SimpleToolRunner):
                 result = RunResult(
                     outcome="skipped",
                     reason="source_trashed",
-                    message=SOURCE_GONE_MESSAGE,
+                    message=UNLINKED_MESSAGE if state is None else SOURCE_GONE_MESSAGE,
                 )
                 await finish(result)
                 return self._refresh_output(params, result)
@@ -506,13 +508,15 @@ class LayerUpdateRunner(LayerReplaceMixin, SimpleToolRunner):
         parquet: Path,
     ) -> "tuple[Any, str, int]":
         """`validate_refresh` on the read at `parquet` against the copy:
-        its DuckLake `table`, its layer row and its `connection_layer` row
-        (`state`). A copy edited in GOAT since its last good read is never
-        Unchanged. Returns the validation, the read's fingerprint and its
-        rows."""
+        its DuckLake `table`, its layer row and its `connection_layer` row,
+        read again now (`state`, read before the download, stands in if the
+        row is gone), so an edit made in GOAT while the source was read still
+        counts. A copy edited since its last good read is never Unchanged.
+        Returns the validation, the read's fingerprint and its rows."""
         from goatlib.connections import columns_in_use as in_use
         from goatlib.connections import refresh_job
 
+        state = await refresh_job.copy_state(pool, schema, layer_id) or state
         con = self.duckdb_con
         shape = refresh_job.read_shape(con, parquet)
         fingerprint = refresh_job.content_fingerprint(con, parquet)

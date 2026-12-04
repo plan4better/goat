@@ -398,9 +398,9 @@ async def list_connection_layers(
     connection_id: UUID = _ID,
 ) -> list[ConnectionLayerResource]:
     """Needs write: the editors' input for fixing the address of a browser
-    delivered connection. Every live layer drawn from it, also layers the
-    caller cannot read, with the service resource only: no layer name,
-    address or data."""
+    delivered connection. Every live layer drawn from it (from its services,
+    for an OGC services entry), also layers the caller cannot read, with
+    the service resource only: no layer name, address or data."""
     await crud_connection.get_readable(async_session, connection_id, user_id, "write")
     return await crud_connection.layer_resources(async_session, connection_id)
 
@@ -491,11 +491,11 @@ async def report_connection_status(
 ) -> None:
     """Only the browser knows whether a service it requests itself answers.
     A server delivered connection's status is the gateway's to set (409).
-    Each user's reports on a connection are limited (429)."""
-    row = await crud_connection.get_readable(
-        async_session, connection_id, user_id, "read"
-    )
-    if row.delivery != "browser":
+    A service of an OGC services entry is delivered as its entry is. Each
+    user's reports on a connection are limited (429)."""
+    await crud_connection.get_readable(async_session, connection_id, user_id, "read")
+    entry = await crud_connection.entry_of(async_session, connection_id)
+    if entry.delivery != "browser":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Only a connection the browser loads directly takes a "

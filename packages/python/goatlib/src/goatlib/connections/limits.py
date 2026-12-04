@@ -41,6 +41,9 @@ URL_MAX_CHARS = 4096
 PLACEHOLDERS_MAX = 16
 # The most styles a layer keeps, the first of each name, in the layer's order.
 STYLES_MAX = 32
+# The most fields a vector tile source layer keeps, the first ones its schema
+# or metadata lists.
+FIELDS_MAX = 256
 # What a ``DescriptionBudget`` charges for one entry (a layer, a style, a grid)
 # besides its text: the keys and punctuation its JSON object holds.
 ENTRY_COST = 64

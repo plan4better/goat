@@ -743,7 +743,8 @@ async def patch_public_snapshots(
     layers (a project may show a layer more than once, and a layer removed
     since publishing is still public), only the fields that come from its
     source change (`url`, `connection`, `connection_state`,
-    `connection_legend_urls`, `connection_styles`), by the rules of a layer
+    `connection_legend_urls`, `connection_styles`,
+    `connection_source_layer`), by the rules of a layer
     read (`layer_read_fields`): no legend URL for server delivery, and no
     `url` either. Nothing else is republished, so an edit made after
     publishing stays unpublished until the owner publishes again: fixing a
@@ -793,6 +794,7 @@ async def patch_public_snapshots(
                 if styles is not None
                 else None
             ),
+            "connection_source_layer": fields["connection_source_layer"],
         }
     patched = 0
     for public_id in published:

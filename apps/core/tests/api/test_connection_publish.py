@@ -746,6 +746,7 @@ async def test_export_has_connections_without_secret(
 
     index = json.loads(files["connections.json"])
     (exported,) = index["connections"]
+    # Format 1.3: a single kind connection holds no services.
     assert exported == {
         "id": connection["id"],
         "kind": "wms",
@@ -754,6 +755,7 @@ async def test_export_has_connections_without_secret(
         "config": {"api_key_in": "header", "api_key_name": "X-Key"},
         "delivery": "server",
         "auth_kind": "api_key",
+        "children": [],
     }
     (link,) = index["connection_layers"]
     assert link == {

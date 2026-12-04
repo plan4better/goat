@@ -685,6 +685,49 @@ async def test_report_map_with_locked_styles(pg: asyncpg.Connection) -> None:
     }
 
 
+async def test_report_map_locked_basemap_is_not_read(
+    pg: asyncpg.Connection,
+) -> None:
+    """A locked map may keep its basemap as a whole MapLibre style, whose keys
+    and values (layer ids, source layers) are no columns of the layer."""
+    layer = await add_layer(pg)
+    project = await add_project(pg, "Grünflächenplan")
+    lp = await add_layer_project(pg, layer, project)
+    await add_report(
+        pg,
+        project,
+        "Übersicht",
+        {
+            "elements": [
+                {
+                    "id": str(uuid.uuid4()),
+                    "type": "map",
+                    "config": {
+                        "lock_layers": True,
+                        "locked_layer_ids": [lp],
+                        "locked_basemap_url": {
+                            "version": 8,
+                            "sources": {},
+                            "layers": [
+                                {
+                                    "id": "betrieb",
+                                    "type": "fill",
+                                    "source-layer": "art",
+                                    "metadata": {"betreiber": True},
+                                }
+                            ],
+                        },
+                    },
+                    "map_config": {"layers": [lp]},
+                }
+            ],
+            "atlas": {"enabled": False},
+        },
+    )
+
+    assert await columns_in_use(pg, SCHEMA, layer, ["betreiber", "art"]) == {}
+
+
 async def test_atlas_text_elements(pg: asyncpg.Connection) -> None:
     """With the layer as atlas coverage, every element's feature placeholders
     count; other words in the text do not."""
