@@ -13,6 +13,7 @@ import { getEffectiveSchema } from "@/lib/utils/ogc-utils";
 import type { ProcessedInput } from "@/types/map/ogc-processes";
 
 import FormLabelHelper from "@/components/common/FormLabelHelper";
+import { useFieldLabelColor } from "@/components/common/useFieldLabelColor";
 
 interface ArrayInputProps {
   input: ProcessedInput;
@@ -22,6 +23,7 @@ interface ArrayInputProps {
 }
 
 export default function ArrayInput({ input, value, onChange, disabled }: ArrayInputProps) {
+  const labelColor = useFieldLabelColor(disabled);
   const { t } = useTranslation("common");
   const effectiveSchema = getEffectiveSchema(input.schema);
   const itemSchema = effectiveSchema.items;
@@ -79,7 +81,12 @@ export default function ArrayInput({ input, value, onChange, disabled }: ArrayIn
 
   return (
     <Stack>
-      <FormLabelHelper label={input.title} tooltip={input.description} color="inherit" required={input.required} />
+      <FormLabelHelper
+        label={input.title}
+        tooltip={input.description}
+        color={labelColor}
+        required={input.required}
+      />
       <TextField
         size="small"
         value={textValue}

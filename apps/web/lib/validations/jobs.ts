@@ -13,6 +13,7 @@ export const jobTypeValues = [
   "layer_import",
   "bundle_import",
   "layer_export",
+  "bundle_export",
   "layer_update",
   "layer_delete",
   "print_report",
@@ -34,6 +35,14 @@ export const jobTypeValues = [
   "origin_destination",
   "nearby_station_access",
 ] as const;
+
+// Jobs whose result is a file: the tray downloads it when the job finishes,
+// which is also what tells the user it is done.
+const downloadJobTypes: readonly string[] = ["layer_export", "bundle_export", "project_export", "print_report"];
+
+export function isDownloadJob(processID: string): boolean {
+  return downloadJobTypes.includes(processID);
+}
 
 // Job status enum for runtime validation (OGC status codes)
 export const jobStatusValues = ["accepted", "running", "successful", "failed", "dismissed"] as const;
@@ -62,6 +71,7 @@ export const jobTypeEnum = {
     layer_import: "layer_import",
     bundle_import: "bundle_import",
     layer_export: "layer_export",
+    bundle_export: "bundle_export",
     layer_update: "layer_update",
     layer_delete: "layer_delete",
     print_report: "print_report",

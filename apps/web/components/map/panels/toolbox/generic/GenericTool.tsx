@@ -227,7 +227,7 @@ export default function GenericTool({ processId, onBack, onClose }: GenericToolP
   // more: the default is now an answer with a value, so "is there a value" and
   // "is a bundle chosen" have come apart. A PT date picker belongs to an
   // uploaded feed's window; the weekday dropdown belongs to the default
-  // network's anchors — this is what still tells them apart.
+  // network's days: this is what still tells them apart.
   const bundleChoiceValues = useMemo((): Record<string, unknown> => {
     const merged = { ...defaultValues, ...values };
     const flags: Record<string, unknown> = {};

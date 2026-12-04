@@ -139,9 +139,7 @@ class TestStreetNetworkGraph:
         assert fetched == []
 
     def test_follows_the_pt_bundles_network(self, fetched) -> None:
-        graph = self._graph(
-            catchment_type="network", pt_network_bundle_id="pt", pt_date="2026-10-29"
-        )
+        graph = self._graph(catchment_type="network", pt_network_bundle_id="pt")
         assert graph == ("linked-edges", "linked-nodes")
         assert fetched == [("linked", "pt")]
 
@@ -150,7 +148,6 @@ class TestStreetNetworkGraph:
             catchment_type="network",
             street_network_bundle_id="street",
             pt_network_bundle_id="pt",
-            pt_date="2026-10-29",
         )
         assert graph == ("edges", "nodes")
         assert fetched == [("picked", "street")]

@@ -71,9 +71,14 @@ class TravelCostMatrixTool(AnalysisTool):
     def _pt_departure_unix_minutes(params: TravelCostMatrixParams) -> int:
         """When the sweep starts, as the engine wants it: unix minutes UTC."""
         window = params.time_window
+        # The network the run routes on (cfg.timetable_path), when it is not
+        # the server's.
+        network = str(params.timetable_path) if params.timetable_path else None
         if window is None:
-            return pt_anchor_unix_minutes()
-        return pt_anchor_unix_minutes(window.weekday, window.from_time, window.on_date)
+            return pt_anchor_unix_minutes(network_path=network)
+        return pt_anchor_unix_minutes(
+            window.weekday, window.from_time, window.on_date, network
+        )
 
     def _build_matrix_config(
         self: Self,

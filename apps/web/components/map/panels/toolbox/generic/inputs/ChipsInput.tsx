@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import type { ProcessedInput } from "@/types/map/ogc-processes";
 
 import FormLabelHelper from "@/components/common/FormLabelHelper";
+import { useFieldLabelColor } from "@/components/common/useFieldLabelColor";
 
 interface ChipsInputProps {
   input: ProcessedInput;
@@ -25,6 +26,7 @@ interface ChipsInputProps {
 }
 
 export default function ChipsInput({ input, value, onChange, disabled, formValues = {}, onValidationChange }: ChipsInputProps) {
+  const labelColor = useFieldLabelColor(disabled);
   const { t } = useTranslation("common");
   const [inputValue, setInputValue] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -156,7 +158,7 @@ export default function ChipsInput({ input, value, onChange, disabled, formValue
 
   return (
     <Stack>
-      <FormLabelHelper label={label} tooltip={input.description} color="inherit" required={input.required} />
+      <FormLabelHelper label={label} tooltip={input.description} color={labelColor} required={input.required} />
       <Autocomplete
         multiple
         freeSolo

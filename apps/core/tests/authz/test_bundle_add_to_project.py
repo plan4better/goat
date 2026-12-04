@@ -196,3 +196,66 @@ async def test_a_bundle_left_failed_by_an_older_release_is_refused(
         )
     ).scalar_one()
     assert groups == 0
+
+
+@pytest.mark.asyncio
+async def test_a_trashed_bundle_leaves_the_project_until_it_is_restored(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    authz_sql: None,
+    roles: dict[str, UUID],
+    make_user: Callable[..., Awaitable[User]],
+    make_org: Callable[[], Awaitable[Organization]],
+    make_folder: Callable[..., Awaitable[Folder]],
+    make_layer: Callable[..., Awaitable[Layer]],
+    make_project: Callable[..., Awaitable[Project]],
+) -> None:
+    """As a trashed layer does: deleted from outside the project, the bundle's
+    group goes with its member layers rather than staying as an empty entry,
+    and comes back with them on restore."""
+    org = await make_org()
+    owner = await make_user(org.id)
+    folder = await make_folder(owner, "Bundles")
+    project = await make_project(owner, folder)
+    bundle_id = await _bundle(db_session, owner=owner, folder=folder)
+    edges = await make_layer(owner, folder)
+    db_session.add(
+        BundleLayerLink(bundle_id=bundle_id, layer_id=edges.id, role="edges")
+    )
+    await db_session.commit()
+    headers = _bearer(owner.id)
+    added = await client.post(
+        f"{settings.API_V2_STR}/project/{project.id}/bundle/{bundle_id}",
+        headers=headers,
+    )
+    assert added.status_code == 201, added.text
+
+    async def listed() -> tuple[bool, bool]:
+        groups = await client.get(
+            f"{settings.API_V2_STR}/project/{project.id}/group", headers=headers
+        )
+        layers = await client.get(
+            f"{settings.API_V2_STR}/project/{project.id}/layer", headers=headers
+        )
+        assert groups.status_code == 200, groups.text
+        assert layers.status_code == 200, layers.text
+        return (
+            any(g.get("bundle_id") == str(bundle_id) for g in groups.json()),
+            any(str(lp.get("layer_id")) == str(edges.id) for lp in layers.json()),
+        )
+
+    assert await listed() == (True, True)
+
+    deleted = await client.delete(
+        f"{settings.API_V2_STR}/bundle/{bundle_id}", headers=headers
+    )
+    assert deleted.status_code == 204, deleted.text
+    assert await listed() == (False, False)
+
+    restored = await client.post(
+        f"{settings.API_V2_STR}/content/restore",
+        json={"items": [{"type": "bundle", "id": str(bundle_id)}]},
+        headers=headers,
+    )
+    assert restored.status_code == 204, restored.text
+    assert await listed() == (True, True)

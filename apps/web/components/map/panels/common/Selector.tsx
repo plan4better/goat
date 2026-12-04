@@ -7,11 +7,17 @@ import { type ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 import type { SelectorItem } from "@/types/map/common";
 
 import FormLabelHelper from "@/components/common/FormLabelHelper";
+import { useFieldLabelColor } from "@/components/common/useFieldLabelColor";
 import NoValuesFound from "@/components/map/common/NoValuesFound";
 import MenuSearchField from "@/components/map/panels/common/MenuSearchField";
 
 // Stable empty array reference to prevent re-renders
 const EMPTY_ARRAY: never[] = [];
+
+/** The height of a Selector's field in px, as MUI's small select comes to in
+ * this theme (8.5px padding either side of a 21px line of body2 text): for a
+ * field of another kind that sits among Selectors and has to line up. */
+export const SELECTOR_HEIGHT = 38;
 
 type SelectorProps = {
   selectedItems: SelectorItem[] | SelectorItem | undefined;
@@ -65,6 +71,7 @@ const Selector = (props: SelectorProps) => {
     menuWidth,
   } = props;
   const [focused, setFocused] = useState(false);
+  const labelColor = useFieldLabelColor(disabled, focused);
   const displayedItems = useMemo(() => {
     if (!enableSearch) return items;
     const filtered = items.filter((item) => {
@@ -93,7 +100,7 @@ const Selector = (props: SelectorProps) => {
         {label && (
           <FormLabelHelper
             label={label}
-            color={theme.palette.text.secondary}
+            color={labelColor}
             tooltip={tooltip}
             truncate={truncateLabel}
             required={required}
@@ -109,13 +116,7 @@ const Selector = (props: SelectorProps) => {
       {label && (
         <FormLabelHelper
           label={label}
-          color={
-            disabled
-              ? theme.palette.secondary.main
-              : focused
-                ? theme.palette.primary.main
-                : theme.palette.text.secondary
-          }
+          color={labelColor}
           tooltip={tooltip}
           truncate={truncateLabel}
           required={required}

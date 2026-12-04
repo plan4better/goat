@@ -213,7 +213,7 @@ Die Lizenz der Daten steht oben im Bereich: OpenStreetMap steht unter der ODbL, 
 
 <p></p>
 
-Das Datenpaket wird hinzugefügt, sobald seine Kanten und Knoten da sind. Sein Routing-Graph wird danach erstellt, und Routing-Werkzeuge nutzen es, sobald sein Status <code>Bereit</code> lautet.
+Das Datenpaket wird hinzugefügt, sobald seine Kanten und Knoten da sind. Sein Routing-Graph wird danach erstellt, und Routing-Werkzeuge nutzen es, sobald sein Status <code>Erfolgreich erstellt</code> lautet.
 
   </TabItem>
   <TabItem value="PublicTransportNetwork" label="ÖPNV-Netz" className="tabItemBox">
@@ -242,9 +242,9 @@ Das Datenpaket wird hinzugefügt, sobald seine Kanten und Knoten da sind. Sein R
 
 Das Datenpaket wird hinzugefügt, sobald seine Layer da sind. Danach:
 
-- Sein Fahrplan und seine Verknüpfung mit dem Standard-Straßennetz von GOAT werden erstellt, was einige Minuten dauert. Bis dahin lautet sein Status <code>Wird aktualisiert</code>.
-- Sobald er <code>Bereit</code> lautet, ist das Datenpaket wie ein hochgeladener Feed für ÖPNV-Einzugsgebiete und Heatmaps nutzbar.
-- Schlägt die Erstellung fehl, lautet der Status <code>Aktualisierung fehlgeschlagen</code>, und <code>Datenpaket aktualisieren</code> erstellt es erneut.
+- Sein Fahrplan und seine Verknüpfung mit dem Standard-Straßennetz von GOAT werden erstellt, was einige Minuten dauert. Bis dahin lautet sein Status <code>Wird erstellt</code>.
+- Sobald er <code>Erfolgreich erstellt</code> lautet, ist das Datenpaket wie ein hochgeladener Feed für ÖPNV-Einzugsgebiete und Heatmaps nutzbar.
+- Schlägt die Erstellung fehl, lautet der Status <code>Erstellung fehlgeschlagen</code>, und <code>Datenpaket neu erstellen</code> erstellt es erneut.
 
 :::info Größe des Gebiets
 
@@ -320,6 +320,16 @@ Möchten Sie das Design Ihrer Layer ändern? Siehe [Layer-Styling](../category/s
 Möchten Sie nur Teile Ihres Datensatzes visualisieren? Siehe [Filter](./filter). 
 
 :::
+
+### Datenpakete
+
+Ein [Datenpaket](../data/dataset_types#datensätze-aus-mehreren-layern) erscheint im Projekt als Gruppe mit seinen Layern. Sein Menü <code>weitere Optionen</code> bietet <code>Zoomen auf</code>, das alle seine Layer zeigt, <code>Umbenennen</code> und <code>Datenpaket entfernen</code>; ein ÖPNV-Netz bietet zusätzlich <code>Explorer</code> und <code>Herunterladen</code>.
+
+Ein Straßennetz oder ÖPNV-Netz erstellt aus seinen Layern die Daten, auf denen GOAT routet: nach dem Import und nach jeder Bearbeitung. Solange das läuft, zeigt die Zeile des Datenpakets ein Ladesymbol; schlägt es fehl, nennt ein Warnsymbol die Teile, die nicht erstellt werden konnten, zum Beispiel <code>Erstellung fehlgeschlagen: Haltestellen-Verknüpfung</code>. Ein Klick darauf oder auf die Zeile öffnet die Einstellungen des Datenpakets. Unter <code>Metadaten</code> lautet der Status jedes Teils <code>Wird erstellt</code>, <code>Erfolgreich erstellt</code>, <code>Erstellung fehlgeschlagen</code> oder <code>Veraltet</code>, und <code>Datenpaket neu erstellen</code> erstellt es erneut. Eine Erstellung, die nach einer Stunde nicht abgeschlossen ist, gilt als fehlgeschlagen. Routing-Werkzeuge nutzen ein Datenpaket, sobald sein Status <code>Erfolgreich erstellt</code> lautet.
+
+<code>Herunterladen</code> speichert ein ÖPNV-Netz als GTFS-Feed: eine `.zip` mit den Dateien des Feeds, so wie das Datenpaket jetzt gespeichert ist, die sich wieder hochladen lässt. Sie wird im Hintergrund vorbereitet, wie jeder [Download eines Datensatzes](../workspace/content.md#einen-datensatz-herunterladen).
+
+Ein Datenpaket, das Sie aus Ihren Inhalten löschen, verschwindet aus jedem Projekt, in dem es ist, und kehrt dorthin zurück, wenn Sie es aus dem Papierkorb wiederherstellen.
 
 ### Features bearbeiten
 

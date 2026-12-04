@@ -42,11 +42,11 @@ Die Berechnung der Anzahl Abfahrten ist für Gebiete verfügbar, in denen [GTFS-
   <div class="content">Unter <code>Erreichbarkeitsindikatoren</code> wählen Sie <code>Anzahl Abfahrten Haltepunkte</code>, um das Einstellungsmenü zu öffnen.</div>
 </div>
 
-### Berechnungszeit
+### Berechnung
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Wählen Sie <code>Tag</code>, <code>Startzeit</code> und <code>Endzeit</code> für Ihre Analyse.</div>
+  <div class="content">Wählen Sie <code>Tag</code> (Wochentag, Samstag oder Sonntag), <code>Startzeit</code> und <code>Endzeit</code> für Ihre Analyse. Jede Linie wird an ihrem eigenen üblichen Tag dieser Art gezählt, sodass ein Feiertag oder Fahrplanwechsel an einem einzelnen Datum ihre Anzahl nicht verringert. Eine Linie, die am Referenztag des Netzes für diese Art nicht fährt, bleibt unberücksichtigt, damit ein doppelt geführtes Angebot nicht doppelt gezählt wird.</div>
 </div>
 
 ### Konfiguration

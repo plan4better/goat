@@ -559,8 +559,10 @@ class ToolDatabaseService:
         it already points at an artifact built from this revision or a newer one
         would report a perfectly good graph as under construction for the whole
         build — and a rebuild at the same revision is exactly what the Update
-        button does. The guard is in the statement, not around it, so two
-        workers cannot interleave a read and a write. Omit it and the status is
+        button does. Only a good graph: a row whose last build failed is
+        written whatever its revision, so retrying it reads as building. The
+        guard is in the statement, not around it, so two workers cannot
+        interleave a read and a write. Omit it and the status is
         written unconditionally, which is right only when no artifact can exist
         yet.
 
@@ -578,6 +580,7 @@ class ToolDatabaseService:
                     WHEN $5::int IS NULL
                          OR a.revision IS NULL
                          OR a.revision < $5::int
+                         OR a.build_status <> 'complete'
                     THEN EXCLUDED.build_status
                     ELSE a.build_status
                 END,
@@ -625,7 +628,8 @@ class ToolDatabaseService:
             UPDATE {self.schema}.bundle_artifact
             SET build_status = $2, updated_at = NOW()
             WHERE id = $1
-              AND ($3::int IS NULL OR revision IS NULL OR revision < $3::int)
+              AND ($3::int IS NULL OR revision IS NULL OR revision < $3::int
+                   OR build_status <> 'complete')
             """,
             uuid_module.UUID(artifact_id),
             status_value,
@@ -656,7 +660,8 @@ class ToolDatabaseService:
             UPDATE {self.schema}.bundle_artifact
             SET build_status = $2, updated_at = NOW()
             WHERE bundle_id = $1
-              AND ($3::int IS NULL OR revision IS NULL OR revision < $3::int)
+              AND ($3::int IS NULL OR revision IS NULL OR revision < $3::int
+                   OR build_status <> 'complete')
             """,
             uuid_module.UUID(bundle_id),
             BundleArtifactBuildStatus.failed.value,
@@ -732,7 +737,8 @@ class ToolDatabaseService:
         kind_value = getattr(kind, "value", kind)
         row = await self.pool.fetchrow(
             f"""
-            SELECT a.storage_path, a.build_status, a.revision, b.layers_revision,
+            SELECT a.storage_path, a.build_status, a.revision, a.updated_at,
+                   b.layers_revision,
                    NOT EXISTS (
                        SELECT 1
                        FROM {self.schema}.bundle_dependency d

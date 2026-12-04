@@ -354,6 +354,7 @@ def _bundle_read(
                     bundle.layers_revision,
                     a.storage_path,
                     dependencies_current,
+                    building_since=a.updated_at,
                 ),
                 revision=a.revision,
                 size=a.size,
@@ -674,6 +675,7 @@ async def list_bundles(
                     row[0].layers_revision,
                     a.storage_path,
                     row[0].id not in stale,
+                    building_since=a.updated_at,
                 )
                 is BundleArtifactState.ready
                 for a in artifacts[row[0].id]

@@ -6,7 +6,8 @@ import { toast } from "react-toastify";
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
 import { rebuildBundleArtifact } from "@/lib/api/bundleEdits";
-import type { BundleRead } from "@/lib/api/bundles";
+import { type BundleRead, trackBundleBuild } from "@/lib/api/bundles";
+import { refreshJobLists } from "@/lib/api/processes";
 import { setRunningJobIds } from "@/lib/store/jobs/slice";
 import { bundleIsBuilding, bundleNeedsRebuild } from "@/lib/utils/bundleMeta";
 
@@ -48,15 +49,24 @@ const BundleUpdateButton = ({
       startIcon={<Icon iconName={ICON_NAME.REFRESH} style={{ fontSize: 13 }} />}
       onClick={async () => {
         setIsRebuilding(true);
+        let job: Awaited<ReturnType<typeof rebuildBundleArtifact>>;
         try {
-          const job = await rebuildBundleArtifact(bundle.id);
-          if (job?.jobID) dispatch(setRunningJobIds([...runningJobIds, job.jobID]));
-          toast.success(t("bundle_update_started"));
+          job = await rebuildBundleArtifact(bundle.id);
         } catch {
           toast.error(t("bundle_update_failed_to_start"));
-        } finally {
           setIsRebuilding(false);
+          return;
         }
+        // Started: from here on nothing may say otherwise. Following the job is
+        // the tray's and the row's, and a failed refresh only delays that.
+        toast.success(t("bundle_update_started"));
+        if (job?.jobID) {
+          dispatch(setRunningJobIds([...runningJobIds, job.jobID]));
+          void trackBundleBuild(bundle.id, job.jobID);
+          // Refreshed, not subscribed to: the button shows no job itself.
+          await refreshJobLists().catch(() => undefined);
+        }
+        setIsRebuilding(false);
       }}>
       {t("update_bundle")}
     </Button>

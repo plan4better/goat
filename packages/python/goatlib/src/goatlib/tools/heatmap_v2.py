@@ -585,7 +585,7 @@ class HeatmapV2WindmillParams(ToolInputBase):
             label_key="weekday",
             enum_labels=WEEKDAY_LABELS,
             # Only for the default network. Its three choices resolve to three
-            # fixed anchor dates, which exist in that network's timetable and
+            # typical dates, which exist in that network's timetable and
             # almost certainly not in an uploaded feed's — so when a bundle is
             # chosen, `pt_date` replaces this rather than sitting beside it.
             visible_when={
@@ -1273,10 +1273,6 @@ _ACCESS_EGRESS_MODE_MAP: dict[AccessEgressMode, RoutingMode] = {
     AccessEgressMode.car: RoutingMode.car,
 }
 
-# Anchor dates per weekday type — must match catchment v2's
-# `_pt_departure_unix_minutes` so PT routing resolves against the same
-# representative service days.
-
 
 class Heatmap2SFCAV2WindmillParams(
     NumberedOpportunityLayersMixin, HeatmapV2WindmillParams
@@ -1543,6 +1539,10 @@ class HeatmapV2ToolRunner(BaseToolRunner[HeatmapV2WindmillParams]):
             else params.routing_mode
         )
         is_pt = mode == HeatmapRoutingMode.pt
+        if is_pt and params.pt_network_bundle_id:
+            # Before the arrival time, which a run without a date would
+            # otherwise take from the default network.
+            ensure_pt_date(params.pt_network_bundle_id, params.pt_date)
 
         analysis_params = HeatmapV2Params(
             # Study area
@@ -1600,7 +1600,6 @@ class HeatmapV2ToolRunner(BaseToolRunner[HeatmapV2WindmillParams]):
         # An uploaded PT bundle replaces the global network: its timetable and
         # its stop-to-street linkage, in the analysis layer's mode spelling.
         if params.routing_mode == HeatmapRoutingMode.pt and params.pt_network_bundle_id:
-            ensure_pt_date(params.pt_network_bundle_id, params.pt_date)
             apply_pt_bundle_override(
                 self,
                 analysis_params,

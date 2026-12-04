@@ -51,9 +51,10 @@ import {
   isCatalogLayerPending,
 } from "@/lib/utils/catalog-layer";
 import { canEditLayerFeatures } from "@/lib/utils/layerPermissions";
+import { bundleBounds } from "@/lib/utils/map/extentBounds";
 import { type ExtentLayer, canZoomTo } from "@/lib/utils/map/layerExtent";
 import { selectedTreeItemIds } from "@/lib/utils/map/layerTreeSelection";
-import { zoomToLayer, zoomToProjectLayer } from "@/lib/utils/map/navigate";
+import { flyToBounds, zoomToLayer, zoomToProjectLayer } from "@/lib/utils/map/navigate";
 // API & Store
 import type {
   ProjectLayer,
@@ -90,6 +91,7 @@ import { StyleLegend, TableLayerIcon, layerSwatchIcon } from "@/components/map/l
 import { areaOutlineStore, showSavedArea } from "@/components/map/panels/filter/area/outline";
 import { LayerTimeSlider } from "@/components/map/panels/layer/LayerTimeSlider";
 import { MaskedImageIcon } from "@/components/map/panels/style/other/MaskedImageIcon";
+import BundleDownloadModal from "@/components/modals/BundleDownload";
 import ConfirmModal from "@/components/modals/Confirm";
 import ContentDialogWrapper from "@/components/modals/ContentDialogWrapper";
 import MapLayerChartModal from "@/components/modals/MapLayerChart";
@@ -98,6 +100,7 @@ import ProjectLayerGroupModal from "@/components/modals/ProjectLayerGroupModal";
 import ProjectLayerRenameModal from "@/components/modals/ProjectLayerRename";
 
 // Tree Components
+import BundleBuildStatus from "./BundleBuildStatus";
 import { DraggableTreeView } from "./DraggableTreeView";
 import { LockedLayerRow } from "./LockedLayerRow";
 import {
@@ -515,6 +518,11 @@ export const ProjectLayerTree = ({
     mode: "create" | "rename" | "delete";
     group?: ProjectLayerTreeNode;
   }>({ open: false, mode: "create" });
+  const [bundleDownload, setBundleDownload] = useState<{
+    id: string;
+    name: string;
+    bundle_type: string;
+  } | null>(null);
   const [groupInfoDialog, setGroupInfoDialog] = useState<{ id: number; anchorEl: HTMLElement } | null>(null);
 
   const activeLayerId = useAppSelector((state) => state.layers.activeLayerId);
@@ -907,12 +915,23 @@ export const ProjectLayerTree = ({
   const [zoomStates, setZoomStates] = useState<Record<number, "pending" | "failed">>({});
   useEffect(() => setZoomStates((states) => (Object.keys(states).length ? {} : states)), [projectLayers]);
 
+  /** A bundle group's area, as the bundle's own page frames it (`bundleBounds`). */
+  const bundleBoundsOf = useCallback(
+    (node: ProjectLayerTreeNode) =>
+      node.bundle_id
+        ? bundleBounds(projectLayers.filter((layer) => layer.layer_project_group_id === node.id))
+        : undefined,
+    [projectLayers]
+  );
+
   const zoomTo = useCallback(
     async (node: ProjectLayerTreeNode) => {
       const currentMap = mapRef.current;
       if (!currentMap) return;
       if (node.type !== "layer") {
-        if (node.extent) zoomToLayer(currentMap, node.extent);
+        const bundleBounds = bundleBoundsOf(node);
+        if (bundleBounds) flyToBounds(currentMap, bundleBounds);
+        else if (node.extent) zoomToLayer(currentMap, node.extent);
         return;
       }
       setZoomStates((states) => ({ ...states, [node.id]: "pending" }));
@@ -925,7 +944,7 @@ export const ProjectLayerTree = ({
       });
       if (!zoomed) toast.info(t("zoom_to_extent_unknown"));
     },
-    [mapRef, zoomTargetOf, t]
+    [mapRef, zoomTargetOf, bundleBoundsOf, t]
   );
 
   // --- ROW ACTIONS ---
@@ -962,7 +981,7 @@ export const ProjectLayerTree = ({
                     },
               ]
             : []),
-          ...(node.extent
+          ...(node.extent || bundleBoundsOf(node)
             ? [
                 {
                   id: MapLayerActions.ZOOM_TO,
@@ -972,6 +991,14 @@ export const ProjectLayerTree = ({
               ]
             : []),
           { id: MapLayerActions.RENAME, label: t("rename") || "Rename", icon: ICON_NAME.EDIT },
+          // After Rename, as on a layer. A bundle downloads in its source format, through the same Download
+          // entry and dialog as a layer. The tree knows a group's type only
+          // for GTFS (from its members, as for the Explorer), so that is the
+          // one offered. Not in a shared view: the file is written by a job,
+          // which a visitor cannot start.
+          ...(item.isBundleGroup && ptBundleGroupIds.has(node.id) && node.bundle_id && isEditMode
+            ? [{ id: ContentActions.DOWNLOAD, label: t("download"), icon: ICON_NAME.DOWNLOAD }]
+            : []),
           {
             id: ContentActions.DELETE,
             // For a bundle group, delete removes the bundle from the project.
@@ -1103,6 +1130,19 @@ export const ProjectLayerTree = ({
 
       return (
         <Stack direction="row" alignItems="center" spacing={1}>
+          {/* A bundle's build: running, or failed. To editors, who can act on it. */}
+          {isEditMode && item.isBundleGroup && node.bundle_id && (
+            <BundleBuildStatus
+              bundleId={node.bundle_id}
+              onOpen={() => {
+                // As clicking the row does: the bundle's properties, where its
+                // build is listed and can be updated.
+                if (!node.bundle_id) return;
+                dispatch(setSelectedBundle(node.bundle_id));
+                dispatch(setActiveRightPanel(MapSidebarItemID.PROPERTIES));
+              }}
+            />
+          )}
           {/* Filter Badge - Only show in edit mode */}
           {isEditMode && node.type === "layer" && hasFilter > 0 && (
             <Tooltip
@@ -1245,6 +1285,12 @@ export const ProjectLayerTree = ({
                           })
                         );
                       });
+                    } else if (menuItem.id === ContentActions.DOWNLOAD && node.bundle_id) {
+                      setBundleDownload({
+                        id: node.bundle_id,
+                        name: node.name,
+                        bundle_type: "pt_network_gtfs",
+                      });
                     } else if (menuItem.id === MapLayerActions.RENAME && node.type === "group") {
                       setGroupModal({ open: true, mode: "rename", group: node });
                     } else if (menuItem.id === ContentActions.DELETE && node.type === "group") {
@@ -1321,6 +1367,7 @@ export const ProjectLayerTree = ({
       zoomTo,
       zoomStates,
       ptBundleGroupIds,
+      bundleBoundsOf,
     ]
   );
 
@@ -1625,6 +1672,9 @@ export const ProjectLayerTree = ({
                 layer={activeLayerMoreMenu}
                 projectId={projectId}
               />
+            )}
+            {bundleDownload && (
+              <BundleDownloadModal open bundle={bundleDownload} onClose={() => setBundleDownload(null)} />
             )}
             {groupModal.open && (
               <ProjectLayerGroupModal

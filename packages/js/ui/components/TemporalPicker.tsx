@@ -48,6 +48,9 @@ type TemporalPickerProps = {
   /** Locale to display in. The emitted value is unaffected — only the reading
    * of it changes. Defaults to day-first English. */
   locale?: TemporalLocale;
+  /** The input's height in px, for a form whose other fields are of another
+   * height than the 40 this picker otherwise has. */
+  height?: number;
 };
 
 export default function TemporalPicker(props: TemporalPickerProps) {
@@ -81,7 +84,7 @@ export default function TemporalPicker(props: TemporalPickerProps) {
     },
     sx: {
       "& .MuiInputBase-root": {
-        height: "40px",
+        height: props.height ?? 40,
         fontWeight: props.bold ? theme.typography.fontWeightBold : undefined,
         fontSize: theme.typography.body2.fontSize,
         color: theme.palette.text.secondary,

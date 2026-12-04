@@ -603,8 +603,9 @@ its zeros), names, colours, unknown and vendor columns, and whole files the
 schema does not describe (fares, pathways, Flex).
 
 The one declaration is `bundles/importers/pt_network/gtfs_schema.py`: the
-import parses with it, the timetable write-back (`_write_feed_from_layers`)
-turns values back into GTFS text with it, and the `gtfs_typed_storage` task
+import parses with it, the GTFS exporter (`bundles/exporters/pt_network/gtfs.py`,
+used by the timetable rebuild and the GTFS download) turns values back into
+GTFS text with it, and the `gtfs_typed_storage` task
 converted the bundles imported before typing with it. Parsing is stricter
 than DuckDB's own casts (no `1.0` as an integer, no negative time). A value
 that does not parse fails the file when the reference requires the field —
@@ -620,6 +621,11 @@ every trip without a usable one, a line through its stops
 (`bundles/importers/pt_network/stop_chains.py`), named after the stops so the
 Explorer's snapshot gives those trips the same line as their shape. Like any
 derived member it is never written back to the feed.
+
+The uploaded zip is not kept, so the member layers are the only copy of the
+feed, and the GTFS download writes it from them: the bundle as it is saved now,
+edits included, with what the import added (geometry, `bbox` columns,
+`shape_lines`) left out.
 
 The Explorer saves its edits as a change set of GTFS rows, keyed by GTFS ids
 (`bundles/explorer/changeset.py`, applied by geoapi in its own transaction).
@@ -656,6 +662,21 @@ location type is checked as the validator does: a parent station where one is
 required and none on a station, a parent of the right type (also for the
 stops of a station whose type changed), stop times only at stops or
 platforms.
+
+## Bundle downloads are written from the member layers
+
+A bundle keeps no copy of its upload, so a download is the way back out of the
+layers: `bundles/exporters/` mirrors `bundles/importers/`, one exporter per
+bundle type that writes the layers as files of its source format, registered
+by type. The `bundle_export` tool is the type-agnostic part (read access, one
+read of the layers, packaging, upload) and refuses a type with no exporter, so
+a new download is an exporter plus one line in the web's bundle type list
+(`exportFormats`). The timetable rebuild writes its feed with the GTFS
+exporter too, so what a feed downloads as is what the bundle routes on.
+
+The layers are read in one DuckDB transaction: an editor's save rewrites
+several of them at once, and an export taken from both sides of one would not
+hold together. Reading the bundle is enough to download it.
 
 ## XPlan bundles are decoded at import
 
@@ -734,20 +755,42 @@ Tables written outside `build_store` are indexed on their own with
 `--index`, before the version's manifest is made. Schema 1 tables still cut,
 the slow way.
 
-Both network fetches create their bundle through
-`BundleImportRunner.create_bundle_from_layers`: created and ingested as an
-import is, and in the project as soon as its layers are. Its artifacts (a
-timetable and the stops' links to the streets, or a routable graph) take
-about as long again, so they are built by a `bundle_artifact_rebuild` job of
-their own, started as a top-level job so it shows in the jobs list. Until then
-they read as building, which keeps the routing tools off the bundle; a build
-that fails, or cannot be started, leaves them failed and the bundle offers a
-rebuild. A failed ingest still rolls the whole bundle back.
+A bundle is imported in two steps, whether uploaded
+(`BundleImportRunner.ingest_into_bundle`) or cut from GOAT's own networks
+(`create_bundle_from_layers`, both network fetches): the import job ingests
+the layers, and the bundle is ready and in the project as soon as they are.
+Its artifacts (a timetable and the stops' links to the streets, or a routable
+graph) take about as long again, so they are built by a
+`bundle_artifact_rebuild` job of their own, started as a top-level job so it
+shows in the jobs list. The build so starts from a fresh process: nothing the
+ingest held, its memory or its DuckDB connection, carries into it. Until then
+the artifacts read as building, which keeps the routing tools off the bundle;
+a build that fails, or cannot be started, leaves them failed and the bundle
+offers a rebuild, a feed whose stops reach no street included. A failed ingest
+still rolls the whole bundle back. Only a type whose artifacts are built from
+the uploaded source, which is not kept, would build inside the import job;
+none does today.
 
-Trip count and ÖV-Güteklassen count departures from the same tables, for one
-date: a bundle's own on the date picked, the default network's on the anchor
-date of the kind of day picked (`analysis/pt_time.py`). The default network is
-cut to the area and the date first (`cut_network_tables` in
+A build job killed outright (out of memory, a worker restart) writes nothing on
+its way out, so its artifacts would read as building for good and the bundle
+would offer no rebuild. `artifact_state` therefore reads a row still building
+an hour after it was last written as failed (`BUILD_ABANDONED_AFTER`, longer
+than any build seen), as core does for catalog materialize jobs.
+
+Trip count and ÖV-Güteklassen count departures from the same tables, on a
+typical day of a kind on any network: each line on its own typical date of that
+kind, as the old `stop_times_optimized` counted (`gtfs_tables_for_count` in
+`tools/pt_network.py`). One rule decides those dates
+(`bundles/importers/pt_network/typical_days.py`): the default network's build
+writes them next to its tables (`typical_days.parquet`), and a bundle has them
+worked out when it is counted, from four weeks around today, which costs about
+a second even for all of Germany's DELFI feed. Both keep only the lines running
+on the network's reference date of the kind (`reference_dates`): a service
+under two ids in the window, a next timetable's copy or a replacement bus,
+would otherwise be counted twice. A network built without them takes the first
+day of each kind in the window its timetable covers, and one stating neither
+is refused rather than given a made-up date (`analysis/pt_time.py`). The
+default network is cut to the area and the date first (`cut_network_tables` in
 `tools/pt_network.py`), as a count joined across a continent's stop times
 would not fit a worker; indexed tables are read only in the area's lines.
 The cut keeps each call in the area with the calls around it on its trip,

@@ -24,6 +24,7 @@ import { useFilteredProjectLayers } from "@/hooks/map/LayerPanelHooks";
 import FormLabelHelper from "@/components/common/FormLabelHelper";
 import LayerFieldSelector from "@/components/map/common/LayerFieldSelector";
 import Selector from "@/components/map/panels/common/Selector";
+import { useFieldLabelColor } from "@/components/common/useFieldLabelColor";
 
 // Define the statistic operations supported by the backend
 const STATISTIC_OPERATIONS = [
@@ -84,6 +85,7 @@ export default function FieldStatisticsInput({
   layerDatasetIds,
   predictedColumns,
 }: FieldStatisticsInputProps) {
+  const labelColor = useFieldLabelColor(disabled);
   const { t } = useTranslation("common");
   const { projectId } = useParams();
 
@@ -300,7 +302,11 @@ export default function FieldStatisticsInput({
       {/* Result Column Name (optional) - uses FormLabelHelper like StringInput */}
       {currentValue.operation && (
         <Stack>
-          <FormLabelHelper label={t("result_column_name")} color="inherit" tooltip={t("result_column_name_helper")} />
+          <FormLabelHelper
+            label={t("result_column_name")}
+            color={labelColor}
+            tooltip={t("result_column_name_helper")}
+          />
           <TextField
             size="small"
             fullWidth

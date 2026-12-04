@@ -33,6 +33,7 @@ FREE_TOOLS = frozenset({"layer_delete", "layer_delete_multi", "bundle_artifact_d
 # the job, by the size field each export puts in its result.
 EXPORT_SIZE_FIELDS = {
     "f/goat/tools/layer_export": "file_size_bytes",
+    "f/goat/tools/bundle_export": "file_size_bytes",
     "f/goat/tools/project_export": "file_size",
 }
 # Windmill's job list: at most 100 per page; 100 pages are 10,000 tool jobs

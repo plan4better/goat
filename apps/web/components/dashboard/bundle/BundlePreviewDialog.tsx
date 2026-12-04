@@ -15,10 +15,11 @@ import { useTranslation } from "react-i18next";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
-import { useBundle, useBundleDependencies, useBundleLayers } from "@/lib/api/bundles";
+import { bundleExportFormats, useBundle, useBundleDependencies, useBundleLayers } from "@/lib/api/bundles";
 
 import BundleDetail from "@/components/dashboard/bundle/BundleDetail";
 import BundleUpdateButton from "@/components/dashboard/bundle/BundleUpdateButton";
+import BundleDownloadModal from "@/components/modals/BundleDownload";
 import { contentDialogPaperSx } from "@/components/modals/content/ContentDialogChrome";
 
 interface BundlePreviewDialogProps {
@@ -44,6 +45,7 @@ const BundlePreviewDialog = ({ bundleId, onClose, onShare, onMove }: BundlePrevi
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down("md"));
   const [openBundleId, setOpenBundleId] = useState(bundleId);
+  const [isDownloadOpen, setIsDownloadOpen] = useState(false);
   const { bundle, isLoading } = useBundle(openBundleId);
   const { members, isLoading: areMembersLoading } = useBundleLayers(openBundleId);
   const { dependencies } = useBundleDependencies(openBundleId);
@@ -89,6 +91,14 @@ const BundlePreviewDialog = ({ bundleId, onClose, onShare, onMove }: BundlePrevi
                     bundle being read, dependency or not — it is about that
                     bundle's own artifacts. */}
                 <BundleUpdateButton bundle={bundle} />
+                {bundleExportFormats(bundle.bundle_type).length > 0 && bundle.status !== "processing" && (
+                  <Button
+                    variant="outlined"
+                    onClick={() => setIsDownloadOpen(true)}
+                    startIcon={<Icon iconName={ICON_NAME.DOWNLOAD} style={{ fontSize: 13 }} />}>
+                    {t("download")}
+                  </Button>
+                )}
                 {onShare && isOriginal && (
                   <Button
                     variant="outlined"
@@ -112,6 +122,9 @@ const BundlePreviewDialog = ({ bundleId, onClose, onShare, onMove }: BundlePrevi
               </>
             }
           />
+        )}
+        {isDownloadOpen && bundle && (
+          <BundleDownloadModal open bundle={bundle} onClose={() => setIsDownloadOpen(false)} />
         )}
       </DialogContent>
     </Dialog>

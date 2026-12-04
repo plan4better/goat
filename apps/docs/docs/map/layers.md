@@ -212,7 +212,7 @@ The licence of the data is shown at the top of the pane: OpenStreetMap is publis
 
 <p></p>
 
-The bundle is added as soon as its edges and nodes are in. Its routing graph is built next, and routing tools use it once its status reads <code>Ready</code>.
+The bundle is added as soon as its edges and nodes are in. Its routing graph is built next, and routing tools use it once its status reads <code>Build succeeded</code>.
 
   </TabItem>
   <TabItem value="PublicTransportNetwork" label="Public transport network" className="tabItemBox">
@@ -241,9 +241,9 @@ The bundle is added as soon as its edges and nodes are in. Its routing graph is 
 
 The bundle is added as soon as its layers are in. Then:
 
-- Its timetable and its links to GOAT's default street network are built, which takes a few minutes. Its status reads <code>Updating</code> until then.
-- Once it reads <code>Ready</code>, the bundle works for public transport catchments and heatmaps like an uploaded feed.
-- If the build fails, the status reads <code>Update failed</code>, and <code>Update bundle</code> builds it again.
+- Its timetable and its links to GOAT's default street network are built, which takes a few minutes. Its status reads <code>Building</code> until then.
+- Once it reads <code>Build succeeded</code>, the bundle works for public transport catchments and heatmaps like an uploaded feed.
+- If the build fails, the status reads <code>Build failed</code>, and <code>Rebuild bundle</code> builds it again.
 
 :::info Size of the area
 
@@ -318,6 +318,16 @@ Want to change the design of your layers? See [Layer Style](../category/style).
 Only want to visualize parts of your dataset? See [Filter](./filter). 
 
 :::
+
+### Bundles
+
+A [bundle](../data/dataset_types#datasets-made-of-several-layers) shows in a project as a group holding its layers. Its <code>more options</code> menu offers <code>Zoom to</code>, which shows all of its layers, <code>Rename</code> and <code>Remove bundle</code>; a public transport network also offers <code>Explorer</code> and <code>Download</code>.
+
+A street network or public transport network builds the data GOAT routes on from its layers, after an import and after an edit. While that runs, a spinner shows on the bundle's row; if it fails, a warning names the parts that could not be built, for example <code>Build failed: Stop connections</code>. Click either, or the row, to open the bundle's settings. Under <code>Metadata</code>, each part's status reads <code>Building</code>, <code>Build succeeded</code>, <code>Build failed</code> or <code>Build outdated</code>, and <code>Rebuild bundle</code> builds it again. A build that has not finished after an hour counts as failed. Routing tools use a bundle once its status reads <code>Build succeeded</code>.
+
+<code>Download</code> saves a public transport network as a GTFS feed: a `.zip` with the feed's files as the bundle is saved now, which can be uploaded again. It is prepared in the background, like any [dataset download](../workspace/content.md#downloading-a-dataset).
+
+A bundle deleted from your content leaves every project it is in, and comes back to them if you restore it from the Trash.
 
 ### Edit Features
 

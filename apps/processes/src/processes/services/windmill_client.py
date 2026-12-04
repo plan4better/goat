@@ -482,7 +482,7 @@ class WindmillClient:
             # Fetch full details for jobs that need args/results
             if include_results:
                 # Jobs that need full details:
-                # - layer_export, project_export, print_report: need args for filtering and results for download
+                # - layer_export, bundle_export, project_export, print_report: need args for filtering and results for download
                 # - workflow_runner: need results for temp_layer_ids
                 # - layer_copy: needs args for its label once it has finished
                 # - failed jobs: need result to extract error name/message
@@ -492,6 +492,7 @@ class WindmillClient:
                     if j.get("script_path", "").endswith(
                         (
                             "layer_export",
+                            "bundle_export",
                             "project_export",
                             "print_report",
                             "workflow_runner",

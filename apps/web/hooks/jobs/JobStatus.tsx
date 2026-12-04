@@ -7,6 +7,7 @@ import { getJobResult, useJobs } from "@/lib/api/processes";
 import { setRunningJobIds } from "@/lib/store/jobs/slice";
 import { claimJobAnnouncement } from "@/lib/utils/jobAnnouncement";
 import { jobLabel } from "@/lib/utils/jobLabel";
+import { isDownloadJob } from "@/lib/validations/jobs";
 
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
@@ -89,15 +90,12 @@ export function useJobStatus(onSuccess?: () => void, onFailed?: () => void) {
           onSuccessRef.current?.();
           // Don't show success toast for:
           // - delete jobs: already handled optimistically
-          // - layer_export/print_report/project_export: handled in JobsPopper with auto-download
+          // - exports and print_report: handled in JobsPopper with auto-download
           // - workflow_runner: handled by useWorkflowExecution
           // - finalize_layer: show custom message
           const isDeleteJob =
             job.processID === "layer_delete" || job.processID.toLowerCase().includes("delete");
-          const isDownloadJob =
-            job.processID === "layer_export" ||
-            job.processID === "print_report" ||
-            job.processID === "project_export";
+          const downloadsItsResult = isDownloadJob(job.processID);
           const isWorkflowJob = job.processID === "workflow_runner";
           const isFinalizeJob = job.processID === "finalize_layer";
           if (isFinalizeJob) {
@@ -106,7 +104,7 @@ export function useJobStatus(onSuccess?: () => void, onFailed?: () => void) {
             // An upload can hold several datasets, and one of them failing does not fail
             // the job — so "success" on its own would hide what was left behind.
             announce = () => void announceImport(job.jobID, t, `"${type}" - ${t("job_success")}`);
-          } else if (!isDeleteJob && !isDownloadJob && !isWorkflowJob) {
+          } else if (!isDeleteJob && !downloadsItsResult && !isWorkflowJob) {
             announce = () => toast.success(`"${type}" - ${t("job_success")}`);
           }
         } else {

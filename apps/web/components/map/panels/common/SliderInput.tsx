@@ -12,6 +12,7 @@ const SliderInput = ({
   max = 100,
   step = 1,
   rootSx,
+  disabled,
 }: {
   value: number | number[];
   isRange: boolean;
@@ -21,6 +22,7 @@ const SliderInput = ({
   max?: number;
   step?: number;
   rootSx?: SxProps;
+  disabled?: boolean;
 }) => {
   const theme = useTheme();
 
@@ -41,6 +43,7 @@ const SliderInput = ({
         max={max}
         step={step}
         value={value}
+        disabled={disabled}
         onChange={(_event: Event, newValue: number | number[]) => {
           onChange && onChange(newValue);
         }}
@@ -51,6 +54,7 @@ const SliderInput = ({
       {!isRange && !Array.isArray(value) && (
         <Stack>
           <InputTextField
+            disabled={disabled}
             min={min}
             max={max}
             step={step}
@@ -72,6 +76,7 @@ const SliderInput = ({
           width="100%"
           style={{ marginTop: theme.spacing(1) }}>
           <InputTextField
+            disabled={disabled}
             min={min}
             max={max}
             step={step}
@@ -85,6 +90,7 @@ const SliderInput = ({
             }}
           />
           <InputTextField
+            disabled={disabled}
             min={min}
             max={max}
             step={step}

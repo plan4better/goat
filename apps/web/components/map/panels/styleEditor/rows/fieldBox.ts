@@ -1,4 +1,4 @@
-// The tool forms' field metrics (TextFieldInput, Selector): 40 px high, 14 px text, 12 px inside the left edge. The
+// The tool forms' text field metrics (TextFieldInput): 40 px high, 14 px text, 12 px inside the left edge. The
 // panel's own fields (the value that opens an editor, the color box) use them so every field in a row list matches.
 import { type SxProps, type Theme, alpha } from "@mui/material";
 
