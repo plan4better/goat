@@ -165,6 +165,10 @@ class Settings(BaseSettings):
     # customer.credits_exhausted). Self-hosted installs leave it unset and
     # nothing is checked.
     BILLING_ENABLED: bool = False
+    # Start the scheduled refreshes of kept-updated copies here (the
+    # dispatcher, `services/dispatcher.py`; one replica acts per tick). Off
+    # only where another install sharing the database runs them.
+    CONNECTION_REFRESH_DISPATCH: bool = True
 
     @property
     def WINDMILL_TOKEN(self) -> str:
@@ -258,6 +262,12 @@ class Settings(BaseSettings):
 
 # Global settings instance
 settings = Settings()
+
+
+def default_tz() -> str | None:
+    """The deployment's time zone (`TZ`), the fallback zone of schedules set
+    without one; None for unset or empty, which means UTC."""
+    return os.environ.get("TZ") or None
 
 
 def normalize_email_domains(raw: str | None) -> set[str]:

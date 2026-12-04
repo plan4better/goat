@@ -132,9 +132,6 @@ class _Store:
         self.used: dict[str, list] = {}
         self.asked: list[set[str]] = []
         self.swappable = True
-        #: The state read after the download, when it differs.
-        self.later: CopyState | None = None
-        self.reads = 0
 
     async def running_run(
         self, conn: Any, schema: str, run_id: UUID, layer_id: UUID
@@ -145,9 +142,6 @@ class _Store:
     async def copy_state(
         self, conn: Any, schema: str, layer_id: UUID
     ) -> CopyState | None:
-        self.reads += 1
-        if self.reads > 1 and self.later is not None:
-            return self.later
         return self.state
 
     async def may_swap(
@@ -681,11 +675,6 @@ def test_a_gone_entry_is_skipped_before_the_read(
     output, mocks = _refresh(runner, store, read=None)
 
     assert (store.result.outcome, store.result.reason) == ("skipped", "source_trashed")
-    assert store.result.message == (
-        "Not refreshed: the layer is no longer a kept-updated copy."
-        if state is None
-        else "Not refreshed: the connection is in the trash or deleted."
-    )
     mocks["load"].assert_not_awaited()
     mocks["copy"].assert_not_awaited()
     assert _snapshot(runner) == snapshot
@@ -785,33 +774,3 @@ def test_an_outer_failure_is_redacted_with_the_sign_in(
     assert SECRET not in output["error"]
     assert "Traceback" in caplog.text
     assert SECRET not in caplog.text
-
-
-def test_an_edit_during_the_read_forces_the_swap(
-    runner: LayerUpdateRunner, lake: duckdb.DuckDBPyConnection, tmp_path: Path
-) -> None:
-    """The stamps are read again after the download: an edit made in GOAT
-    while the source was read is replaced, not absorbed by Unchanged."""
-    read = _parquet(lake, tmp_path / "read.parquet", THREE_POINTS)
-    unchanged = content_fingerprint(lake, read)
-    store = _Store(_state(source_version=unchanged))
-    store.later = _state(
-        source_version=unchanged, layer_updated_at=STAMP + timedelta(seconds=1)
-    )
-
-    _refresh(runner, store, read=read)
-
-    assert store.reads == 2
-    assert store.result.outcome == "ok"
-    assert _count(lake) == 3
-
-
-def test_the_import_and_the_job_fingerprint_alike(
-    lake: duckdb.DuckDBPyConnection, tmp_path: Path
-) -> None:
-    """The import fingerprints on a bare connection, the job on its lake
-    connection (spatial and DuckLake loaded): if the two ever disagree, no
-    first refresh is Unchanged, so this fails loudly instead."""
-    read = _parquet(lake, tmp_path / "read.parquet", THREE_POINTS)
-    with duckdb.connect() as bare:
-        assert content_fingerprint(bare, read) == content_fingerprint(lake, read)

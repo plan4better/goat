@@ -1,5 +1,6 @@
 """The parent record against Postgres: written by `submit_job`, read by the
-child route, expired records cleared on the next write.
+child route; an expired record is no parent (the refresh dispatcher's
+housekeeping deletes it, `tests/integration/test_dispatcher_replicas.py`).
 
 Runs on a throwaway schema in the ``goat_unittest`` database
 (``child_job_parent`` as migration 0028 creates it), dropped at the end, with
@@ -100,9 +101,7 @@ async def test_an_unrecorded_job_is_no_parent(pool: asyncpg.Pool) -> None:
     assert await RECORDED(pool, str(uuid.uuid4())) is None
 
 
-async def test_an_expired_record_is_no_parent_and_goes_on_the_next_write(
-    pool: asyncpg.Pool,
-) -> None:
+async def test_an_expired_record_is_no_parent(pool: asyncpg.Pool) -> None:
     await pool.execute(
         f"INSERT INTO {SCHEMA}.child_job_parent VALUES "
         "($1, $2, $3, now() - interval '1 second')",
@@ -111,10 +110,6 @@ async def test_an_expired_record_is_no_parent_and_goes_on_the_next_write(
         USER,
     )
     assert await RECORDED(pool, JOB) is None
-    other = str(uuid.uuid4())
-    await RECORD(pool, other, RUNNER, USER)
-    rows = await pool.fetch(f"SELECT job_id FROM {SCHEMA}.child_job_parent")
-    assert [row["job_id"] for row in rows] == [other]
 
 
 async def test_a_record_written_while_the_route_waits_is_found(

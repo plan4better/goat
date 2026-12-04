@@ -42,6 +42,8 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 from goatlib.connections.inspect import service_host
+from goatlib.connections.refresh import MESSAGES, RunResult
+from goatlib.connections.refresh_store import finish_run_of_job
 from goatlib.grants import (
     GrantBundle,
     SignIn,
@@ -52,7 +54,7 @@ from goatlib.grants import (
 )
 from goatlib.secrets import CredentialsUnreadable
 
-from processes.config import settings
+from processes.config import default_tz, settings
 from processes.services import access, job_logins
 from processes.services.job_logins import JobCredentials
 from processes.services.storage_credentials import storage_issuer
@@ -310,6 +312,27 @@ async def discard_grant(pool: Any, issued: IssuedGrant) -> None:
         await _drop_job_login(issued.db_user)
 
 
+async def _end_waiting_run(pool: Any, job_id: str) -> bool:
+    """Ends the refresh run of ``job_id``, if one is running, as a queue
+    wait (not counted): its job started after its grant expired. False when
+    the run could not be ended."""
+    try:
+        await finish_run_of_job(
+            pool,
+            settings.CUSTOMER_SCHEMA,
+            job_id,
+            RunResult(
+                outcome="skipped", reason="queue_wait", message=MESSAGES["queue_wait"]
+            ),
+            now=datetime.now(timezone.utc),
+            default_tz=default_tz(),
+        )
+    except Exception:
+        logger.exception("the refresh run of job %s was not ended", job_id)
+        return False
+    return True
+
+
 def _same_job(a: object, b: object) -> bool:
     try:
         return uuid.UUID(str(a)) == uuid.UUID(str(b))
@@ -324,8 +347,9 @@ async def redeem(pool: Any, grant_id: UUID, wm_token: str) -> bytes:
     ``GrantBindingError`` (the grant stays) unless Windmill confirms the
     token is a job token of a queued or running job, and that job is the
     grant's. Only the grant's own job learns more: ``GrantExpiredError``
-    for an expired grant, which is then deleted (a grant whose job id was
-    never written expired unbound, and any job token may clear it), and
+    for an expired grant, which is then deleted once the refresh run of its
+    job, if any, ended as a queue wait (a grant whose job id was never
+    written expired unbound, and any job token may clear it), and
     ``GrantNotFound`` for no grant. The job id is waited for up to
     ``REDEEM_WAIT_SECONDS`` while the grant is live, since the job may
     start before processes wrote it.
@@ -348,6 +372,10 @@ async def redeem(pool: Any, grant_id: UUID, wm_token: str) -> bytes:
         if job_id is not None and not _same_job(token_job, job_id):
             raise GrantBindingError()
         if row["expired"]:
+            if job_id is not None and not await _end_waiting_run(pool, job_id):
+                # Left for housekeeping, which deletes the grant and ends
+                # the run as a queue wait.
+                raise GrantExpiredError()
             deleted = await pool.fetchval(
                 f"DELETE FROM {_table()} "
                 "WHERE id = $1 AND job_id IS NOT DISTINCT FROM $2 RETURNING id",

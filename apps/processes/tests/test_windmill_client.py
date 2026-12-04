@@ -624,3 +624,26 @@ async def test_get_variable_other_failure_raises() -> None:
     client = _sdk_client(500, "boom")
     with pytest.raises(WindmillError):
         await client.get_variable("f/goat/SOME_VARIABLE")
+
+
+@pytest.mark.asyncio
+async def test_run_script_async_posts_off_the_event_loop() -> None:
+    """A slow Windmill blocks a worker thread, never the event loop (which
+    serves every other request, the grant redemptions included)."""
+    import threading
+
+    loop_thread = threading.get_ident()
+    posted_on: list[int] = []
+
+    def post(*args: object, **kwargs: object) -> MagicMock:
+        posted_on.append(threading.get_ident())
+        return MagicMock(text="job-1")
+
+    client = WindmillClient()
+    with patch.object(client, "_get_client") as mock_get_client:
+        mock_wm = MagicMock()
+        mock_wm.workspace = "goat"
+        mock_wm.post.side_effect = post
+        mock_get_client.return_value = mock_wm
+        assert await client.run_script_async("f/goat/tools/buffer", {}) == "job-1"
+    assert posted_on and posted_on[0] != loop_thread

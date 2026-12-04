@@ -81,18 +81,16 @@ async def record_parent(
     pool: Any, job_id: str, script_path: str, user_id: UUID
 ) -> None:
     """Record that processes submitted ``job_id``, a job of ``script_path``,
-    for ``user_id``. Expired records go first."""
-    async with pool.acquire() as con:
-        async with con.transaction():
-            await con.execute(f"DELETE FROM {_table()} WHERE expires_at <= now()")
-            await con.execute(
-                f"INSERT INTO {_table()} (job_id, script_path, user_id, expires_at) "
-                "VALUES ($1, $2, $3, now() + make_interval(secs => $4))",
-                job_id,
-                script_path,
-                user_id,
-                float(PARENT_RECORD_SECONDS),
-            )
+    for ``user_id``. Expired records are deleted by the refresh dispatcher's
+    housekeeping."""
+    await pool.execute(
+        f"INSERT INTO {_table()} (job_id, script_path, user_id, expires_at) "
+        "VALUES ($1, $2, $3, now() + make_interval(secs => $4))",
+        job_id,
+        script_path,
+        user_id,
+        float(PARENT_RECORD_SECONDS),
+    )
 
 
 async def recorded_parent(pool: Any, job_id: str) -> tuple[str, UUID] | None:

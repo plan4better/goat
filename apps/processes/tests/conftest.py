@@ -100,6 +100,8 @@ class FakeGrantStore:
         self.discarded: list[object] = []
         # Recorded parents: job id -> (script path, user id).
         self.parents: dict[str, tuple[str, object]] = {}
+        # Runs the redeem route ended: (schema, job id, result, keywords).
+        self.finished_jobs: list[tuple[str, str, object, dict[str, object]]] = []
         self.pool = FakeGrantPool()
 
     async def issue_grant(self, pool: object, **kwargs: object) -> object:
@@ -127,10 +129,16 @@ class FakeGrantStore:
     ) -> tuple[str, object] | None:
         return self.parents.get(job_id)
 
+    async def finish_run_of_job(
+        self, pool: object, schema: str, job_id: str, result: object, **kwargs: object
+    ) -> None:
+        self.finished_jobs.append((schema, job_id, result, kwargs))
+
 
 @pytest.fixture(autouse=True)
 def fake_grant_store(monkeypatch: pytest.MonkeyPatch) -> FakeGrantStore:
-    """Grants and parent records go to memory, not Postgres. Tests of the
+    """Grants, parent records and the runs an expired grant ends go to
+    memory, not Postgres. Tests of the
     store itself (test_grants.py, test_child_job_parents.py) call the real
     functions, imported before this patch."""
     store = FakeGrantStore()
@@ -147,5 +155,8 @@ def fake_grant_store(monkeypatch: pytest.MonkeyPatch) -> FakeGrantStore:
     )
     monkeypatch.setattr(
         "processes.services.child_jobs.recorded_parent", store.recorded_parent
+    )
+    monkeypatch.setattr(
+        "processes.services.grants.finish_run_of_job", store.finish_run_of_job
     )
     return store

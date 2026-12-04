@@ -121,10 +121,11 @@ class WindmillClient:
             if parent_job:
                 params["parent_job"] = parent_job
 
-            # Use low-level post for consistency
+            # Use low-level post for consistency; off the event loop, as a
+            # slow Windmill would otherwise stall every other request.
             endpoint = f"/w/{client.workspace}/jobs/run/p/{script_path}"
-            response = client.post(
-                endpoint, json=args, params=params if params else None
+            response = await self._run_sync(
+                client.post, endpoint, json=args, params=params if params else None
             )
             job_id = response.text
 

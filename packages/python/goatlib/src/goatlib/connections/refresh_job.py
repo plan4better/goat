@@ -373,8 +373,7 @@ async def copy_state(conn: Any, schema: str, layer_id: UUID) -> CopyState | None
 async def may_swap(conn: Any, schema: str, run_id: UUID, layer_id: UUID) -> bool:
     """Whether the run is still running and its layer still there and not
     in the trash, checked right before the swap: a layer deleted while its
-    source was read gets no new table. Best effort: a delete between this
-    check and the swap's commit is not caught."""
+    source was read gets no new table."""
     schema = _schema(schema)
     return bool(
         await conn.fetchval(

@@ -8,6 +8,7 @@ A dedicated FastAPI service for OGC API Processes, handling:
 Separated from GeoAPI to prevent long-running jobs from blocking tile requests.
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import Any, AsyncGenerator
@@ -35,6 +36,7 @@ from processes.routers import (
     workflows_router,
 )
 from processes.services.access import close_pool as close_access_pool
+from processes.services.dispatcher import start_refresh_dispatcher
 from processes.services.job_logins import prepare_job_roles
 from processes.services.windmill_client import WindmillError, windmill_client
 
@@ -98,6 +100,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Tools jobs' own database logins: the group role and its grants.
     await prepare_job_roles()
     await check_windmill_connection_key()
+    # Scheduled refreshes of kept-updated copies (CONNECTION_REFRESH_DISPATCH)
+    # and the cleanup of expired grants and job logins.
+    dispatcher_task = start_refresh_dispatcher()
 
     logger.info("Processes API started successfully")
 
@@ -105,6 +110,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # Cleanup
     logger.info("Shutting down Processes API...")
+    # Before the pool and the Windmill client it uses close; a tick in
+    # progress finishes first.
+    dispatcher_task.cancel()
+    await asyncio.wait({dispatcher_task})
     await windmill_client.close()
     await close_access_pool()
     ducklake_manager.close()
