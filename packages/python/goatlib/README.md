@@ -607,11 +607,22 @@ share this package, so a rule exists once.
   family, a removed column in use and the storage limit end the run without
   any DuckLake write, and the swap itself is the one DuckLake transaction of
   the other updates. Unchanged compares an order-independent fingerprint of
-  the converted rows with `source_version`, since a WFS answer carries
-  timestamps and its bytes differ on every read. A linked layer is refreshed
+  the converted rows and their columns with `source_version` (stored by the
+  import too), since a WFS answer carries timestamps and its bytes differ on
+  every read; a copy edited in GOAT since its last good read is never
+  Unchanged, and both stamps of that comparison come from the database's
+  clock. An empty service is a read of no rows (held unless "Keep it
+  empty"), not a failure; a copy whose connection is in the trash is skipped
+  before anything is read. A linked layer is refreshed
   only this way (its refresh route starts the run); `refresh_wfs` stays for
   layers never linked. The job reports its outcome in its result, and
   `compute_rollup` does not charge an unchanged or skipped run.
+- **A copy kept updated is read-only.** Its next refresh would replace any
+  edit, so every write door refuses a copy whose schedule is not Off: geoapi's
+  write routes and processes' Update dataset answer 409 `kept_updated`, and
+  "Save as dataset" into an existing dataset fails its step with a message
+  that says to set Keep updated to Off (`tools/finalize_existing.py`, checked
+  again under the layer's lock). A copy set to Off is edited like any layer.
 - **Project export and import** (`tools/project_export.py`,
   `tools/project_connections.py`). An archive carries connections.json: the
   connections its layers draw from, without sign-in or stored description, and

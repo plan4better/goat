@@ -50,6 +50,7 @@ def _target(**overrides: Any) -> dict[str, Any]:
         size=100,
         deleted=False,
         write_allowed=True,
+        kept_updated=False,
     )
     t.update(overrides)
     return t
@@ -249,6 +250,44 @@ def test_refuses_raster_target(tmp_path: Path) -> None:
     with pytest.raises(AppendError, match="feature layer or a table"):
         h.run(_params())
     assert "append" not in h.log
+
+
+def test_refuses_a_copy_kept_updated_from_a_connection(tmp_path: Path) -> None:
+    # P7: the copy's next refresh would replace the rows, so they are refused
+    # before anything is locked or written.
+    h = _Harness(tmp_path, [_target(kept_updated=True)])
+    with pytest.raises(AppendError) as exc:
+        h.run(_params())
+    assert str(exc.value) == (
+        "Monitoring is kept updated from a connection, so rows cannot be added "
+        "to it. Set Keep updated to Off, or save the rows as a new dataset."
+    )
+    assert not {"lock", "append", "refresh", "link"} & set(h.log)
+
+
+def test_refuses_a_copy_whose_schedule_was_turned_on_before_the_lock(
+    tmp_path: Path,
+) -> None:
+    h = _Harness(tmp_path, [_target(), _target(kept_updated=True)])
+    with pytest.raises(AppendError, match="kept updated from a connection"):
+        h.run(_params())
+    assert "append" not in h.log
+    assert h.log[-1] == "unlock"
+
+
+def test_a_copy_with_keep_updated_off_takes_rows_like_any_layer(
+    tmp_path: Path,
+) -> None:
+    h = _Harness(tmp_path, [_target(kept_updated=False)])
+    out = h.run(_params())
+    assert out.rows_appended == 3
+    assert "append" in h.log
+
+
+def test_no_rights_on_a_kept_updated_copy_reveals_nothing(tmp_path: Path) -> None:
+    h = _Harness(tmp_path, [_target(kept_updated=True, write_allowed=False)])
+    with pytest.raises(AppendError, match="no edit rights on Monitoring"):
+        h.run(_params())
 
 
 def test_add_to_project_off_leaves_project_alone(tmp_path: Path) -> None:

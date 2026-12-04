@@ -50,6 +50,7 @@ from geoapi.services.computed_columns import (
     write_field_config,
 )
 from geoapi.services.feature_write_service import feature_write_service
+from geoapi.services.kept_updated import refuse_if_kept_updated
 from geoapi.services.layer_service import LayerMetadata, _metadata_cache, layer_service
 from geoapi.services.layer_write_lock import (
     forget_serial_counter,
@@ -88,6 +89,9 @@ async def get_write_authorized_metadata(
     put it in a project they both edit — see
     ``LayerService.user_can_edit_layer``.
 
+    A copy kept updated from a connection answers 409 for everyone, its owner
+    included (``services.kept_updated``): its next refresh would undo the edit.
+
     This is the ONE write-access rule for layer data: the per-feature routes
     add the bundle-member refusal on top (``_get_authorized_metadata``), and
     the bundle batch endpoint builds on this rule directly, so the two cannot
@@ -101,7 +105,8 @@ async def get_write_authorized_metadata(
         LayerMetadata
 
     Raises:
-        HTTPException: If layer not found or user not authorized
+        HTTPException: 404 if layer not found, 403 if user not authorized,
+            409 if the layer is a copy kept updated from a connection
     """
     if not layer_info.writable:
         # A catalog layer is a shared read-only snapshot; no grant can make
@@ -123,14 +128,17 @@ async def get_write_authorized_metadata(
         )
 
     user_id_hex = str(user_id).replace("-", "")
-    if metadata.user_id == user_id_hex:
-        return metadata
-
-    if not await layer_service.user_can_edit_layer(layer_info.layer_id, user_id):
+    if metadata.user_id != user_id_hex and not await layer_service.user_can_edit_layer(
+        layer_info.layer_id, user_id
+    ):
         raise HTTPException(
             status_code=403,
             detail="You do not have permission to modify this layer",
         )
+
+    # After the access checks, so only a caller who may write learns that the
+    # layer is a copy kept updated from a connection (P7).
+    await refuse_if_kept_updated(layer_info.layer_id)
 
     return metadata
 
