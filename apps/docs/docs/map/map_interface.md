@@ -98,5 +98,5 @@ While the map is tilted or rotated, a **compass** shows above the <code>View</co
 
 What editors choose here is saved with the project, so public maps and dashboards open in the same view. Viewers can change the view for themselves; their changes are not saved.
 
-Your own polygon layers and H3 hexagons can stand in 3D too: see [Height](./layer_style/style/styling.md#height). A layout's map element prints the tilted view as an image; see [Tilted maps](../layouts/layouts.md#tilted-maps).
+Your own polygon layers and H3 hexagons can stand in 3D too: see [Height](./layer_style/style.md#height). A layout's map element prints the tilted view as an image; see [Tilted maps](../layouts/layouts.md#tilted-maps).
 

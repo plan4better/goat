@@ -133,7 +133,7 @@ Once the calculation is complete, **two result layers** will be added to the map
 
 :::tip Tip
 
-Want to create visually compelling maps that tell a clear story? Learn how to customize colors, legends, and styling in our [Styling section](../../map/layer_style/style/styling).
+Want to create visually compelling maps that tell a clear story? Learn how to customize colors, legends, and styling in our [Styling section](../../map/layer_style/style.md).
 
 :::
 

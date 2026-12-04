@@ -95,5 +95,5 @@ If you click on an "O-D Relation" item on the map, you can view the attribute de
 <p></p>
 
 :::tip Tip
-Want to style your result layer and create nice-looking maps? See [Styling](../../map/layer_style/style/styling).
+Want to style your result layer and create nice-looking maps? See [Styling](../../map/layer_style/style.md).
 :::

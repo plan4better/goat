@@ -82,7 +82,7 @@ Click on platforms to view details including **platform name**, **total departur
 
 :::tip Hint
 
-If you are interested in one specific mode, e.g. only busses, you can use the [attribute-based styling](../../map/layer_style/style/attribute_based_styling.md) to adjust the point color based on that desired column.
+If you are interested in one specific mode, e.g. only busses, you can [base the point color on](../../map/layer_style/style.md#style-by-data) that column.
 
 :::
 

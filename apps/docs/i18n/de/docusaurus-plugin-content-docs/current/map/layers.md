@@ -260,7 +260,7 @@ Durch Klicken auf das <code>weitere Optionen</code> <img src={require('/img/icon
 
 :::tip Tipp
 
-Möchten Sie das Design Ihrer Layer ändern? Siehe [Layer-Styling](../category/style).  
+Möchten Sie das Design Ihrer Layer ändern? Siehe [Layer-Styling](../map/layer_style/style.md).  
 Möchten Sie nur Teile Ihres Datensatzes visualisieren? Siehe [Filter](./filter). 
 
 :::

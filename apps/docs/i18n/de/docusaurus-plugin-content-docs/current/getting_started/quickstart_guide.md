@@ -62,7 +62,7 @@ Sobald Sie die Layer zu Ihrer Karte hinzugefügt und die Analyse berechnet haben
 
 <div class="step">
   <div class="step-number">8</div>
-  <div class="content">Klicken Sie auf <code>Beschriftung</code> und wählen Sie unter <code>Text</code> ein Feld aus. Legen Sie in den Abschnitten darunter im <code>Popup</code> fest, wann es erscheint (<code>Anzeigen bei</code>), und richten Sie seinen <code>Inhalt</code> ein; legen Sie unter <code>Legende</code> fest, ob die Legende angezeigt wird, und fügen Sie unter <code>Inhalt</code> eine <code>Bildunterschrift</code> hinzu. Weitere Details finden Sie unter [Layer-Stil](../map/layer_style/style/styling).</div>
+  <div class="content">Klicken Sie auf <code>Beschriftung</code> und wählen Sie unter <code>Text</code> ein Feld aus. Legen Sie in den Abschnitten darunter im <code>Popup</code> fest, wann es erscheint (<code>Anzeigen bei</code>), und richten Sie seinen <code>Inhalt</code> ein; legen Sie unter <code>Legende</code> fest, ob die Legende angezeigt wird, und fügen Sie unter <code>Inhalt</code> eine <code>Bildunterschrift</code> hinzu. Weitere Details finden Sie unter [Layer-Stil](../map/layer_style/style.md).</div>
 </div>
 
 ## Bereit, Ihre Arbeit zu teilen
