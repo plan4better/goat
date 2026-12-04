@@ -85,7 +85,9 @@ NOT_COLORS = frozenset(
     {
         "BadgeBlock.labels",
         "ClassRecord.values",
+        "Computed.filter",
         "Generated.values",
+        "H3Computed.filter",
         "ImageRender.service_style",
         "LayerTime.value",
         "MapLayer.position",

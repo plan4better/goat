@@ -21,7 +21,7 @@ from assistant.tools.runtime import InputInvalid
 MAX_CLASSES = 12
 #: Issues a read shows: errors and damage first, then warnings, then info.
 MAX_ISSUES = 30
-_LEVEL_ORDER = {"error": 0, "damaged": 0, "warning": 1, "info": 2}
+LEVEL_ORDER = {"error": 0, "damaged": 0, "warning": 1, "info": 2}
 
 
 class CutList(BaseModel):
@@ -123,9 +123,9 @@ def issue_views(issues: Sequence[dict[str, Any]]) -> list[IssueView]:
     known = [
         issue
         for issue in issues
-        if isinstance(issue, dict) and issue.get("level") in _LEVEL_ORDER
+        if isinstance(issue, dict) and issue.get("level") in LEVEL_ORDER
     ]
-    known.sort(key=lambda issue: _LEVEL_ORDER[issue["level"]])
+    known.sort(key=lambda issue: LEVEL_ORDER[issue["level"]])
     return [
         IssueView(
             level=issue["level"],

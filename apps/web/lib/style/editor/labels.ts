@@ -22,6 +22,7 @@ import {
 import { DEFAULTS } from "@/lib/style/generated/defaults";
 import type { LayerStyle } from "@/lib/style/generated/types";
 import type { JsonObject } from "@/lib/style/json";
+import { formatNumberText } from "@/lib/style/numberFormat";
 import type { Tone } from "@/lib/style/tone";
 
 import type { FieldInfo } from "@/components/map/panels/styleEditor/context";
@@ -44,38 +45,7 @@ export function templateField(template: string): string | null {
   return parts.length === 1 && "field" in parts[0] ? parts[0].field : null;
 }
 
-/** A number as the label shows it: the twin of the compiler's formatNumber expression. */
-export function formatNumberText(n: number, format: NumberFormatSpec, locale: string): string {
-  const decimals = format.decimals ?? "auto";
-  if (format.percent) {
-    // A percent of 1 in the reader's language ("73 %" in German), its decimals after the percent; never abbreviated.
-    const percent = new Intl.NumberFormat(locale, {
-      style: "percent",
-      useGrouping: format.thousands_separator !== false,
-      ...(typeof decimals === "number"
-        ? { minimumFractionDigits: decimals, maximumFractionDigits: decimals }
-        : {}),
-    }).format(n);
-    return `${format.prefix ?? ""}${format.always_show_sign && n > 0 ? "+" : ""}${percent}${format.suffix ?? ""}`;
-  }
-  let text: string;
-  if (format.thousands_separator === false) {
-    text = String(typeof decimals === "number" ? Math.round(n * 10 ** decimals) / 10 ** decimals : n);
-  } else {
-    const value = decimals === 0 ? Math.round(n) : n;
-    text = new Intl.NumberFormat(
-      locale,
-      typeof decimals === "number" ? { minimumFractionDigits: decimals, maximumFractionDigits: decimals } : {}
-    ).format(value);
-  }
-  if (format.abbreviate && Math.abs(n) >= 1000) {
-    const [divisor, unit] = Math.abs(n) >= 1000000 ? [1000000, "M"] : [1000, "k"];
-    const short = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    text = `${short.format(n / divisor)} ${unit}`;
-  }
-  if (format.always_show_sign && n > 0) text = `+${text}`;
-  return `${format.prefix ?? ""}${text}${format.suffix ?? ""}`;
-}
+export { formatNumberText } from "@/lib/style/numberFormat";
 
 /** The template filled from `feature`: number fields formatted, a field the data lacks shown as `{name?}`. */
 export function fillTemplate(

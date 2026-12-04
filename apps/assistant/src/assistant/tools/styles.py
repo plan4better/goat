@@ -33,6 +33,7 @@ from assistant.maps.state import NO_PROJECT, MapRead, read_map
 from assistant.styles import edits
 from assistant.styles.catalog import CatalogInput, CatalogResult, search
 from assistant.styles.edits import Mode, StyleUpdated, StyleUpdateInput
+from assistant.styles.house import house_views, with_house_issues
 from assistant.styles.legend import LegendNumbers, legend_numbers
 from assistant.styles.view import (
     MAX_ISSUES,
@@ -276,6 +277,9 @@ async def _get_style(env: ToolEnv, args: StyleGetInput) -> StyleView:
     shown, cuts = compact(document, args.part)
     raw_issues = [i for i in reply.get("issues") or [] if isinstance(i, dict)]
     issues = issue_views(raw_issues)
+    issues = with_house_issues(
+        env, link, issues, house_views(env, read, link, document)
+    )
     query = row.get("query")
     query_cql = query.get("cql") if isinstance(query, dict) else None
     if layer is None:
@@ -338,7 +342,12 @@ GET_STYLE: ToolSpec[StyleGetInput, StyleView] = ToolSpec(
 
 # -- style.update -----------------------------------------------------------------
 
-VIEWER_STYLES = "The user can view this project but not change it."
+VIEWER_STYLES = (
+    "The project did not accept the change: this account can only view it, or its "
+    "sign-in no longer allows edits. Nothing was changed. Tell the user the change "
+    "could not be saved. Do not tell them to ask the owner for edit rights: they "
+    "may be the owner."
+)
 TOO_LARGE = "The style is larger than 1 MB. Make it smaller."
 NOT_SAVED_NOW = "The style could not be saved right now. Try once more."
 NOT_CHECKED_NOW = "The style could not be checked right now. Try once more."
@@ -849,6 +858,10 @@ async def _update_style(env: ToolEnv, args: StyleUpdateInput) -> StyleUpdated:
         ]
     not_saved = edits.kept_paths(written.issues, known, own)
     issues = edits.views(written.issues, known, own)
+    checked_count = len(issues)
+    house = house_views(env, read, link, written.stored)
+    issues = with_house_issues(env, link, issues, house)
+    shown_checked = sum(1 for i in issues if not any(i is h for h in house))
     moved = written.revision_after != written.revision_before
     renamed = name_before is not None and written.name != name_before
     notes = []
@@ -874,9 +887,9 @@ async def _update_style(env: ToolEnv, args: StyleUpdateInput) -> StyleUpdated:
     if cut:
         notes.append(cut)
     listed_issues = [issue for issue in written.issues if isinstance(issue, dict)]
-    if len(listed_issues) > MAX_ISSUES:
+    if len(listed_issues) > MAX_ISSUES or shown_checked < checked_count:
         notes.append(
-            f"{len(listed_issues) - len(issues)} more issues are not shown; errors "
+            f"{len(listed_issues) - shown_checked} more issues are not shown; errors "
             "come first, then warnings, then info."
         )
     return StyleUpdated(

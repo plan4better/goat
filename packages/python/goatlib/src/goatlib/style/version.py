@@ -21,14 +21,29 @@ from goatlib.style.catalog import icon_libraries, palettes
 from goatlib.style.models.base import StyleModel
 
 #: The highest version this goatlib reads and writes.
-SPEC_VERSION = "1.0.0"
+SPEC_VERSION = "1.1.0"
 #: The first version with three numbers; every key of `data/keys-1.0.0.json` is in it.
 BASE_VERSION = "1.0.0"
 #: The version that added a key after 1.0.0: "<Model>.<key>", or "<Model>.<key>=<value>"
 #: for a value of an enum (the schema's names, `schema_keys`).
-SINCE: dict[str, str] = {}
+SINCE: dict[str, str] = {
+    # Units and formats of a ramp or a size by a field, rounded class limits, and
+    # the saved filter the statistics were computed under (spec 12).
+    "ByAttributeColor.format": "1.1.0",
+    "ByAttributeColor.unit": "1.1.0",
+    "ByAttributeNumber.format": "1.1.0",
+    "ByAttributeNumber.unit": "1.1.0",
+    "Classification.round": "1.1.0",
+    "Computed.filter": "1.1.0",
+    "Computed.scope=filter": "1.1.0",
+    "H3Computed.filter": "1.1.0",
+    "H3Computed.scope=filter": "1.1.0",
+}
 #: The GOAT release that first reads each version (the specification's section 21).
-RELEASES: dict[str, str] = {"1.0.0": "the first release with GOAT Style"}
+RELEASES: dict[str, str] = {
+    "1.0.0": "v3.2.0",
+    "1.1.0": "the first release after v3.2.2",
+}
 
 Version = tuple[int, int, int]
 _NUMBER = r"(0|[1-9][0-9]*)"

@@ -87,7 +87,7 @@ Other settings of the classification editor:
 - <code>Sets</code>: the property the classes set, such as <code>Fill color</code>, <code>Outline width</code> or <code>Icon</code>. A property set by another classification says <code>also set by</code> that field.
 - The bin icon in the editor's header (<code>Remove classification</code>) removes the classes; the property takes one value again.
 
-The server computes the classes: while it does, the editor says <code>Computing classes…</code>, and afterwards how many features they were computed from. The classes are computed again when the data changes, except classes you set by hand.
+The server computes the classes: while it does, the editor says <code>Computing classes…</code>, and afterwards how many features they were computed from. The classes are computed from the features the layer's [filter](../filter.md) keeps, and rounded to limits that read round, so `1,957.385` becomes `2,000`. They are computed again when the data changes, except classes you set by hand. If you change the filter later, the classes stay and the panel notes it; a filter in a dashboard or on a public map never changes them.
 
 ### The class list
 

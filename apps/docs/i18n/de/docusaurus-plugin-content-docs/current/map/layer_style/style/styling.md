@@ -187,6 +187,8 @@ Ein Layer kann bis zu 10 benannte Stile haben, zum Beispiel einen nach Bevölker
 
 **Der Standardstil des Datensatzes.** Ein Datensatz hat einen eigenen Standardstil: Der erste Stil eines Layers in einem Projekt ist eine Kopie davon, und <code>Auf den Stil des Datensatzes zurücksetzen</code> kehrt zu ihm zurück. <code>Als Standard des Datensatzes festlegen</code> macht eine Kopie eines Stils zum Standard des Datensatzes. Die Option erscheint für Projektbearbeiter, die den Datensatz bearbeiten dürfen, und nie bei Katalog-Layern. Ein Stil, der dem Standard des Datensatzes entspricht, zeigt in der Liste <code>Standard des Datensatzes</code>.
 
+**Wie ein neuer Layer beginnt.** Ein neuer Layer erhält ein ruhiges Aussehen: eine gedeckte Farbe, Flächen mit heller Füllung und dünner Umrandung, Punkte mit 6 px und kleine gedeckte Kreise bei mehr als 1.000 Punkten. Bestehende Stile bleiben, wie sie sind.
+
 **Einen Stil auf einen anderen Layer übertragen.** Klicken Sie unten in <code>Stile</code> auf <code>Stil kopieren</code>. Öffnen Sie dann den anderen Layer und klicken Sie dort auf <code>Stil einfügen</code>: Der kopierte Stil ersetzt den aktiven Stil dieses Layers, und <code>Rückgängig</code> nimmt das zurück. Stile lassen sich nur auf Layer derselben Art und Geometrie einfügen, zum Beispiel von einem Polygon-Layer auf einen anderen.
 
 :::info Betrachter einer veröffentlichten Karte

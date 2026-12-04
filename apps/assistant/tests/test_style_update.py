@@ -1779,7 +1779,7 @@ async def test_a_viewer_a_locked_layer_and_a_table_are_refused_in_plain_words_be
         with pytest.raises(ToolFailed) as raised:
             await _update(viewer, layer_project_id=31, **args)
         assert raised.value.message == VIEWER_STYLES
-        assert VIEWER_STYLES == "The user can view this project but not change it."
+        assert "ask the owner" in VIEWER_STYLES and "may be the owner" in VIEWER_STYLES
     assert viewer_state.snapshot() == before
 
     state = MapState()

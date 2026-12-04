@@ -187,6 +187,8 @@ A layer can keep up to 10 named styles, for example one by population and one by
 
 **The dataset's default style.** A dataset has a default style of its own: a layer's first style in a project is a copy of it, and <code>Reset to the dataset's style</code> goes back to it. <code>Set as dataset default</code> makes a copy of a style the dataset's default. It is offered to project editors who may edit the dataset, and never for catalog layers. A style that matches the dataset's default says <code>Dataset default</code> in the list.
 
+**How a new layer starts.** A new layer gets a calm look: a muted color, polygons with a light fill and a thin outline, points of 6 px, and small muted circles for a layer of more than 1,000 points. Existing styles stay as they are.
+
 **Copy a style to another layer.** At the bottom of <code>Styles</code>, click <code>Copy style</code>. Then open the other layer and click <code>Paste style</code> there: the copied style replaces the active style of that layer, and <code>Undo</code> takes it back. Styles can be pasted on layers of the same kind and geometry only, for example from one polygon layer to another.
 
 :::info Viewers of a published map

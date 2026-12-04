@@ -264,7 +264,10 @@ class TestComputedStyle:
             seed="layer-1",
         )
         assert own["symbol"]["outline"] is False
-        assert own["symbol"]["fill"] == default["symbol"]["fill"]
+        # The same color; a tool's result is more opaque than the light fill of a new layer.
+        assert own["symbol"]["fill"]["color"] == default["symbol"]["fill"]["color"]
+        assert own["symbol"]["fill"]["opacity"] == 0.8
+        assert default["symbol"]["fill"]["opacity"] == 0.5
 
 
 class TestTempMode:

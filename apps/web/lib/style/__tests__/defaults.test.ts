@@ -16,13 +16,13 @@ import { maplibreErrors } from "./maplibre";
 describe("defaultStyle", () => {
   it("a result without a style draws its geometry's default document, as goatlib writes it", () => {
     expect((defaultStyle("point") as { symbol?: unknown }).symbol).toEqual({
-      marker: { shape: "circle", color: "#2bb381", size: 10 },
+      marker: { shape: "circle", color: "#d3a174", size: 6 },
     });
     expect((defaultStyle("line") as { symbol?: unknown }).symbol).toEqual({
-      line: { color: "#2bb381", width: 2 },
+      line: { color: "#d3a174", width: 1.5 },
     });
     expect((defaultStyle("polygon") as { symbol?: unknown }).symbol).toEqual({
-      fill: { color: "#2bb381", opacity: 0.8 },
+      fill: { color: "#d3a174", opacity: 0.5 },
       outline: { color: "auto", width: 1 },
     });
     for (const geometry of ["point", "line", "polygon"] as const) {
@@ -53,14 +53,14 @@ describe("defaultStyle", () => {
     expect(rows.map((r) => r.geometry)).toEqual(["point", "line", "polygon"]);
     for (const { geometry, style } of rows) {
       const main = { point: "marker", line: "line", polygon: "fill" }[geometry];
-      const symbol = { ...style.symbol, [main]: { ...style.symbol[main], color: "#2bb381" } };
+      const symbol = { ...style.symbol, [main]: { ...style.symbol[main], color: "#d3a174" } };
       expect(defaultStyle(geometry)).toEqual({ ...style, symbol });
     }
   });
 
   it("a new polygon's outline draws a darker shade of its fill, for GOAT's green and every seeded color", () => {
-    // goatlib seeds a new layer's color from carto:Bold (goatlib DEFAULT_PALETTE); the web's default takes the green.
-    // The same ten colors as goatlib's test of the seed (tests/unit/style/test_defaults.py, BOLD).
+    // goatlib seeds a new layer's color from its calm colors (DEFAULT_COLORS); the web's default takes the first.
+    // carto:Bold stays here as a set of strong test colors for the shade.
     expect(paletteColors("carto:Bold")).toEqual([
       "#7f3c8d",
       "#11a579",
@@ -73,7 +73,7 @@ describe("defaultStyle", () => {
       "#cf1c90",
       "#f97b72",
     ]);
-    const colors = ["#2bb381", ...paletteColors("carto:Bold")];
+    const colors = ["#d3a174", ...paletteColors("carto:Bold")];
     for (const color of colors) {
       const style = defaultStyle("polygon") as unknown as { symbol: { fill: { color: string } } };
       style.symbol.fill.color = color;
@@ -90,7 +90,7 @@ describe("defaultStyle", () => {
           (out.layers.find((l) => l.id === `t-${id}`) as { paint: Record<string, unknown> }).paint;
         expect(paint("outline")["line-color"], color).toBe(shade(color));
         expect(paint("fill")["fill-color"], color).toBe(color);
-        expect(paint("fill")["fill-opacity"], color).toBe(0.8);
+        expect(paint("fill")["fill-opacity"], color).toBe(0.5);
       }
       // The legend and the panel's swatch show the same outline.
       expect(

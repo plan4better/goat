@@ -1310,7 +1310,7 @@ What the server stores after computing the classes:
 - **What the server writes for computed methods:** `classes` with `from` and `to`, plus `computed`:
   - `at`: when;
   - `data`: the data fingerprint;
-  - `scope`: always `dataset`, the whole unfiltered dataset over all times.
+  - `scope`: `dataset`, the whole dataset over all times, or `filter`, the features the layer's saved filter keeps (the project layer's `query`; interactive and dashboard filters never reach a style); `filter` is a 12 character fingerprint of that filter (`none` for no filter, absent in a style computed before it was recorded, which keeps computing over the whole dataset so its limits do not move when it is read); when the saved filter differs from it, the check answers the info `filter_changed` and the style stays as it is, and manual classes are never recomputed or noted.
 - **When the data changes,** the classes are recomputed on the next read (section 12), and the `from` and `to` of
   each class are replaced by position. Everything else a class carries survives when `count` is unchanged: hand-picked
   colors, names, `visible`, zooms, part overrides. A new `count` rebuilds the classes from the palette.
@@ -1857,7 +1857,7 @@ rasters and map services do not change.
 | classification | a section titled `title` (default: the field's display name; classifications of one field with the same classes, categories or numeric bounds, are one section whose entries show all they set), one entry per class in list order, then `other`, then `no_data` (these two when the data holds such features, `computed.other` and `computed.no_data`, with the look the style gives them or the base look; while not computed, when the style has a record; never when hidden or left out); none while it has no classes (not computed yet, or the field has no values) |
 | class | its `name` (default: the values joined with ", ", numbers with the unit and the values of a yes/no field as "Yes" and "No", or the range text; a name cut off shows in full on hover), a swatch of the class's parts in a fixed box; classes that set a size are drawn at sizes in the ratio they have to each other (the largest at most 28 px for markers, 12 px for lines, 6 px for outlines); a class of the height alone a bar and its height in metres; classes of the outline's color alone a ring |
 | rule | its `name`, a swatch of what it changes; a rule that hides its features has no entry; rules that only set zooms need `legend: false` (or show a plain entry); in a layer without classes the features no rule matches follow as "Other features" |
-| value form with `palette` | a color ramp with the domain's ends, formatted |
+| value form with `palette` | a color ramp with the domain's ends, formatted with the form's `format` (`decimals`, `thousands_separator`, `abbreviate`, `always_show_sign`, `percent`, `prefix`, `suffix`, as labels and popups read it) and followed by its `unit`; the same for the three samples of a size by attribute |
 | value form with `range` (sizes, widths) | three samples at the start, middle and end of the domain, under the field's name |
 | marker on polygons and lines (3.3) | the swatch draws the area or the line with the marker in its middle; size samples and classes that set the marker's size draw the markers alone, as for points |
 | heatmap | a ramp "Low" to "High"; nothing of the points (classes, rules) while they are not drawn, and only the points from `points_from_zoom` on |
@@ -3048,7 +3048,7 @@ Every write is checked: structure first, then against the data. Each issue has:
 | `classify_partial_overlap` | info | a later classification sets the same keys for some features |
 | `classes_merged` | info | a classification has fewer classes than its count, with why: geometric intervals over values at or below 0 (`case` `not_above_zero`), every value the same (`one_value`), a quantile over repeated values (`repeated_values`), or a class that would be empty or hold one value joined to the next (`joined`); `params` `asked` and `made` |
 | `no_values` | info | a computed classification or value form whose field has no values (an empty dataset, or every value empty) |
-| `classes_stale` | warning | stored classes from an older data fingerprint that could not be recomputed |
+| `classes_stale`, `filter_changed`, `filter_unreadable` | warning, info, info | stored classes from an older data fingerprint that could not be recomputed; classes computed under another saved filter than the layer has now (12), which stay as they are; a saved filter the layer cannot read, so the classes cover the whole layer and record no filter scope |
 | `too_many_classes`, `too_many_categories` | warning | more than 7 numeric classes or 12 categories |
 | `unknown_category` | warning | a category or raster class for a value no feature or cell has |
 | `domain_outside_data` | warning | a domain that misses the data |
@@ -3661,8 +3661,8 @@ line's hue (both opaque, 4.6), the marker icon is `goat:marker` when the shape i
 Z by zoom, A by attribute, C by classes; section 4.5).
 
 These defaults say what an absent key means. A new layer without a style of its own starts from a document instead
-(goatlib's `default_style`): one color of the palette `carto:Bold`, picked by the layer id, so the same layer always
-gets the same color; a point as a circle marker of size 10, a line 2 px wide, a polygon as a fill at opacity 0.8 with
+(goatlib's `default_style`): one calm color of the map theme (`MapTheme.cat`), picked by the layer id, so the same layer always
+gets the same color; a point as a circle marker of size 6 (4 px, opacity 0.6, `#44546a` above 1,000 points), a line 1.5 px wide, a polygon as a fill at opacity 0.5 with
 `"outline": { "color": "auto", "width": 1 }` (3.1); a raster as an image.
 
 ### 18.1 Layer style
@@ -3758,8 +3758,8 @@ gets the same color; a point as a circle marker of size 10, a line 2 px wide, a 
 | Form | Keys |
 |---|---|
 | by zoom | `zoom: [[z, value], ...]` (at least 2, ascending), `interpolate` (`linear` default, `exponential`, `step`), `base` (exponential only, default 1.6) |
-| by attribute, colors | `field`, `palette` (catalogue id or inline list), `reverse`, `domain`, `no_data`, `title` |
-| by attribute, numbers | `field`, `range: [min, max]`, `scale` (`linear` default, `sqrt`, `log`), `domain`, `no_data`, `title` |
+| by attribute, colors | `field`, `palette` (catalogue id or inline list), `reverse`, `domain`, `no_data`, `title`, `unit`, `format` |
+| by attribute, numbers | `field`, `range: [min, max]`, `scale` (`linear` default, `sqrt`, `log`), `domain`, `no_data`, `title`, `unit`, `format` |
 | raw field value | `{ "field" }` alone: the value as it is (degrees, hex colors) |
 | format | `decimals` (`auto` default, or 0 to 10), `thousands_separator` (default true), `abbreviate` (default false), `always_show_sign` (default false), `percent` (default false: the value as a percent of 1, 0.73 reads 73 % with the reader's language's percent sign in the popup, the legend and the panel, while a map label appends a plain "%" (section 16); `decimals` count after the percent, `auto` meaning none, `abbreviate` does not apply), `prefix`, `suffix` |
 
@@ -3772,7 +3772,7 @@ gets the same color; a point as a circle marker of size 10, a line 2 px wide, a 
 | `field` | field name | yes (vectors) | |
 | `method` | `categories`, `quantile`, `equal_interval`, `natural_breaks`, `std_dev`, `heads_and_tails`, `geometric_interval`, `manual` | yes | |
 | `count` | integer 1 to 256 (top N for categories, classes otherwise) | no | categories: the classes as written; 5 |
-| `fit` | boolean: quantile classes fitted to the data, `count` the most (5.2); set by tools | no | `false` |
+| `fit`, `round` | booleans. `fit`: quantile classes fitted to the data, `count` the most (5.2); set by tools. `round`: computed limits rounded to numbers with at most two significant digits (the coarsest of one digit, half steps and two digits that keeps each limit inside the data and within a quarter of the narrowest class; the count never changes, crowded limits stay raw), set by the panel and the assistant on new numeric classifications, never used on `manual` | no | `false` |
 | `target` | property path, for example `outline.width` | no | the main color |
 | `palette`, `reverse` | palette, boolean | no | `goat:green` for numeric, `colorbrewer:Set2` for categories |
 | `range` | `[min, max]` for number targets | no | the target's default range |
@@ -4059,8 +4059,9 @@ know that release: its message names the two versions and says that GOAT needs a
 
 | Spec version | GOAT release | Added |
 |---|---|---|
-| 1.0.0 | the first release with GOAT Style | everything in this document |
+| 1.0.0 | v3.2.0 | the first version of GOAT Style |
+| 1.1.0 | the first release after v3.2.2 | `unit` and `format` on a ramp or a size by a field, `round` on a classification, `computed.filter` and `computed.scope` `filter` (also on H3 computed values) |
 
-Minor and patch versions start after the first release; until then every key belongs to 1.0.0. goatlib keeps the keys
+Minor and patch versions start after the first release (v3.2.0, which reads 1.0.0). goatlib keeps the keys
 of 1.0.0, catalogue palettes and library icons included, in `style/data/keys-1.0.0.json` and the version of each later
 key in `SINCE` (`style/version.py`), and a test fails for a key of the schema in neither.

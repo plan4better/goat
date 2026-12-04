@@ -576,7 +576,9 @@ async def test_an_unknown_layer_fails_the_whole_call_with_nothing_written() -> N
     assert services.writes() == []
 
 
-async def test_a_locked_layer_is_refused_before_any_write() -> None:
+async def test_a_locked_layer_is_refused_where_its_data_is_read_before_any_write() -> (
+    None
+):
     state = MapState()
     core = map_core(state)
 
@@ -592,11 +594,16 @@ async def test_a_locked_layer_is_refused_before_any_write() -> None:
         return response
 
     services = _Services(state, core=_Proxy(rows))
+    # Naming one of its styles reads its data: refused before any write.
     with pytest.raises(ToolFailed, match="no access to its data"):
         await _update(
             services,
             {"op": "set_layer", "layer_project_id": 32, "visible": False},
-            {"op": "set_layer", "layer_project_id": 33, "visible": False},
+            {
+                "op": "set_layer",
+                "layer_project_id": 33,
+                "active_style_id": state.active_style_id(31),
+            },
         )
     assert services.writes() == []
     # Its data is not read for a view either.
@@ -2261,7 +2268,7 @@ async def test_a_viewer_can_set_the_view_and_nothing_else() -> None:
         with pytest.raises(ToolFailed) as raised:
             await _update(services, {"op": "set_view", "zoom": 12}, operation)
         assert raised.value.message == VIEWER, operation
-    assert VIEWER == "The user can view this project but not change it."
+    assert "ask the owner" in VIEWER and "may be the owner" in VIEWER
     assert state.snapshot() == before
     statuses = {(w[0], w[1]) for w in services.writes()}
     assert ("PATCH", "/layer/31/map-state") in statuses
@@ -3346,3 +3353,71 @@ async def test_the_hide_task_is_met_by_the_tool(map_backends: Backends) -> None:
         "I hid Old boundaries; it stays in the project.",
     )
     await _passes("map-26", transcript, map_backends)
+
+
+# ---- a view the page already shows is not sent again -----------------------------
+
+
+async def test_the_same_view_twice_in_an_answer_is_sent_once() -> None:
+    services = _Services(MapState())
+    first = await _run(services, {"op": "set_view", "zoom": 11.3})
+    assert first.view == ViewTarget(camera={"zoom": 11.3})
+    again = await _run(services, {"op": "set_view", "zoom": 11.3})
+    assert again.view is None
+    assert [op.op for op in again.applied] == ["set_view"]
+    assert "already" in again.applied[0].summary
+    assert again.note is not None and "Do not call set_view again" in again.note
+    # Another view is sent, and the one before it can be sent again after it.
+    other = await _run(services, {"op": "set_view", "zoom": 9})
+    assert other.view == ViewTarget(camera={"zoom": 9.0})
+    back = await _run(services, {"op": "set_view", "zoom": 11.3})
+    assert back.view == ViewTarget(camera={"zoom": 11.3})
+
+
+async def test_a_repeated_view_inside_one_call_is_sent_once() -> None:
+    services = _Services(MapState())
+    result = await _run(
+        services,
+        {"op": "set_view", "fit_layer_project_id": 31},
+        {"op": "set_view", "fit_layer_project_id": 31},
+    )
+    assert result.view is not None and result.view.bbox is not None
+    assert "already" in result.applied[1].summary
+
+
+async def test_a_call_with_a_view_and_other_changes_still_applies_the_changes() -> None:
+    services = _Services(MapState())
+    await _run(services, {"op": "set_view", "zoom": 12})
+    result = await _run(
+        services,
+        {"op": "set_layer", "layer_project_id": 31, "visible": False},
+        {"op": "set_view", "zoom": 12},
+    )
+    assert result.view is None
+    assert result.applied[0].op == "set_layer"
+    assert result.note is None or "Do not call set_view again" not in result.note
+
+
+async def test_a_layer_the_user_cannot_read_can_still_be_hidden() -> None:
+    """Hiding is map state, no read of the layer's data: the assistant must not
+    say it cannot hide a layer because the user has no access to its data."""
+    state = MapState()
+    core = map_core(state)
+
+    def rows(request: httpx.Request) -> httpx.Response:
+        response = core.answer(request)
+        assert response is not None
+        if request.url.path.endswith("/layer") and request.method == "GET":
+            listed = response.json()
+            for row in listed:
+                if row["id"] == 33:
+                    row["locked"] = True
+            return httpx.Response(200, json=listed)
+        return response
+
+    services = _Services(state, core=_Proxy(rows))
+    result = await _run(
+        services, {"op": "set_layer", "layer_project_id": 33, "visible": False}
+    )
+    assert result.failed is None and [op.op for op in result.applied] == ["set_layer"]
+    assert [w[0] for w in services.writes()] == ["PATCH"]

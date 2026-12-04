@@ -3508,6 +3508,8 @@
     "issue_unclassified_values": "Values without a class: {{values}}.",
     "issue_classes_invalid": "Classes run from low to high without gaps: each starts where the one before ends, and below its own end.",
     "issue_low_opacity": "The layer is under 15% opacity.",
+    "issue_filter_changed": "The filter changed since the classes were computed. The classes stay as they are.",
+    "issue_filter_unreadable": "The layer's saved filter cannot be read, so the classes cover the whole layer.",
     "issue_blend_not_drawn": "Nothing of this layer mixes with the map below.",
     "issue_nothing_drawn": "Every part of this layer is switched off.",
     "issue_mixed_icon_kinds": "Library icons and icons with their own colors (uploads, emoji) are drawn as two groups, so icons of the two kinds do not sort together.",

@@ -60,6 +60,8 @@ CODES: dict[str, Level] = {
     "classes_merged": "info",
     "no_values": "info",
     "classes_stale": "warning",
+    "filter_changed": "info",
+    "filter_unreadable": "info",
     "too_many_classes": "warning",
     "too_many_categories": "warning",
     "unknown_category": "warning",

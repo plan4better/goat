@@ -101,3 +101,66 @@ async def test_core_asks_for_the_issues_params_with_a_query_parameter(
     finally:
         await runner.cleanup()
     assert queries == [{"issue_params": "true"}]
+
+
+FILTER = {"op": "=", "args": [{"property": "kind"}, "school"]}
+
+
+@pytest.mark.asyncio
+async def test_the_saved_filter_goes_to_processes_only_when_there_is_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bodies: list[dict] = []
+
+    async def handle(request: web.Request) -> web.Response:
+        bodies.append(await request.json())
+        return web.json_response({"document": DOC, "issues": []})
+
+    app = web.Application()
+    app.router.add_post("/processes/style-check/execution", handle)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]
+    monkeypatch.setattr(settings, "GOAT_PROCESSES_URL", f"http://127.0.0.1:{port}")
+    try:
+        await check()
+        await style_check(
+            layer_id=uuid4(),
+            document=DOC,
+            geometry="polygon",
+            fingerprint="ducklake:1",
+            access_token="t",
+            filter_cql=FILTER,
+        )
+    finally:
+        await runner.cleanup()
+    assert "filter" not in bodies[0]["inputs"]
+    assert bodies[1]["inputs"]["filter"] == FILTER
+
+
+def test_only_a_project_layer_style_has_a_saved_filter() -> None:
+    from core.services.style import StoredStyle
+
+    def stored(layer_project_id: int | None, query: dict | None) -> StoredStyle:
+        return StoredStyle(
+            id=uuid4(),
+            name="s",
+            position=0,
+            revision=1,
+            document=DOC,
+            layer_project_id=layer_project_id,
+            dataset_id=uuid4(),
+            layer_type="feature",
+            geometry="polygon",
+            data_snapshot=1,
+            catalog_version=None,
+            query=query,
+        )
+
+    assert stored(7, {"cql": FILTER}).filter_cql == FILTER
+    assert stored(7, FILTER).filter_cql == FILTER
+    assert stored(7, None).filter_cql is None
+    # a dataset's own default style has no project layer, so no filter
+    assert stored(None, {"cql": FILTER}).filter_cql is None

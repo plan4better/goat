@@ -8,7 +8,7 @@ into a copy of the document next to the intent. No IO here.
 import copy
 import math
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 from typing import Any
 
@@ -24,6 +24,7 @@ from goatlib.style.colors import (
 )
 from goatlib.style.cql import as_text
 from goatlib.style.defaults import REFERENCE_DEFAULTS
+from goatlib.style.filter_scope import FILTER_NONE
 from goatlib.style.h3 import resolutions_of
 from goatlib.style.ids import existing_ids, fresh_id
 from goatlib.style.issues import Issue, make_issue
@@ -117,6 +118,74 @@ def breaks_for_classes(
     kept = tuple(sorted({stable(b) for b in raw} - {None}))
     kept = tuple(b for b in kept if minimum < b < maximum)
     return Breaks(kept, minimum, maximum, len(kept) < classes - 1)
+
+
+def is_nice(value: float) -> bool:
+    """Whether a class limit reads round: at most two significant digits."""
+    if value == 0:
+        return True
+    digits = Decimal(repr(float(value))).normalize().as_tuple().digits
+    return len(digits) <= 2
+
+
+def _round_to(value: float, scale: Decimal) -> float:
+    """`value` rounded to `scale` of its leading digit's unit (1: whole units of
+    the leading digit, 0.5: half of them, ...)."""
+    if value == 0:
+        return 0.0
+    unit = scale.scaleb(math.floor(math.log10(abs(value))))
+    rounded = (Decimal(repr(float(value))) / unit).quantize(
+        Decimal(1), rounding=ROUND_HALF_UP
+    ) * unit
+    return float(rounded)
+
+
+#: Rounding levels, coarse to fine: one significant digit, half steps of it,
+#: two significant digits, and finer ones for limits crowded together.
+_NICE_SCALES = tuple(Decimal(s) for s in ("1", "0.5", "0.1", "0.05", "0.01", "0.005"))
+
+
+def nice_breaks(
+    raw: Iterable[float], minimum: float | None, maximum: float | None
+) -> list[float]:
+    """`raw` class limits rounded to numbers that read round: the coarsest of
+    one significant digit, half steps of it (2,500) and two significant digits
+    that keeps the limits in order inside the data's range and moves none by
+    more than a quarter of the narrowest class. The count and the order never
+    change. Where no single level fits every limit (limits crowded together),
+    each limit gets the coarsest level that fits it, a quarter of its own
+    neighbouring classes at most, and keeps its raw value when none does."""
+    cuts = list(raw)
+    if not cuts or minimum is None or maximum is None:
+        return cuts
+    edges = [minimum, *cuts, maximum]
+    narrowest = min(b - a for a, b in zip(edges, edges[1:]))
+    if narrowest <= 0:
+        return cuts
+    for scale in _NICE_SCALES[:3]:
+        rounded_cuts = [_round_to(b, scale) for b in cuts]
+        if (
+            all(a < b for a, b in zip(rounded_cuts, rounded_cuts[1:]))
+            and minimum < rounded_cuts[0]
+            and rounded_cuts[-1] < maximum
+            and all(abs(r - b) <= narrowest / 4 for r, b in zip(rounded_cuts, cuts))
+        ):
+            return rounded_cuts
+    out: list[float] = []
+    for i, b in enumerate(cuts):
+        low, high = edges[i], edges[i + 2]
+        reach = min(b - low, high - b) / 4
+        floor = out[-1] if out else minimum
+        for scale in _NICE_SCALES:
+            r = _round_to(b, scale)
+            # Above the limit before it (as rounded), below the one after it
+            # (as written): the order holds whichever of them is rounded.
+            if floor < r < high and abs(r - b) <= reach:
+                out.append(r)
+                break
+        else:
+            out.append(b)
+    return out
 
 
 #: Enough digits to round any float to `MAX_DECIMALS` decimals.
@@ -886,8 +955,11 @@ def apply_computed(
     geometry: str | None,
     fingerprint: str,
     at: str,
+    filter_hash: str | None = None,
 ) -> tuple[dict[str, Any], list[Issue]]:
     """A copy of `doc` with the statistics written in (section 12), and notes.
+    `filter_hash` is the fingerprint of the layer's saved filter the statistics
+    were read under (`filter_fingerprint`); it is recorded in `computed`.
 
     Every classification and value form a statistic was given for gets
     `computed` (`at`, `data` = the fingerprint, `scope`), also when the data is
@@ -899,7 +971,11 @@ def apply_computed(
     notes: list[Issue] = []
     if not isinstance(out, dict):
         return out, notes
-    stamp = {"at": at, "data": fingerprint, "scope": "dataset"}
+    stamp: dict[str, Any] = {"at": at, "data": fingerprint, "scope": "dataset"}
+    if filter_hash is not None:
+        stamp["filter"] = filter_hash
+        if filter_hash != FILTER_NONE:
+            stamp["scope"] = "filter"
     if out.get("kind") == "raster":
         return out, _apply_raster(out, stats, stamp)
     ids = existing_ids(out)
@@ -924,6 +1000,16 @@ def apply_computed(
             continue
         breaks_key, top_key = _breaks_key(c), _top_key(c)
         breaks = stats.get(breaks_key) if breaks_key else None
+        if (
+            isinstance(breaks, Breaks)
+            and c.get("round") is True
+            and not _fitted(c)
+            and breaks.min is not None
+        ):
+            # `round`: class limits that read round; the data's ends stay the domain.
+            breaks = replace(
+                breaks, breaks=tuple(nice_breaks(breaks.breaks, breaks.min, breaks.max))
+            )
         top = stats.get(top_key) if top_key else None
         previous = c.get("computed") if isinstance(c.get("computed"), dict) else {}
         # The data's minimum and maximum of numeric classes: the first and last
@@ -1185,7 +1271,7 @@ def without_stamps(node: Any) -> Any:
                 {
                     ck: without_stamps(cv)
                     for ck, cv in v.items()
-                    if ck not in ("at", "data")
+                    if ck not in ("at", "data", "scope", "filter")
                 }
                 if k == "computed" and isinstance(v, dict)
                 else without_stamps(v)
@@ -1198,5 +1284,5 @@ def without_stamps(node: Any) -> Any:
 
 
 def same_ignoring_stamps(a: Any, b: Any) -> bool:
-    """Equal once every `computed.at` and `computed.data` is left out (12, 13.1)."""
+    """Equal once every `computed.at`, `data`, `scope` and `filter` is left out (12, 13.1)."""
     return without_stamps(a) == without_stamps(b)

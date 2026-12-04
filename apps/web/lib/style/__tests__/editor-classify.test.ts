@@ -166,6 +166,8 @@ describe("classification edits", () => {
       field: "population",
       method: "quantile",
       count: 5,
+      // Computed limits read round for a new numeric classification, not for categories.
+      round: true,
       target: "outline.width",
     });
     expect(classify(addClassification(two, "fill.opacity", text, "polygon"))[2].id).toBe("k1");

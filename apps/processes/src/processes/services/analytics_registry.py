@@ -213,6 +213,11 @@ class StyleCheckProcessInput(BaseModel):
     fingerprint: str | None = Field(
         default=None, description="The layer's data fingerprint for `computed.data`"
     )
+    filter: dict[str, Any] | None = Field(
+        default=None,
+        description="The layer's saved CQL2 filter: classes and domains are computed "
+        "over the features it keeps, and a style computed under another filter is noted",
+    )
 
 
 class StyleCheckResult(BaseModel):

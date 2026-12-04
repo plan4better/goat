@@ -487,7 +487,7 @@ async def test_rows_are_placed_by_address_only_through_pelias() -> None:
 
 async def test_a_viewer_is_told_and_a_failed_import_says_why() -> None:
     viewer = Services(execute=httpx.Response(403, json={"detail": "no write access"}))
-    with pytest.raises(ToolFailed, match="not add layers"):
+    with pytest.raises(ToolFailed, match="did not accept the new layer"):
         await execute(CREATE_LAYER, viewer.env(), POINT)
     failed = Services(
         job=[{"jobID": "job-1", "status": "failed", "message": "Invalid geometry"}]

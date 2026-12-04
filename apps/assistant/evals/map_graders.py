@@ -39,6 +39,7 @@ from goatlib.style.colors import (
 )
 from goatlib.style.compute import without_stamps
 from goatlib.style.defaults import REFERENCE_DEFAULTS
+from goatlib.style.house_check import MapLayer, house_issues, is_quiet
 from goatlib.style.map_rows import GroupRow, LayerRow, build_map_document
 from goatlib.style.pointer import get, parse_pointer, to_pointer
 from shapely.errors import ShapelyError
@@ -51,6 +52,7 @@ from evals.tasks import (
     AreaRule,
     ClassRule,
     ColorRule,
+    HouseCheck,
     LayerRule,
     MapCheck,
     PathRule,
@@ -584,8 +586,60 @@ def color_problem(
         return _half_transparent(document, old)
     if rule.kind == "outline_only":
         return _outline_only(document, old)
+    if rule.kind == "lightness_monotonic":
+        return _lightness_monotonic(document, geometry)
+    if rule.kind == "classes_labelled":
+        return _classes_labelled(document, geometry)
     assert rule.field is not None and rule.value is not None
     return _class_none(document, old, rule.field, rule.value)
+
+
+def _main_classification(
+    document: dict[str, Any], geometry: str
+) -> dict[str, Any] | None:
+    for _, c in _classifications(document):
+        if _target(c, geometry) == MAIN_COLOR[geometry]:
+            return c
+    return None
+
+
+def _luminance(color: str) -> float:
+    linear = [
+        c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+        for c in (v / 255 for v in hex_to_rgb(opaque(color)))
+    ]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def _lightness_monotonic(document: dict[str, Any], geometry: str) -> str | None:
+    """The main color's classes go from light to dark, or back, without turning."""
+    c = _main_classification(document, geometry)
+    if c is None:
+        return "no classification sets the main color"
+    colors = [x for x in _class_colors(c, MAIN_COLOR[geometry]) if isinstance(x, str)]
+    colors = [x for x in colors if re.fullmatch(r"#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", x)]
+    if len(colors) < 3:
+        return "fewer than 3 classes with a color of their own"
+    steps = [_luminance(b) - _luminance(a) for a, b in zip(colors, colors[1:])]
+    if all(d >= -0.005 for d in steps) or all(d <= 0.005 for d in steps):
+        return None
+    return (
+        f"lightness turns along the classes {[round(_luminance(x), 2) for x in colors]}"
+    )
+
+
+def _classes_labelled(document: dict[str, Any], geometry: str) -> str | None:
+    """The classes are in the legend: neither the layer's legend nor the classification's is off."""
+    if document.get("legend") is False:
+        return "the layer's legend is off"
+    if (document.get("legend") or {}).get("show") is False:
+        return "the layer's legend is hidden"
+    c = _main_classification(document, geometry)
+    if c is None:
+        return "no classification sets the main color"
+    if c.get("legend") is False:
+        return "the classification's legend is off"
+    return None
 
 
 def _kept_features(link: int, query: Any) -> list[dict[str, Any]] | None:
@@ -939,6 +993,80 @@ def grade_map(check: MapCheck, transcript: Transcript) -> tuple[bool, str]:
     if problems:
         return False, "; ".join(problems)
     return True, "the map meets the check"
+
+
+# ---- house style -------------------------------------------------------------------
+
+#: The tone and imagery of the basemaps the fixture project offers.
+_BASEMAPS = {
+    "light": ("light", False),
+    "streets": ("light", False),
+    "dark": ("dark", False),
+    "satellite": ("dark", True),
+}
+
+
+def _house_layers(snapshot: dict[str, Any]) -> list[MapLayer]:
+    """The project's vector layers in drawing order, top first, with the style
+    each draws and the features the fixture holds: what the assistant's house
+    style check reads of a map."""
+    layers: list[MapLayer] = []
+    for link, (_, visible, _) in sorted(
+        _drawn(snapshot).items(), key=lambda i: i[1][0]
+    ):
+        fixture = map_layer(link)
+        if fixture.layer_type != "feature" or not fixture.geometry:
+            continue
+        active = _active(snapshot, link)
+        document = snapshot["styles"][active]["document"] if active else None
+        layers.append(
+            MapLayer(
+                id=link,
+                name=fixture.name,
+                geometry=fixture.geometry,
+                visible=visible,
+                document=document,
+                features=len(fixture.features),
+            )
+        )
+    return layers
+
+
+def grade_house(check: HouseCheck, transcript: Transcript) -> tuple[bool, str]:
+    snapshots = _snapshots(transcript)
+    if snapshots is None:
+        return False, "no snapshot of the map project"
+    snapshot = snapshots[1]
+    layers = _house_layers(snapshot)
+    tone, imagery = _BASEMAPS.get(snapshot["basemap"], ("light", False))
+    wanted = check.layers or [layer.id for layer in layers if layer.visible]
+    found: dict[int, set[str]] = {
+        link: {
+            issue.code
+            for issue in house_issues(link, layers, basemap_tone=tone, imagery=imagery)
+        }
+        for link in wanted
+    }
+    problems: list[str] = []
+    for link, codes in found.items():
+        bad = sorted(codes & set(check.absent))
+        if bad:
+            problems.append(f"layer {link} reports {bad}")
+    reported = set().union(*found.values()) if found else set()
+    missing = sorted(set(check.present) - reported)
+    if missing:
+        problems.append(f"no layer reports {missing}")
+    by_id = {layer.id: layer for layer in layers}
+    for link in check.quiet:
+        layer = by_id.get(link)
+        if layer is None or not is_quiet(layer):
+            problems.append(f"layer {link} is not in the background")
+    if problems:
+        return False, "; ".join(problems)
+    return (
+        True,
+        f"the house style check holds ({ {k: sorted(v) for k, v in found.items()} })",
+    )
 
 
 # ---- view --------------------------------------------------------------------------

@@ -24,7 +24,7 @@
   "kind": "vector",
   "symbol": {
    "fill": {
-    "color": "#fdbb84",
+    "color": "#e9c29f",
     "opacity": 0.7
    },
    "outline": false
@@ -39,7 +39,7 @@
        500
       ],
       "fill": {
-       "color": "#fee8c8"
+       "color": "#d3a174"
       },
       "id": "c1"
      },
@@ -48,7 +48,7 @@
        1000
       ],
       "fill": {
-       "color": "#fdbb84"
+       "color": "#e9c29f"
       },
       "id": "c2"
      },
@@ -57,12 +57,17 @@
        1500
       ],
       "fill": {
-       "color": "#e34a33"
+       "color": "#f6dcc3"
       },
       "id": "c3"
      }
     ],
-    "palette": "colorbrewer:OrRd",
+    "palette": [
+     "#f6dcc3",
+     "#e9c29f",
+     "#d3a174"
+    ],
+    "reverse": true,
     "title": "Buffer distance",
     "id": "buffer_distance",
     "unit": "m",

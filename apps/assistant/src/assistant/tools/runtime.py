@@ -166,6 +166,9 @@ class ToolEnv:
     skills: set[str] | None = None
     #: The notes given once per answer that this answer gave already.
     notes_given: set[str] = field(default_factory=set)
+    #: The views this answer handed to the page (``set_view``), as text, the
+    #: last one at the end: the same view is not sent twice in a row.
+    views: list[str] = field(default_factory=list)
     #: The answer's clock, for a tool that waits (a workflow run); None over
     #: MCP and in tests that give none.
     clock: AnswerClock | None = None

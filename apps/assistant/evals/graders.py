@@ -10,7 +10,7 @@ from typing import Any
 from assistant.language import answer_language
 from evals.backends import EDIT_WORKFLOW, Backends, layer_project_id
 from evals.harness import ToolCall, Transcript, refused_for_room, turn_view
-from evals.map_graders import grade_map, grade_style, grade_view
+from evals.map_graders import grade_house, grade_map, grade_style, grade_view
 from evals.tasks import (
     AnswerCheck,
     AskedCheck,
@@ -18,6 +18,7 @@ from evals.tasks import (
     DocsCheck,
     EvalTask,
     FiltersCheck,
+    HouseCheck,
     JudgeCheck,
     LanguageCheck,
     MapCheck,
@@ -126,6 +127,18 @@ def _card_text(transcript: Transcript) -> str:
                 if isinstance(option, dict):
                     texts.append(str(option.get("label") or ""))
     return " ".join(texts)
+
+
+def sentences_matching(text: str, pattern: str) -> int:
+    """The sentences of ``text`` (split after . ! ? and line breaks) a regular
+    expression finds, case-insensitive."""
+    parts = re.split(r"(?<=[.!?])\s+|\n+", text)
+    return sum(1 for part in parts if re.search(pattern, part, re.IGNORECASE))
+
+
+def _sentences_ok(text: str, rule: Any) -> bool:
+    found = sentences_matching(text, rule.pattern)
+    return found >= rule.min and (rule.max is None or found <= rule.max)
 
 
 def _contains(haystack: str, needle: str) -> bool:
@@ -292,8 +305,14 @@ async def _grade_one(
             and all(map(named, check.all_of))
             and not any(map(named, check.none_of))
             and (check.max_chars is None or len(transcript.answer) <= check.max_chars)
+            and all(_sentences_ok(transcript.answer, rule) for rule in check.sentences)
         )
         detail = f"any {check.any_of}, all {check.all_of}, none {check.none_of}"
+        for rule in check.sentences:
+            detail += (
+                f", {sentences_matching(transcript.answer, rule.pattern)} sentences "
+                f"match {rule.pattern!r} (min {rule.min}, max {rule.max})"
+            )
         if check.max_chars is not None:
             detail += f", {len(transcript.answer)} characters of {check.max_chars}"
         return ok, detail + (f", cards {cards}" if check.with_shown_items else "")
@@ -365,6 +384,8 @@ async def _grade_one(
         return grade_style(check, transcript)
     if isinstance(check, MapCheck):
         return grade_map(check, transcript)
+    if isinstance(check, HouseCheck):
+        return grade_house(check, transcript)
     if isinstance(check, NotSentCheck):
         leaks = [
             f"{service} {request.method} {request.url.path}"

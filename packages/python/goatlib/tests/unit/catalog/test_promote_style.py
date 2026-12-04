@@ -82,3 +82,29 @@ def test_an_asset_of_a_newer_patch_is_stored_with_the_version_it_needs() -> None
     newer = {**V1, "version": "1.0.9"}
     doc = catalog_default_style(item(newer), seed="L", read_object=reader(newer))
     assert doc == V1
+
+
+def test_a_published_point_icon_is_a_dot_far_out_so_a_poi_layer_does_not_dominate() -> (
+    None
+):
+    poi = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {
+            "marker": {
+                "shape": "circle",
+                "color": "#e53935",
+                "size": 20,
+                "icon": "goat:shop",
+            }
+        },
+    }
+    doc = catalog_default_style(
+        item(poi, geometry="point"), seed="L", read_object=reader(poi)
+    )
+    assert doc is not None
+    marker = doc["symbol"]["marker"]
+    assert marker["icon"]["zoom"][-1] == [15, "goat:shop"]
+    assert marker["size"] == {"zoom": [[14, 5], [15, 20]]}
+    ctx = DataContext(kind="vector", geometry="point")
+    assert [i for i in validate(doc, ctx) if i.level == "error"] == []

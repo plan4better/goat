@@ -274,6 +274,12 @@ _BOUNDS = {
 }
 
 
+#: The parts of `symbol`: a key of one of them named like another part sits in the wrong place.
+_PART_NAMES = frozenset(
+    {"fill", "outline", "line", "casing", "arrows", "marker", "label", "extrude"}
+)
+
+
 def _message(code: str, segments: list[str], error: dict[str, Any], model: Any) -> str:
     key = segments[-1] if segments else ""
     if code == "unknown_key":
@@ -281,6 +287,22 @@ def _message(code: str, segments: list[str], error: dict[str, Any], model: Any) 
         if error["type"] == "unknown_key":
             return str(error["msg"])
         keys = _keys_at(model, error["loc"])
+        if (
+            key in _PART_NAMES
+            and len(segments) >= 3
+            and segments[-3] == "symbol"
+            and segments[-2] != key
+        ):
+            # A part written inside another part: the model's most common slip.
+            return (
+                f'"{key}" is not a key of {segments[-2]}. It is a part of symbol beside it: '
+                f"set /symbol/{key}"
+                + (
+                    " (color, width and opacity draw the ring around a marker)."
+                    if key == "outline" and segments[-2] == "marker"
+                    else "."
+                )
+            )
         if not keys:
             return f'"{key}" is not a key here.'
         named = ", ".join(keys[:MAX_KEYS_NAMED])

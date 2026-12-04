@@ -350,7 +350,9 @@ async def test_issues_with_params_or_a_newer_key_read_as_before() -> None:
         return response
 
     result = await _get(_Services(state, core=_Proxy(edit)), layer_project_id=31)
-    assert [i["message"] for i in result["issues"]] == [issue["message"]] * 2
+    # The house style check adds its own issues beside core's.
+    core_issues = [i for i in result["issues"] if i["code"] == "classes_merged"]
+    assert [i["message"] for i in core_issues] == [issue["message"]] * 2
     assert all("params" not in i and "a_later_key" not in i for i in result["issues"])
 
 

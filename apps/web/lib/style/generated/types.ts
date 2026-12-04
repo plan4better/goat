@@ -118,7 +118,22 @@ export interface ByAttributeColor {
   domain?: [unknown, unknown] | null;
   no_data?: string | null;
   title?: string | null;
+  unit?: string | null;
+  format?: NumberFormat | null;
   computed?: Computed | null;
+}
+/**
+ * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
+ * via the `definition` "NumberFormat".
+ */
+export interface NumberFormat {
+  decimals?: "auto" | number;
+  thousands_separator?: boolean;
+  abbreviate?: boolean;
+  always_show_sign?: boolean;
+  percent?: boolean;
+  prefix?: string | null;
+  suffix?: string | null;
 }
 /**
  * What the server computed and from which data (section 12).
@@ -129,7 +144,8 @@ export interface ByAttributeColor {
 export interface Computed {
   at: string;
   data: string;
-  scope?: "dataset";
+  scope?: "dataset" | "filter";
+  filter?: string | null;
   domain?: [unknown, unknown] | null;
   generated?: Generated | null;
   no_data?: boolean | null;
@@ -187,6 +203,8 @@ export interface ByAttributeNumber {
   domain?: [unknown, unknown] | null;
   no_data?: number | null;
   title?: string | null;
+  unit?: string | null;
+  format?: NumberFormat | null;
   computed?: Computed | null;
 }
 /**
@@ -494,19 +512,6 @@ export interface Label {
 }
 /**
  * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
- * via the `definition` "NumberFormat".
- */
-export interface NumberFormat {
-  decimals?: "auto" | number;
-  thousands_separator?: boolean;
-  abbreviate?: boolean;
-  always_show_sign?: boolean;
-  percent?: boolean;
-  prefix?: string | null;
-  suffix?: string | null;
-}
-/**
- * This interface was referenced by `GoatStyleDocuments`'s JSON-Schema
  * via the `definition` "Halo".
  */
 export interface Halo {
@@ -644,6 +649,7 @@ export interface Classification {
     | "manual";
   count?: number | null;
   fit?: boolean;
+  round?: boolean;
   target?:
     | (
         | "arrows.color"
@@ -1171,7 +1177,8 @@ export interface ZoomH3Height {
 export interface H3Computed {
   at: string;
   data: string;
-  scope?: "dataset";
+  scope?: "dataset" | "filter";
+  filter?: string | null;
   resolutions?: {
     [k: string]: H3Cells;
   };

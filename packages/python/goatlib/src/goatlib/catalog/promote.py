@@ -50,6 +50,7 @@ from goatlib.catalog.item import (
     item_style,
     layer_type,
 )
+from goatlib.style.calm import calm_point_icons
 from goatlib.style.compute import stamp_computed
 from goatlib.style.defaults import default_style
 from goatlib.style.fingerprint import fingerprint
@@ -520,6 +521,9 @@ def catalog_default_style(
         return default_style(context_for(ltype, geom_type, None), seed=seed)
     if ltype == "raster":
         return document
+    if geom_type == "point":
+        # Icons at every zoom become a dot far out, so a dense POI layer does not dominate the map.
+        document = calm_point_icons(document)
     return stamp_computed(
         document,
         fingerprint(data_snapshot=None, catalog_version=str(item.get("version") or "")),

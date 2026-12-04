@@ -1,0 +1,520 @@
+"""The house style check: what can be decided from the stored styles and the map.
+
+`house_issues` reads the styles of a map's layers (and the basemap's tone) and
+says where the map leaves the house style (`MapTheme`): a result that is too
+faint or too opaque, a context layer in loud colours, a pale lowest class that
+disappears into a light basemap, class limits that do not read round, a palette
+colour-blind readers cannot tell apart, a layer another layer covers. Every
+finding is an issue of level `info` (`warning` for a covered result) that goes
+back to the assistant like any check issue; the style panel does not show them.
+Defaults, not limits: a user's choice stays, the issue only tells the model what
+to keep legible. Pure; the caller reads the map.
+"""
+
+import colorsys
+from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+from goatlib.style.catalog import palette_colors
+from goatlib.style.colors import (
+    alpha,
+    contrast_ratio,
+    hex_to_rgb,
+    is_none,
+    opaque,
+    sample_colors,
+)
+from goatlib.style.compute import is_nice
+from goatlib.style.issues import CODES, Issue, Level, make_issue
+from goatlib.style.theme import MapTheme, active_theme
+
+#: The house codes and their levels. They are not in the specification's
+#: table: the style panel does not word them.
+HOUSE_CODES: dict[str, Level] = {
+    "opacity_out_of_range": "info",
+    "pale_lowest_class": "info",
+    "unrounded_breaks": "info",
+    "saturated_context": "info",
+    "many_saturated_icons": "info",
+    "red_to_green": "info",
+    "result_covered": "warning",
+}
+assert not set(HOUSE_CODES) & set(CODES)
+
+MAIN_PART = {"point": "marker", "line": "line", "polygon": "fill"}
+#: The colour of a light and of a dark basemap's ground (house style).
+GROUND = {"light": "#f5f5f3", "dark": "#1f2328"}
+#: A class whose colour, as drawn on the basemap, contrasts less than this is hard to see.
+MIN_VISIBLE_CONTRAST = 1.1
+#: A layer drawn with more than this effective opacity covers what lies under it.
+COVERING_OPACITY = 0.5
+#: Features from which a layer of icons counts as many.
+MANY_ICONS = 200
+
+
+@dataclass(frozen=True)
+class MapLayer:
+    """One layer of the map as the check sees it, in drawing order top first."""
+
+    id: int
+    name: str
+    geometry: str | None
+    visible: bool
+    document: dict[str, Any] | None
+    features: int | None = None
+
+
+def _is_obj(value: Any) -> bool:
+    return isinstance(value, dict)
+
+
+def _num(value: Any, default: float = 1.0) -> float:
+    return (
+        float(value)
+        if isinstance(value, (int, float)) and not isinstance(value, bool)
+        else default
+    )
+
+
+def _part(doc: dict[str, Any], geometry: str) -> dict[str, Any]:
+    symbol = doc.get("symbol")
+    part = symbol.get(MAIN_PART[geometry]) if _is_obj(symbol) else None
+    return part if _is_obj(part) else {}
+
+
+def _classification(doc: dict[str, Any], geometry: str) -> dict[str, Any] | None:
+    """The numeric or category classification that colours the main part."""
+    main = f"{MAIN_PART[geometry]}.color"
+    for c in doc.get("classify") or []:
+        if not _is_obj(c) or not c.get("field"):
+            continue
+        target = c.get("target")
+        if (target is None or target == main) and (
+            c.get("classes") or c.get("palette") or c.get("method") != "categories"
+        ):
+            return c
+    return None
+
+
+def _ramp(doc: dict[str, Any], geometry: str) -> dict[str, Any] | None:
+    color = _part(doc, geometry).get("color")
+    return color if _is_obj(color) and "palette" in color else None
+
+
+def is_result(doc: dict[str, Any] | None, geometry: str | None) -> bool:
+    """A layer whose main colour follows data: a classification or a ramp."""
+    if not doc or geometry not in MAIN_PART or doc.get("kind") == "raster":
+        return False
+    return (
+        _classification(doc, geometry) is not None or _ramp(doc, geometry) is not None
+    )
+
+
+def _opacity_factor(value: Any) -> float | None:
+    """A number's opacity; 1 for a missing one; `None` for a form that is no
+    single number (by zoom, by attribute), whose opacity is not one value."""
+    if value is None:
+        return 1.0
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
+
+
+def effective_opacity(
+    doc: dict[str, Any], geometry: str, color: str | None = None
+) -> float | None:
+    """The opacity a feature draws with: the layer's, the part's and the colour's
+    alpha; `None` when the layer's or the part's opacity is a zoom or by-attribute
+    form, which no single number stands for."""
+    part = _part(doc, geometry)
+    layer_opacity, part_opacity = (
+        _opacity_factor(doc.get("opacity")),
+        _opacity_factor(part.get("opacity")),
+    )
+    if layer_opacity is None or part_opacity is None:
+        return None
+    value = layer_opacity * part_opacity
+    a = alpha(color) if isinstance(color, str) else None
+    return value * (a / 255 if a is not None else 1)
+
+
+def _class_colors(doc: dict[str, Any], geometry: str) -> list[str]:
+    """The colours of a result layer's classes or ramp, lowest first."""
+    key = MAIN_PART[geometry]
+    c = _classification(doc, geometry)
+    if c is not None:
+        colors = []
+        for k in c.get("classes") or []:
+            color = (k.get(key) or {}).get("color") if _is_obj(k) else None
+            if isinstance(color, str):
+                colors.append(color)
+        if colors:
+            return colors
+        palette = c.get("palette")
+        if palette is not None:
+            try:
+                return sample_colors(
+                    palette, int(c.get("count") or 5), reverse=bool(c.get("reverse"))
+                )
+            except ValueError:
+                return []
+        return []
+    ramp = _ramp(doc, geometry)
+    if ramp is not None:
+        try:
+            return sample_colors(ramp["palette"], 5, reverse=bool(ramp.get("reverse")))
+        except ValueError:
+            return []
+    return []
+
+
+def _fixed_color(doc: dict[str, Any], geometry: str) -> str | None:
+    color = _part(doc, geometry).get("color")
+    return color if isinstance(color, str) and color.startswith("#") else None
+
+
+def _hsv(color: str) -> tuple[float, float, float]:
+    r, g, b = (c / 255 for c in hex_to_rgb(opaque(color)))
+    return colorsys.rgb_to_hsv(r, g, b)
+
+
+def _blend(color: str, over: str, opacity: float) -> str:
+    fg, bg = hex_to_rgb(opaque(color)), hex_to_rgb(opaque(over))
+    return "#" + "".join(
+        f"{round(f * opacity + b * (1 - opacity)):02x}" for f, b in zip(fg, bg)
+    )
+
+
+def _has_outline(doc: dict[str, Any]) -> bool:
+    symbol = doc.get("symbol")
+    outline = symbol.get("outline") if _is_obj(symbol) else None
+    return (
+        _is_obj(outline)
+        and _num(outline.get("width"), 1) > 0
+        and not is_none(outline.get("color"))
+    )
+
+
+def _fill_shows(doc: dict[str, Any]) -> bool:
+    symbol = doc.get("symbol")
+    fill = symbol.get("fill") if _is_obj(symbol) else None
+    if not _is_obj(fill):
+        return False
+    color = fill.get("color")
+    return (
+        not (isinstance(color, str) and is_none(color))
+        and _num(fill.get("opacity")) > 0
+    )
+
+
+def _red_to_green(colors: Sequence[str]) -> bool:
+    """A scale from a red end to a green end (or back): colour-blind readers
+    cannot tell the ends apart. Muted ends (low saturation) do not count."""
+    if len(colors) < 3:
+        return False
+    first, last = _hsv(colors[0]), _hsv(colors[-1])
+
+    def red(h: tuple[float, float, float]) -> bool:
+        return (h[0] < 0.07 or h[0] > 0.94) and h[1] > 0.5
+
+    def green(h: tuple[float, float, float]) -> bool:
+        return 0.2 < h[0] < 0.46 and h[1] > 0.5
+
+    return (red(first) and green(last)) or (green(first) and red(last))
+
+
+def _palette_colors_of(doc: dict[str, Any], geometry: str) -> list[str]:
+    c = _classification(doc, geometry)
+    if c is not None and c.get("method") == "categories":
+        # Categories are told apart by more than their hue, and have no scale
+        # with a red end and a green end.
+        return []
+    palette = (c or {}).get("palette") if c else None
+    if palette is None:
+        ramp = _ramp(doc, geometry)
+        palette = ramp.get("palette") if ramp else None
+        reverse = bool(ramp.get("reverse")) if ramp else False
+    else:
+        reverse = bool((c or {}).get("reverse"))
+    colors = _class_colors(doc, geometry)
+    if colors:
+        return colors
+    if palette is not None:
+        full = palette_colors(palette) or []
+        return full[::-1] if reverse else full
+    return []
+
+
+def _limits(c: dict[str, Any]) -> list[float]:
+    out: list[float] = []
+    for k in c.get("classes") or []:
+        if _is_obj(k):
+            for key in ("from", "to"):
+                v = k.get(key)
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    out.append(float(v))
+    return sorted(set(out))
+
+
+def _sig_digits(value: float) -> int:
+    return len(Decimal(repr(float(value))).normalize().as_tuple().digits)
+
+
+def _decimals(value: float) -> int:
+    text = f"{value:.10f}".rstrip("0")
+    return len(text.split(".")[1]) if "." in text else 0
+
+
+def _check_result(
+    layer: MapLayer, tone: str | None, imagery: bool, theme: MapTheme
+) -> list[Issue]:
+    doc, geometry = layer.document or {}, layer.geometry or ""
+    issues: list[Issue] = []
+    c = _classification(doc, geometry)
+    colors = _class_colors(doc, geometry)
+    cpath = f"/classify/{c['id']}" if c and c.get("id") else "/classify"
+
+    # Opacity: a result that is too faint or too opaque for the basemap to show through.
+    eff = effective_opacity(doc, geometry)
+    if geometry == "polygon" and _fill_shows(doc) and eff is not None:
+        # A classification or ramp on the fill is a choropleth.
+        lo, hi = theme.fill_opacity[
+            "choropleth" if c is not None or _ramp(doc, geometry) else "result"
+        ]
+        if eff < lo - 0.05 or eff > hi + 0.02:
+            issues.append(
+                make_issue(
+                    "opacity_out_of_range",
+                    "/symbol/fill/opacity",
+                    f"The result fill is drawn at {eff:.2f} opacity. Results read best between "
+                    f"{lo:.2f} and {hi:.2f}: the basemap shows through and the colours stay visible.",
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={"opacity": round(eff, 2), "min": lo, "max": hi},
+                )
+            )
+
+    # The lowest class must stay visible on a light basemap.
+    if (
+        geometry == "polygon"
+        and tone == "light"
+        and not imagery
+        and colors
+        and not _has_outline(doc)
+    ):
+        eff = effective_opacity(doc, geometry, colors[0])
+        drawn = _blend(colors[0], GROUND["light"], eff) if eff is not None else None
+        ratio = contrast_ratio(drawn, GROUND["light"]) if drawn is not None else None
+        if ratio is not None and ratio < MIN_VISIBLE_CONTRAST:
+            issues.append(
+                make_issue(
+                    "pale_lowest_class",
+                    cpath,
+                    "The lowest class is almost the colour of the basemap, so it reads as empty. "
+                    "Start the palette darker, raise the opacity or give the layer a thin outline.",
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={"contrast": round(ratio, 2)},
+                )
+            )
+
+    # Class limits that read round.
+    if c is not None and c.get("method") != "categories" and c.get("fit") is not True:
+        limits = _limits(c)
+        manual = c.get("method") == "manual"
+        too_fine = [v for v in limits if _decimals(v) > 3]
+        unround = (
+            []
+            if manual or c.get("round") is True
+            else [v for v in limits if not is_nice(v) and _sig_digits(v) > 3]
+        )
+        if too_fine or unround:
+            issues.append(
+                make_issue(
+                    "unrounded_breaks",
+                    cpath,
+                    "Class limits such as "
+                    f"{(too_fine or unround)[0]:g} are hard to read in a legend. "
+                    + (
+                        "Write round limits (manual classes)."
+                        if manual
+                        else 'Set "round": true on the classification, or write round limits (manual classes).'
+                    ),
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={"example": (too_fine or unround)[0]},
+                )
+            )
+
+    # Red to green.
+    if _red_to_green(_palette_colors_of(doc, geometry)):
+        issues.append(
+            make_issue(
+                "red_to_green",
+                cpath,
+                "The palette runs from red to green: readers with colour blindness cannot tell "
+                "these colours apart. Say so once in one sentence, offer a safe variant (orange to "
+                "blue, PuOr, BrBG) and do not repeat it. If the user keeps it: lightness steps in "
+                "order and labelled classes.",
+                level="info",
+                codes=HOUSE_CODES,
+            )
+        )
+    return issues
+
+
+def _check_context(layer: MapLayer, theme: MapTheme) -> list[Issue]:
+    doc, geometry = layer.document or {}, layer.geometry or ""
+    issues: list[Issue] = []
+    color = _fixed_color(doc, geometry)
+    if color is not None and not is_none(color):
+        h, s, v = _hsv(color)
+        shows = _fill_shows(doc) if geometry == "polygon" else True
+        eff = effective_opacity(doc, geometry, color)
+        if (
+            shows
+            and eff is not None
+            and s >= 0.55
+            and v >= 0.45
+            and eff > theme.context_fill_opacity_max
+        ):
+            issues.append(
+                make_issue(
+                    "saturated_context",
+                    f"/symbol/{MAIN_PART[geometry]}/color",
+                    f"{layer.name!r} is not the result but draws a saturated colour at {eff:.2f} "
+                    f"opacity. Context layers read best grey ({theme.context_color}) or as an outline.",
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={"layer": layer.name},
+                )
+            )
+        if (
+            geometry == "polygon"
+            and _fill_shows(doc)
+            and eff is not None
+            and eff > theme.context_fill_opacity_max
+            and not (s >= 0.55 and v >= 0.45)
+        ):
+            issues.append(
+                make_issue(
+                    "opacity_out_of_range",
+                    "/symbol/fill/opacity",
+                    f"{layer.name!r} is context but its fill is drawn at {eff:.2f} opacity and covers "
+                    f"the basemap. Use an outline, or a fill at {theme.context_fill_opacity_max:.2f} or less.",
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={"layer": layer.name, "opacity": round(eff, 2)},
+                )
+            )
+    marker = _part(doc, "point") if geometry == "point" else {}
+    iconic = (
+        geometry == "point"
+        and isinstance(marker.get("icon"), str)
+        and not doc.get("render")
+    )
+    if (
+        iconic
+        and layer.features is not None
+        and layer.features > MANY_ICONS
+        and color is not None
+    ):
+        _, s, v = _hsv(color)
+        if s >= 0.55 and v >= 0.45:
+            issues.append(
+                make_issue(
+                    "many_saturated_icons",
+                    "/symbol/marker",
+                    f"{layer.name!r} draws {layer.features} saturated icons at every zoom. Hide it, show "
+                    "small grey dots, or draw the icons only from a close zoom.",
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={"layer": layer.name, "features": layer.features},
+                )
+            )
+    return issues
+
+
+def _covers(layer: MapLayer, geometry: str) -> bool:
+    doc = layer.document or {}
+    if not layer.visible or not doc or layer.geometry != geometry:
+        return False
+    if geometry == "polygon":
+        eff = effective_opacity(doc, geometry, _fixed_color(doc, geometry))
+        return _fill_shows(doc) and eff is not None and eff > COVERING_OPACITY
+    if geometry == "point":
+        many = layer.features is not None and layer.features > MANY_ICONS
+        eff = effective_opacity(doc, geometry)
+        return many and eff is not None and eff > COVERING_OPACITY
+    return False
+
+
+def is_quiet(layer: MapLayer, theme: MapTheme | None = None) -> bool:
+    """Whether a layer stays in the background: hidden, an outline only, a fill at
+    the context opacity or less, or a grey (low saturation) symbol."""
+    theme = theme or active_theme()
+    doc, geometry = layer.document or {}, layer.geometry or ""
+    if not layer.visible or not doc or geometry not in MAIN_PART:
+        return True
+    if doc.get("kind") == "raster":
+        return False
+    if is_result(doc, geometry):
+        return False
+    color = _fixed_color(doc, geometry)
+    eff = effective_opacity(doc, geometry, color)
+    if geometry == "polygon" and not _fill_shows(doc):
+        return True
+    if eff is not None and eff <= theme.context_fill_opacity_max:
+        return True
+    return color is not None and _hsv(color)[1] < 0.25
+
+
+def house_issues(
+    layer_id: int,
+    layers: Sequence[MapLayer],
+    *,
+    basemap_tone: str | None = None,
+    imagery: bool = False,
+    theme: MapTheme | None = None,
+) -> list[Issue]:
+    """The house style issues of layer `layer_id` on a map whose `layers` are
+    listed in drawing order, top first. A hidden layer, a raster and a layer
+    without a style give none; roles are told apart only when the map holds a
+    visible result layer (a classification or ramp on the main colour), so a map
+    of plain layers is never flagged."""
+    theme = theme or active_theme()
+    layer = next((lyr for lyr in layers if lyr.id == layer_id), None)
+    if (
+        layer is None
+        or not layer.visible
+        or not layer.document
+        or layer.geometry not in MAIN_PART
+    ):
+        return []
+    if layer.document.get("kind") == "raster":
+        return []
+    visible = [lyr for lyr in layers if lyr.visible and lyr.document]
+    results = [lyr for lyr in visible if is_result(lyr.document, lyr.geometry)]
+    if not results:
+        return []
+    if layer in results:
+        issues = _check_result(layer, basemap_tone, imagery, theme)
+        for other in visible[: visible.index(layer)]:
+            if other.id != layer.id and _covers(other, layer.geometry or ""):
+                issues.append(
+                    make_issue(
+                        "result_covered",
+                        "/symbol",
+                        f"{other.name!r} lies above the result {layer.name!r} and covers it. Draw "
+                        f"{other.name!r} as an outline or at {theme.context_fill_opacity_max:.2f} "
+                        "opacity or less, hide it, or move the result up.",
+                        level="warning",
+                        codes=HOUSE_CODES,
+                        params={"layer": other.name, "result": layer.name},
+                    )
+                )
+                break
+        return issues
+    return _check_context(layer, theme)
