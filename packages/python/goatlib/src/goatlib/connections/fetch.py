@@ -25,6 +25,14 @@ What it guarantees for every request:
   or when the service closes it); its next connection is checked again.
 - No cookies are kept: one service's session must not ride on another
   connection's request.
+- A request carries GOAT's own headers and the sign-in only: the transport
+  writes ``ALLOWED_HEADERS`` (``User-Agent: GOAT/<version>``, the kind of
+  request's ``Accept``, the codings, a caller's ``Range``) plus a header
+  key's own header on a hop it signs, and drops everything else right
+  before the request is written. No trace context, baggage or cookie
+  reaches a source, even when the client is instrumented; goatobs'
+  ``HTTPXClientInstrumentor`` never wraps ``_PinnedTransport`` anyway, as
+  it patches httpx's own transport classes.
 - TLS trusts the system CAs plus the file ``GOAT_CA_BUNDLE`` names (a company
   CA), as the other services do. A file that cannot be loaded is logged as an
   error and left out: verification stays on, so a service behind that CA fails
@@ -89,6 +97,7 @@ from uuid import UUID
 import httpcore
 import httpx
 
+from goatlib import __version__
 from goatlib.connections.address import strip_query_param
 from goatlib.connections.auth import UpstreamAuth, apply_auth
 from goatlib.connections.documents import DOCUMENT_MAX_BYTES
@@ -120,16 +129,57 @@ class Limits:
     read_timeout: float
     content_types: tuple[str, ...]
     excluded: tuple[str, ...] = ()
+    accept: str = "*/*"
 
 
 # The gateway serves tiles and legends from its own origin, and an SVG can
 # carry script: never one of those.
-TILE_LIMITS = Limits(10 * 2**20, 20, ("image/",), ("image/svg",))
-LEGEND_LIMITS = Limits(2 * 2**20, 20, ("image/",), ("image/svg",))
+TILE_LIMITS = Limits(10 * 2**20, 20, ("image/",), ("image/svg",), "image/*")
+LEGEND_LIMITS = Limits(2 * 2**20, 20, ("image/",), ("image/svg",), "image/*")
 # Any content type: an HTML page must reach inspect_step and become
 # "unrecognised" (not a WMS) instead of a 502.
-DOCUMENT_LIMITS = Limits(DOCUMENT_MAX_BYTES, 30, ())
-FEATURE_LIMITS = Limits(200 * 2**20, 120, ("json", "xml", "gml"))
+DOCUMENT_LIMITS = Limits(
+    DOCUMENT_MAX_BYTES,
+    30,
+    (),
+    accept="application/xml, text/xml, application/json;q=0.9, */*;q=0.5",
+)
+FEATURE_LIMITS = Limits(
+    200 * 2**20,
+    120,
+    ("json", "xml", "gml"),
+    accept="application/json, application/geo+json, application/gml+xml, "
+    "text/xml;q=0.9",
+)
+
+# Headers that carry a trace or its baggage. A request to a source never
+# carries one: the source belongs to someone else, and the ids and baggage
+# (a user id among them) are GOAT's own.
+TRACE_HEADERS: frozenset[str] = frozenset(
+    {"traceparent", "tracestate", "baggage", "sentry-trace", "x-b3-traceid", "b3"}
+)
+# The only headers a request to a source carries, besides the header a
+# header key is sent in (on the hops the sign-in signs).
+ALLOWED_HEADERS = frozenset(
+    {
+        "host",
+        "accept",
+        "accept-encoding",
+        "user-agent",
+        "content-type",
+        "content-length",
+        "range",
+        "if-none-match",
+        "if-modified-since",
+        "authorization",
+    }
+)
+# goatlib's version (importlib.metadata), "0.0.0-dev" without the package.
+USER_AGENT = f"GOAT/{__version__}"
+# The request extension that names the header a header key is sent in, on a
+# hop the sign-in signed: the transport lets it through and never sees the
+# sign-in itself. httpcore never gets the extension.
+_SIGN_IN_HEADER = "goat_sign_in_header"
 
 CONNECT_TIMEOUT = 5.0
 MAX_REDIRECTS = 3
@@ -612,7 +662,25 @@ class _PinnedTransport(httpx.AsyncBaseTransport):
         )
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        """Sends only ``ALLOWED_HEADERS`` and the sign-in's header: what an
+        instrumentation, an event hook or httpx itself added to the request
+        on its way here (trace context, baggage, a cookie, ``Connection``)
+        is removed right before the request is written. This method is the
+        last code that sees the request, after any wrapper an
+        instrumentation puts around it."""
         assert isinstance(request.stream, httpx.AsyncByteStream)
+        extensions = dict(request.extensions)
+        sign_in_header = extensions.pop(_SIGN_IN_HEADER, None)
+        allowed = ALLOWED_HEADERS
+        if isinstance(sign_in_header, str):
+            allowed = allowed | {sign_in_header.lower()}
+        headers = [
+            (name, value)
+            for name, value in request.headers.raw
+            if (key := name.decode("latin-1").lower()) in allowed
+            and key not in TRACE_HEADERS
+            and key != "cookie"
+        ]
         core_request = httpcore.Request(
             method=request.method,
             url=httpcore.URL(
@@ -621,9 +689,9 @@ class _PinnedTransport(httpx.AsyncBaseTransport):
                 port=request.url.port,
                 target=request.url.raw_path,
             ),
-            headers=request.headers.raw,
+            headers=headers,
             content=request.stream,
-            extensions=request.extensions,
+            extensions=extensions,
         )
         with _httpx_errors():
             response = await self._pool.handle_async_request(core_request)
@@ -679,8 +747,9 @@ class UpstreamClient:
         self._client = httpx.AsyncClient(
             transport=_transport or _PinnedTransport(backend),
             # Only the codings _stream_body decodes (httpx would add br or
-            # zstd when their packages are installed).
-            headers={"Accept-Encoding": ", ".join(_CODINGS)},
+            # zstd when their packages are installed). Accept comes from the
+            # request's Limits.
+            headers={"Accept-Encoding": ", ".join(_CODINGS), "User-Agent": USER_AGENT},
             follow_redirects=False,
             # A proxy from the environment would carry requests past the pin.
             trust_env=False,
@@ -707,7 +776,9 @@ class UpstreamClient:
         ``PER_CONNECTION`` at once for one ``connection_id``, a request
         beyond waits up to ``QUEUE_TIMEOUT``, then 503. ``extra_headers``
         go with every hop and must not carry a credential: the sign-in comes
-        from ``auth`` alone."""
+        from ``auth`` alone (a header named like a header key is dropped).
+        Only ``ALLOWED_HEADERS`` reach the service; ``Accept`` is
+        ``limits.accept`` unless ``extra_headers`` name one."""
         async with self._slot(connection_id):
             body: list[bytes] = []
             status, content_type, seconds = await self._fetch(
@@ -779,12 +850,26 @@ class UpstreamClient:
             if auth.kind == "api_key" and auth.key_in == "query":
                 # Only apply_auth puts the key on, and only for its own host.
                 unsigned = strip_query_param(unsigned, auth.key_name)
+            header_key = auth.kind == "api_key" and auth.key_in == "header"
+            # Only apply_auth puts a header key on, and only for its own
+            # host: the transport lets its name through on a hop it signed.
+            unsigned_headers = {"Accept": limits.accept}
+            for name, value in (extra_headers or {}).items():
+                if name.lower() == "accept":
+                    unsigned_headers["Accept"] = value
+                elif not (header_key and name.lower() == auth.key_name.lower()):
+                    unsigned_headers[name] = value
             signed, headers = apply_auth(
                 unsigned,
-                dict(extra_headers or {}),
+                unsigned_headers,
                 auth,
                 private_hosts=self._private_hosts,
             )
+            extensions: dict[str, str] = {}
+            if header_key and any(
+                name.lower() == auth.key_name.lower() for name in headers
+            ):
+                extensions[_SIGN_IN_HEADER] = auth.key_name
             wire = _read(signed)
             if (wire.scheme, wire.raw_host, wire.port) != (
                 named.scheme,
@@ -797,7 +882,7 @@ class UpstreamClient:
             headers = {k: v for k, v in headers.items() if k.lower() != "host"}
             try:
                 request = self._client.build_request(
-                    "GET", wire, headers=headers, timeout=timeout
+                    "GET", wire, headers=headers, timeout=timeout, extensions=extensions
                 )
             except ValueError:
                 # A header httpx cannot encode (a key that is not ASCII); its

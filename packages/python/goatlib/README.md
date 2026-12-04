@@ -555,7 +555,11 @@ share this package, so a rule exists once.
   connection opened to an address `guard.resolve_checked` approved (no second
   lookup a rebinding DNS could answer differently), redirects followed by hand
   and checked hop by hop, the sign-in only for the connection's own host and
-  never over plain http outside the private hosts, no cookies, no proxy from
+  never over plain http outside the private hosts, no cookies, only GOAT's
+  own headers and the sign-in (`ALLOWED_HEADERS`, `User-Agent: GOAT/<version>`;
+  the transport drops trace context, baggage and everything else even when
+  the client is instrumented, since the source is someone else's service and
+  the ids are ours), no proxy from
   the environment (the guard must see where it connects), size, time and
   content type limits per kind of request, and errors and log records that name
   no URL, query or header.

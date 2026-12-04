@@ -64,6 +64,13 @@ from goatobs.context import get_user_context
 # What a span names when its URL could not be shortened.
 _UNREADABLE_URL = "REDACTED"
 
+# Modules whose httpx clients are never instrumented and never propagate
+# trace context: requests to saved connections' sources (services of
+# customers and third parties) carry no traceparent, tracestate, baggage or
+# sentry-trace. Their transport is no subclass of httpx's own, which is all
+# the HTTPX instrumentation patches, and it drops such headers itself.
+NO_PROPAGATION = ("goatlib.connections.fetch",)
+
 
 def _url_without_query(span: Any, request: Any) -> None:
     """httpx request hook: overwrite the span's URL attributes (`url.full`,
@@ -180,6 +187,8 @@ def setup_tracing(
         SQLAlchemyInstrumentor().instrument(
             tracer_provider=provider, meter_provider=meter_provider
         )
+    # The patch reaches httpx's own transport classes only; the clients of
+    # NO_PROPAGATION use a transport of their own and stay uninstrumented.
     if HTTPXClientInstrumentor is not None:
         HTTPXClientInstrumentor().instrument(
             tracer_provider=provider,

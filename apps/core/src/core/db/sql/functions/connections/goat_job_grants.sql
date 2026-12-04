@@ -455,14 +455,21 @@ AS $$
         IF breach IS NOT NULL
            OR has_table_privilege(
                role_name, format('%I.connection_job_grant', app_schema),
-               'SELECT, INSERT, UPDATE, DELETE') THEN
+               'SELECT, INSERT, UPDATE, DELETE')
+           -- Column-level grants are invisible to has_table_privilege.
+           OR has_any_column_privilege(
+               role_name, format('%I.connection_job_grant', app_schema),
+               'SELECT, INSERT, UPDATE') THEN
             RAISE EXCEPTION 'goat_job_grants: % can read the sign-in (%)',
                 role_name, COALESCE(breach, 'connection_job_grant');
         END IF;
         IF to_regclass(format('%I.child_job_parent', app_schema)) IS NOT NULL
-           AND has_table_privilege(
-               role_name, format('%I.child_job_parent', app_schema),
-               'SELECT, INSERT, UPDATE, DELETE') THEN
+           AND (has_table_privilege(
+                    role_name, format('%I.child_job_parent', app_schema),
+                    'SELECT, INSERT, UPDATE, DELETE')
+                OR has_any_column_privilege(
+                    role_name, format('%I.child_job_parent', app_schema),
+                    'SELECT, INSERT, UPDATE')) THEN
             RAISE EXCEPTION 'goat_job_grants: % can reach the recorded parent jobs (child_job_parent)',
                 role_name;
         END IF;
