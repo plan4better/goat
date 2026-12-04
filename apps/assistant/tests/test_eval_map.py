@@ -171,7 +171,7 @@ def test_the_map_suite_loads_fifty_six_tasks_on_the_map_page() -> None:
     assert [t.id for t in tasks if any(r.cold_requests for r in t.messages)] == [
         "map-49"
     ]
-    assert EVAL_SET_VERSION == 33
+    assert EVAL_SET_VERSION == 35
 
 
 def test_only_a_request_that_asks_for_a_new_style_accepts_one() -> None:

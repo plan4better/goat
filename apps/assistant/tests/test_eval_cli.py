@@ -205,13 +205,13 @@ def test_a_run_writes_a_report(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
 
 
 def test_promotion_is_refused_below_the_score() -> None:
-    # 110 of 131 (0.840): below the score, while each suite stays at 0.8 or more
-    # (catalog 29 of 36, project 23 of 26, workflow 11 of 13, map 47 of 56).
+    # 150 of 185 (0.81): below the score of 0.85, while each suite stays at 0.8
+    # or more (catalog 29 of 36, project 21 of 26, workflow 55 of 67, map 45 of 56).
     plain = (
         _plain_ids("catalog", False, 7)
-        + _plain_ids("project", False, 3)
-        + _plain_ids("workflow", False, 2)
-        + _plain_ids("map", False, 9)
+        + _plain_ids("project", False, 5)
+        + _plain_ids("workflow", False, 12)
+        + _plain_ids("map", False, 11)
     )
     refusal = promotion_refusal(_report(fail=tuple(plain)))
     assert refusal is not None and "score" in refusal
@@ -229,7 +229,7 @@ def test_promotion_is_refused_with_undecided_judge_checks() -> None:
 
 
 def test_promotion_is_refused_for_a_weak_suite() -> None:
-    # 23 of 30 project tasks (0.77), while the whole set stays above the score.
+    # 19 of 26 project tasks (0.73), while the whole set stays above the score.
     refusal = promotion_refusal(_report(fail=tuple(_plain_ids("project", False, 7))))
     assert refusal is not None and "project" in refusal
 
@@ -242,13 +242,13 @@ def test_promotion_is_refused_for_a_partial_run() -> None:
 def test_promotion_goes_by_the_task_records_not_the_summary() -> None:
     plain = tuple(
         _plain_ids("catalog", False, 7)
-        + _plain_ids("project", False, 3)
-        + _plain_ids("workflow", False, 2)
-        + _plain_ids("map", False, 9)
+        + _plain_ids("project", False, 5)
+        + _plain_ids("workflow", False, 12)
+        + _plain_ids("map", False, 11)
     )
     report = _report(fail=plain)
     report["summary"] = {
-        "tasks": 131,
+        "tasks": 181,
         "score": 1.0,
         "undecided": 0,
         "critical_failed": [],
