@@ -132,6 +132,7 @@ Each space has its own Trash. In <code>Content</code>, select a space in the <co
 
 - Deleting an item moves it to the **Trash**, where it can be **restored for 30 days**.
 - Open the Trash to <code>Restore</code> an item, or leave it: items are removed for good **30 days after deletion**.
+- A deleted [connection](../data/connections.md#delete) is listed here too. While it is in the Trash, the layers drawn from it show <code>Source missing</code>; restoring it makes them load again.
 
 :::info
 When you transfer ownership of a folder, any trashed items inside it move along and stay in the trash.
@@ -152,3 +153,13 @@ Deleting a dataset from a shared project **that you own** removes it *for other 
 **As an editor** if you delete a dataset or (layer from the) project, the *owner will still have it in their personal dataset*.
 
 :::
+
+### Connections {#connections}
+
+A saved [connection](../data/connections.md) is shared in the same dialog, on the <code>People</code> and <code>Teams</code> tabs; it has no public tab. Its roles allow:
+
+- <code>Viewer</code>: open the connection, browse its layers and add them to projects you may edit.
+- <code>Editor</code>: also rename it, change its address and sign-in, share it and set <code>Can be shown in published projects</code>.
+- <code>Owner</code>: also delete it and restore it from the Trash. In <code>My Content</code> that is you; in a team or organization space, the space's owner or an admin.
+
+Nobody can see a stored password or key. See [Share a connection](../data/connections.md#share).

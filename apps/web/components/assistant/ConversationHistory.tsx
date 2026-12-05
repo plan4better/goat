@@ -7,13 +7,11 @@ import {
   CircularProgress,
   DialogContentText,
   IconButton,
-  InputAdornment,
   List,
   ListItem,
   ListItemButton,
   Menu,
   Stack,
-  TextField,
   Typography,
   alpha,
   useTheme,
@@ -48,6 +46,7 @@ import type { ConversationSummary } from "@/lib/assistant/types";
 import { accentSoft, accentText, focusRing, mutedText } from "@/components/assistant/styles";
 import AppDialog, { AppDialogFooter } from "@/components/common/AppDialog";
 import { MenuRow } from "@/components/common/MenuRow";
+import SearchField from "@/components/common/SearchField";
 import NameDialog from "@/components/dashboard/common/NameDialog";
 
 const SEARCH_DELAY_MS = 300;
@@ -266,35 +265,16 @@ export default function ConversationHistory({
           borderBottom: sidebar ? 0 : 1,
           borderColor: "divider",
         }}>
-        <TextField
-          size="small"
-          fullWidth
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("assistant_search_conversations")}
-          inputProps={{ "aria-label": t("assistant_search_conversations") }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Icon
-                  iconName={ICON_NAME.SEARCH}
-                  style={{ fontSize: 13, color: theme.palette.text.secondary }}
-                />
-              </InputAdornment>
-            ),
-          }}
-          sx={{
-            "& .MuiOutlinedInput-root": {
-              borderRadius: "999px",
-              fontSize: 13,
-              bgcolor: "background.paper",
-              "& fieldset": { borderColor: "divider" },
-              "&:hover fieldset": { borderColor: alpha(theme.palette.text.primary, 0.24) },
-              "&.Mui-focused fieldset": { borderColor: "primary.main", borderWidth: 1 },
-            },
-            "& .MuiOutlinedInput-input": { py: "8px" },
-          }}
-        />
+        {/* The menu under the dock's title is a popover; the full-screen view's column is a side panel. */}
+        <Box sx={{ display: "flex" }}>
+          <SearchField
+            size={sidebar ? "field" : "compact"}
+            fullWidth
+            value={query}
+            onChange={setQuery}
+            placeholder={t("assistant_search_conversations")}
+          />
+        </Box>
         {projectId && (
           <Stack direction="row" gap="6px">
             {scopeChip("project", t("assistant_scope_this_project"))}

@@ -695,6 +695,15 @@ wheels = [
 ]
 
 [[package]]
+name = "defusedxml"
+version = "0.7.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/d5/c66da9b79e5bdb124974bfe172b4daf3c984ebd9c2a06e2b8a4dc7331c72/defusedxml-0.7.1.tar.gz", hash = "sha256:1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69", size = 75520, upload-time = "2021-03-08T10:59:26.269Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/6c/aa3f2f849e01cb6a001cd8554a88d4c77c5c1a31c95bdf1cf9301e6d9ef4/defusedxml-0.7.1-py2.py3-none-any.whl", hash = "sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61", size = 25604, upload-time = "2021-03-08T10:59:24.45Z" },
+]
+
+[[package]]
 name = "deprecation"
 version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
@@ -960,11 +969,13 @@ dependencies = [
     { name = "asyncpg" },
     { name = "boto3" },
     { name = "cachetools" },
+    { name = "cryptography" },
     { name = "duckdb" },
     { name = "fastapi", extra = ["standard-no-fastapi-cloud-cli"] },
-    { name = "goatlib", extra = ["raster"] },
+    { name = "goatlib", extra = ["connections", "raster"] },
     { name = "goatobs" },
     { name = "manby" },
+    { name = "opentelemetry-api" },
     { name = "pmtiles" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -975,6 +986,7 @@ dependencies = [
     { name = "requests" },
     { name = "shapely" },
     { name = "sqlglot" },
+    { name = "structlog" },
 ]
 
 [package.dev-dependencies]
@@ -992,11 +1004,13 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.29.0" },
     { name = "boto3", specifier = ">=1.35.0" },
     { name = "cachetools" },
+    { name = "cryptography", specifier = ">=43" },
     { name = "duckdb", specifier = ">=1.5.4" },
     { name = "fastapi", extras = ["standard-no-fastapi-cloud-cli"], specifier = ">=0.115.0" },
-    { name = "goatlib", extras = ["raster"], editable = "packages/python/goatlib" },
+    { name = "goatlib", extras = ["raster", "connections"], editable = "packages/python/goatlib" },
     { name = "goatobs", editable = "packages/python/goatobs" },
     { name = "manby", specifier = "==0.2.8" },
+    { name = "opentelemetry-api", specifier = ">=1.29.0" },
     { name = "pmtiles", specifier = ">=3.5.0" },
     { name = "pydantic", specifier = ">=2.0.0" },
     { name = "pydantic-settings", specifier = ">=2.0.0" },
@@ -1007,6 +1021,7 @@ requires-dist = [
     { name = "requests", specifier = ">=2.25.0" },
     { name = "shapely", specifier = ">=2.0.0" },
     { name = "sqlglot", specifier = ">=26.0.0" },
+    { name = "structlog", specifier = ">=24.4.0" },
 ]
 
 [package.metadata.requires-dev]
@@ -1094,6 +1109,7 @@ name = "goatlib"
 version = "2.0.0"
 source = { editable = "packages/python/goatlib" }
 dependencies = [
+    { name = "cryptography" },
     { name = "maxminddb" },
     { name = "pydantic" },
     { name = "python-jose", extra = ["cryptography"] },
@@ -1103,6 +1119,11 @@ dependencies = [
 [package.optional-dependencies]
 api = [
     { name = "fastapi" },
+]
+connections = [
+    { name = "defusedxml" },
+    { name = "httpcore" },
+    { name = "httpx" },
 ]
 full = [
     { name = "asyncpg" },
@@ -1121,6 +1142,7 @@ full = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pygeofilter" },
+    { name = "pyogrio" },
     { name = "pypdf" },
     { name = "pyproj" },
     { name = "pytz" },
@@ -1140,10 +1162,14 @@ requires-dist = [
     { name = "asyncpg", marker = "extra == 'full'", specifier = ">=0.29.0" },
     { name = "boto3", marker = "extra == 'full'", specifier = ">=1.35.0" },
     { name = "cachetools", marker = "extra == 'full'", specifier = ">=5.0.0" },
+    { name = "cryptography", specifier = ">=43" },
+    { name = "defusedxml", marker = "extra == 'connections'", specifier = ">=0.7.1" },
     { name = "duckdb", marker = "extra == 'full'", specifier = ">=1.5.4" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.115" },
     { name = "gdal", marker = "extra == 'full'", specifier = ">=3.6.0,<3.7.0" },
     { name = "geopandas", marker = "extra == 'full'", specifier = ">=1.0.0" },
+    { name = "httpcore", marker = "extra == 'connections'", specifier = ">=1,<2" },
+    { name = "httpx", marker = "extra == 'connections'", specifier = ">=0.27.0" },
     { name = "httpx", marker = "extra == 'full'", specifier = ">=0.27.0" },
     { name = "manby", marker = "extra == 'full'", specifier = "==0.2.8" },
     { name = "maxminddb", specifier = "==3.2.0" },
@@ -1157,6 +1183,7 @@ requires-dist = [
     { name = "pydantic", marker = "extra == 'full'", specifier = ">=2.11.5" },
     { name = "pydantic-settings", marker = "extra == 'full'", specifier = ">=2.9.1" },
     { name = "pygeofilter", marker = "extra == 'full'", specifier = ">=0.2.4" },
+    { name = "pyogrio", marker = "extra == 'full'", specifier = ">=0.12.1,<0.13" },
     { name = "pypdf", marker = "extra == 'full'", specifier = ">=6.21.4,<7" },
     { name = "pyproj", marker = "extra == 'full'", specifier = ">=3.6.0" },
     { name = "python-jose", extras = ["cryptography"], specifier = ">=3.4.0" },
@@ -1169,7 +1196,7 @@ requires-dist = [
     { name = "sqlglot", marker = "extra == 'full'", specifier = ">=26.0.0" },
     { name = "wmill", marker = "extra == 'full'", specifier = ">=1.0.0" },
 ]
-provides-extras = ["api", "raster", "full"]
+provides-extras = ["api", "raster", "connections", "full"]
 
 [[package]]
 name = "goatobs"

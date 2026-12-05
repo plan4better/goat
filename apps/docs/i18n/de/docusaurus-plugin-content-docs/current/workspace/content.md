@@ -28,9 +28,9 @@ Es gibt drei Arten von Bereichen:
 
 Drei weitere Ansichten durchsuchen alle Bereiche zugleich, sodass Sie nicht wissen müssen, wo etwas liegt: **Mit mir geteilt** für alles, wozu andere Ihnen Zugriff gegeben haben, **Zuletzt bearbeitet** für das, was Sie zuletzt geöffnet haben, und **Papierkorb** für Gelöschtes, das sich noch zurückholen lässt.
 
-Wenn Sie einen Bereich öffnen, sehen Sie seine Inhalte nach Art gruppiert: **Ordner**, **Projekte**, **Vorlagen** und **Datensätze**. Jede Gruppe zeigt eine Anzahl und lässt sich einklappen, eine leere Gruppe wird weggelassen, und mit `Mehr laden` holen Sie den Rest einer langen Gruppe.
+Wenn Sie einen Bereich öffnen, sehen Sie seine Inhalte nach Art gruppiert: **Ordner**, **Projekte**, **Vorlagen**, **Datensätze** und **Verbindungen** (gespeicherte [Verbindungen](../data/connections.md) zu externen Diensten). Jede Gruppe zeigt eine Anzahl und lässt sich einklappen, eine leere Gruppe wird weggelassen, und mit `Mehr laden` holen Sie den Rest einer langen Gruppe.
 
-Eine fünfte Gruppe, **Verknüpfungen**, erscheint erst, wenn etwas aus dem Bereich übertragen wurde. Siehe [Teilen und Übertragen](#teilen-und-übertragen-sind-zweierlei).
+Eine weitere Gruppe, **Verknüpfungen**, erscheint erst, wenn etwas aus dem Bereich übertragen wurde. Siehe [Teilen und Übertragen](#teilen-und-übertragen-sind-zweierlei).
 
 ## Sich zurechtfinden
 
@@ -38,7 +38,7 @@ Die Werkzeugleiste über den Inhalten bietet:
 
 - **Suche** innerhalb des Bereichs, in dem Sie sich befinden
 - Ansicht als **Kacheln** oder **Liste**
-- **Filtern** nach Inhaltstyp
+- **Filtern** nach Inhaltstyp, auch nach `Verbindungen`
 - **Sortieren**, etwa nach `Zuletzt aktualisiert`
 - **Einzelheiten**, öffnet eine Leiste mit Angaben zum ausgewählten Element
 - **Neu**, um ein Projekt anzulegen, einen Datensatz hochzuladen oder einen Ordner hinzuzufügen
@@ -78,7 +78,7 @@ Gelöschte Inhalte verschwinden nicht sofort: Sie landen im **Papierkorb**, aus 
 - **Neuer Ordner**, um Inhalte so zu gruppieren, wie es Ihnen passt
 - **Leeres Projekt** oder **Projekt importieren**
 - **Datensatz hochladen**, um eine Datei von Ihrem Gerät hochzuladen (GeoPackage, GeoJSON, Shapefile, KML, GML, CSV, XLSX, Parquet sowie [GTFS](https://www.plan4better.de/de/glossar/gtfs)- und [Overture](https://www.plan4better.de/de/glossar/overture-maps)-Archive)
-- **Daten abrufen / verbinden**, um einen externen Layer per URL hinzuzufügen (WFS, WMS, WMTS, XYZ-Kacheln oder COG)
+- **Daten verbinden**, um einen externen Layer aus einer gespeicherten Verbindung hinzuzufügen (WFS, WMS, WMTS, XYZ-Kacheln oder COG)
 - **Dokument hochladen**, für eine Datei, die zur Arbeit gehört, ohne selbst Daten zu sein
 
 Ein Projekt lässt sich auch von der Startseite aus beginnen.
@@ -175,7 +175,9 @@ GOAT unterstützt mehrere Dateiformate zum Hochladen: **GeoPackage**, **GeoJSON*
 
 ### Eine externe Quelle verbinden
 
-Ein Dienst, der die Daten bereits veröffentlicht, etwa ein **Web Feature Service (WFS)**, **Web Map Service (WMS)**, **Web Map Tile Service (WMTS)**, **XYZ-Kacheln** oder ein **Cloud Optimized GeoTIFF (COG)**, wird mit `Daten abrufen / verbinden` hinzugefügt. Klicken Sie auf dieser Seite auf `Neu` und wählen Sie `Daten abrufen / verbinden`, um ihn zum aktuellen Ordner hinzuzufügen. Innerhalb eines Projekts erreichen Sie die Funktion außerdem über `+ Layer hinzufügen` in der Karte. Die Schritte finden Sie unter [Layer hinzufügen](../map/layers#layer-hinzufügen).
+Ein Dienst, der die Daten bereits veröffentlicht, etwa ein **Web Feature Service (WFS)**, **Web Map Service (WMS)**, **Web Map Tile Service (WMTS)**, **XYZ-Kacheln** oder ein **Cloud Optimized GeoTIFF (COG)**, wird mit `Daten verbinden` hinzugefügt. Klicken Sie auf dieser Seite auf `Neu` und wählen Sie `Daten verbinden`, um ihn zum aktuellen Ordner hinzuzufügen. Innerhalb eines Projekts erreichen Sie die Funktion außerdem über `+ Layer hinzufügen` in der Karte. Die Schritte finden Sie unter [Layer hinzufügen](../map/layers#layer-hinzufügen).
+
+GOAT merkt sich die Adresse des Dienstes und, falls er eine verlangt, seine Anmeldung als [Verbindung](../data/connections.md), die Sie wiederverwenden und teilen können. Verbindungen stehen auf dieser Seite unter **Verbindungen**, und der Typfilter `Verbindungen` zeigt nur sie. Ihr Menü bietet <code>Öffnen</code>, das ihre Layer zeigt, <code>Teilen</code>, <code>Umbenennen</code> und <code>Löschen</code>, soweit Ihre Rolle es erlaubt.
 
 Nach dem Hinzufügen erscheint ein verbundener Layer auf dieser Seite wie jeder andere Datensatz, mit zwei Unterschieden, die die Herkunft der Daten kennzeichnen:
 

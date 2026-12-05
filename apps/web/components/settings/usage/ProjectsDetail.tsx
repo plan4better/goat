@@ -8,8 +8,8 @@ import { useDateFnsLocale } from "@/i18n/utils";
 
 import { type CreditBalance, type OrgProject, PAGE_SIZE, useOrgProjects } from "@/lib/api/usage";
 
+import SearchField from "@/components/common/SearchField";
 import MarkBlock from "@/components/dashboard/common/MarkBlock";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import {
   DetailFrame,
   DetailList,
@@ -141,8 +141,8 @@ export const ProjectsDetail = ({ balance }: { balance?: CreditBalance }) => {
       }
       toolbar={
         <>
-          <SearchInput
-            size="toolbar"
+          <SearchField
+            size="list"
             fullWidth={isPhone}
             value={list.query}
             onChange={list.setQuery}

@@ -25,6 +25,7 @@ from core.db.models.assistant import (
     AssistantOrganizationSettings,
 )
 from core.db.models.bundle import Bundle
+from core.db.models.connection import Connection
 from core.db.models.folder import Folder
 from core.db.models.invitation import Invitation, InvitationStatusEnum
 from core.db.models.layer import Layer
@@ -244,11 +245,11 @@ class CRUDOrganization(CRUDBase[Organization, OrganizationCreate, OrganizationUp
 
         Refused (`OrganizationNotDeletableError`) unless the organization has
         at most one member and nothing in it: no folder, layer, project,
-        bundle, template or shortcut in its space or in the member's personal
-        space, trash included, and no teams, pending invitations, custom
-        domains or analytics settings. The root folders GOAT creates by
-        itself (a live `home` folder without parent) do not count. The
-        member keeps their account and personal space.
+        bundle, template, connection or shortcut in its space or in the
+        member's personal space, trash included, and no teams, pending
+        invitations, custom domains or analytics settings. The root folders
+        GOAT creates by itself (a live `home` folder without parent) do not
+        count. The member keeps their account and personal space.
 
         Everything runs in one transaction (`session_manager.transaction`):
         the checks under row locks, then the writes, so a failure part way
@@ -330,6 +331,7 @@ class CRUDOrganization(CRUDBase[Organization, OrganizationCreate, OrganizationUp
                 "projects": await count(Project, in_scope(Project)),
                 "bundles": await count(Bundle, in_scope(Bundle)),
                 "templates": await count(Template, in_scope(Template)),
+                "connections": await count(Connection, in_scope(Connection)),
                 "shortcuts": await count(
                     ContentShortcut, ContentShortcut.space_id.in_(space_ids)
                 ),
@@ -509,8 +511,9 @@ class CRUDOrganization(CRUDBase[Organization, OrganizationCreate, OrganizationUp
         layers/projects it holds; an empty folder cascade-deletes with its
         owner, which is acceptable.
 
-        Templates count like any other content: `template.space_id` is ON
-        DELETE CASCADE, so a leaver whose only content is templates would
+        Templates and connections count like any other content:
+        `template.space_id` and `connection.space_id` are ON DELETE CASCADE,
+        so a leaver whose only content is templates or connections would
         otherwise pass this guard and have them destroyed with their
         personal space.
         """
@@ -518,7 +521,7 @@ class CRUDOrganization(CRUDBase[Organization, OrganizationCreate, OrganizationUp
         if personal_space_id is None:
             return 0
         total = 0
-        for model in (Layer, Project, Bundle, Template):
+        for model in (Layer, Project, Bundle, Template, Connection):
             total += int(
                 (
                     await db.execute(
@@ -537,9 +540,9 @@ class CRUDOrganization(CRUDBase[Organization, OrganizationCreate, OrganizationUp
         self, db: AsyncSession, *, from_user: Any, to_user_id: str
     ) -> None:
         """Hand the leaver's PERSONAL-space folders, layers, projects,
-        bundles and templates to `to_user_id`'s personal space (D5:
-        team/organisation-space content is untouched — it survives the leaver
-        and needs no heir).
+        bundles, templates and connections to `to_user_id`'s personal space
+        (D5: team/organisation-space content is untouched; it survives the
+        leaver and needs no heir).
 
         Every folder in the leaver's personal space moves, not only the ones
         they created: a space root carries `user_id IS NULL` by design
@@ -619,7 +622,10 @@ class CRUDOrganization(CRUDBase[Organization, OrganizationCreate, OrganizationUp
                 .where(Folder.id.in_(level_ids))
                 .values(user_id=to_user_id, space_id=to_space_id)
             )
-        for model in (Layer, Project, Bundle, Template):
+        # A connection moves as stored: its folder moved above, its sign-in
+        # token is not re-encrypted, and other users' `connection_user`
+        # rows keep pointing at it.
+        for model in (Layer, Project, Bundle, Template, Connection):
             await db.execute(
                 update(model)
                 .where(model.user_id == from_user.id, model.space_id == from_space_id)

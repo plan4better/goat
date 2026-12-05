@@ -11,8 +11,8 @@ import type { ContentItem } from "@/lib/validations/content";
 import { canAddToProject } from "@/hooks/templates/useUseTemplate";
 
 import { focusRing } from "@/components/assistant/styles";
+import SearchField from "@/components/common/SearchField";
 import { POPOVER_ROW_SX } from "@/components/common/popoverRow";
-import { DialogSearchField } from "@/components/modals/content/ContentDialogChrome";
 
 /** How many recent projects the menu lists. */
 const RECENT = 6;
@@ -59,12 +59,15 @@ export default function ProjectPickerMenu({
       <Typography sx={{ fontSize: 12, fontWeight: 700, mb: "8px" }}>
         {t("assistant_item_add_to_project_choose")}
       </Typography>
-      <DialogSearchField
-        value={search}
-        onChange={setSearch}
-        placeholder={t("search_projects")}
-        clearLabel={t("clear")}
-      />
+      <Box sx={{ display: "flex", flexShrink: 0 }}>
+        <SearchField
+          size="compact"
+          fullWidth
+          value={search}
+          onChange={setSearch}
+          placeholder={t("search_projects")}
+        />
+      </Box>
       <Stack gap="2px" sx={{ mt: "8px", maxHeight: 280, overflowY: "auto" }}>
         {isLoading &&
           projects.length === 0 &&

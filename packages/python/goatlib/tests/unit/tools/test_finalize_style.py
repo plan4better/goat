@@ -128,9 +128,12 @@ def test_the_windmill_finalize_script_takes_and_passes_the_style() -> None:
         WindmillSyncer("http://windmill.test", "token").sync_workflow_scripts()
     [content] = [c for p, c in scripts.items() if "finalize" in p]
     main = next(n for n in ast.parse(content).body if isinstance(n, ast.FunctionDef))
-    assert [a.arg for a in main.args.args] == list(
-        inspect.signature(finalize_layer.main).parameters
-    )
+    # Plus the job's grant, which the script enters itself.
+    assert [a.arg for a in main.args.args] == [
+        *inspect.signature(finalize_layer.main).parameters,
+        "_grant_id",
+        "_grant_key",
+    ]
     assert "style=style" in content
 
 

@@ -1,8 +1,9 @@
 """Task 7: the unified feed — `GET /content`.
 
 Backs Phase 3's Content page, which replaces the old client-merged
-Datasets/Projects pages with one feed over four content tables (folder,
-project, layer, bundle) plus a "shared with me" and a "recent" view.
+Datasets/Projects pages with one feed over six content tables (folder,
+project, layer, bundle, template, connection) plus a "shared with me" and a
+"recent" view.
 """
 
 import base64
@@ -20,6 +21,7 @@ from core.db.models.user import User
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.authz.conftest import insert_connection
 
 S = settings.SCHEMA
 
@@ -1353,6 +1355,102 @@ async def test_feed_tells_linked_layers_from_ones_goat_holds(
 
 
 @pytest.mark.asyncio
+async def test_feed_names_a_layer_s_connection_only_to_who_may_read_it(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    roles: dict[str, UUID],
+    make_user: Callable[..., Awaitable[User]],
+    make_org: Callable[[], Awaitable[Organization]],
+    make_folder: Callable[..., Awaitable[Folder]],
+    make_layer: Callable[..., Awaitable[Layer]],
+) -> None:
+    """A layer drawn through GOAT from a saved connection: the feed names the
+    connection (id and name, never its address) to a reader who may read the
+    connection, and only the kind to one who may read the layer alone."""
+    me = fixture_create_user
+    org = await make_org()
+    await db_session.execute(
+        text(f'UPDATE {S}."user" SET organization_id = :o WHERE id = :u'),
+        {"o": org.id, "u": me},
+    )
+    other = await make_user(org.id)
+    folder = await make_folder(other, "theirs")
+    layer = await make_layer(other, folder)
+    await db_session.execute(
+        text(
+            f"UPDATE {S}.layer SET type = 'raster', data_type = 'wms', "
+            "feature_layer_type = NULL, feature_layer_geometry_type = NULL "
+            "WHERE id = :l"
+        ),
+        {"l": layer.id},
+    )
+    cid = await insert_connection(
+        db_session,
+        folder.space_id,
+        folder.id,
+        other.id,
+        name="Orthophotos NRW",
+        delivery="server",
+        url="https://www.wms.nrw.de/geobasis/wms_nw_dop?key=secret",
+    )
+    await db_session.execute(
+        text(
+            f"INSERT INTO {S}.connection_layer (layer_id, connection_id, resource) "
+            "VALUES (:l, :c, CAST(:r AS jsonb))"
+        ),
+        {"l": layer.id, "c": cid, "r": '{"layers": ["nw_dop"]}'},
+    )
+    grant = (
+        f"INSERT INTO {S}.resource_grant (resource_type, resource_id, grantee_type, "
+        "grantee_id, role_id, granted_by) VALUES (:t, :r, 'user', :u, :role, :o)"
+    )
+    await db_session.execute(
+        text(grant),
+        {
+            "t": "layer",
+            "r": layer.id,
+            "u": me,
+            "role": roles["layer-viewer"],
+            "o": other.id,
+        },
+    )
+    await db_session.commit()
+
+    def row() -> Any:
+        return next(i for i in page["items"] if i["id"] == str(layer.id))
+
+    page = await _feed(client, view="shared_with_me")
+    assert row().items() >= {"is_linked": True, "data_type": "wms"}.items()
+    assert row()["connection"] is None
+    assert "Orthophotos NRW" not in json.dumps(page)
+
+    await db_session.execute(
+        text(grant),
+        {
+            "t": "connection",
+            "r": cid,
+            "u": me,
+            "role": roles["connection-viewer"],
+            "o": other.id,
+        },
+    )
+    await db_session.commit()
+    page = await _feed(client, view="shared_with_me")
+    assert row()["connection"] == {"id": str(cid), "name": "Orthophotos NRW"}
+    assert "secret" not in json.dumps(row())
+
+    # A trashed connection is named to no one.
+    await db_session.execute(
+        text(f"UPDATE {S}.connection SET deleted_at = now() WHERE id = :c"),
+        {"c": cid},
+    )
+    await db_session.commit()
+    page = await _feed(client, view="shared_with_me")
+    assert row()["connection"] is None
+
+
+@pytest.mark.asyncio
 async def test_space_root_lists_what_is_shared_into_the_space(
     client: AsyncClient,
     db_session: AsyncSession,
@@ -1448,3 +1546,308 @@ async def test_space_root_lists_what_is_shared_into_the_space(
     names = {i["name"] for i in page["items"]}
     assert {"Shared into the team", "Shared dataset", "Private"} <= names
     assert "Lives in the team" not in names
+
+
+@pytest.mark.asyncio
+async def test_space_root_lists_connection_in_home(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, object],
+) -> None:
+    """A connection is filed in its space's `home` folder, so the space root
+    lists it, in a section after the datasets even when it is newer than
+    them. It has no layer type, picture or public snapshot, carries neither
+    its address nor its sign-in, and a gallery connection (no space) is in no
+    space listing."""
+    me = fixture_create_user
+    home = UUID(str(fixture_get_home_folder["id"]))
+    sid = (
+        await db_session.execute(
+            text(f"SELECT id FROM {S}.space WHERE user_id = :u"), {"u": me}
+        )
+    ).scalar_one()
+    layer_id = (
+        await db_session.execute(
+            text(
+                f"INSERT INTO {S}.layer (id, name, type, feature_layer_type, "
+                "feature_layer_geometry_type, user_id, folder_id, space_id, updated_at) "
+                "VALUES (gen_random_uuid(), 'older dataset', 'feature', 'standard', "
+                "'point', :u, :f, :s, now() - interval '1 day') RETURNING id"
+            ),
+            {"u": me, "f": home, "s": sid},
+        )
+    ).scalar_one()
+    cid = await insert_connection(
+        db_session,
+        sid,
+        home,
+        me,
+        name="Orthophotos",
+        url="https://example.org/private-path/wms",
+        config={"title": "config-title"},
+        auth_kind="basic",
+        secret_encrypted="sealed-sign-in-token",
+        secret_hint={"username": "hint-user"},
+        service_description={"abstract": "described-text"},
+    )
+    gallery = await insert_connection(
+        db_session, None, None, None, gallery_id="example-basemap"
+    )
+    await db_session.commit()
+
+    page = await _feed(client, space_id=str(sid))
+    position = {i["id"]: n for n, i in enumerate(page["items"])}
+    assert str(cid) in position, page["items"]
+    row = page["items"][position[str(cid)]]
+    # Neither the address, its settings nor the sign-in, by key or by value.
+    assert (
+        not {
+            "url",
+            "config",
+            "auth_kind",
+            "secret_hint",
+            "secret_encrypted",
+            "service_description",
+        }
+        & row.keys()
+    )
+    dumped = json.dumps(row)
+    for stored in (
+        "private-path",
+        "config-title",
+        "sealed-sign-in-token",
+        "hint-user",
+        "described-text",
+    ):
+        assert stored not in dumped, stored
+    assert (
+        row.items()
+        >= {
+            "type": "connection",
+            "name": "Orthophotos",
+            "space_id": str(sid),
+            "folder_id": str(home),
+            "my_role": "owner",
+            "layer_type": None,
+            "thumbnail_url": None,
+            "is_public": False,
+            "is_shortcut": False,
+            "restricted": False,
+            "restricted_inherited": False,
+            "connection_kind": "wms",
+            "connection_status": "unknown",
+        }.items()
+    )
+    assert (
+        position[str(layer_id)] < position[str(cid)]
+    ), "connections come after the datasets"
+    assert str(gallery) not in position
+
+
+@pytest.mark.asyncio
+async def test_shared_with_me_lists_granted_connection(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    roles: dict[str, UUID],
+    make_user: Callable[..., Awaitable[User]],
+) -> None:
+    """A connection someone shared with me directly lists under "shared with
+    me" with the granted role. One they kept to themselves does not, and
+    neither does a gallery connection, which has no space to list it in."""
+    me = fixture_create_user
+    other = await make_user()
+    their_space = (await crud_space.ensure_personal(db_session, other.id)).id
+    their_home = await crud_space.ensure_root_folder(db_session, their_space)
+    shared = await insert_connection(
+        db_session, their_space, their_home, other.id, name="Their WMS"
+    )
+    private = await insert_connection(
+        db_session, their_space, their_home, other.id, name="Private WMS"
+    )
+    gallery = await insert_connection(
+        db_session, None, None, None, gallery_id="example-basemap"
+    )
+    for rid in (shared, gallery):
+        await db_session.execute(
+            text(
+                f"INSERT INTO {S}.resource_grant (resource_type, resource_id, grantee_type, "
+                "grantee_id, role_id, granted_by) VALUES ('connection', :r, 'user', :u, :role, :o)"
+            ),
+            {"r": rid, "u": me, "role": roles["connection-viewer"], "o": other.id},
+        )
+    await db_session.commit()
+
+    page = await _feed(client, view="shared_with_me")
+    rows = {i["id"]: i for i in page["items"]}
+    assert str(shared) in rows, page["items"]
+    assert (
+        rows[str(shared)].items()
+        >= {
+            "type": "connection",
+            "my_role": "viewer",
+            "space_id": str(their_space),
+            "connection_kind": "wms",
+        }.items()
+    )
+    assert str(private) not in rows
+    assert str(gallery) not in rows
+
+
+@pytest.mark.asyncio
+async def test_recent_lists_connection(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, object],
+    roles: dict[str, UUID],
+    make_user: Callable[..., Awaitable[User]],
+) -> None:
+    """The recent view lists my own connections and those granted to me,
+    never a trashed one, one I cannot reach or a gallery connection (no
+    space), even one granted to me."""
+    me = fixture_create_user
+    home = UUID(str(fixture_get_home_folder["id"]))
+    sid = (
+        await db_session.execute(
+            text(f"SELECT id FROM {S}.space WHERE user_id = :u"), {"u": me}
+        )
+    ).scalar_one()
+    mine = await insert_connection(db_session, sid, home, me, name="My WMS")
+    trashed = await insert_connection(db_session, sid, home, me, name="Trashed WMS")
+    await db_session.execute(
+        text(f"UPDATE {S}.connection SET deleted_at = now() WHERE id = :c"),
+        {"c": trashed},
+    )
+    other = await make_user()
+    their_space = (await crud_space.ensure_personal(db_session, other.id)).id
+    their_home = await crud_space.ensure_root_folder(db_session, their_space)
+    granted = await insert_connection(db_session, their_space, their_home, other.id)
+    unreachable = await insert_connection(db_session, their_space, their_home, other.id)
+    gallery = await insert_connection(
+        db_session, None, None, None, gallery_id="example-basemap"
+    )
+    for rid in (granted, gallery):
+        await db_session.execute(
+            text(
+                f"INSERT INTO {S}.resource_grant (resource_type, resource_id, grantee_type, "
+                "grantee_id, role_id, granted_by) VALUES ('connection', :r, 'user', :u, :role, :o)"
+            ),
+            {"r": rid, "u": me, "role": roles["connection-editor"], "o": other.id},
+        )
+    await db_session.commit()
+
+    page = await _feed(client, view="recent", size=100)
+    rows = {i["id"]: i for i in page["items"]}
+    assert str(mine) in rows and str(granted) in rows, page["items"]
+    assert (rows[str(mine)]["type"], rows[str(mine)]["my_role"]) == (
+        "connection",
+        "owner",
+    )
+    assert (rows[str(granted)]["type"], rows[str(granted)]["my_role"]) == (
+        "connection",
+        "editor",
+    )
+    assert str(trashed) not in rows
+    assert str(unreachable) not in rows
+    assert str(gallery) not in rows
+
+
+@pytest.mark.asyncio
+async def test_types_filter_connection_only(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, object],
+) -> None:
+    """`types=connection` lists connections and nothing else, each with the
+    kind and status the card draws."""
+    me = fixture_create_user
+    home = UUID(str(fixture_get_home_folder["id"]))
+    sid = (
+        await db_session.execute(
+            text(f"SELECT id FROM {S}.space WHERE user_id = :u"), {"u": me}
+        )
+    ).scalar_one()
+    f = await client.post(
+        f"{settings.API_V2_STR}/folder", json={"name": "Not a connection"}
+    )
+    assert f.status_code == 201, f.text
+    await db_session.execute(
+        text(
+            f"INSERT INTO {S}.layer (id, name, type, feature_layer_type, "
+            "feature_layer_geometry_type, user_id, folder_id, space_id, updated_at) "
+            "VALUES (gen_random_uuid(), 'a dataset', 'feature', 'standard', 'point', "
+            ":u, :f, :s, now())"
+        ),
+        {"u": me, "f": home, "s": sid},
+    )
+    wms = await insert_connection(db_session, sid, home, me, name="Basemap WMS")
+    xyz = await insert_connection(
+        db_session,
+        sid,
+        home,
+        me,
+        name="Tiles",
+        kind="xyz",
+        url="https://example.org/{z}/{x}/{y}.png",
+        status="ok",
+    )
+    await db_session.commit()
+
+    page = await _feed(client, space_id=str(sid), types="connection")
+    assert {i["type"] for i in page["items"]} == {"connection"}, page["items"]
+    assert page["total"] == 2
+    rows = {i["id"]: i for i in page["items"]}
+    assert rows[str(wms)]["connection_kind"] == "wms"
+    assert (rows[str(xyz)]["connection_kind"], rows[str(xyz)]["connection_status"]) == (
+        "xyz",
+        "ok",
+    )
+
+
+@pytest.mark.asyncio
+async def test_connection_shared_with_a_team_lists_in_the_team_space(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, object],
+    roles: dict[str, UUID],
+) -> None:
+    """A personal connection shared with a team is listed at the team
+    space's root and in its "shared with" section, as other shared items
+    are."""
+    me = fixture_create_user
+    team = await client.post(
+        f"{settings.API_V2_STR}/teams",
+        json={"name": f"Connection team {uuid4().hex[:6]}"},
+    )
+    assert team.status_code == 200, team.text
+    team_id = team.json()["id"]
+    team_space_id = (
+        await db_session.execute(
+            text(f"SELECT id FROM {S}.space WHERE team_id = :t"), {"t": team_id}
+        )
+    ).scalar_one()
+    sid = (
+        await db_session.execute(
+            text(f"SELECT id FROM {S}.space WHERE user_id = :u"), {"u": me}
+        )
+    ).scalar_one()
+    cid = await insert_connection(
+        db_session, sid, UUID(str(fixture_get_home_folder["id"])), me, name="Team WMS"
+    )
+    await db_session.execute(
+        text(
+            f"INSERT INTO {S}.resource_grant (resource_type, resource_id, grantee_type, "
+            "grantee_id, role_id, granted_by) VALUES ('connection', :r, 'team', :t, :role, :u)"
+        ),
+        {"r": cid, "t": team_id, "role": roles["connection-viewer"], "u": me},
+    )
+    await db_session.commit()
+
+    root = await _feed(client, view="space", space_id=str(team_space_id))
+    assert [(i["type"], i["id"]) for i in root["items"]] == [("connection", str(cid))]
+    shared = await _feed(client, view="shared_with_space", space_id=str(team_space_id))
+    assert [(i["type"], i["id"]) for i in shared["items"]] == [("connection", str(cid))]

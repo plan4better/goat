@@ -4,6 +4,11 @@ from contextlib import asynccontextmanager
 from typing import AsyncGenerator
 
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import (
+    request_validation_exception_handler as default_request_validation_handler,
+)
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from goatlib.api import mount_api_docs
 from goatlib.style.map_rows import MAX_DOCUMENT_BYTES
@@ -95,6 +100,34 @@ async def value_error_exception_handler(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={"detail": str(exc)},
     )
+
+
+_CONNECTION_PATH = f"{settings.API_V2_STR}/connection"
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """FastAPI's 422, except under /connection: there a body carries a
+    password or key, and a missing-field error puts the whole body into its
+    `input` (and a validator's error into `ctx`), so both are left out. The
+    path is compared without the root path, which a proxy or the server's
+    --root-path puts in front of it."""
+    path = request.scope.get("path", "")
+    root_path = request.scope.get("root_path", "")
+    if root_path and (path == root_path or path.startswith(f"{root_path}/")):
+        path = path[len(root_path) :]
+    if path == _CONNECTION_PATH or path.startswith(f"{_CONNECTION_PATH}/"):
+        errors = [
+            {key: value for key, value in error.items() if key not in ("input", "ctx")}
+            for error in exc.errors()
+        ]
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            content={"detail": jsonable_encoder(errors)},
+        )
+    return await default_request_validation_handler(request, exc)
 
 
 # Added before CORS so that CORS wraps it and a 413 still carries the headers.

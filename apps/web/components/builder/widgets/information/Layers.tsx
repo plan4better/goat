@@ -1,5 +1,4 @@
-import { Box, InputAdornment, TextField } from "@mui/material";
-import SearchIcon from "@mui/icons-material/Search";
+import { Box } from "@mui/material";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -12,6 +11,7 @@ import { useAppSelector } from "@/hooks/store/ContextHooks";
 import { LayerGroupSwitcher } from "@/components/builder/widgets/information/LayerGroupSwitcher";
 import TabsLayerLayout from "@/components/builder/widgets/information/TabsLayerLayout";
 import { useWidgetLayerTree } from "@/components/builder/widgets/information/useWidgetLayerTree";
+import SearchField from "@/components/common/SearchField";
 import { ProjectLayerTree } from "@/components/map/panels/layer/ProjectLayerTree";
 
 interface LayerInformationProps {
@@ -44,19 +44,20 @@ export const LayerInformationWidget = ({
       : configProp;
 
   // A published dashboard's map layers (view state included) are in the store; the builder reads the project's map.
-  const {
-    projectId,
-    layers: allLayers,
-    layerGroups: allGroups,
-    treeState,
-  } = useWidgetLayerTree(viewOnly);
+  const { projectId, layers: allLayers, layerGroups: allGroups, treeState } = useWidgetLayerTree(viewOnly);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const opts = config.options as Record<string, any> | undefined;
   // Stable when unset, so memos and the switchers' play timer don't restart on every render
   const excludedLayers: number[] = useMemo(() => opts?.excluded_layers ?? [], [opts?.excluded_layers]);
-  const legendHiddenLayers: number[] = useMemo(() => opts?.legend_hidden_layers ?? [], [opts?.legend_hidden_layers]);
-  const legendSimpleLayers: number[] = useMemo(() => opts?.legend_simple_layers ?? [], [opts?.legend_simple_layers]);
+  const legendHiddenLayers: number[] = useMemo(
+    () => opts?.legend_hidden_layers ?? [],
+    [opts?.legend_hidden_layers]
+  );
+  const legendSimpleLayers: number[] = useMemo(
+    () => opts?.legend_simple_layers ?? [],
+    [opts?.legend_simple_layers]
+  );
   const downloadableLayers: number[] = opts?.downloadable_layers ?? [];
   const groupSwitchers = config.setup?.group_switchers;
   const outOfZoomBehavior = opts?.out_of_zoom_behavior ?? "hide";
@@ -90,9 +91,7 @@ export const LayerInformationWidget = ({
 
   // Filter out groups that have no visible layers
   const filteredGroups = useMemo(() => {
-    const visibleLayerGroupIds = new Set(
-      filteredLayers.map((l) => l.layer_project_group_id).filter(Boolean)
-    );
+    const visibleLayerGroupIds = new Set(filteredLayers.map((l) => l.layer_project_group_id).filter(Boolean));
     return allGroups.filter((g) => visibleLayerGroupIds.has(g.id));
   }, [allGroups, filteredLayers]);
 
@@ -116,7 +115,15 @@ export const LayerInformationWidget = ({
       );
     });
     return content;
-  }, [allGroups, groupSwitchers, excludedLayers, legendHiddenLayers, legendSimpleLayers, opts?.hide_legend_heading, viewOnly]);
+  }, [
+    allGroups,
+    groupSwitchers,
+    excludedLayers,
+    legendHiddenLayers,
+    legendSimpleLayers,
+    opts?.hide_legend_heading,
+    viewOnly,
+  ]);
 
   const options = config.options;
   const layoutStyle = options?.layout_style || "tree";
@@ -125,24 +132,13 @@ export const LayerInformationWidget = ({
     <Box>
       {/* Search bar */}
       {options?.show_search && (
-        <Box sx={{ px: 1, pb: 1 }}>
-          <TextField
-            size="small"
+        <Box sx={{ display: "flex", px: 1, pb: 1 }}>
+          <SearchField
+            size="compact"
             fullWidth
             placeholder={t("search_layers")}
             value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon sx={{ fontSize: 18, color: "text.disabled" }} />
-                </InputAdornment>
-              ),
-            }}
-            sx={{
-              "& .MuiOutlinedInput-root": { height: 32 },
-              "& .MuiOutlinedInput-input": { fontSize: 13 },
-            }}
+            onChange={setSearchText}
           />
         </Box>
       )}

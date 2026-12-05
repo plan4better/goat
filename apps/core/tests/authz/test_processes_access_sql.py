@@ -94,6 +94,22 @@ async def test_others_may_not_use_private_resources(world: dict[str, Any]) -> No
 
 
 @pytest.mark.asyncio
+async def test_access_sql_connection_read(world: dict[str, Any]) -> None:
+    """A WFS copy from a saved connection reads the connection: its owner
+    may, a stranger and an anonymous caller may not, and an id that names no
+    connection is denied."""
+    connection = _ref("connection", world["ids"]["connection_id"])
+    assert await _denied(world["owner"], [connection]) == set()
+    denied = {("connection", connection["id"], "read")}
+    for caller in (world["outsider"], None):
+        assert await _denied(caller, [connection]) == denied, caller
+    unknown = _ref("connection", uuid4())
+    assert await _denied(world["owner"], [unknown]) == {
+        ("connection", unknown["id"], "read")
+    }
+
+
+@pytest.mark.asyncio
 async def test_a_published_layer_is_readable_by_anyone(
     db_session: AsyncSession, world: dict[str, Any]
 ) -> None:

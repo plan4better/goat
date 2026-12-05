@@ -57,16 +57,17 @@ ARTIFACT_BUILD_SCRIPT = "f/goat/tools/bundle_artifact_rebuild"
 def _queue_artifact_build(*, bundle_id: str, user_id: str) -> str:
     """Start the build of a bundle's artifacts as a job of its own; return its id.
 
-    A top-level job rather than this one's child, as the processes service
+    Through processes, which submits it with its grant (`child_jobs`). A
+    top-level job rather than this one's child, as the processes service
     starts one: the jobs list shows only top-level jobs, and this build is what
     a person waits for before routing on the bundle."""
-    import wmill
+    from goatlib.tools.child_jobs import submit_child_job
 
-    client = wmill.Windmill()
-    return client.post(
-        f"/w/{client.workspace}/jobs/run/p/{ARTIFACT_BUILD_SCRIPT}",
-        json={"user_id": user_id, "bundle_id": bundle_id},
-    ).text
+    return submit_child_job(
+        ARTIFACT_BUILD_SCRIPT,
+        {"user_id": user_id, "bundle_id": bundle_id},
+        top_level=True,
+    )
 
 
 def _memory_mb() -> "tuple[float, float]":

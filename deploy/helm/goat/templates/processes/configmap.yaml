@@ -17,6 +17,9 @@ data:
   {{- end }}
   {{- include "goat.postgresql.configEnv" (dict "root" $ "config" .Values.processes.config) | nindent 2 }}
   {{- include "goat.rasterPrivateHosts" (dict "root" $ "config" .Values.processes.config) | nindent 2 }}
+  {{- /* The zone of a schedule set without a browser time zone
+         (global.timeZone; a processes.config value renders above). */}}
+  {{- include "goat.timeZone" (dict "root" $ "values" .Values.processes) | nindent 2 }}
   {{- /* The DuckLake location this service attaches READ-ONLY. Its
          ducklake-init init container reads this same ConfigMap, so it creates
          the catalog exactly where the service looks. Defaults to

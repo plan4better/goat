@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Button, Stack, SwipeableDrawer, useMediaQuery, useTheme } from "@mui/material";
+import { Box, Button, Skeleton, Stack, SwipeableDrawer, useMediaQuery, useTheme } from "@mui/material";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import type { DragEvent } from "react";
@@ -11,6 +11,7 @@ import { toast } from "react-toastify";
 import { ICON_NAME } from "@p4b/ui/components/Icon";
 
 import { useDocuments } from "@/lib/api/assets";
+import { useConnection } from "@/lib/api/connections";
 import { refreshContentFeed, useContent, useSharedWithSpace, useSpaces } from "@/lib/api/content";
 import { useFolders } from "@/lib/api/folders";
 import { readTemplate, useTemplate } from "@/lib/api/templates";
@@ -43,6 +44,9 @@ import { useContentSelection } from "@/hooks/dashboard/content/useContentSelecti
 import { useJobStatus } from "@/hooks/jobs/JobStatus";
 import { templateResultHref } from "@/hooks/templates/useUseTemplate";
 
+import AddLayerDialog from "@/components/addLayer/AddLayerDialog";
+import ConnectionDeleteDialog from "@/components/addLayer/ConnectionDeleteDialog";
+import AppDialog, { AppDialogFooter } from "@/components/common/AppDialog";
 import type { PopperMenuItem } from "@/components/common/PopperMenu";
 import DocumentCard from "@/components/dashboard/common/DocumentCard";
 import EmptyState from "@/components/dashboard/common/EmptyState";
@@ -88,7 +92,7 @@ const BundlePreviewDialog = dynamic(() => import("@/components/dashboard/bundle/
 const FEED_PAGE_SIZE = 50;
 
 const ROW_KIND_TO_ROUTE: Record<
-  Exclude<ContentItem["type"], "folder" | "template" | "layer" | "bundle">,
+  Exclude<ContentItem["type"], "folder" | "template" | "layer" | "bundle" | "connection">,
   (id: string) => string
 > = {
   project: (id) => `/map/${id}`,
@@ -113,11 +117,47 @@ const SECTION_LABEL_KEYS: Record<SectionKey, string> = {
   projects: "projects",
   templates: "templates",
   datasets: "datasets",
+  connections: "connections",
 };
 
-/** Section order for the feed's own render — templates sit between projects
- * and datasets, folders/shortcuts leading as they always have. */
-const SECTION_ORDER: SectionKey[] = ["folders", "shortcuts", "projects", "templates", "datasets"];
+/** Section order for the feed's own render: templates sit between projects
+ * and datasets, folders and shortcuts lead as they always have, and
+ * connections follow the datasets. */
+const SECTION_ORDER: SectionKey[] = [
+  "folders",
+  "shortcuts",
+  "projects",
+  "templates",
+  "datasets",
+  "connections",
+];
+
+/** The connection's delete dialog while the connection is read: its title and a
+ * confirm that waits, so the pick shows at once and nothing can be confirmed
+ * before the dialog says what stops loading. */
+const ConnectionDeleteLoading = ({ name, onClose }: { name: string; onClose: () => void }) => {
+  const { t } = useTranslation("common");
+  return (
+    <AppDialog
+      open
+      onClose={onClose}
+      icon={ICON_NAME.TRASH}
+      tone="warning"
+      title={t("connection_delete_title", { name, interpolation: { escapeValue: false } })}
+      footer={
+        <AppDialogFooter
+          onCancel={onClose}
+          primaryLabel={t("connection_delete_confirm")}
+          onPrimary={() => undefined}
+          primaryColor="error"
+          primaryLoading
+          primaryDisabled
+        />
+      }>
+      <Skeleton variant="text" />
+    </AppDialog>
+  );
+};
 
 /** Where the route says we are: a space (optionally a folder inside it) or
  * one of the cross-space views. Every one of these comes from the URL path,
@@ -199,6 +239,9 @@ const ContentPage = ({
   // A bundle reads the same way a layer does, over the feed rather than on a
   // page of its own.
   const [previewBundleId, setPreviewBundleId] = useState<string | null>(null);
+  // A connection opens on its own view in the Connect data dialog, to look
+  // at only: no project here to add its layers to.
+  const [openConnectionId, setOpenConnectionId] = useState<string | null>(null);
 
   // A template opens the same way (T7): OPEN (row click or kebab) shows the
   // preview panel, while a USE_TEMPLATE kebab pick skips straight to
@@ -285,6 +328,7 @@ const ContentPage = ({
     projects: items.filter((i) => sectionOf(i) === "projects"),
     templates: items.filter((i) => sectionOf(i) === "templates"),
     datasets: items.filter((i) => sectionOf(i) === "datasets"),
+    connections: items.filter((i) => sectionOf(i) === "connections"),
   };
 
   const selection = useContentSelection(items);
@@ -315,13 +359,20 @@ const ContentPage = ({
   };
   const handleDragEnd = () => drag.endDrag();
 
+  // Nothing moves a connection to another folder (its update route takes no
+  // folder), so a folder or the root takes only the rest of a drag, and a
+  // drag of connections alone is offered no folder or root to drop on.
+  const fitsInFolder = (item: ContentItem) => item.type !== "connection";
+  const dragFitsInFolder = () => items.some((i) => drag.dragIds.includes(i.id) && fitsInFolder(i));
+
   // Shared by both drop targets (a folder card/row and the breadcrumb
   // root): resolves the dragged ids back to items, guards the folder depth
   // limit and the self/descendant-drop cases the same way `MoveDialog`'s
   // own button does, then moves and refreshes exactly like a dialog-driven
   // move would.
   const performDrop = async (targetFolderId: string | null) => {
-    const draggedItems = items.filter((i) => drag.dragIds.includes(i.id));
+    const dragged = items.filter((i) => drag.dragIds.includes(i.id));
+    const draggedItems = dragged.filter(fitsInFolder);
     drag.endDrag();
     if (draggedItems.length === 0 || !space) return;
 
@@ -349,6 +400,8 @@ const ContentPage = ({
       toast.error(t("error_moving_content"));
       return;
     }
+    // The connections in it stay where they are, and the drop says so.
+    if (draggedItems.length < dragged.length) toast.info(t("drag_skips_ineligible_items"));
     try {
       await moveContentItems(draggedItems, targetFolderId, homeFolder?.id);
       refreshContentFeed();
@@ -363,7 +416,7 @@ const ContentPage = ({
     }
   };
   const handleDragOverFolder = (folderId: string) => (event: DragEvent<HTMLElement>) => {
-    if (drag.dragIds.length === 0) return;
+    if (!dragFitsInFolder()) return;
     event.preventDefault();
     drag.setDropTarget(folderId);
   };
@@ -373,7 +426,7 @@ const ContentPage = ({
     void performDrop(folderId);
   };
   const handleDragOverRoot = (event: DragEvent<HTMLElement>) => {
-    if (drag.dragIds.length === 0) return;
+    if (!dragFitsInFolder()) return;
     event.preventDefault();
     drag.setDropTarget("root");
   };
@@ -474,6 +527,10 @@ const ContentPage = ({
       setTemplateOpen({ id: item.id, autoUse: false });
       return;
     }
+    if (item.type === "connection") {
+      setOpenConnectionId(item.id);
+      return;
+    }
     router.push(ROW_KIND_TO_ROUTE[item.type](item.id));
   };
 
@@ -521,6 +578,21 @@ const ContentPage = ({
   // shows for an item the caller owns in their own personal space.
   const shareItemTransferEligible =
     !!shareItem && shareItem.my_role === "owner" && shareSpace?.kind === "personal";
+
+  // A connection deleted on its own says first what stops loading and who
+  // loses it, which needs the connection read, not the feed row. A selection
+  // deletes through the shared dialog, and so does a connection that cannot
+  // be read.
+  const deleteDialogItems = dialog?.action === ContentActions.DELETE ? dialog.items : undefined;
+  const deletingConnectionId =
+    deleteDialogItems?.length === 1 && deleteDialogItems[0].type === "connection"
+      ? deleteDialogItems[0].id
+      : undefined;
+  const {
+    connection: deletingConnection,
+    isLoading: deletingConnectionLoading,
+    isError: deletingConnectionError,
+  } = useConnection(deletingConnectionId);
 
   // MoveDialog can act on a whole selection; `canMove` (below) already
   // guarantees every moving item shares one `space_id`, so the first item's
@@ -991,9 +1063,29 @@ const ContentPage = ({
         />
       )}
 
-      {dialog?.action === ContentActions.DELETE && (
+      {deleteDialogItems && !deletingConnectionId && (
         <ContentDeleteDialog
-          items={dialog.items}
+          items={deleteDialogItems}
+          onClose={() => setDialog(null)}
+          onDeleted={selection.clear}
+        />
+      )}
+
+      {deletingConnectionId && deletingConnection && (
+        <ConnectionDeleteDialog
+          connection={deletingConnection}
+          onClose={() => setDialog(null)}
+          onDeleted={selection.clear}
+        />
+      )}
+
+      {deleteDialogItems && deletingConnectionId && !deletingConnection && deletingConnectionLoading && (
+        <ConnectionDeleteLoading name={deleteDialogItems[0].name} onClose={() => setDialog(null)} />
+      )}
+
+      {deleteDialogItems && deletingConnectionId && !deletingConnection && !!deletingConnectionError && (
+        <ContentDeleteDialog
+          items={deleteDialogItems}
           onClose={() => setDialog(null)}
           onDeleted={selection.clear}
         />
@@ -1010,6 +1102,23 @@ const ContentPage = ({
               ? () => setDialog({ action: ContentActions.TRANSFER, items: [shareItem] })
               : undefined
           }
+          notice={shareItem.type === "connection" ? t("connection_share_notice") : undefined}
+        />
+      )}
+
+      {openConnectionId && (
+        <AddLayerDialog
+          source="connect"
+          connectionId={openConnectionId}
+          readOnly
+          // The rail still leads to New connection, which saves in the space
+          // of this folder, as the Add menu's Connect data does.
+          defaultFolderId={folderId ?? homeFolder?.id}
+          // A rename or a share made in the dialog reaches the feed's row on the way out.
+          onClose={() => {
+            setOpenConnectionId(null);
+            refreshContentFeed();
+          }}
         />
       )}
 

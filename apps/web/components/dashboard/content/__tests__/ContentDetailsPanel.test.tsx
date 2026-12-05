@@ -1,5 +1,5 @@
 import { createTheme } from "@mui/material";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -23,6 +23,19 @@ vi.mock("@/lib/api/users", () => ({
   useUserProfile: () => ({
     userProfile: { id: "u-me", firstname: "Marco", lastname: "Albrecht", avatar: "" },
   }),
+}));
+// The feed names a connection only to who may read it, so the Source row asks for none.
+const asked = vi.hoisted(() => ({ connection: vi.fn() }));
+vi.mock("@/lib/api/connections", () => ({
+  useConnection: (id?: string) => {
+    asked.connection(id);
+    return { connection: undefined };
+  },
+}));
+vi.mock("@/components/addLayer/AddLayerDialog", () => ({
+  default: (props: { connectionId?: string; readOnly?: boolean }) => (
+    <div data-testid="connect-dialog">{`${props.connectionId} ${props.readOnly}`}</div>
+  ),
 }));
 vi.mock("@/components/dashboard/common/KindBadges", () => ({
   default: ({ kinds }: { kinds: string[] }) => <div data-testid="kind-badges">{JSON.stringify(kinds)}</div>,
@@ -98,6 +111,17 @@ describe("ContentDetailsPanel", () => {
     renderPanel({ selected: [{ ...ownerLayer, my_role: "viewer" }] });
 
     expect(screen.queryByRole("button", { name: "share" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "move_to" })).not.toBeInTheDocument();
+  });
+
+  it("offers Share and no Move for a lone connection the caller owns", () => {
+    renderPanel({
+      selected: [
+        { ...ownerLayer, type: "connection", connection_kind: "wms", layer_type: null, shared_with: null },
+      ],
+    });
+
+    expect(screen.getByRole("button", { name: "share" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "move_to" })).not.toBeInTheDocument();
   });
 
@@ -287,7 +311,14 @@ describe("ContentDetailsPanel", () => {
 
   it("does not open the location with a separator when the space is unknown", () => {
     renderPanel({
-      selected: [{ ...ownerLayer, my_role: "viewer", space_id: "00000000-0000-0000-0000-0000000000ff", folder_id: "f-1" }],
+      selected: [
+        {
+          ...ownerLayer,
+          my_role: "viewer",
+          space_id: "00000000-0000-0000-0000-0000000000ff",
+          folder_id: "f-1",
+        },
+      ],
       folders: [{ id: "f-1", name: "Templates", parent_id: null } as never],
     });
 
@@ -343,6 +374,46 @@ describe("ContentDetailsPanel", () => {
 
     const value = screen.getByText("source").nextElementSibling as HTMLElement;
     expect(value.textContent).toBe("metadata.source_wfs_copy · www.wfs.nrw.de");
+  });
+
+  it("names the connection a layer shown through GOAT is drawn from, in place of its host, and opens it", () => {
+    renderPanel({
+      selected: [
+        {
+          ...ownerLayer,
+          layer_type: "raster",
+          data_type: "wms",
+          is_linked: true,
+          source_host: "www.wms.nrw.de",
+          connection: { id: "c-1", name: "Orthophotos NRW" },
+        },
+      ],
+    });
+
+    const value = screen.getByText("source").nextElementSibling as HTMLElement;
+    expect(value.textContent).toBe('metadata.source_map_service:{"kind":"WMS"} · Orthophotos NRW');
+    expect(asked.connection).not.toHaveBeenCalledWith("c-1");
+    fireEvent.click(screen.getByRole("button", { name: "Orthophotos NRW" }));
+    expect(screen.getByTestId("connect-dialog").textContent).toBe("c-1 true");
+  });
+
+  it("says only the kind of a layer whose connection the reader may not read", () => {
+    renderPanel({
+      selected: [
+        {
+          ...ownerLayer,
+          layer_type: "raster",
+          data_type: "wms",
+          is_linked: true,
+          source_host: "www.wms.nrw.de",
+          connection: null,
+        },
+      ],
+    });
+
+    const value = screen.getByText("source").nextElementSibling as HTMLElement;
+    expect(value.textContent).toBe('metadata.source_map_service:{"kind":"WMS"} · www.wms.nrw.de');
+    expect(screen.queryByRole("button", { name: /Orthophotos/ })).not.toBeInTheDocument();
   });
 
   it("says nothing of a source for data GOAT holds", () => {

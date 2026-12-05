@@ -7,7 +7,7 @@ from uuid import UUID
 
 from geoalchemy2 import Geometry, WKBElement
 from geoalchemy2.shape import to_shape
-from goatlib.io.remote_source.url_guard import assert_unambiguous_url
+from goatlib.connections.guard import assert_unambiguous_url
 from pydantic import (
     HttpUrl,
     computed_field,

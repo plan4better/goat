@@ -79,41 +79,71 @@ $$;
 /* Restricted (spec D9): the resource itself is marked restricted, or any folder on its chain is,
    or — for a layer — a bundle holding it is (rule 5 propagates a bundle's grants to its member
    layers, so it propagates Restricted too). Suppresses the space-default step only; grants,
-   bundle and project paths still apply. An unknown resource type is never restricted: the CASE
-   falls through to NULL and COALESCE reads that as FALSE. The five known types are enforced by
-   the API (`ResourceType`) and by `authz.require`'s own allow-list, not here.
-   `folder_chain(NULL)` is empty, so a resource with no folder needs no guard. */
+   bundle and project paths still apply. An unknown resource type is never restricted: no branch
+   reads its row, so `item_restricted` stays NULL and COALESCE reads that as FALSE. The six known
+   types are enforced by the API (`ResourceType`) and by `authz.require`'s own allow-list, not here.
+   `folder_chain(NULL)` is empty, so a resource with no folder needs no guard.
+   plpgsql with one statement per type, like `bundle_is_catalog`: each lookup is resolved only
+   when its branch runs, so 0024 and 0026's downgrade can install this file while `connection`
+   is absent, and every other type keeps working there. */
 CREATE OR REPLACE FUNCTION customer.restricted_applies(resource_type_input TEXT, resource_id_input UUID, folder_ref UUID)
 RETURNS BOOLEAN
-LANGUAGE sql STABLE AS $$
-    SELECT COALESCE(
-               CASE resource_type_input
-                   WHEN 'layer'   THEN (SELECT l.restricted FROM customer.layer l   WHERE l.id = resource_id_input)
-                   WHEN 'project' THEN (SELECT p.restricted FROM customer.project p WHERE p.id = resource_id_input)
-                   WHEN 'bundle'  THEN (SELECT b.restricted FROM customer.bundle b  WHERE b.id = resource_id_input)
-                   WHEN 'folder'  THEN (SELECT f.restricted FROM customer.folder f  WHERE f.id = resource_id_input)
-                   WHEN 'template' THEN (SELECT t.restricted FROM customer.template t WHERE t.id = resource_id_input)
-                   ELSE NULL
-               END, FALSE)
-        OR EXISTS (
+LANGUAGE plpgsql STABLE AS $$
+DECLARE
+    item_restricted   BOOLEAN;
+    chain_restricted  BOOLEAN := FALSE;
+    bundle_restricted BOOLEAN := FALSE;
+BEGIN
+    IF resource_type_input = 'layer' THEN
+        SELECT l.restricted INTO item_restricted FROM customer.layer l WHERE l.id = resource_id_input;
+    ELSIF resource_type_input = 'project' THEN
+        SELECT p.restricted INTO item_restricted FROM customer.project p WHERE p.id = resource_id_input;
+    ELSIF resource_type_input = 'bundle' THEN
+        SELECT b.restricted INTO item_restricted FROM customer.bundle b WHERE b.id = resource_id_input;
+    ELSIF resource_type_input = 'folder' THEN
+        SELECT f.restricted INTO item_restricted FROM customer.folder f WHERE f.id = resource_id_input;
+    ELSIF resource_type_input = 'template' THEN
+        SELECT t.restricted INTO item_restricted FROM customer.template t WHERE t.id = resource_id_input;
+    ELSIF resource_type_input = 'connection' THEN
+        /* a service of an OGC services entry is restricted when its entry is (spec 8) */
+        SELECT e.restricted INTO item_restricted
+          FROM customer.connection c
+          JOIN customer.connection e ON e.id = COALESCE(c.parent_id, c.id)
+         WHERE c.id = resource_id_input;
+    END IF;
+
+    SELECT EXISTS (
                SELECT 1 FROM customer.folder_chain(folder_ref) fc
                  JOIN customer.folder f ON f.id = fc
                 WHERE f.restricted)
-        OR (resource_type_input = 'layer' AND EXISTS (
-               SELECT 1 FROM customer.bundle_layer bl
-                 JOIN customer.bundle b ON b.id = bl.bundle_id
-                WHERE bl.layer_id = resource_id_input
-                  AND (b.restricted
-                       OR EXISTS (SELECT 1 FROM customer.folder_chain(b.folder_id) bfc
-                                    JOIN customer.folder bf ON bf.id = bfc
-                                   WHERE bf.restricted))))
+      INTO chain_restricted;
+
+    IF resource_type_input = 'layer' THEN
+        SELECT EXISTS (
+                   SELECT 1 FROM customer.bundle_layer bl
+                     JOIN customer.bundle b ON b.id = bl.bundle_id
+                    WHERE bl.layer_id = resource_id_input
+                      AND (b.restricted
+                           OR EXISTS (SELECT 1 FROM customer.folder_chain(b.folder_id) bfc
+                                        JOIN customer.folder bf ON bf.id = bfc
+                                       WHERE bf.restricted)))
+          INTO bundle_restricted;
+    END IF;
+
+    RETURN COALESCE(item_restricted, FALSE) OR chain_restricted OR bundle_restricted;
+END;
 $$;
 
 /* THE rule (spec §3.2). Space owner/admin > space default for members > direct grant > ancestor-folder
    grants > bundle grant > project→layer read > public dataset read > template dataset read > catalog read.
    Max role wins; the one exception is Restricted (D9), which withholds the space default. A
-   soft-deleted item is visible to the space owner/admin only. Returns the rank: 3 owner, 2 editor,
-   1 viewer, 0 none; `effective_role` below is the role name over it.
+   soft-deleted item is visible to the space owner/admin only. A connection takes the item steps
+   only (space, Restricted, grants, folder grants, trash), never a derived read; a gallery
+   connection is read by every signed-in user and written by nobody. A service of an OGC
+   services entry (`parent_id` set) has no access of its own: every step reads its entry
+   (`COALESCE(parent_id, id)`), so its role, Restricted and trash state are the entry's and a
+   grant written on the service row counts for nothing. Returns the rank: 3 owner,
+   2 editor, 1 viewer, 0 none; `effective_role` below is the role name over it.
 
    `derived_reads` FALSE leaves out the layer reads that come from something holding the layer
    (rules 6, 6b, 6c). They only ever grant viewer, so a check for editor or more, like "may this
@@ -129,7 +159,9 @@ DECLARE
     folder_ref  UUID;
     deleted     TIMESTAMPTZ;
     is_catalog  BOOLEAN := FALSE;
+    is_gallery  BOOLEAN := FALSE;
     space_level INT := 0;
+    entry_ref   UUID;
 BEGIN
     IF resource_type_input = 'layer' THEN
         SELECT l.space_id, l.folder_id, l.deleted_at INTO space_ref, folder_ref, deleted FROM customer.layer l WHERE l.id = resource_id_input;
@@ -147,6 +179,16 @@ BEGIN
         SELECT f.space_id, f.parent_id, f.deleted_at INTO space_ref, folder_ref, deleted FROM customer.folder f WHERE f.id = resource_id_input;
     ELSIF resource_type_input = 'template' THEN
         SELECT t.space_id, t.folder_id, t.deleted_at INTO space_ref, folder_ref, deleted FROM customer.template t WHERE t.id = resource_id_input;
+    ELSIF resource_type_input = 'connection' THEN
+        SELECT e.id, e.space_id, e.folder_id, e.deleted_at, e.gallery_id IS NOT NULL AND e.space_id IS NULL
+          INTO entry_ref, space_ref, folder_ref, deleted, is_gallery
+          FROM customer.connection c
+          JOIN customer.connection e ON e.id = COALESCE(c.parent_id, c.id)
+         WHERE c.id = resource_id_input;
+        /* the steps below (Restricted, grants) read the entry; an assignment leaves FOUND as is */
+        IF FOUND THEN
+            resource_id_input := entry_ref;
+        END IF;
     ELSE
         RAISE EXCEPTION 'effective_role: unknown resource_type %', resource_type_input;
     END IF;
@@ -176,6 +218,12 @@ BEGIN
 
     IF user_id_input IS NULL THEN
         RETURN 0;
+    END IF;
+
+    /* gallery connections (phase 2, no space): readable by every signed-in user; never more
+       than viewer, a grant included, so nobody writes them */
+    IF is_gallery THEN
+        RETURN 1;
     END IF;
 
     /* 2 (Restricted, D9): a restricted item/folder does not hand members the space default */

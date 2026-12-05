@@ -27,6 +27,15 @@ export const xyzTiles = (template: string): { tiles: string[]; scheme?: "tms" } 
   return tms ? { tiles, scheme: "tms" } : { tiles };
 };
 
+/**
+ * The template with one subdomain, as GOAT's server requests it and as core and the gateway compare its host for a
+ * sign-in (goatlib's `one_subdomain`): `{s}` is a, a `{switch:...}` list its first entry.
+ */
+export const oneSubdomain = (template: string): string =>
+  template
+    .replace(new RegExp(SUBDOMAIN_LIST.source, "g"), (_, list: string) => list.split(",")[0])
+    .replaceAll("{s}", "a");
+
 const isHttpUrl = (address: string) => {
   try {
     const { protocol } = new URL(address);

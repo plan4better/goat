@@ -25,7 +25,18 @@ d=$(run_case --public-url https://goat.example.org/ --tls auto --admin-email a@e
 pw=$(val "$d" POSTGRES_PASSWORD); kid=$(val "$d" S3_ACCESS_KEY_ID); admin=$(val "$d" GOAT_ADMIN_PASSWORD)
 akey=$(val "$d" ASSISTANT_SECRETS_KEY || true)
 [[ "$akey" =~ ^[A-Za-z0-9_-]{43}=$ ]] || fail "assistant secrets key is not a Fernet key: $akey"
+ckey=$(val "$d" CONNECTION_SECRETS_KEY || true)
+[[ "$ckey" =~ ^[A-Za-z0-9_-]{43}=$ ]] || fail "connection secrets key is not a Fernet key: $ckey"
+[ "$ckey" != "$akey" ] || fail "connection secrets key is the assistant's key"
 [ ${#pw} -eq 48 ] || fail "postgres password length"
+# The login processes creates each tools job's own database login with, and
+# the token it will give jobs storage keys of their own with (Garage's admin
+# token, which setup.sh already writes)
+jpw=$(val "$d" JOB_ROLE_ADMIN_PASSWORD || true)
+[[ "$jpw" =~ ^[0-9a-f]{48}$ ]] || fail "job role admin password not 48 hex: $jpw"
+[ "$jpw" != "$pw" ] || fail "job role admin password is the postgres password"
+jtok=$(val "$d" JOB_STORAGE_ADMIN_TOKEN || true)
+[ -n "$jtok" ] && [ "$jtok" = "$(val "$d" GARAGE_ADMIN_TOKEN)" ] || fail "job storage admin token is not Garage's admin token: $jtok"
 case "$kid" in GK????????????????????????) ;; *) fail "garage key id format: $kid" ;; esac
 echo "NEW_TEST_KEY=hello" >> "$d/.env.example"
 (cd "$d" && SETUP_SKIP_DOCKER_CHECK=1 ./setup.sh --non-interactive >/dev/null)
@@ -33,7 +44,10 @@ echo "NEW_TEST_KEY=hello" >> "$d/.env.example"
 [ "$(val "$d" S3_ACCESS_KEY_ID)" = "$kid" ] || fail "s3 key rotated"
 [ "$(val "$d" GOAT_ADMIN_PASSWORD)" = "$admin" ] || fail "admin password rotated"
 [ "$(val "$d" ASSISTANT_SECRETS_KEY)" = "$akey" ] || fail "assistant secrets key rotated"
+[ "$(val "$d" CONNECTION_SECRETS_KEY)" = "$ckey" ] || fail "connection secrets key rotated"
 [ "$(val "$d" NEW_TEST_KEY)" = "hello" ] || fail "new key not merged"
+[ "$(val "$d" JOB_ROLE_ADMIN_PASSWORD)" = "$jpw" ] || fail "job role admin password rotated"
+[ "$(val "$d" JOB_STORAGE_ADMIN_TOKEN)" = "$jtok" ] || fail "job storage admin token rotated"
 # an upgraded bundle moves GOAT_VERSION even though .env already has one
 sed -i "s/^GOAT_VERSION=.*/GOAT_VERSION=v9.9.9/" "$d/.env.example"
 (cd "$d" && SETUP_SKIP_DOCKER_CHECK=1 ./setup.sh --non-interactive >/dev/null)
@@ -51,6 +65,29 @@ upgraded=$(val "$d" ASSISTANT_SECRETS_KEY || true)
 [ "$(val "$d" GOAT_ADMIN_PASSWORD)" = "$admin" ] || fail "admin password rotated when adding the assistant key"
 [ "$(val "$d" GOAT_VERSION)" = "v9.9.9" ] || fail "GOAT_VERSION changed when adding the assistant key"
 [ "$(val "$d" GOAT_PUBLIC_URL)" = "https://goat.example.org" ] || fail "public url lost when adding the assistant key"
+[ "$(val "$d" CONNECTION_SECRETS_KEY)" = "$ckey" ] || fail "connection secrets key rotated when adding the assistant key"
+# an installation from before saved connections gets its key on the next run,
+# and nothing else changes
+sed -i '/^CONNECTION_SECRETS_KEY=/d' "$d/.env"
+(cd "$d" && SETUP_SKIP_DOCKER_CHECK=1 ./setup.sh --non-interactive >/dev/null)
+cupgraded=$(val "$d" CONNECTION_SECRETS_KEY || true)
+[[ "$cupgraded" =~ ^[A-Za-z0-9_-]{43}=$ ]] || fail "connection secrets key not created on upgrade: $cupgraded"
+[ "$(val "$d" ASSISTANT_SECRETS_KEY)" = "$upgraded" ] || fail "assistant secrets key rotated when adding the connection key"
+[ "$(val "$d" POSTGRES_PASSWORD)" = "$pw" ] || fail "postgres password rotated when adding the connection key"
+[ "$(val "$d" S3_ACCESS_KEY_ID)" = "$kid" ] || fail "s3 key rotated when adding the connection key"
+[ "$(val "$d" GOAT_ADMIN_PASSWORD)" = "$admin" ] || fail "admin password rotated when adding the connection key"
+[ "$(val "$d" GOAT_VERSION)" = "v9.9.9" ] || fail "GOAT_VERSION changed when adding the connection key"
+[ "$(val "$d" GOAT_PUBLIC_URL)" = "https://goat.example.org" ] || fail "public url lost when adding the connection key"
+# an installation from before per-job logins gets the admin password and the
+# storage token on the next run, and nothing else changes
+sed -i '/^JOB_ROLE_ADMIN_PASSWORD=/d; /^JOB_STORAGE_ADMIN_TOKEN=/d' "$d/.env"
+(cd "$d" && SETUP_SKIP_DOCKER_CHECK=1 ./setup.sh --non-interactive >/dev/null)
+jupgraded=$(val "$d" JOB_ROLE_ADMIN_PASSWORD || true)
+[[ "$jupgraded" =~ ^[0-9a-f]{48}$ ]] || fail "job role admin password not created on upgrade: $jupgraded"
+[ "$(val "$d" JOB_STORAGE_ADMIN_TOKEN)" = "$(val "$d" GARAGE_ADMIN_TOKEN)" ] || fail "job storage admin token not created on upgrade"
+[ "$(val "$d" POSTGRES_PASSWORD)" = "$pw" ] || fail "postgres password rotated when adding the job role admin"
+[ "$(val "$d" CONNECTION_SECRETS_KEY)" = "$cupgraded" ] || fail "connection secrets key rotated when adding the job role admin"
+[ "$(val "$d" GARAGE_ADMIN_TOKEN)" = "$jtok" ] || fail "garage admin token rotated when adding the job storage token"
 
 # plain http on IP with port
 d=$(run_case --public-url http://10.0.0.5:8080/ --tls off --admin-email a@example.org)

@@ -21,6 +21,12 @@ _ENV = (
     "GEOAPI_HIDDEN_FIELDS",
     "AUTH_ALLOWED_CLIENTS",
     "GEOAPI_AUTH_ALLOWED_CLIENTS",
+    "CONNECTION_PRIVATE_HOSTS",
+    "GEOAPI_CONNECTION_PRIVATE_HOSTS",
+    "CONNECTION_SECRETS_KEY",
+    "GEOAPI_CONNECTION_SECRETS_KEY",
+    "RASTER_PRIVATE_HOSTS",
+    "GEOAPI_RASTER_PRIVATE_HOSTS",
 )
 
 
@@ -119,3 +125,45 @@ def test_allowed_clients_reads_the_bare_name(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("AUTH", "false")
     monkeypatch.setenv("AUTH_ALLOWED_CLIENTS", "goat-web,goat-scripts")
     assert Settings().AUTH_ALLOWED_CLIENTS == "goat-web,goat-scripts"
+
+
+def test_connection_private_hosts_separate(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Connections read only their own list, never the raster list (which
+    names GOAT's internal object store), and never a union of both."""
+    monkeypatch.setenv("AUTH", "false")
+    monkeypatch.setenv("CONNECTION_PRIVATE_HOSTS", "a.example.org")
+    monkeypatch.setenv("RASTER_PRIVATE_HOSTS", "garage")
+    settings = Settings()
+    assert settings.connection_private_hosts == {"a.example.org"}
+    assert settings.raster_private_hosts == ("garage",)
+
+
+def test_connection_private_hosts_in_canonical_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("AUTH", "false")
+    monkeypatch.setenv("CONNECTION_PRIVATE_HOSTS", " Map.Example.org., [FD00::1],,")
+    assert Settings().connection_private_hosts == frozenset(
+        {"map.example.org", "fd00::1"}
+    )
+
+
+def test_connection_settings_default_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AUTH", "false")
+    monkeypatch.setenv("RASTER_PRIVATE_HOSTS", "garage")
+    settings = Settings()
+    assert settings.connection_private_hosts == frozenset()
+    assert settings.CONNECTION_SECRETS_KEY.get_secret_value() == ""
+
+
+def test_connection_secrets_key_reads_the_bare_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core encrypts with the same key: one name for every service, and the
+    key never shows in the settings' text."""
+    monkeypatch.setenv("AUTH", "false")
+    monkeypatch.setenv("CONNECTION_SECRETS_KEY", "new-key,old-key")
+    settings = Settings()
+    assert settings.CONNECTION_SECRETS_KEY.get_secret_value() == "new-key,old-key"
+    assert "new-key" not in repr(settings)
+    assert "new-key" not in str(settings)

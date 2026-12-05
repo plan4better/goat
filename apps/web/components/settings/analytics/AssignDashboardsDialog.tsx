@@ -11,7 +11,8 @@ import { setAnalyticsDashboards } from "@/lib/api/organizationAnalytics";
 import type { AnalyticsDashboard, OrganizationAnalytics } from "@/lib/validations/organizationAnalytics";
 
 import AppDialog, { AppDialogFooter } from "@/components/common/AppDialog";
-import { DialogSearchField, warningTextInk } from "@/components/modals/content/ContentDialogChrome";
+import SearchField from "@/components/common/SearchField";
+import { warningTextInk } from "@/components/modals/content/ContentDialogChrome";
 
 const PLAIN = { interpolation: { escapeValue: false } } as const;
 
@@ -104,13 +105,16 @@ export default function AssignDashboardsDialog({
       ) : (
         <Stack spacing={3}>
           {/* The search a dialog's list is filtered with (the share dialog's). */}
-          <DialogSearchField
-            value={query}
-            onChange={setQuery}
-            placeholder={t("settings_analytics_assign_filter")}
-            clearLabel={t("clear")}
-            disabled={busy}
-          />
+          <Box sx={{ display: "flex", flexShrink: 0 }}>
+            <SearchField
+              size="field"
+              fullWidth
+              value={query}
+              onChange={setQuery}
+              placeholder={t("settings_analytics_assign_filter")}
+              disabled={busy}
+            />
+          </Box>
           <Stack>
             {shown.map((dashboard) => {
               const on = checked.includes(dashboard.project_id);

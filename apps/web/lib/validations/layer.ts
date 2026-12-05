@@ -13,6 +13,11 @@ import {
   layerType,
   paginatedSchema,
 } from "@/lib/validations/common";
+import {
+  connectionLayerState,
+  connectionSummarySchema,
+  offeredStyleSchema,
+} from "@/lib/validations/connection";
 import { responseSchema } from "@/lib/validations/response";
 import { publicUserSchema } from "@/lib/validations/user";
 
@@ -341,6 +346,15 @@ export const layerSchema = layerStoredMetadataSchema.extend({
   owned_by: publicUserSchema.optional(),
   updated_at: z.string(),
   created_at: z.string(),
+  // The saved connection the layer is drawn from; all absent (or null in a
+  // published snapshot) for a layer without one. Legends and offered styles of
+  // such a layer come from here, never from `other_properties`.
+  connection_id: z.string().uuid().nullable().optional(),
+  connection: connectionSummarySchema.nullable().optional(),
+  connection_state: connectionLayerState.nullable().optional(),
+  // Browser delivery only: the gateway serves a server delivered layer's legends.
+  connection_legend_urls: z.array(z.string()).nullable().optional(),
+  connection_styles: z.array(offeredStyleSchema).nullable().optional(),
 });
 
 export const postDatasetSchema = layerSchema.partial();
@@ -371,15 +385,35 @@ export const createLayerFromDatasetSchema = createLayerBaseSchema.extend({
 export const createRasterLayerSchema = createLayerBaseSchema
   .extend({
     type: z.literal("raster"),
-    url: z.string(),
+    // The template the browser draws; absent for a layer drawn through GOAT
+    // from a saved connection, where the gateway builds every request.
+    url: z.string().optional(),
     data_type: dataType,
     extent: z.string().optional(),
     other_properties: otherPropertiesSchmea,
+    // The saved connection the layer is drawn from, and what it shows of the
+    // service (WMS layers and styles, a WMTS layer, nothing for XYZ and COG).
+    connection_id: z.string().uuid().optional(),
+    resource: z.record(z.unknown()).optional(),
+    legend_urls: z.array(z.string()).optional(),
+    // The styles the service offers for a single service layer.
+    styles: z.array(offeredStyleSchema).optional(),
   })
+  .refine((layer) => layer.connection_id !== undefined || layer.url !== undefined, {
+    message: "Send the layer's url or a connection_id",
+    path: ["url"],
+  })
+  .refine(
+    (layer) =>
+      layer.connection_id !== undefined ||
+      (layer.resource === undefined && layer.legend_urls === undefined && layer.styles === undefined),
+    { message: "resource, legend_urls and styles need a connection_id", path: ["connection_id"] }
+  )
   // An XYZ template is checked as each address it stands for: its subdomain list (`{switch:a,b}`) reads as a port.
   .refine(
     ({ data_type, url }) =>
-      data_type === "xyz" ? xyzAddressesValid(url) : z.string().url().safeParse(url).success,
+      url === undefined ||
+      (data_type === "xyz" ? xyzAddressesValid(url) : z.string().url().safeParse(url).success),
     { message: "Invalid url", path: ["url"] }
   );
 

@@ -1,11 +1,13 @@
+from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, select, tuple_
+from sqlalchemy import delete, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.core.config import settings
 from core.db.models._link_model import ResourceGrant
 from core.db.models.organization import Organization
 from core.db.models.role import Role
@@ -20,6 +22,19 @@ from core.schemas.share import (
     ShareProjectWithTeamOrOrganizationSchema,
     ShareWithUserSchema,
 )
+
+#: One grant per (resource, grantee): the key an upsert replaces a role on.
+GRANT_KEY = "resource_grant_resource_type_resource_id_grantee_type_grant_key"
+
+
+@dataclass(frozen=True)
+class NamedGrant:
+    """A grant on a resource, with its grantee's display name."""
+
+    grantee_type: str
+    grantee_id: UUID
+    grantee_name: str
+    role: str
 
 
 class CRUDShare:
@@ -126,6 +141,136 @@ class CRUDShare:
                 if grantee_id != caller_org or grantee_id not in known:
                     refuse("organization", grantee_id)
 
+    # --- one grant at a time, for a resource type with its own share routes ---
+    # The caller authorizes first (the resource's own `share` check).
+
+    async def upsert_grant(
+        self,
+        db: AsyncSession,
+        *,
+        resource_type: str,
+        resource_id: UUID,
+        grantee_type: str,
+        grantee_id: UUID,
+        role: str,
+        granted_by: UUID,
+    ) -> None:
+        """Give the grantee `role` on the resource, replacing a role it
+        already has. 403 for a grantee outside the caller's organization, 400
+        for a role that is not one of `resource_type`'s, both settled before
+        anything is written. One statement: the engine runs in AUTOCOMMIT, so
+        a delete and an insert would leave a moment without the grant."""
+        await self.assert_grantees_in_organization(
+            db, granted_by=granted_by, wanted=[(grantee_type, grantee_id, role)]
+        )
+        role_id = (
+            await db.execute(
+                text(
+                    f"SELECT id FROM {settings.SCHEMA}.role "
+                    "WHERE name = :name AND resource_type = :resource_type"
+                ),
+                {"name": role, "resource_type": resource_type},
+            )
+        ).scalar_one_or_none()
+        if role_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Unknown role: {role}",
+            )
+        insert_stmt = pg_insert(ResourceGrant).values(
+            resource_type=resource_type,
+            resource_id=resource_id,
+            grantee_type=grantee_type,
+            grantee_id=grantee_id,
+            role_id=role_id,
+            granted_by=granted_by,
+        )
+        await db.execute(
+            insert_stmt.on_conflict_do_update(
+                constraint=GRANT_KEY,
+                set_={
+                    "role_id": insert_stmt.excluded.role_id,
+                    "granted_by": insert_stmt.excluded.granted_by,
+                },
+            )
+        )
+        await db.commit()
+
+    async def delete_grant(
+        self,
+        db: AsyncSession,
+        *,
+        resource_type: str,
+        resource_id: UUID,
+        grantee_type: str,
+        grantee_id: UUID,
+    ) -> bool:
+        """Remove the grantee's grant on the resource; False when it had none."""
+        removed = (
+            await db.execute(
+                text(
+                    f"DELETE FROM {settings.SCHEMA}.resource_grant "
+                    "WHERE resource_type = :resource_type AND resource_id = :resource_id "
+                    "AND grantee_type = :grantee_type AND grantee_id = :grantee_id "
+                    "RETURNING id"
+                ),
+                {
+                    "resource_type": resource_type,
+                    "resource_id": resource_id,
+                    "grantee_type": grantee_type,
+                    "grantee_id": grantee_id,
+                },
+            )
+        ).first()
+        await db.commit()
+        return removed is not None
+
+    async def list_grants(
+        self, db: AsyncSession, *, resource_type: str, resource_id: UUID
+    ) -> list[NamedGrant]:
+        """Every grant on the resource, oldest first, with the one naming
+        rule: a person by first and last name, else by email; a team or
+        organization by its name; a grantee that no longer exists by its id."""
+        schema = settings.SCHEMA
+        rows = (
+            await db.execute(
+                text(
+                    f"""
+                    SELECT rg.grantee_type, rg.grantee_id, r.name AS role,
+                           CASE rg.grantee_type
+                               WHEN 'user' THEN COALESCE(
+                                   NULLIF(concat_ws(' ', NULLIF(trim(u.firstname), ''),
+                                                         NULLIF(trim(u.lastname), '')), ''),
+                                   u.email)
+                               WHEN 'team' THEN t.name
+                               WHEN 'organization' THEN o.name
+                           END AS grantee_name
+                      FROM {schema}.resource_grant rg
+                      JOIN {schema}.role r ON r.id = rg.role_id
+                      LEFT JOIN {schema}."user" u
+                        ON rg.grantee_type = 'user' AND u.id = rg.grantee_id
+                      LEFT JOIN {schema}.team t
+                        ON rg.grantee_type = 'team' AND t.id = rg.grantee_id
+                      LEFT JOIN {schema}.organization o
+                        ON rg.grantee_type = 'organization' AND o.id = rg.grantee_id
+                     WHERE rg.resource_type = :resource_type
+                       AND rg.resource_id = :resource_id
+                     ORDER BY rg.created_at, rg.id
+                    """
+                ),
+                {"resource_type": resource_type, "resource_id": resource_id},
+            )
+        ).all()
+        return [
+            NamedGrant(
+                grantee_type=row.grantee_type,
+                grantee_id=row.grantee_id,
+                grantee_name=row.grantee_name or str(row.grantee_id),
+                role=row.role,
+            )
+            for row in rows
+        ]
+
     async def share_resource(
         self,
         *,
@@ -204,7 +349,7 @@ class CRUDShare:
                 ]
             )
             insert_stmt = insert_stmt.on_conflict_do_update(
-                constraint="resource_grant_resource_type_resource_id_grantee_type_grant_key",
+                constraint=GRANT_KEY,
                 set_={
                     "role_id": insert_stmt.excluded.role_id,
                     "granted_by": insert_stmt.excluded.granted_by,

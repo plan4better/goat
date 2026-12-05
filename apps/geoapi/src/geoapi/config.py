@@ -11,8 +11,9 @@ from goatlib.config.postgres import (
     parse_transaction_pooler,
     transaction_pooler_enabled,
 )
+from goatlib.connections.guard import parse_private_hosts
 from goatlib.utils.credentials import postgres_uri
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode
 
 
@@ -213,6 +214,25 @@ class Settings(BaseSettings):
         return tuple(
             h.strip() for h in self.RASTER_PRIVATE_HOSTS.split(",") if h.strip()
         )
+
+    # Saved connections. The Fernet keys their stored sign-ins are encrypted
+    # with, comma-separated and newest first, the same value core encrypts
+    # with; the keys that sign the gateway's tile and legend URLs derive from
+    # them (services/gateway_signing.py). Bare name, like core and the workers.
+    CONNECTION_SECRETS_KEY: SecretStr = Field(
+        default=SecretStr(""), validation_alias="CONNECTION_SECRETS_KEY"
+    )
+    # Hosts a connection may reach although they resolve to a private address
+    # (an intranet map server), comma-separated. Connections never read the
+    # raster list above: it names GOAT's own object store. Bare name, like
+    # core and the workers.
+    CONNECTION_PRIVATE_HOSTS: str = Field(
+        default="", validation_alias="CONNECTION_PRIVATE_HOSTS"
+    )
+
+    @property
+    def connection_private_hosts(self) -> frozenset[str]:
+        return parse_private_hosts(self.CONNECTION_PRIVATE_HOSTS)
 
     # SaaS: meter outbound bytes for credits and refuse downloads of an
     # organization over its budget. Self-hosted installs leave it unset. Read

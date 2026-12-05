@@ -7,8 +7,14 @@ import type { Project } from "@/lib/validations/project";
 
 import ShareWithPublicTab from "@/components/modals/share/ShareWithPublicTab";
 
+const DISTRICTS = { id: 5, name: "Districts" };
+const TREES = { id: 6, name: "Trees" };
+const ROADS = { id: 7, name: "Roads" };
+
 const api = vi.hoisted(() => ({
   unpublished: [] as Array<{ layer_project_id: number; reason: string }>,
+  layers: [] as Array<Record<string, unknown>>,
+  published: true,
   mutateMap: vi.fn(async () => undefined),
   publishProject: vi.fn(async () => undefined),
 }));
@@ -34,17 +40,13 @@ vi.mock("@/lib/api/organizationAnalytics", () => ({
 vi.mock("@/lib/api/users", () => ({ useOrganization: () => ({ organization: { id: "org" } }) }));
 vi.mock("@/lib/api/projects", () => ({
   usePublicProject: () => ({
-    sharedProject: { updated_at: new Date().toISOString(), custom_domain_id: null, analytics_id: null },
+    sharedProject: api.published
+      ? { updated_at: new Date().toISOString(), custom_domain_id: null, analytics_id: null }
+      : undefined,
     isLoading: false,
     mutate: vi.fn(async () => undefined),
   }),
-  useProjectLayers: () => ({
-    layers: [
-      { id: 5, name: "Districts" },
-      { id: 6, name: "Trees" },
-      { id: 7, name: "Roads" },
-    ],
-  }),
+  useProjectLayers: () => ({ layers: api.layers }),
   publishProject: api.publishProject,
   unpublishProject: vi.fn(),
 }));
@@ -58,6 +60,8 @@ const realClipboard = navigator.clipboard;
 describe("the publish tab", () => {
   beforeEach(() => {
     api.unpublished = [];
+    api.layers = [DISTRICTS, TREES, ROADS];
+    api.published = true;
     api.mutateMap.mockClear();
   });
 
@@ -92,5 +96,52 @@ describe("the publish tab", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("settings_card_copy_failed"));
     expect(screen.queryByText("copied")).toBeNull();
     Object.defineProperty(navigator, "clipboard", { value: realClipboard, configurable: true });
+  });
+
+  describe("layers from connections", () => {
+    const connection = (delivery: "server" | "browser", allow_public: boolean, kind = "wms") => ({
+      id: "00000000-0000-0000-0000-0000000000c1",
+      name: "Aerial",
+      kind,
+      status: "ok",
+      delivery,
+      allow_public,
+      trashed: false,
+    });
+    const linked = [
+      { id: 8, name: "Aerial", connection: connection("server", false) },
+      { id: 9, name: "Aerial again", connection: connection("server", false) },
+      // Shown in published projects, drawn by the browser, or copied into GOAT: no warning.
+      { id: 10, name: "Shared", connection: connection("server", true) },
+      { id: 11, name: "Live", connection: connection("browser", false) },
+      { id: 12, name: "Bus stops", connection: connection("server", false, "wfs") },
+      { id: 13, name: "Elevation", connection: connection("server", false, "cog") },
+    ];
+    const WARNING = 'publish_connections_warning {"count":2}';
+
+    it("publish tab warns about layers not shared for public use", () => {
+      api.layers = [DISTRICTS, ...linked];
+      api.unpublished = [{ layer_project_id: 5, reason: "edited" }];
+      render(<ShareWithPublicTab project={project} />);
+      const warning = screen.getByText(WARNING);
+      expect(warning).toBeInTheDocument();
+      // Beside the note on changes not yet published.
+      expect(screen.getByText("unpublished_changes")).toBeInTheDocument();
+    });
+
+    it("warns above Publish to web on a private project", () => {
+      api.published = false;
+      api.layers = [DISTRICTS, ...linked];
+      render(<ShareWithPublicTab project={project} />);
+      const warning = screen.getByText(WARNING);
+      const publish = screen.getByRole("button", { name: "publish_to_web" });
+      expect(warning.compareDocumentPosition(publish) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("no warning without such layers", () => {
+      api.layers = [DISTRICTS, ...linked.slice(2)];
+      render(<ShareWithPublicTab project={project} />);
+      expect(screen.queryByText(/publish_connections_warning/)).toBeNull();
+    });
   });
 });

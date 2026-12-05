@@ -5,7 +5,7 @@ import type { ContentItem, Space } from "@/lib/validations/content";
 
 import { ContentActions } from "@/types/common";
 
-import { canActOn, useContentActions } from "@/hooks/dashboard/content/useContentActions";
+import { canActOn, canMoveAll, useContentActions } from "@/hooks/dashboard/content/useContentActions";
 
 const { useUserProfileMock } = vi.hoisted(() => ({ useUserProfileMock: vi.fn() }));
 
@@ -242,6 +242,90 @@ describe("useContentActions.getMenuItems", () => {
         expect(menu).toContain(ContentActions.EDIT_TEMPLATE);
       }
     }
+  });
+
+  describe("a connection", () => {
+    const connection = (role: "owner" | "editor" | "viewer") =>
+      item({ type: "connection", my_role: role, connection_kind: "wms" });
+
+    it("gives its owner in a personal space Open, Details, Rename, Share, Transfer and Delete", () => {
+      const { result } = renderHook(() => useContentActions());
+
+      expect(ids(result.current.getMenuItems(connection("owner"), space()))).toEqual([
+        ContentActions.OPEN,
+        ContentActions.DETAILS,
+        ContentActions.RENAME,
+        ContentActions.SHARE,
+        ContentActions.TRANSFER,
+        ContentActions.DELETE,
+      ]);
+    });
+
+    it("offers no Transfer outside a personal space", () => {
+      const { result } = renderHook(() => useContentActions());
+
+      expect(ids(result.current.getMenuItems(connection("owner"), space({ kind: "team" })))).toEqual([
+        ContentActions.OPEN,
+        ContentActions.DETAILS,
+        ContentActions.RENAME,
+        ContentActions.SHARE,
+        ContentActions.DELETE,
+      ]);
+    });
+
+    it("lets an editor rename and share it, as the connection's own share route allows", () => {
+      const { result } = renderHook(() => useContentActions());
+
+      expect(ids(result.current.getMenuItems(connection("editor"), space({ kind: "team" })))).toEqual([
+        ContentActions.OPEN,
+        ContentActions.DETAILS,
+        ContentActions.RENAME,
+        ContentActions.SHARE,
+      ]);
+    });
+
+    it("offers no Share when the connection's space is not among the caller's own", () => {
+      const { result } = renderHook(() => useContentActions());
+
+      expect(ids(result.current.getMenuItems(connection("editor"), undefined))).toEqual([
+        ContentActions.OPEN,
+        ContentActions.DETAILS,
+        ContentActions.RENAME,
+      ]);
+    });
+
+    it("gives a viewer Open and Details only", () => {
+      const { result } = renderHook(() => useContentActions());
+
+      expect(ids(result.current.getMenuItems(connection("viewer"), space({ kind: "team" })))).toEqual([
+        ContentActions.OPEN,
+        ContentActions.DETAILS,
+      ]);
+    });
+
+    it("never offers Move, Duplicate, Download or Edit metadata", () => {
+      const { result } = renderHook(() => useContentActions());
+      const menu = ids(result.current.getMenuItems(connection("owner"), space()));
+
+      for (const action of [
+        ContentActions.MOVE,
+        ContentActions.DUPLICATE,
+        ContentActions.DOWNLOAD,
+        ContentActions.EDIT_METADATA,
+      ]) {
+        expect(menu).not.toContain(action);
+      }
+    });
+  });
+});
+
+describe("canMoveAll", () => {
+  it("admits owned items of one space", () => {
+    expect(canMoveAll([item({ id: "a" }), item({ id: "b", type: "project" })])).toBe(true);
+  });
+
+  it("refuses a selection holding a connection, whose folder nothing can change", () => {
+    expect(canMoveAll([item({ id: "a" }), item({ id: "b", type: "connection" })])).toBe(false);
   });
 });
 

@@ -86,6 +86,10 @@ describe("sectionOf", () => {
   it("puts a template shortcut in the shortcuts section, not templates", () => {
     expect(sectionOf(item({ type: "template", is_shortcut: true }))).toBe("shortcuts");
   });
+
+  it("puts connections in their own section, not with the datasets", () => {
+    expect(sectionOf(item({ type: "connection", connection_kind: "wms" }))).toBe("connections");
+  });
 });
 
 describe("typeLabelKey", () => {
@@ -109,6 +113,10 @@ describe("typeLabelKey", () => {
     expect(typeLabelKey(item({ type: "layer", layer_type: "feature" }))).toBe("feature_layer");
     expect(typeLabelKey(item({ type: "layer", layer_type: "raster" }))).toBe("raster_layer");
     expect(typeLabelKey(item({ type: "layer", layer_type: "table" }))).toBe("table_layer");
+  });
+
+  it("labels a connection", () => {
+    expect(typeLabelKey(item({ type: "connection", connection_kind: "wfs" }))).toBe("connection");
   });
 });
 
@@ -382,6 +390,25 @@ describe("markFor, through iconFor and iconForType", () => {
     expect(
       iconFor(item({ type: "layer", layer_type: "feature", feature_layer_geometry_type: "polygon" }))
     ).toBe(ICON_NAME.POLYGON_FEATURE);
+  });
+
+  it("marks a connection by its service kind", () => {
+    const connection = (kind: string | null) => item({ type: "connection", connection_kind: kind });
+    expect(iconFor(connection("wms"))).toBe(ICON_NAME.WMS);
+    expect(iconFor(connection("wmts"))).toBe(ICON_NAME.WMTS);
+    expect(iconFor(connection("wfs"))).toBe(ICON_NAME.WFS);
+    expect(iconFor(connection("xyz"))).toBe(ICON_NAME.XYZ);
+    expect(iconFor(connection("cog"))).toBe(ICON_NAME.RASTER);
+  });
+
+  it("marks a connection of no or an unknown kind, and a bare connection type, with the connect glyph", () => {
+    expect(iconFor(item({ type: "connection", connection_kind: null }))).toBe(ICON_NAME.LINK);
+    expect(iconFor(item({ type: "connection", connection_kind: "toString" }))).toBe(ICON_NAME.LINK);
+    expect(iconForType("connection")).toBe(ICON_NAME.LINK);
+  });
+
+  it("marks and tints a connection as a connection, not as a layer", () => {
+    expect(markKindOf(item({ type: "connection", connection_kind: "wms" }))).toBe("connection");
   });
 });
 

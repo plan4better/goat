@@ -18,6 +18,20 @@ vi.mock("@/components/dashboard/dataset/DatasetMapPreview", () => ({
   default: () => <div data-testid="map" />,
 }));
 
+// The connection a layer's Source row asks for: answered for the ids in `readable`, as for a viewer who may read it.
+const connections = vi.hoisted(() => ({ readable: new Set<string>() }));
+vi.mock("@/lib/api/connections", () => ({
+  useConnection: (id?: string) => ({
+    connection: id && connections.readable.has(id) ? { id } : undefined,
+  }),
+}));
+// The Connect data dialog a connection's name opens, as the content list opens it.
+vi.mock("@/components/addLayer/AddLayerDialog", () => ({
+  default: (props: { source: string; connectionId?: string; readOnly?: boolean }) => (
+    <div data-testid="connect-dialog">{`${props.source} ${props.connectionId} ${props.readOnly}`}</div>
+  ),
+}));
+
 vi.mock("@/hooks/catalog/useCatalogLabels", () => ({
   useCatalogLabels: () => ({
     geometryLabel: (value?: string | null) => value ?? undefined,
@@ -230,6 +244,54 @@ describe("DatasetDetail", () => {
 
       expect(screen.getByText("metadata.source_wfs_copy")).toBeInTheDocument();
       expect(screen.getByText("www.wfs.nrw.de/…/wfs_nw_alkis")).toBeInTheDocument();
+    });
+
+    it("names the connection of a layer shown through GOAT, which opens it, and shows no address", async () => {
+      const connection = {
+        id: "c-1",
+        name: "Basemap DE",
+        kind: "wms",
+        status: "ok",
+        delivery: "server",
+        allow_public: false,
+        trashed: false,
+      };
+      connections.readable.add("c-1");
+      render(
+        <DatasetDetail
+          dataset={datasetOf("raster", { data_type: "wms", user_id: "u-me", connection } as Partial<Layer>)}
+        />
+      );
+
+      expect(screen.getByText("source")).toBeInTheDocument();
+      expect(screen.queryByText("address")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Basemap DE" }));
+      expect(screen.getByTestId("connect-dialog").textContent).toBe("connect c-1 true");
+    });
+
+    it("names the connection without a link for someone who may not read it", () => {
+      connections.readable.clear();
+      const connection = {
+        id: "c-1",
+        name: "Basemap DE",
+        kind: "wms",
+        status: "ok",
+        delivery: "server",
+        allow_public: false,
+        trashed: false,
+      };
+      render(
+        <DatasetDetail
+          dataset={datasetOf("raster", {
+            data_type: "wms",
+            user_id: "u-me",
+            connection,
+          } as Partial<Layer>)}
+        />
+      );
+
+      expect(screen.getByText(/Basemap DE/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Basemap DE" })).not.toBeInTheDocument();
     });
 
     it("says nothing of a source or an address for an upload", () => {

@@ -23,12 +23,11 @@ import type { TemplateKind, TemplateRead, TemplateSourceFilter } from "@/lib/val
 import { useTemplateBrowserState } from "@/hooks/templates/useTemplateBrowserState";
 
 import { AppDialogFooter } from "@/components/common/AppDialog";
+import ListToolbar, { type FilterGroup } from "@/components/common/ListToolbar";
+import SearchField from "@/components/common/SearchField";
 import EmptyState from "@/components/dashboard/common/EmptyState";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import StarterCard from "@/components/dashboard/common/StarterCard";
 import { ContentDialogHeader, contentDialogPaperSx } from "@/components/modals/content/ContentDialogChrome";
-import TemplateFilterChips from "@/components/templates/TemplateFilterChips";
-import TemplateFilterPill from "@/components/templates/TemplateFilterPill";
 import TemplateKindFilter from "@/components/templates/TemplateKindFilter";
 import TemplatePreviewDialog from "@/components/templates/TemplatePreviewDialog";
 import TemplatePreviewPanel from "@/components/templates/TemplatePreviewPanel";
@@ -57,6 +56,9 @@ interface TemplateBrowserProps {
 
 /** How many rows the list stands in for while the first page loads. */
 const SKELETON_ROWS = 3;
+/** The categories the filter shows before "Show all", and the number from which it searches them. */
+const VISIBLE_TAGS = 8;
+const TAG_SEARCH_FROM = 14;
 
 /** T7's one template browser, in both places it is mounted: a dialog (every
  * "From template" entry point) and inline (the Catalog Templates tab,
@@ -164,18 +166,11 @@ const TemplateBrowser = ({
     state.setSource(source);
     clearSelection();
   };
-  const changeTag = (tag: string) => {
-    state.toggleTag(tag);
-    clearSelection();
-  };
   const clearFilters = () => {
     state.clearFilters();
     clearSelection();
   };
-  const clearTags = () => {
-    state.setTags([]);
-    clearSelection();
-  };
+
   const pick = (template: TemplateRead) => {
     setSelectedId(template.id);
     setPreviewOnly(true);
@@ -194,37 +189,49 @@ const TemplateBrowser = ({
   const sourceOptionLabel = (value: string) =>
     t(templateSourceOptions(state.spaces).find((option) => option.value === value)?.labelKey ?? value);
 
-  // One chip per facet. The categories chip names the first two tags — each
-  // in its own colour, the one it carries everywhere else — and counts the
-  // rest, so a long selection stays one line, and removing it clears the
-  // facet rather than one tag.
-  const filterChips = [
-    ...(lockedSource || state.source === "all"
+  // The dialog's filter: one source (where the shelf is not fixed) and any
+  // number of the categories the shelf carries, ticked ones first so a tag
+  // stays where it was ticked. The categories chip names the first two tags,
+  // each in its own colour, and counts the rest, so a long selection stays
+  // one line; removing it clears the facet rather than one tag.
+  const filters: FilterGroup[] = [
+    ...(lockedSource
       ? []
       : [
           {
-            key: "source",
-            label: `${t("source")}: ${sourceOptionLabel(state.source)}`,
-            onRemove: () => changeSource("all"),
+            id: "source",
+            label: t("source"),
+            options: templateSourceOptions(state.spaces).map((option) => ({
+              value: option.value,
+              label: t(option.labelKey),
+            })),
+            value: state.source,
+            neutral: "all",
+            onChange: (value: string) => changeSource(value as TemplateSourceFilter),
           },
         ]),
-    ...(state.tags.length === 0
-      ? []
-      : [
-          {
-            key: "categories",
-            label: (
-              <Box component="span" sx={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
-                {`${t("categories")}:`}
-                {state.tags.slice(0, 2).map((tag) => (
-                  <TemplateTag key={tag} label={tag} tone="category" />
-                ))}
-                {state.tags.length > 2 && <span>{`+${state.tags.length - 2}`}</span>}
-              </Box>
-            ),
-            onRemove: clearTags,
-          },
-        ]),
+    {
+      id: "categories",
+      label: t("categories"),
+      multiple: true,
+      summaryChip: true,
+      visible: VISIBLE_TAGS,
+      searchFrom: TAG_SEARCH_FROM,
+      loading: state.tagsLoading,
+      options: [...state.availableTags]
+        .sort((a, b) => Number(state.tags.includes(b.tag)) - Number(state.tags.includes(a.tag)))
+        .map((option) => ({
+          value: option.tag,
+          label: option.tag,
+          display: <TemplateTag label={option.tag} tone="category" />,
+          count: option.count,
+        })),
+      value: state.tags,
+      onChange: (tags) => {
+        state.setTags(tags);
+        clearSelection();
+      },
+    },
   ];
 
   // The Catalog tab browses the GOAT shelf and nothing else, so its empty
@@ -262,7 +269,7 @@ const TemplateBrowser = ({
         padding: "16px 22px",
         overflowY: "auto",
       }}>
-      <SearchInput value={state.search} onChange={changeSearch} placeholder={t("search")} fullWidth />
+      <SearchField value={state.search} onChange={changeSearch} placeholder={t("search")} fullWidth />
       {!lockedKind && <TemplateKindFilter kind={state.kind} onChange={changeKind} />}
 
       {showEmptyState ? (
@@ -348,30 +355,16 @@ const TemplateBrowser = ({
           flexShrink: 0,
           borderBottom: `1px solid ${theme.palette.divider}`,
         }}>
-        <Box sx={{ display: "flex", alignItems: "center", gap: "10px" }}>
-          {/* The field grows along the row; the pill keeps its own width. */}
-          <Box sx={{ display: "flex", flex: 1, minWidth: 0 }}>
-            <SearchInput
-              value={state.search}
-              onChange={changeSearch}
-              placeholder={t("search_templates")}
-              fullWidth
-            />
-          </Box>
-          <TemplateFilterPill
-            source={state.source}
-            onSource={changeSource}
-            hideSource={!!lockedSource}
-            spaces={state.spaces}
-            tags={state.tags}
-            availableTags={state.availableTags}
-            onToggleTag={changeTag}
-            tagsLoading={state.tagsLoading}
-            activeFilterCount={state.activeFilterCount}
-            onClear={clearFilters}
-          />
-        </Box>
-        <TemplateFilterChips items={filterChips} />
+        <ListToolbar
+          search={{
+            value: state.search,
+            onChange: changeSearch,
+            placeholder: t("search_templates"),
+            size: "field",
+          }}
+          filters={filters}
+          onClearFilters={clearFilters}
+        />
         {!lockedKind && <TemplateKindFilter kind={state.kind} onChange={changeKind} />}
       </Box>
 

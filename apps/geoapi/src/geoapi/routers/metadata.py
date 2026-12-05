@@ -1,14 +1,26 @@
 """Metadata router for OGC API collection and conformance endpoints."""
 
-from typing import Any, cast
+import logging
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import (
+    APIRouter,
+    Depends,
+    Header,
+    HTTPException,
+    Path,
+    Query,
+    Request,
+    Response,
+)
+from goatlib.connections.model import ServiceDescription
+from goatlib.connections.resources import OgcApiTilesResource, VectorTileResource
 from goatlib.utils.generated_fields import DEFAULT_SERIAL_START, is_generated_kind
 
 from geoapi.config import settings
-from geoapi.dependencies import LayerInfo, LayerInfoDep
+from geoapi.dependencies import LayerInfo, LayerInfoDep, get_layer_info
 from geoapi.deps.authz import require_layer_read
 from geoapi.ducklake_pool import ducklake_pool
 from geoapi.http_cache import apply_cache_headers, build_query_etag, not_modified
@@ -24,7 +36,10 @@ from geoapi.models import (
 from geoapi.routers.features_write import layer_is_bundle_member
 from geoapi.routers.tiles import get_layer_version
 from geoapi.services.computed_columns import fetch_field_config
+from geoapi.services.connection_store import LayerConnection, connection_store
 from geoapi.services.layer_service import layer_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Metadata"])
 
@@ -304,10 +319,20 @@ async def get_collection(
 async def get_queryables(
     request: Request,
     response: Response,
-    layer_info: LayerInfoDep,
+    collection_id: Annotated[str, Path(alias="collectionId")],
+    temp: Annotated[
+        bool, Query(description="Temp layer mode (skip DuckLake lookup)")
+    ] = False,
     if_none_match: str | None = Header(default=None, alias="if-none-match"),
 ) -> Queryables | Response:
-    """Get queryable properties for a collection."""
+    """Get queryable properties for a collection. A layer drawn live from
+    vector tiles (``mvt``) has no table: its fields are its source layer's
+    (``_mvt_queryables``), answered before any DuckLake lookup."""
+    if not temp:
+        found = await _mvt_queryables(request, collection_id)
+        if found is not None:
+            return found
+    layer_info = await get_layer_info(collection_id, temp)
     # field_config lives in PG, not DuckLake: editing it (kind, formula,
     # display_config) rotates neither the layer version nor the pinned
     # snapshot, so it must be part of the fingerprint itself — otherwise
@@ -359,4 +384,91 @@ async def get_queryables(
         title=collection_id,
         properties=properties,
         id_=f"{base_url}/collections/{collection_id}/queryables",
+    )
+
+
+# A vector tile source layer's field types, as TileJSON, PMTiles metadata and
+# OGC API Tiles name them (in any case), by the JSON schema type queryables
+# give; anything else is read as text.
+_VECTOR_FIELD_TYPES = {
+    "number": "number",
+    "float": "number",
+    "double": "number",
+    "real": "number",
+    "integer": "integer",
+    "int": "integer",
+    "boolean": "boolean",
+    "bool": "boolean",
+}
+
+
+def _source_layer(layer: LayerConnection) -> str | None:
+    """The service layer name an ``mvt`` layer's resource draws; None for a
+    layer drawn as images (a WMS, a WMTS, a tile template)."""
+    resource = layer.resource
+    if isinstance(resource, VectorTileResource):
+        return resource.source_layer
+    if isinstance(resource, OgcApiTilesResource):
+        if resource.collection is None:
+            return resource.source_layer
+        return f"{resource.collection}/{resource.source_layer}"
+    return None
+
+
+async def _vector_description(layer: LayerConnection) -> ServiceDescription | None:
+    """The stored description of the layer's connection; for a service of an
+    OGC services entry never read on its own, that service's part of the
+    entry's stored description."""
+    connection = layer.connection
+    stored = await connection_store.stored_description(connection.id)
+    if stored is not None:
+        return stored.description
+    if connection.entry_id is None or connection.entry_id == connection.id:
+        return None
+    entry = await connection_store.stored_description(connection.entry_id)
+    if entry is None:
+        return None
+    return entry.description.parts.get(connection.kind)
+
+
+async def _mvt_queryables(request: Request, collection_id: str) -> Queryables | None:
+    """The queryables of an ``mvt`` layer: one property per field of its
+    source layer in the stored description, typed as the service names it
+    (``_VECTOR_FIELD_TYPES``), with the layer's field configuration as any
+    layer's. None for a layer that is no live vector tile layer, and when
+    the connection store cannot be read (logged; the table lookup answers
+    then). The store keeps every read, a layer without a connection
+    included, for ``CACHE_TTL_SECONDS``, so a table layer's queryables cost
+    at most one query a minute here. Read access was checked by the route
+    (``require_layer_read``)."""
+    try:
+        layer = await connection_store.layer(collection_id)
+    except Exception as error:  # noqa: BLE001 - the table lookup still answers
+        logger.warning(
+            "queryables.connection_layer_failed error=%s", type(error).__name__
+        )
+        return None
+    if layer is None or layer.deleted or layer.connection.deleted:
+        return None
+    name = _source_layer(layer)
+    if name is None:
+        return None
+    description = await _vector_description(layer)
+    source = description.layer(name) if description is not None else None
+    properties: dict[str, dict[str, Any]] = {
+        field: {
+            "name": field,
+            "type": _VECTOR_FIELD_TYPES.get(kind.lower(), "string"),
+        }
+        for field, kind in (source.fields if source is not None else {}).items()
+    }
+    field_config = await _load_field_config(
+        LayerInfo(layer_id=layer.layer_id, schema_name="", table_name="")
+    )
+    _apply_field_config_to_properties(properties, field_config)
+    base_url = str(request.base_url).rstrip("/")
+    return Queryables(
+        title=layer.layer_id,
+        properties=properties,
+        id_=f"{base_url}/collections/{layer.layer_id}/queryables",
     )

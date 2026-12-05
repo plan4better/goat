@@ -35,6 +35,9 @@ ROLES = [
     {"name": "template-owner", "resource_type": "template"},
     {"name": "template-editor", "resource_type": "template"},
     {"name": "template-viewer", "resource_type": "template"},
+    {"name": "connection-owner", "resource_type": "connection"},
+    {"name": "connection-editor", "resource_type": "connection"},
+    {"name": "connection-viewer", "resource_type": "connection"},
 ]
 
 PERMISSIONS = [
@@ -314,6 +317,11 @@ RESOURCES_PERMISSIONS = [
         "method": ["POST"],
         "permissions": ["create-layer"],
     },
+    {
+        "url_pattern": "layer/vector-tiles",
+        "method": ["POST"],
+        "permissions": ["create-layer"],
+    },
     {"url_pattern": "layer/table", "method": ["POST"], "permissions": ["create-layer"]},
     {
         "url_pattern": "layer/{layer_id}/export",
@@ -423,6 +431,21 @@ RESOURCES_PERMISSIONS = [
         "url_pattern": "layer/{layer_id}/style",
         "method": ["PUT"],
         "permissions": ["update-layer"],
+    },
+    {
+        "url_pattern": "layer/{layer_id}/schedule",
+        "method": ["PUT"],
+        "permissions": ["update-layer"],
+    },
+    {
+        "url_pattern": "layer/{layer_id}/review",
+        "method": ["POST"],
+        "permissions": ["update-layer"],
+    },
+    {
+        "url_pattern": "layer/{layer_id}/columns-in-use",
+        "method": ["GET"],
+        "permissions": ["read-layer"],
     },
     {
         "url_pattern": "project/{project_id}/bundle/{bundle_id}",
@@ -821,6 +844,70 @@ RESOURCES_PERMISSIONS = [
     {
         "url_pattern": "template/{template_id}/grant/{grant_id}",
         "method": ["DELETE"],
+    },
+    # ---------------------------------------------------------------
+    # Connections (connections spec section 7). No permissions: any
+    # authenticated user may call these; per-connection access is enforced
+    # in code via `authz.require(db, "connection", ...)`, the same pattern as
+    # the Templates block above.
+    # ---------------------------------------------------------------
+    {
+        "url_pattern": "connection",
+        "method": ["GET", "POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}",
+        "method": ["GET", "PATCH", "DELETE"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/apply",
+        "method": ["POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/layers",
+        "method": ["GET"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/usage",
+        "method": ["GET"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/pin",
+        "method": ["PUT"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/used",
+        "method": ["POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/status",
+        "method": ["POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/share",
+        "method": ["GET", "POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/share/{grantee_type}/{grantee_id}",
+        "method": ["DELETE"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/schedule/apply",
+        "method": ["POST"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/kept-updated",
+        "method": ["GET"],
+    },
+    {
+        "url_pattern": "connection/{connection_id}/refreshes",
+        "method": ["GET"],
+    },
+    # "Ask for it" on a connector GOAT does not offer yet: any signed-in
+    # user; the route stores the caller's own user and organization.
+    {
+        "url_pattern": "connector-requests",
+        "method": ["POST"],
     },
 ]
 

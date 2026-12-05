@@ -19,9 +19,9 @@ import {
   useHomeSearch,
 } from "@/hooks/dashboard/home/useHomeSearch";
 
+import SearchField from "@/components/common/SearchField";
 import ShortcutHint from "@/components/common/ShortcutHint";
 import HighlightedText from "@/components/dashboard/common/HighlightedText";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 
 /** The layer preview drags the map stack along with it, so Home loads it
  * only once a layer is actually picked. */
@@ -226,6 +226,8 @@ const HomeSearch = () => {
       event.preventDefault();
       activate({ kind: "ask", id: "ask", question });
     } else if (event.key === "Escape") {
+      // Handled here (cleared and blurred), so the field's own Escape leaves it be.
+      event.preventDefault();
       setValue("");
       inputRef.current?.blur();
     }
@@ -239,7 +241,7 @@ const HomeSearch = () => {
     <Box sx={{ position: "relative" }}>
       {previewLayerId && <ContentPreviewDialog layerId={previewLayerId} onClose={closePreview} />}
       {previewBundleId && <BundlePreviewDialog bundleId={previewBundleId} onClose={closePreview} />}
-      <SearchInput
+      <SearchField
         ref={inputRef}
         size="hero"
         value={value}

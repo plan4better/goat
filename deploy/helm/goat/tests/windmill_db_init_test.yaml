@@ -5,11 +5,13 @@ templates:
   - windmill/worker-print/deployment.yaml
   - windmill/worker-tools/deployment.yaml
   - windmill/worker-workflows/deployment.yaml
+  - windmill/worker-maintenance/deployment.yaml
   - windmill/server/configmap.yaml          # read by the pod checksum
   - windmill/worker-default/configmap.yaml          # read by the pod checksum
   - windmill/worker-print/configmap.yaml          # read by the pod checksum
   - windmill/worker-tools/configmap.yaml          # read by the pod checksum
   - windmill/worker-workflows/configmap.yaml          # read by the pod checksum
+  - windmill/worker-maintenance/configmap.yaml          # read by the pod checksum
 tests:
   - it: windmill server gets a windmill-db-init init container from the CNPG Postgres image
     template: windmill/server/deployment.yaml
@@ -63,6 +65,15 @@ tests:
       - notMatchRegex:
           path: spec.template.spec.initContainers[0].args[0]
           pattern: "pip install"
+
+  # A tools job's own login may connect to GOAT's database; Windmill's is
+  # its owner's alone (PUBLIC's CONNECT is what every role has).
+  - it: takes PUBLIC's CONNECT on the windmill database back
+    template: windmill/server/deployment.yaml
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.initContainers[0].args[0]
+          pattern: "REVOKE CONNECT ON DATABASE :\"db\" FROM PUBLIC"
 
   - it: connects as windmill_owner_user's Secret to the chart-managed CNPG rw service
     template: windmill/server/deployment.yaml
@@ -121,6 +132,10 @@ tests:
           path: spec.template.spec.initContainers[0].name
           value: windmill-db-init
         template: windmill/worker-workflows/deployment.yaml
+      - equal:
+          path: spec.template.spec.initContainers[0].name
+          value: windmill-db-init
+        template: windmill/worker-maintenance/deployment.yaml
       - equal:
           path: spec.template.spec.initContainers[0].image
           value: ghcr.io/cloudnative-pg/postgis:18-3.6-system-trixie

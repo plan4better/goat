@@ -9,8 +9,11 @@ dataset.
 
 Order: the export's own authorization (project write) has run; then the
 target's write right (none: the step fails; the editor warns beforehand);
-then, holding the layer's write lock: check the target still exists, append in one
-DuckLake transaction, refresh metadata and tiles.
+then whether the target is a copy kept updated from a connection (P7: its
+next refresh would replace the rows, so the step fails); then, holding the
+layer's write lock: check the target still exists and is still no kept
+updated copy, append in one DuckLake transaction, refresh metadata and
+tiles.
 """
 
 import logging
@@ -38,6 +41,13 @@ logger = logging.getLogger(__name__)
 
 _APPENDABLE_TYPES = {"feature", "table"}
 
+#: The step's error when the target is a copy kept updated from a connection
+#: (P7), the job-side twin of the data API's 409 ``kept_updated``.
+KEPT_UPDATED_ERROR = (
+    "{name} is kept updated from a connection, so rows cannot be added to it. "
+    "Set Keep updated to Off, or save the rows as a new dataset."
+)
+
 
 class ExistingDatasetMixin:
     """finalize_layer's "existing dataset" path. Host: ``FinalizeLayerRunner``
@@ -58,7 +68,11 @@ class ExistingDatasetMixin:
                 SELECT l.id, l.user_id, l.name, l.type,
                        l.feature_layer_geometry_type, l.field_config, l.size,
                        l.deleted_at IS NOT NULL AS deleted,
-                       {schema}.layer_write_allowed(l.id, $2) AS write_allowed
+                       {schema}.layer_write_allowed(l.id, $2) AS write_allowed,
+                       EXISTS (
+                           SELECT 1 FROM {schema}.connection_layer cl
+                           WHERE cl.layer_id = l.id AND cl.schedule_freq <> 'off'
+                       ) AS kept_updated
                 FROM {schema}.layer l
                 WHERE l.id = $1
                 """,
@@ -84,6 +98,7 @@ class ExistingDatasetMixin:
             "size": row["size"] or 0,
             "deleted": bool(row["deleted"]),
             "write_allowed": bool(row["write_allowed"]),
+            "kept_updated": bool(row["kept_updated"]),
         }
 
     def _counter_table(self) -> str:
@@ -224,11 +239,16 @@ class ExistingDatasetMixin:
             raise AppendError(f"You have no edit rights on {target['name']}.")
         if target["deleted"]:
             raise AppendError("The target layer no longer exists.")
+        if target["kept_updated"]:
+            raise AppendError(KEPT_UPDATED_ERROR.format(name=target["name"]))
 
         with self._layer_write_lock(params.target_layer_id) as lock_conn:
             target = loop.run_until_complete(self._existing_target(params))
             if target is None or target["deleted"]:
                 raise AppendError("The target layer no longer exists.")
+            # Keep updated may have been turned on since the first look.
+            if target["kept_updated"]:
+                raise AppendError(KEPT_UPDATED_ERROR.format(name=target["name"]))
             if target["type"] not in _APPENDABLE_TYPES:
                 raise AppendError(
                     "Rows can only be appended to a feature layer or a table."

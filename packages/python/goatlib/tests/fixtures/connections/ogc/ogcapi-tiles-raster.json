@@ -1,0 +1,51 @@
+{
+  "links": [
+    {
+      "rel": "self",
+      "type": "application/json",
+      "href": "https://geo.example.org/ogc/v1/collections/gebaeude/tiles?f=json"
+    }
+  ],
+  "tilesets": [
+    {
+      "title": "Gebäude (WebMercatorQuad)",
+      "dataType": "map",
+      "crs": "http://www.opengis.net/def/crs/EPSG/0/3857",
+      "tileMatrixSetURI": "http://www.opengis.net/def/tilematrixset/OGC/1.0/WebMercatorQuad",
+      "links": [
+        {
+          "rel": "self",
+          "type": "application/json",
+          "href": "https://geo.example.org/ogc/v1/collections/gebaeude/tiles/WebMercatorQuad?f=json"
+        },
+        {
+          "rel": "http://www.opengis.net/def/rel/ogc/1.0/tiling-scheme",
+          "type": "application/json",
+          "href": "https://geo.example.org/ogc/v1/tileMatrixSets/WebMercatorQuad?f=json"
+        },
+        {
+          "rel": "item",
+          "type": "image/png",
+          "templated": true,
+          "href": "https://geo.example.org/ogc/v1/collections/gebaeude/tiles/WebMercatorQuad/{tileMatrix}/{tileRow}/{tileCol}?f=png"
+        }
+      ],
+      "tileMatrixSetLimits": [
+        {
+          "tileMatrix": "10",
+          "minTileRow": 0,
+          "maxTileRow": 1023,
+          "minTileCol": 0,
+          "maxTileCol": 1023
+        },
+        {
+          "tileMatrix": "11",
+          "minTileRow": 0,
+          "maxTileRow": 2047,
+          "minTileCol": 0,
+          "maxTileCol": 2047
+        }
+      ]
+    }
+  ]
+}

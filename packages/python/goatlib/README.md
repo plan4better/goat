@@ -10,7 +10,9 @@ analysis algorithms, geospatial I/O, and shared models used by the `core`,
 |--------|---------|
 | `tools/` | Analytics tools (buffer, clip, catchment areas, heatmaps, …). Each tool is a `BaseToolRunner[TParams]` subclass, registered in `tools/registry.py` and executed as a Windmill job. |
 | `analysis/` | Analysis algorithms backing the tools |
-| `io/` | Dataset import/export, format conversion, remote sources (WFS, …), and the readers for GOAT's base data: the OpenStreetMap/Overture mirror, the street network and the public transport network (`io/fetch/`) |
+| `io/` | Dataset import/export, format conversion, and the readers for GOAT's base data: the OpenStreetMap/Overture mirror, the street network and the public transport network (`io/fetch/`) |
+| `connections/` | Saved connections to external map services: one adapter per kind, address rules, the address guard, the upstream client, WFS copies (most of it needs the `connections` extra) |
+| `secrets.py` | `SecretBox`, the encryption of stored credentials (saved connections, the assistant's model connections) |
 | `models/` | Pydantic models shared across services |
 | `style/` | GOAT Style, the layer style format: validation, conversion of today's styles, merge, defaults, JSON Schema, the edit operations and one-line summaries the AI uses |
 | `filter/` | Layer filters (CQL2-JSON): the spellings the services read, the checker, the limits, the filter panel's rows and areas |
@@ -457,8 +459,8 @@ stack, so validation runs in core too.
 - **Only checked addresses open** (`source.py`): http(s) hosts that resolve to
   public addresses or are listed by the service (`private_hosts`); redirects
   answered to a HEAD request are followed hop by hop with the same check
-  (`io/remote_source/url_guard.py`, shared with WFS imports), the result kept ten
-  minutes. The guard also refuses an address that its URL parser and the HTTP
+  (`connections/guard.py`, shared with WFS imports and connections), the result
+  kept ten minutes. The guard also refuses an address that its URL parser and the HTTP
   client's (urllib3) would read with another scheme, host or port, and any
   address with a backslash, whitespace or a control character inside it
   (`assert_unambiguous_url`, which core's layer address check runs too, so such
@@ -471,8 +473,8 @@ stack, so validation runs in core too.
   replaced at the same address gets new tiles. GDAL keeps what it read of a
   remote file for the process, so a check that finds another validator, or none,
   drops those blocks (`forget_cached_reads`). GDAL resolves the name again and
-  follows redirects a server sends only to its reads: the residual `url_guard`
-  names, so deployments also restrict the services' outgoing traffic. A file
+  follows redirects a server sends only to its reads: the residual
+  `connections/guard.py` names, so deployments also restrict the services' outgoing traffic. A file
   that does not answer fails within seconds (no retries, a stalled transfer cut
   after five seconds) and then fails at once for 30 seconds; geoapi marks a file
   failing in the same memory when a tile read runs past its deadline
@@ -498,6 +500,248 @@ stack, so validation runs in core too.
   rasterio, rio-tiler and urllib3 logger there is (`_clean_library_logs`); a
   filter acts only on its own logger, so a rasterio logger created after the
   import (a module the reader never imports) is not covered.
+
+## Saved connections (`connections/`)
+
+A saved connection keeps the address of a WMS, WMTS, XYZ, COG, WFS or OGC API
+Tiles service, or of a whole server (an OGC services entry), and, optionally,
+an encrypted sign-in (core's `customer.connection`). core validates and stores
+connections, geoapi's gateway reads the services and proxies their tiles, and
+the tools workers copy WFS feature types; all three share this package, so a
+rule exists once.
+
+- **One adapter per kind, and adapters never fetch** (`base.py`, `registry.py`).
+  An adapter detects its kind from an address, names the documents it needs,
+  parses what the caller fetched into a `ServiceDescription` (`model.py`),
+  builds the map request for a layer's resource (`resources.py`, typed per
+  kind, never holding an address) and applies a sign-in to a request
+  (`auth.py`). The caller fetches: geoapi and the tools workers with the
+  upstream client, the browser only as a courier when our server cannot reach a
+  service without a sign-in (`inspect.py` runs the rounds). A later kind (ArcGIS
+  REST, STAC) plugs in with one more module implementing `Adapter` and an entry
+  in `ADAPTER_MODULES`; the registry imports a kind's module the first time it
+  is asked for.
+- **The `connections` extra, which core never installs.** Core runs on a slim
+  image with goatlib's base dependencies, so it imports only the modules of
+  this package that need no extra at import time (the package `__init__`
+  imports nothing for that reason; its docstring says which kind of module may
+  be imported where). Parsing (defusedxml), the upstream client (httpx,
+  httpcore) and the copy (DuckDB, pyogrio, from `full`) load inside the
+  functions that use them.
+  `apps/core/tests/unit/test_runs_without_the_geospatial_stack.py` imports
+  the connection modules core uses, and core's connection routes, with the
+  extras hidden, and fails when one of them needs one. geoapi depends on `goatlib[raster,connections]`;
+  the workers' image syncs `--extra full --extra api --extra connections` and
+  imports the modules by name once, since CI installs every extra and only the
+  image shows a missing one. The `raster` extra stays out of the workers: its
+  rasterio wheel brings a GDAL of its own next to the system GDAL the tools use.
+- **Our own parsers, on ElementTree behind defusedxml.** The WMS, WMTS and WFS
+  readers port the web's former parser rules (groups, inherited CRS and bounds,
+  tile matrix sets, output formats) plus server quirks (versioned CRS URNs,
+  paging caps, style and legend inheritance). Every document first passes
+  `documents.check_document`: a size cap, no entity declaration, no DOCTYPE
+  internal subset beyond harmless declarations, and a passing DOCTYPE cut out
+  whole (WMS 1.1.1 carries one by specification). What a document describes is
+  bounded while it is built (`limits.py`), so a small document cannot describe
+  much more than it holds. OGC API documents are JSON, read with
+  `documents.parse_json` under the same size cap.
+- **One entry per server** (`ogc_server.py`). An OGC services entry (kind
+  `ogc`) asks each service of a server (WMS, WMTS, WFS, OGC API Tiles) and
+  describes each with its own kind's adapter into `parts`, so a part is the
+  description a standalone connection of that kind gets, and `offers` lists
+  what answered; a service that fails is left out, not an error. The address
+  decides what is asked, so an OGC API is never sent KVP requests and every
+  shape fits `inspect.MAX_ROUNDS`. OGC API Tiles (`ogcapi_tiles.py`) builds
+  every request on the API's root as typed, never on a link the documents
+  name, so the sign-in only ever goes to the address's host; only
+  WebMercatorQuad vector tiles are drawn, other tilesets are listed refused.
+- **Vector tiles without a tiles library** (`vector_tiles.py`).
+  `registry.kind_of_address` sends a `.pmtiles` file, a TileJSON and a
+  `{z}/{x}/{y}.pbf` or `.mvt` template here before any direct address is
+  tried, so such a template is never read as an XYZ raster. A PMTiles file is
+  read by two byte ranges, header and metadata (`pmtiles_header.py`), named
+  as `#range=<start>-<end>` fragments of the document URL so the adapter
+  protocol stays the same for every kind; geoapi's fetch loop turns them
+  into `Range` requests. A template without metadata is described from one
+  sample tile, read by a minimal reader of its own (`mvt.py`: layer names and
+  the first feature's geometry type, the protobuf wire format read by hand
+  with every length bounded), so goatlib needs no protobuf dependency.
+- **Normalising an address** (`address.normalize_address`) defines "the same
+  connection" for the duplicate notice, core's backfill and the project
+  import: scheme and host in lower case, default port gone, the OGC request
+  parameters of one map or tile request dropped, every other parameter kept
+  exactly as typed (MapServer's `map=`, vendor parameters). `KEY_PARAM_NAMES`
+  is the registry of parameters that carry a key, stripped from stored
+  descriptions and logs.
+- **The upstream client** (`fetch.UpstreamClient`) is the only way a request
+  of a saved connection leaves our servers: GET over http(s) only, every
+  connection opened to an address `guard.resolve_checked` approved (no second
+  lookup a rebinding DNS could answer differently), redirects followed by hand
+  and checked hop by hop, the sign-in only for the connection's own host and
+  never over plain http outside the private hosts, no cookies, only GOAT's
+  own headers and the sign-in (`ALLOWED_HEADERS`, `User-Agent: GOAT/<version>`;
+  the transport drops trace context, baggage and everything else even when
+  the client is instrumented, since the source is someone else's service and
+  the ids are ours), no proxy from
+  the environment (the guard must see where it connects), size, time and
+  content type limits per kind of request, and errors and log records that name
+  no URL, query or header.
+- **Two private hosts lists, on purpose** (`guard.py`). Connections read only
+  `CONNECTION_PRIVATE_HOSTS` (`private_hosts_from_env`): the administrator's
+  intranet map servers, which may also take a sign-in over plain http. Raster
+  reads take `RASTER_PRIVATE_HOSTS`, which lists GOAT's own object store, and
+  never join the two: any user could otherwise aim a connection at that store.
+- **WFS copies** (`copy.py`, `source.py`; the tools `layer_import` and
+  `layer_update` call `source.py`). The job names only the connection; the
+  worker reads it (an OGC service's child through its parent, which holds the
+  sign-in kind, key placement and trash state), takes the sign-in from the
+  job's grant (below; nothing is decrypted in a job) and downloads GetFeature
+  pages with the upstream client to local files. No schema
+  is requested: there is no DescribeFeatureType. A JSON output format, when the
+  service offers one, is read by DuckDB's `read_json` (no GDAL); GML by
+  DuckDB's `ST_Read` limited to the GML driver; and when DuckDB finds no
+  geometry in it (an application schema GML), the same local pages by pyogrio,
+  whose wheel brings its own GDAL. Neither reader ever gets a URL, and both get
+  `DOWNLOAD_SCHEMA=NO`, so GDAL never fetches the schema a page names past the
+  guard. Paging advances by the features received and stops on an empty page or
+  at `numberMatched`; a copy that would be silently truncated is refused. The
+  old `wfs_url` import and the refresh of a layer never linked to a connection
+  run the same pipeline without a sign-in.
+- **Keep updated runs** (`schedule.py`, `refresh.py`, `refresh_store.py`).
+  When a copy is due, its run log and its refresh state change only through
+  `refresh_store`, so processes (the dispatcher, the refresh routes) and the
+  refresh job apply one set of rules: pause after `PAUSE_AFTER` counted
+  failures, holds that stop the schedule, a connection reported failing once
+  and its other copies skipped for the rest of the night instead of asking
+  the failing source again. The job writes its own outcome with its job
+  login, so `finish_run` touches only the columns core's `goat_job_grants()`
+  lets a job write, never an `updated_at`. One dispatcher acts per tick across
+  replicas through a transaction-scoped advisory lock (safe behind a
+  transaction pooler) and `FOR UPDATE SKIP LOCKED`; the unique index on
+  running runs keeps a layer from running twice, a run finishes once, and every
+  writer locks the copy before its run, so a finish never deadlocks with a
+  Refresh now.
+  Core's schedule and review actions write their own columns. `refresh.py`
+  imports nothing beyond the standard library at load, so core can read the
+  vocabulary on its slim image.
+- **One schedule implementation** (`schedule.py`). processes claims due copies
+  with it and the refresh job sets the next slot with it when a run ends, so
+  both agree on every instant; it imports only the standard library and
+  pydantic, so core can validate schedules with it on its slim image. Each
+  layer gets its own minute inside its window (from a hash of the layer id),
+  so the copies of one server spread over the night instead of starting
+  together. An import with a schedule (Import as new layer keeps the old
+  layer's) writes it and its first slot with the new copy's row. A
+  schedule's zone is the one the browser sent, else the
+  deployment's `TZ`, else UTC: an empty `TZ` counts as unset and an unknown
+  one as UTC (logged once per process). processes and the tools worker
+  (whitelisted for its jobs) read `TZ`, so every place that computes a slot
+  today uses the same zone.
+- **Where a column is used** (`columns_in_use.py`). A refresh that would drop
+  a column holds while something still names it: the refresh job asks this
+  function and names those columns in the held run's review detail. The check
+  is conservative: a column counts as used when its name occurs in a document
+  of the layer (styles, labels, popups, filters, table settings, reports,
+  workflows; the module's docstring lists them), so a false positive asks a
+  person and a direct reference is never missed. Replacing a column
+  (`rewrite_fields`, core's Review dialog) is the opposite: it changes only
+  the places the style checker reads a field (`field` and `property` keys,
+  template placeholders and Liquid blocks), never a value or name spelled
+  like the column, and turning a use off removes that use so the part falls
+  back to its default. Both sit in one module so they read templates alike.
+  The caller passes an asyncpg connection or anything with its `fetch`,
+  `fetchrow` and `fetchval`: core passes an adapter over its own connection.
+- **Safe refresh** (`refresh_job.py`, the `run_id` branch of
+  `tools/layer_update.py`). A refresh never replaces the last good copy
+  before the new read is validated: Unchanged, zero rows, another geometry
+  family, a removed column in use and the storage limit end the run without
+  any DuckLake write, and the swap itself is the one DuckLake transaction of
+  the other updates. Unchanged compares an order-independent fingerprint of
+  the converted rows and their columns with `source_version` (stored by the
+  import too), since a WFS answer carries timestamps and its bytes differ on
+  every read; a copy edited in GOAT since its last good read is never
+  Unchanged, and both stamps of that comparison come from the database's
+  clock. An empty service is a read of no rows (held unless "Keep it
+  empty"), not a failure; a copy whose connection is in the trash is skipped
+  before anything is read. A linked layer is refreshed
+  only this way (its refresh route starts the run); `refresh_wfs` stays for
+  layers never linked. The job reports its outcome in its result, and
+  `compute_rollup` does not charge an unchanged or skipped run.
+- **A copy kept updated is read-only.** Its next refresh would replace any
+  edit, so every write door refuses a copy whose schedule is not Off: geoapi's
+  write routes and processes' Update dataset answer 409 `kept_updated`, and
+  "Save as dataset" into an existing dataset fails its step with a message
+  that says to set Keep updated to Off (`tools/finalize_existing.py`, checked
+  again under the layer's lock). A copy set to Off is edited like any layer.
+- **Project export and import** (`tools/project_export.py`,
+  `tools/project_connections.py`). An archive carries connections.json: the
+  connections its layers draw from, without sign-in or stored description, and
+  each layer's link with its resource. The import checks every entry by core's
+  own rules (`resources.py`), reuses a connection the importer can read with
+  the same normalised address, kind, sign-in kind and delivery, or creates one
+  (status `needs_sign_in` when it has a sign-in kind). An OGC service entry
+  travels as one entry with the services its layers draw from nested (format
+  1.3; a 1.2 entry reads as one without services). The import reuses a
+  readable entry and makes the services through core's `connection_child`; it
+  never creates an entry, because a tools job may not write one (only the
+  server writes the offers that decide where an entry's sign-in may go), so
+  with no readable entry each service becomes a connection of its own kind.
+  No archive's offers are written. No schedule, run or review crosses an
+  archive: an imported copy starts Off and Updated, with the import as its
+  last good read. An archive written
+  before connections carries its layers' service keys in `other_properties`,
+  which the import places the way core places an old client's layer.
+
+`secrets.py` holds `SecretBox`: a Fernet token over a JSON object, with
+`MultiFernet` so a key setting may hold several keys, newest first, and
+`rotate` re-encrypts with the newest. Each service hands it its own key
+setting: `CONNECTION_SECRETS_KEY` for saved connections (core encrypts; geoapi
+and processes decrypt; core's `rotate_connection_secrets` re-encrypts the
+rows), `ASSISTANT_SECRETS_KEY` for the assistant's model connections. It
+needs only `cryptography`, so core can import it.
+
+`grants.py` is how a tools job gets credentials without the worker holding
+any: processes seals the connection's sign-in, a database login of the job's
+own and scoped storage keys into a single-use grant (AES-GCM, a one-time key,
+the grant id as associated data, so a ciphertext opens only as the grant it
+was issued as). Only the grant's id and key travel in the job's arguments
+(`_grant_id`, `_grant_key`); the generated Windmill script (`tools/codegen.py`)
+calls `enter_grant` before the tool module loads, which redeems the grant
+once at processes with the job's own Windmill token and puts the login and
+storage keys into the job process's environment, so every tool keeps reading
+`ToolSettings.from_env`. The sign-in never reaches the environment:
+`current_signin` hands it only to a copy of the connection the grant names.
+The sign-in is sealed to the hosts it may go to (`SignIn.hosts`, and
+`https_only` for one saved with an https address): the job refuses, before
+any request, a connection whose address names another host or is plain http
+under an https seal, and the upstream client never signs an http hop of such
+a sign-in, also not to a host in `CONNECTION_PRIVATE_HOSTS`. The row a job
+reads may have changed since processes sealed the grant; the seal is what
+processes checked. The finalize step's hand-written script
+(`tools/sync_windmill.py`) runs on the tools workers and enters its grant the
+same way; the workflow runner runs on the workflows workers, which keep their
+own credentials, and enters none.
+A job that starts another (the runner's steps and finalize, a bundle tool's
+artifact build) never submits it at Windmill: `tools/child_jobs.py` asks
+processes (`/internal/jobs/child`) with the job's own Windmill token, so
+processes stays the only issuer of grants and checks each child as a direct
+submission. A child the job may not start fails the job; it is no
+`queue_wait`. Scheduled and manual tasks (`tasks/registry.py`) run on the
+`maintenance` workers, which keep static credentials and run only GOAT's own
+tasks; nothing deployed on the `tools` workers can run without a grant.
+A grant that expired in the queue, or that housekeeping already deleted, ends
+the job as skipped (`queue_wait`). `ToolSettings` reads the names in
+`tools/base.py`'s `ENV_ONLY` from the environment only, never from a Windmill
+variable `f/goat/<name>`, so no variable can override a job's credentials.
+A job's login may create nothing and only reads the DuckLake catalog's
+`ducklake_metadata`, so with a grant's role set (`POSTGRES_ROLE`) the tool
+runner's lake attach turns data inlining off (`DATA_INLINING_ROW_LIMIT 0`,
+the ATTACH option; inlined rows would go into catalog tables the write
+creates), stores no catalog option (one the catalog lacks is logged once and
+left; `storage/ducklake_init.py`, run as the catalog's owner, stores the
+parquet options every writer uses), and refuses a catalog that stores a `data_inlining_row_limit` other
+than 0, which beats the attach option and would fail every write of the job
+at the end.
 
 ## Styles of the layers goatlib creates
 
@@ -582,7 +826,7 @@ documents goatlib built or upgraded:
 - **Catalog items** promote with their published style asset upgraded for the
   item's geometry (`catalog/item.py`, shared with the catalog service's asset
   route), stamped `catalog:<version>`, else the default style.
-- **Project archives** (format 1.2) carry every layer's default style, every
+- **Project archives** (format 1.2 and later) carry every layer's default style, every
   project layer's named styles with the active one, the map state of layers and
   groups, and the uploaded icons the styles name (`asset:<id>`, remapped to the
   imported assets); archives before 1.2 carry `properties`, which the import
@@ -1109,8 +1353,9 @@ the browser loads their tiles from it. A remote-file layer imported from such an
 again before its file can be read. A WFS copy imported from it keeps the shortened source address too, so refreshing
 it asks the service without the key; no route edits that address (a link save keeps the stored one), so the way back
 is a new import from the service. Log lines and job errors, which more people read than a layer's editors, never hold
-such a key: the raster reader and the WFS import (`tools/layer_import.py`, `io/remote_source/`) name an address with
-`without_key` and clean quoted error text (GDAL's, requests') with `text_without_keys`.
+such a key: the raster reader names an address with `without_key` and cleans quoted error text (GDAL's, requests')
+with `text_without_keys`, as `tools/layer_update.py` does with a failed update's error, and a WFS copy reads through
+the connections' upstream client, whose errors and log records name no URL.
 
 ## Files another pod just wrote
 
@@ -1190,8 +1435,12 @@ uv run pytest tests/integration  # needs local infra (DB, Garage, …)
 ## GDAL dependency
 
 `goatlib` depends on the `gdal` Python bindings, which are distributed as an
-sdist and compile against the system GDAL library — `libgdal-dev` (apt) or
-equivalent must be installed to build them. Only the WFS and converter paths
-in `io/` import `osgeo`, and they do so lazily, so the other services install
-the workspace with `--no-install-package gdal` in CI and skip the system
-dependency entirely.
+sdist and compile against the system GDAL library: `libgdal-dev` (apt) or
+equivalent must be installed to build them. The only module that imports
+`osgeo` is `io/converter.py`, for `to_cog`, lazily, so the other services
+install the workspace with `--no-install-package gdal` in CI and skip the
+system dependency entirely. WFS copies no longer use it: they read their local
+files with DuckDB and with pyogrio, whose wheel bundles its own GDAL (see
+"Saved connections"). Once `to_cog` uses rasterio, which the `raster` extra
+already brings, the system GDAL leaves goatlib and the workers' image in a
+follow-up change.

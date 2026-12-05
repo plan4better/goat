@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ContentItem } from "@/lib/validations/content";
 
@@ -13,16 +13,30 @@ import ContentPage from "@/components/dashboard/content/ContentPage";
 // fixed size and accumulates the pages here. Everything the page pulls in
 // besides the feed is stubbed, as in the job-status test beside this one.
 
-const { useContentMock, refreshContentFeedMock } = vi.hoisted(() => ({
+const {
+  useContentMock,
+  refreshContentFeedMock,
+  useConnectionMock,
+  dragState,
+  setDropTargetMock,
+  moveContentItemsMock,
+  toastInfoMock,
+} = vi.hoisted(() => ({
   useContentMock: vi.fn(),
   refreshContentFeedMock: vi.fn(),
+  useConnectionMock: vi.fn((_id?: string) => ({ connection: undefined }) as Record<string, unknown>),
+  /** The ids a test's drag holds; none by default. */
+  dragState: { dragIds: [] as string[] },
+  setDropTargetMock: vi.fn(),
+  moveContentItemsMock: vi.fn(),
+  toastInfoMock: vi.fn(),
 }));
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
   Trans: () => null,
 }));
-vi.mock("react-toastify", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock("react-toastify", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: toastInfoMock } }));
 
 vi.mock("@/lib/api/assets", () => ({ useDocuments: () => ({ documents: [] }) }));
 vi.mock("@/lib/api/content", () => ({
@@ -54,6 +68,7 @@ vi.mock("@/lib/providers/ContentUiStateProvider", () => ({
       projects: true,
       templates: true,
       datasets: true,
+      connections: true,
       documents: true,
     },
     toggleSection: vi.fn(),
@@ -66,15 +81,19 @@ vi.mock("@/lib/providers/ContentUiStateProvider", () => ({
 vi.mock("@/hooks/dashboard/content/useContentActions", () => ({
   canActOn: () => true,
   canMoveAll: (items: unknown[]) => items.length > 0,
-  useContentActions: () => ({ getMenuItems: () => [] }),
+  // A connection row offers the actions its tests pick; the paging rows none.
+  useContentActions: () => ({
+    getMenuItems: (item: ContentItem) =>
+      item.type === "connection" ? ["rename", "share", "delete"].map((id) => ({ id, label: id })) : [],
+  }),
 }));
 vi.mock("@/hooks/dashboard/content/useContentDrag", () => ({
   useContentDrag: () => ({
-    dragIds: [],
+    dragIds: dragState.dragIds,
     dropTarget: null,
     startDrag: vi.fn(),
     endDrag: vi.fn(),
-    setDropTarget: vi.fn(),
+    setDropTarget: setDropTargetMock,
     canDropOnSpace: vi.fn(),
   }),
 }));
@@ -124,19 +143,60 @@ vi.mock("@/hooks/jobs/JobStatus", () => ({ useJobStatus: vi.fn() }));
 vi.mock("@/components/dashboard/common/DocumentCard", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/common/EmptyState", () => ({ default: () => <div>nothing_here_yet</div> }));
 vi.mock("@/components/dashboard/content/ContentActionBar", () => ({ default: () => null }));
-vi.mock("@/components/dashboard/content/ContentActionDialogs", () => ({ default: () => null }));
+vi.mock("@/components/dashboard/content/ContentActionDialogs", () => ({
+  default: ({ action, item }: { action: string; item: ContentItem }) => (
+    <div data-testid="content-action-dialog" data-action={action} data-item={item.id} />
+  ),
+}));
 vi.mock("@/components/dashboard/content/ContentAddMenu", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/content/ContentBreadcrumb", () => ({ default: () => null }));
-// The one card that renders: the row's name is how the listed pages are read.
+// The one card that renders: the row's name is how the listed pages are read,
+// and a click on it opens the row.
 vi.mock("@/components/dashboard/content/ContentCard", () => ({
-  default: ({ item }: { item: ContentItem }) => <div>{item.name}</div>,
+  default: ({
+    item,
+    onOpen,
+    menuItems,
+    onMenuSelect,
+  }: {
+    item: ContentItem;
+    onOpen?: (item: ContentItem) => void;
+    menuItems?: { id: string; label: string }[];
+    onMenuSelect?: (menuItem: { id: string; label: string }) => void;
+  }) => (
+    <div>
+      <div onClick={() => onOpen?.(item)}>{item.name}</div>
+      {menuItems?.map((menuItem) => (
+        <button key={menuItem.id} onClick={() => onMenuSelect?.(menuItem)}>
+          {`menu-${menuItem.id}`}
+        </button>
+      ))}
+    </div>
+  ),
 }));
-vi.mock("@/components/dashboard/content/ContentDeleteDialog", () => ({ default: () => null }));
+vi.mock("@/components/dashboard/content/ContentDeleteDialog", () => ({
+  default: () => <div data-testid="content-delete-dialog" />,
+}));
 vi.mock("@/components/dashboard/content/ContentDetailsPanel", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/content/ContentFeedSkeleton", () => ({
   default: () => <div data-testid="feed-skeleton" />,
 }));
-vi.mock("@/components/dashboard/content/ContentFolderCard", () => ({ default: () => null }));
+// A folder card is a drop target: its drag handlers are what the drag tests fire.
+vi.mock("@/components/dashboard/content/ContentFolderCard", () => ({
+  default: ({
+    item,
+    onDragOverFolder,
+    onDropFolder,
+  }: {
+    item: ContentItem;
+    onDragOverFolder?: (event: unknown) => void;
+    onDropFolder?: (event: unknown) => void;
+  }) => (
+    <div data-testid={`folder-${item.id}`} onDragOver={onDragOverFolder} onDrop={onDropFolder}>
+      {item.name}
+    </div>
+  ),
+}));
 vi.mock("@/components/dashboard/content/ContentKebab", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/content/ContentPreviewDialog", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/content/ContentRow", () => ({ default: () => null }));
@@ -146,16 +206,46 @@ vi.mock("@/components/dashboard/content/ContentSection", () => ({
 vi.mock("@/components/dashboard/content/ContentSpacesPanel", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/content/ContentToolbar", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/content/ShortcutTile", () => ({ default: () => null }));
-vi.mock("@/components/modals/content/ShareDialog", () => ({ default: () => null }));
+vi.mock("@/components/modals/content/ShareDialog", () => ({
+  default: ({ item, notice }: { item: ContentItem; notice?: string }) => (
+    <div data-testid="share-dialog" data-item={item.id} data-notice={notice ?? ""} />
+  ),
+}));
 vi.mock("@/components/modals/content/SpaceSettingsDialog", () => ({ default: () => null }));
 vi.mock("@/components/modals/content/TrashDialog", () => ({ default: () => null }));
 vi.mock("@/components/modals/content/TransferDialog", () => ({ default: () => null }));
 vi.mock("@/components/templates/TemplatePreviewDialog", () => ({ default: () => null }));
 vi.mock("@/components/templates/UseTemplateFlow", () => ({ default: () => null }));
+vi.mock("@/lib/api/connections", () => ({
+  refreshConnections: vi.fn(),
+  useConnection: (id?: string) => useConnectionMock(id),
+}));
+vi.mock("@/components/addLayer/ConnectionDeleteDialog", () => ({
+  default: ({ connection }: { connection: { id: string } }) => (
+    <div data-testid="connection-delete-dialog" data-connection={connection.id} />
+  ),
+}));
+// What the Connect data dialog was opened on, read off the stand-in.
+vi.mock("@/components/addLayer/AddLayerDialog", () => ({
+  default: (props: {
+    source: string | null;
+    connectionId?: string;
+    readOnly?: boolean;
+    onClose: () => void;
+  }) => (
+    <div
+      data-testid="add-layer-dialog"
+      data-source={props.source ?? ""}
+      data-connection={props.connectionId ?? ""}
+      data-read-only={String(!!props.readOnly)}>
+      <button onClick={props.onClose}>close-connect</button>
+    </div>
+  ),
+}));
 vi.mock("@/components/modals/content/MoveDialog", () => ({
   default: () => null,
   folderDepthViolation: () => false,
-  moveContentItems: vi.fn(),
+  moveContentItems: (...args: unknown[]) => moveContentItemsMock(...args),
   withDescendants: () => [],
 }));
 vi.mock("@/lib/utils/content", () => ({
@@ -265,5 +355,185 @@ describe("ContentPage feed paging", () => {
 
     expect(screen.getByText("dataset-page-1")).toBeInTheDocument();
     expect(screen.queryByTestId("feed-skeleton")).not.toBeInTheDocument();
+  });
+});
+
+describe("ContentPage opening a row", () => {
+  beforeEach(() => {
+    useContentMock.mockReset();
+    useConnectionMock.mockReset().mockReturnValue({ connection: undefined });
+  });
+
+  it("opens a connection row on its view in the Connect data dialog, to look at only", () => {
+    const connectionRow = {
+      ...rowsFor(1)[0],
+      type: "connection",
+      id: "c-1",
+      name: "Basemap",
+      connection_kind: "wms",
+      connection_status: "ok",
+    } as ContentItem;
+    useContentMock.mockReturnValue({
+      page: { items: [connectionRow], total: 1, page: 1, size: 50 },
+      isLoading: false,
+    });
+    const errors: unknown[] = [];
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.error);
+      event.preventDefault();
+    };
+    window.addEventListener("error", onError);
+    try {
+      render(<ContentPage />);
+      expect(screen.queryByTestId("add-layer-dialog")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByText("Basemap"));
+    } finally {
+      window.removeEventListener("error", onError);
+    }
+    expect(errors).toEqual([]);
+    // Read off the DOM: the repo's ESLint setup takes `toHaveAttribute` for Playwright's.
+    const dialog = screen.getByTestId("add-layer-dialog");
+    expect(dialog.getAttribute("data-source")).toBe("connect");
+    expect(dialog.getAttribute("data-connection")).toBe("c-1");
+    expect(dialog.getAttribute("data-read-only")).toBe("true");
+  });
+});
+
+describe("ContentPage acting on a connection row", () => {
+  const connectionRow = {
+    ...rowsFor(1)[0],
+    type: "connection",
+    id: "c-1",
+    name: "Basemap",
+    connection_kind: "wms",
+    connection_status: "ok",
+  } as ContentItem;
+
+  beforeEach(() => {
+    useContentMock.mockReset().mockReturnValue({
+      page: { items: [connectionRow], total: 1, page: 1, size: 50 },
+      isLoading: false,
+    });
+    useConnectionMock.mockReset().mockReturnValue({ connection: undefined });
+    refreshContentFeedMock.mockReset();
+  });
+
+  it("shares it in the Share dialog with the connection notice", () => {
+    render(<ContentPage />);
+    fireEvent.click(screen.getByText("menu-share"));
+
+    const dialog = screen.getByTestId("share-dialog");
+    expect(dialog.getAttribute("data-item")).toBe("c-1");
+    expect(dialog.getAttribute("data-notice")).toBe("connection_share_notice");
+  });
+
+  it("renames it through the shared action dialogs, as a folder is renamed", () => {
+    render(<ContentPage />);
+    fireEvent.click(screen.getByText("menu-rename"));
+
+    const dialog = screen.getByTestId("content-action-dialog");
+    expect(dialog.getAttribute("data-action")).toBe("rename");
+    expect(dialog.getAttribute("data-item")).toBe("c-1");
+  });
+
+  it("deletes it in its own dialog, which says first what stops loading", () => {
+    useConnectionMock.mockImplementation((id?: string) => ({
+      connection: id ? { id, name: "Basemap" } : undefined,
+    }));
+    render(<ContentPage />);
+    fireEvent.click(screen.getByText("menu-delete"));
+
+    expect(useConnectionMock).toHaveBeenLastCalledWith("c-1");
+    expect(screen.getByTestId("connection-delete-dialog").getAttribute("data-connection")).toBe("c-1");
+    expect(screen.queryByTestId("content-delete-dialog")).not.toBeInTheDocument();
+  });
+
+  it("reads the feed again when the Connect dialog opened from a row closes", () => {
+    render(<ContentPage />);
+    fireEvent.click(screen.getByText("Basemap"));
+    refreshContentFeedMock.mockClear();
+
+    fireEvent.click(screen.getByText("close-connect"));
+
+    expect(screen.queryByTestId("add-layer-dialog")).not.toBeInTheDocument();
+    expect(refreshContentFeedMock).toHaveBeenCalled();
+  });
+
+  it("shows the delete dialog loading while the connection is read", () => {
+    useConnectionMock.mockImplementation((id?: string) => ({ connection: undefined, isLoading: !!id }));
+    render(<ContentPage />);
+    fireEvent.click(screen.getByText("menu-delete"));
+
+    expect(screen.getByRole("dialog", { name: "connection_delete_title" })).toBeInTheDocument();
+    expect(
+      (screen.getByRole("button", { name: /connection_delete_confirm/ }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(screen.queryByTestId("connection-delete-dialog")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("content-delete-dialog")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the shared delete dialog when the connection cannot be read", () => {
+    useConnectionMock.mockImplementation((id?: string) => ({
+      connection: undefined,
+      isError: id ? new Error("404") : undefined,
+    }));
+    render(<ContentPage />);
+    fireEvent.click(screen.getByText("menu-delete"));
+
+    expect(screen.getByTestId("content-delete-dialog")).toBeInTheDocument();
+    expect(screen.queryByTestId("connection-delete-dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("ContentPage dragging connections", () => {
+  const folderRow = { ...rowsFor(1)[0], type: "folder", id: "f-1", name: "Surveys" } as ContentItem;
+  const layerRow = rowsFor(1)[0];
+  const connectionRow = {
+    ...rowsFor(1)[0],
+    type: "connection",
+    id: "c-1",
+    name: "Basemap",
+    connection_kind: "wms",
+  } as ContentItem;
+
+  beforeEach(() => {
+    useContentMock.mockReset().mockReturnValue({
+      page: { items: [folderRow, layerRow, connectionRow], total: 3, page: 1, size: 50 },
+      isLoading: false,
+    });
+    setDropTargetMock.mockReset();
+    moveContentItemsMock.mockReset().mockResolvedValue(undefined);
+    toastInfoMock.mockReset();
+  });
+
+  afterEach(() => {
+    dragState.dragIds = [];
+  });
+
+  it("offers no folder as a drop target to a drag of connections only", () => {
+    dragState.dragIds = ["c-1"];
+    render(<ContentPage />);
+
+    // Not cancelled: the browser shows no drop here.
+    expect(fireEvent.dragOver(screen.getByTestId("folder-f-1"))).toBe(true);
+    expect(setDropTargetMock).not.toHaveBeenCalled();
+  });
+
+  it("still offers a folder to a drag that holds something it can move", () => {
+    dragState.dragIds = ["l-1", "c-1"];
+    render(<ContentPage />);
+
+    expect(fireEvent.dragOver(screen.getByTestId("folder-f-1"))).toBe(false);
+    expect(setDropTargetMock).toHaveBeenCalledWith("f-1");
+  });
+
+  it("moves the rest of a mixed drop and says the connections stay where they are", async () => {
+    dragState.dragIds = ["l-1", "c-1"];
+    render(<ContentPage />);
+
+    fireEvent.drop(screen.getByTestId("folder-f-1"));
+
+    await waitFor(() => expect(moveContentItemsMock).toHaveBeenCalledWith([layerRow], "f-1", undefined));
+    expect(toastInfoMock).toHaveBeenCalledWith("drag_skips_ineligible_items");
   });
 });

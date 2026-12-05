@@ -67,8 +67,17 @@ class CRUDSpace:
             ),
             {"s": space_id},
         )
+        home = await self.home_folder_id(db, space_id)
+        if home is None:
+            # The insert above either made it or met a live one.
+            raise RuntimeError(f"Space {space_id} has no home folder")
+        return home
+
+    async def home_folder_id(self, db: AsyncSession, space_id: UUID) -> UUID | None:
+        """The space's live `home` folder (see `ensure_root_folder`), or None
+        while it has none. Reads only; the one place it is looked up."""
         return cast(
-            UUID,
+            "UUID | None",
             (
                 await db.execute(
                     text(
@@ -77,7 +86,7 @@ class CRUDSpace:
                     ),
                     {"s": space_id},
                 )
-            ).scalar_one(),
+            ).scalar_one_or_none(),
         )
 
     async def ensure_team(self, db: AsyncSession, team_id: UUID) -> Space:

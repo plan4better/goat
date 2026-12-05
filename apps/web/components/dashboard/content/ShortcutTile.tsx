@@ -72,6 +72,7 @@ const ShortcutTile = ({
       <MarkBlock
         kind={markKindOf(item)}
         geometryType={item.feature_layer_geometry_type}
+        connectionKind={item.connection_kind}
         size={30}
         badge={
           <Box

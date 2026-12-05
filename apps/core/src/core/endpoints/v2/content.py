@@ -49,7 +49,8 @@ async def read_content(
         description="Only for view=space — the folder to list; omit for the space root",
     ),
     types: str | None = Query(
-        None, description="Comma-separated: folder,project,layer,bundle"
+        None,
+        description="Comma-separated: folder,project,layer,bundle,template,connection",
     ),
     search: str | None = Query(None),
     order_by: ContentOrderBy = Query(
@@ -61,8 +62,8 @@ async def read_content(
     """List a space (or a folder inside it), "shared with me", "shared with
     a team/organisation space" or "recent" — one feed backing the Content
     page. `view=space` sorts by section first (folders, shortcuts, projects,
-    templates, datasets), then by `order_by`; every row carries the
-    caller's `effective_role` as `my_role`. See `CRUDContent.list`.
+    templates, datasets, connections), then by `order_by`; every row carries
+    the caller's `effective_role` as `my_role`. See `CRUDContent.list`.
     """
     type_list = [t.strip() for t in types.split(",") if t.strip()] if types else None
     return await crud_content.list(
@@ -152,8 +153,9 @@ async def read_trash(
     user_id: UUID4 = Depends(get_user_id),
     space_id: UUID = Query(..., description="The space to list trash for"),
 ) -> list[TrashItem]:
-    """List the trashed folders/projects/layers/bundles in this space the
-    caller may restore — space owner/admin only, per `effective_role`."""
+    """List the trashed folders, projects, layers, bundles, templates and
+    connections in this space the caller may restore: space owner/admin
+    only, per `effective_role`."""
     # Assigned to an explicitly-typed local first: mypy cannot otherwise infer
     # the return type of a method literally named `list` across module
     # boundaries (it shadows the builtin `list` in attribute lookup).

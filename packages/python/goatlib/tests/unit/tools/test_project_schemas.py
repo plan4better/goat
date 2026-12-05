@@ -111,4 +111,22 @@ def test_layer_metadata_field_config_defaults_empty() -> None:
 
 def test_format_version() -> None:
     """Format version constant is set."""
-    assert FORMAT_VERSION == "1.2"
+    assert FORMAT_VERSION == "1.3"
+
+
+def test_connection_before_services_has_none() -> None:
+    """A 1.2 entry has no `children`: it reads as an entry without services."""
+    from goatlib.tools.project_schemas import ExportConnection
+
+    entry = ExportConnection.model_validate(
+        {
+            "id": "c",
+            "kind": "wfs",
+            "name": "Geodata",
+            "url": "https://geo.example.org/wfs",
+            "config": {},
+            "delivery": "browser",
+            "auth_kind": "none",
+        }
+    )
+    assert entry.children == []

@@ -16,6 +16,7 @@ from core.db.models.user import User
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.authz.conftest import insert_connection
 
 S = settings.SCHEMA
 VIEW = {
@@ -172,7 +173,14 @@ async def test_transfer_moves_project_and_selected_datasets_and_drops_user_grant
     assert r.status_code == 200, r.text
     assert (
         r.json()["moved"]
-        == {"folder": 0, "project": 1, "layer": 1, "bundle": 0, "template": 0}
+        == {
+            "folder": 0,
+            "project": 1,
+            "layer": 1,
+            "bundle": 0,
+            "template": 0,
+            "connection": 0,
+        }
         and r.json()["shortcuts"] == 1
     )
     assert (
@@ -691,6 +699,280 @@ async def test_transfer_of_a_template_leaves_no_shortcut(
             {"t": tid},
         )
     ).scalar_one() == 0
+
+
+async def _grant(
+    db: AsyncSession,
+    roles: dict[str, UUID],
+    *,
+    rtype: str,
+    rid: UUID,
+    gtype: str,
+    gid: UUID,
+    by: UUID,
+) -> None:
+    await db.execute(
+        text(
+            f"INSERT INTO {S}.resource_grant (resource_type, resource_id, grantee_type, grantee_id, role_id, granted_by) "
+            "VALUES (:t, :r, :gt, :g, :role, :by)"
+        ),
+        {
+            "t": rtype,
+            "r": rid,
+            "gt": gtype,
+            "g": gid,
+            "role": roles[f"{rtype}-viewer"],
+            "by": by,
+        },
+    )
+
+
+async def _grant_counts(db: AsyncSession, rid: UUID) -> dict[str, int]:
+    rows = (
+        await db.execute(
+            text(
+                f"SELECT grantee_type, count(*) FROM {S}.resource_grant "
+                "WHERE resource_id = :r GROUP BY grantee_type"
+            ),
+            {"r": rid},
+        )
+    ).all()
+    return {row[0]: row[1] for row in rows}
+
+
+@pytest.mark.asyncio
+async def test_transfer_moves_connection_with_secret_and_drops_user_grants(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    fixture_get_home_folder: dict[str, object],
+    roles: dict[str, UUID],
+    make_org: Callable[[], Awaitable[Organization]],
+    make_user: Callable[..., Awaitable[User]],
+    make_team: Callable[..., Awaitable[Team]],
+    make_space: Callable[..., Awaitable[Space]],
+) -> None:
+    """A connection moves into the target space as stored: the sign-in token
+    is the same bytes (no re-encryption), each user's pin and the layers
+    drawn from it keep pointing at it. A 1:1 share is dropped, a team share
+    is kept, and no shortcut is left behind (no feed shows one)."""
+    me = fixture_create_user
+    org, team, space, mate = await _setup(
+        client, db_session, me, roles, make_org, make_user, make_team, make_space
+    )
+    home = UUID(str(fixture_get_home_folder["id"]))
+    my_space_id = (
+        await db_session.execute(
+            text(f"SELECT id FROM {S}.space WHERE user_id = :u"), {"u": me}
+        )
+    ).scalar_one()
+    token = "sbx1.secret-token-bytes"
+    cid = await insert_connection(
+        db_session,
+        my_space_id,
+        home,
+        me,
+        name="Aerial WMS",
+        auth_kind="basic",
+        secret_encrypted=token,
+        secret_hint={"username": "reader"},
+    )
+    await _grant(
+        db_session, roles, rtype="connection", rid=cid, gtype="user", gid=mate.id, by=me
+    )
+    await _grant(
+        db_session, roles, rtype="connection", rid=cid, gtype="team", gid=team.id, by=me
+    )
+    await db_session.execute(
+        text(
+            f"INSERT INTO {S}.connection_user (connection_id, user_id, pinned_at) "
+            "VALUES (:c, :u, now())"
+        ),
+        {"c": cid, "u": me},
+    )
+    layer_id = (
+        await db_session.execute(
+            text(
+                f"INSERT INTO {S}.layer (id, name, user_id, space_id, folder_id, type, updated_at) "
+                "VALUES (gen_random_uuid(), 'aerial', :u, :s, :f, 'table', now()) RETURNING id"
+            ),
+            {"u": me, "s": my_space_id, "f": home},
+        )
+    ).scalar_one()
+    await db_session.execute(
+        text(
+            f"INSERT INTO {S}.connection_layer (layer_id, connection_id, resource) "
+            "VALUES (:l, :c, CAST(:r AS jsonb))"
+        ),
+        {"l": layer_id, "c": cid, "r": '{"layer": "aerial"}'},
+    )
+    await db_session.commit()
+
+    preview = await client.post(
+        f"{settings.API_V2_STR}/content/transfer/preview",
+        json={
+            "items": [{"type": "connection", "id": str(cid)}],
+            "target_space_id": str(space.id),
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["items"][0]["name"] == "Aerial WMS"
+    assert preview.json()["grants_to_drop"] == 1, "the 1:1 share only"
+
+    r = await client.post(
+        f"{settings.API_V2_STR}/content/transfer",
+        json={
+            "items": [{"type": "connection", "id": str(cid)}],
+            "target_space_id": str(space.id),
+            "dataset_ids": [],
+            "leave_shortcut": True,
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["moved"] == {
+        "folder": 0,
+        "project": 0,
+        "layer": 0,
+        "bundle": 0,
+        "template": 0,
+        "connection": 1,
+    }
+    assert r.json()["shortcuts"] == 0
+
+    row = (
+        await db_session.execute(
+            text(
+                f"SELECT c.space_id, f.space_id, f.parent_id, f.name, c.secret_encrypted "
+                f"FROM {S}.connection c JOIN {S}.folder f ON f.id = c.folder_id "
+                "WHERE c.id = :c"
+            ),
+            {"c": cid},
+        )
+    ).one()
+    assert tuple(row) == (space.id, space.id, None, "home", token)
+    assert await _grant_counts(db_session, cid) == {"team": 1}
+    assert (
+        await db_session.execute(
+            text(f"SELECT count(*) FROM {S}.connection_user WHERE connection_id = :c"),
+            {"c": cid},
+        )
+    ).scalar_one() == 1, "each user's pin stays"
+    assert (
+        await db_session.execute(
+            text(f"SELECT connection_id FROM {S}.connection_layer WHERE layer_id = :l"),
+            {"l": layer_id},
+        )
+    ).scalar_one() == cid
+    assert (
+        await db_session.execute(
+            text(f"SELECT count(*) FROM {S}.content_shortcut WHERE target_id = :c"),
+            {"c": cid},
+        )
+    ).scalar_one() == 0
+    assert (
+        await db_session.execute(
+            text(
+                f"SELECT count(*) FROM {S}.content_transfer "
+                "WHERE item_type = 'connection' AND item_id = :c "
+                "AND details->>'status' = 'done'"
+            ),
+            {"c": cid},
+        )
+    ).scalar_one() == 1
+
+
+@pytest.mark.asyncio
+async def test_folder_transfer_carries_its_connections(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    roles: dict[str, UUID],
+    make_org: Callable[[], Awaitable[Organization]],
+    make_user: Callable[..., Awaitable[User]],
+    make_team: Callable[..., Awaitable[Team]],
+    make_space: Callable[..., Awaitable[Space]],
+) -> None:
+    """A folder moves with the connections inside it: a live one keeps its
+    folder and loses its 1:1 shares, a trashed one moves along and stays
+    trashed, and one whose folder_id points into the folder from another
+    space is neither moved nor counted as moved."""
+    me = fixture_create_user
+    org, team, space, mate = await _setup(
+        client, db_session, me, roles, make_org, make_user, make_team, make_space
+    )
+    top = (
+        await client.post(f"{settings.API_V2_STR}/folder", json={"name": "services"})
+    ).json()["id"]
+    my_space_id = (
+        await db_session.execute(
+            text(f"SELECT id FROM {S}.space WHERE user_id = :u"), {"u": me}
+        )
+    ).scalar_one()
+    live = await insert_connection(db_session, my_space_id, top, me, name="Live")
+    trashed = await insert_connection(db_session, my_space_id, top, me, name="Gone")
+    await db_session.execute(
+        text(f"UPDATE {S}.connection SET deleted_at = now() WHERE id = :c"),
+        {"c": trashed},
+    )
+    foreign_space = await make_space(
+        SpaceKind.team, team=await make_team(mate, org=org)
+    )
+    foreign = await insert_connection(
+        db_session, foreign_space.id, top, mate.id, name="Foreign"
+    )
+    await _grant(
+        db_session,
+        roles,
+        rtype="connection",
+        rid=live,
+        gtype="user",
+        gid=mate.id,
+        by=me,
+    )
+    await db_session.commit()
+
+    preview = await client.post(
+        f"{settings.API_V2_STR}/content/transfer/preview",
+        json={
+            "items": [{"type": "folder", "id": top}],
+            "target_space_id": str(space.id),
+        },
+    )
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["grants_to_drop"] == 1
+    assert preview.json()["trashed_in_subtrees"] == 1
+    assert preview.json()["skipped_foreign"] == 1
+
+    r = await client.post(
+        f"{settings.API_V2_STR}/content/transfer",
+        json={
+            "items": [{"type": "folder", "id": top}],
+            "target_space_id": str(space.id),
+            "dataset_ids": [],
+            "leave_shortcut": False,
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["moved"]["folder"] == 1
+    assert r.json()["moved"]["connection"] == 1, "the trashed one is not counted"
+    assert r.json()["trashed_moved"] == 1
+
+    rows = {
+        row[0]: (row[1], row[2], row[3] is not None)
+        for row in (
+            await db_session.execute(
+                text(
+                    f"SELECT id, space_id, folder_id, deleted_at FROM {S}.connection "
+                    "WHERE id IN (:a, :b, :c)"
+                ),
+                {"a": live, "b": trashed, "c": foreign},
+            )
+        ).all()
+    }
+    assert rows[live] == (space.id, UUID(top), False), "moved, keeps its folder"
+    assert rows[trashed] == (space.id, UUID(top), True), "moved, still trashed"
+    assert rows[foreign] == (foreign_space.id, UUID(top), False), "never moved"
+    assert await _grant_counts(db_session, live) == {}
 
 
 @pytest.mark.asyncio

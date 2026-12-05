@@ -1,0 +1,200 @@
+suite: saved connections to private hosts (connections.privateHosts)
+# Saved connections refuse services whose host resolves to a private address,
+# unless listed; a sign-in may use plain http only to a listed host.
+# connections.privateHosts becomes CONNECTION_PRIVATE_HOSTS for core (the http
+# sign-in exemption), geoapi (the gateway's guard) and the tools worker (the
+# jobs that copy a WFS); the print, workflows and maintenance workers run
+# none of them.
+# Empty (the default) renders nothing. It is never derived from
+# global.rasterPrivateHosts, which may list GOAT's own object store.
+templates:
+  - core/configmap.yaml
+  - geoapi/configmap.yaml
+  - processes/configmap.yaml
+  - windmill/worker-print/deployment.yaml
+  - windmill/worker-tools/deployment.yaml
+  - windmill/worker-workflows/deployment.yaml
+  - windmill/worker-maintenance/deployment.yaml
+  - windmill/worker-print/configmap.yaml          # read by the pod checksum
+  - windmill/worker-maintenance/configmap.yaml          # read by the pod checksum
+  - windmill/worker-tools/configmap.yaml          # read by the pod checksum
+  - windmill/worker-workflows/configmap.yaml      # read by the pod checksum
+set:
+  postgresql.cluster.enabled: false
+  postgresql.external.host: "pg.example.com"
+  postgresql.external.existingSecret: "pg-secret"
+  processes.jobCredentials.roleAdmin.existingSecret: goat-job-admin  # the tools worker needs it with an external Postgres
+  windmill.db.reuseGoatConnection: false
+  windmill.db.external.host: "pg.example.com"
+  windmill.db.external.existingSecret: "windmill-pg-secret"
+  windmill.workers.print.enabled: true
+  windmill.workers.tools.enabled: true
+  windmill.workers.workflows.enabled: true
+  windmill.workers.legacyPersistence.acknowledgeDeletion: true
+tests:
+  - it: renders nothing by default
+    asserts:
+      - template: core/configmap.yaml
+        notExists:
+          path: data.CONNECTION_PRIVATE_HOSTS
+      - template: geoapi/configmap.yaml
+        notExists:
+          path: data.CONNECTION_PRIVATE_HOSTS
+      - template: windmill/worker-tools/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+      - template: windmill/worker-tools/deployment.yaml
+        notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_PRIVATE_HOSTS(,|$)
+
+  - it: renders nothing for an empty list
+    set:
+      connections.privateHosts: []
+    asserts:
+      - template: core/configmap.yaml
+        notExists:
+          path: data.CONNECTION_PRIVATE_HOSTS
+      - template: geoapi/configmap.yaml
+        notExists:
+          path: data.CONNECTION_PRIVATE_HOSTS
+      - template: windmill/worker-tools/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+
+  - it: gives the list to core, geoapi and the tools worker, comma-separated
+    set:
+      connections.privateHosts: [a.example.org, b.example.org]
+    asserts:
+      - template: core/configmap.yaml
+        equal:
+          path: data.CONNECTION_PRIVATE_HOSTS
+          value: a.example.org,b.example.org
+      - template: geoapi/configmap.yaml
+        equal:
+          path: data.CONNECTION_PRIVATE_HOSTS
+          value: a.example.org,b.example.org
+      - template: windmill/worker-tools/deployment.yaml
+        contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+            value: a.example.org,b.example.org
+      - template: windmill/worker-print/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+      - template: windmill/worker-workflows/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+      - template: windmill/worker-maintenance/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+
+  - it: leaves processes out (it reads no connection settings)
+    set:
+      connections.privateHosts: [a.example.org]
+    asserts:
+      - template: processes/configmap.yaml
+        notExists:
+          path: data.CONNECTION_PRIVATE_HOSTS
+
+  - it: never takes the list from global.rasterPrivateHosts
+    set:
+      global.rasterPrivateHosts: [garage]
+    asserts:
+      - template: core/configmap.yaml
+        notExists:
+          path: data.CONNECTION_PRIVATE_HOSTS
+      - template: geoapi/configmap.yaml
+        notExists:
+          path: data.CONNECTION_PRIVATE_HOSTS
+      - template: processes/configmap.yaml
+        notExists:
+          path: data.CONNECTION_PRIVATE_HOSTS
+      - template: windmill/worker-print/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+      - template: windmill/worker-tools/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+      - template: windmill/worker-workflows/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+      - template: windmill/worker-tools/deployment.yaml
+        notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_PRIVATE_HOSTS(,|$)
+
+  - it: keeps both lists apart when both are set
+    set:
+      global.rasterPrivateHosts: [garage]
+      connections.privateHosts: [maps.example.org]
+    asserts:
+      - template: geoapi/configmap.yaml
+        equal:
+          path: data.RASTER_PRIVATE_HOSTS
+          value: garage
+      - template: geoapi/configmap.yaml
+        equal:
+          path: data.CONNECTION_PRIVATE_HOSTS
+          value: maps.example.org
+
+  - it: a service's own config value wins and renders once
+    set:
+      connections.privateHosts: [a.example.org]
+      core.config.CONNECTION_PRIVATE_HOSTS: core.example.org
+      geoapi.config.CONNECTION_PRIVATE_HOSTS: geoapi.example.org
+      windmill.workers.tools.config.CONNECTION_PRIVATE_HOSTS: tools.example.org
+    asserts:
+      - template: core/configmap.yaml
+        equal:
+          path: data.CONNECTION_PRIVATE_HOSTS
+          value: core.example.org
+      - template: geoapi/configmap.yaml
+        equal:
+          path: data.CONNECTION_PRIVATE_HOSTS
+          value: geoapi.example.org
+      - template: windmill/worker-tools/configmap.yaml
+        equal:
+          path: data.CONNECTION_PRIVATE_HOSTS
+          value: tools.example.org
+      - template: windmill/worker-tools/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+      - template: windmill/worker-tools/deployment.yaml
+        matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_PRIVATE_HOSTS(,|$)
+      - template: windmill/worker-print/deployment.yaml
+        notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true

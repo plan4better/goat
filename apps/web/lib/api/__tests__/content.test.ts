@@ -8,7 +8,13 @@ vi.mock("@/lib/api/fetcher", () => ({
 vi.mock("@/lib/api/useAuthedSWR", () => ({ useAuthedSWR: vi.fn(() => ({ data: undefined })) }));
 
 import { useAuthedSWR } from "@/lib/api/useAuthedSWR";
-import { contentPageSchema, spaceSchema, spaceUsageSchema, transferPreviewSchema } from "@/lib/validations/content";
+import {
+  contentPageSchema,
+  spaceSchema,
+  spaceUsageSchema,
+  transferPreviewSchema,
+  transferResultSchema,
+} from "@/lib/validations/content";
 import {
   CONTENT_API_BASE_URL,
   SPACE_API_BASE_URL,
@@ -83,6 +89,20 @@ describe("content validations", () => {
     });
     expect(p.name_collisions).toEqual([]);
     expect(p.skipped_foreign).toBe(0);
+  });
+
+  it("keeps the template and connection counts of a transfer, and reads them as 0 when absent", () => {
+    const moved = transferResultSchema.parse({
+      moved: { folder: 1, project: 0, layer: 0, bundle: 0, template: 2, connection: 3 },
+      shortcuts: 0,
+      trashed_moved: 0,
+    }).moved;
+    expect(moved.template).toBe(2);
+    expect(moved.connection).toBe(3);
+
+    const older = transferResultSchema.parse({ moved: { folder: 1 }, shortcuts: 0, trashed_moved: 0 }).moved;
+    expect(older.template).toBe(0);
+    expect(older.connection).toBe(0);
   });
 });
 

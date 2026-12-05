@@ -36,11 +36,12 @@ from core.main import app
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.authz.conftest import _personal_space
+from tests.authz.conftest import _personal_space, insert_connection
 
 S = settings.SCHEMA
 API = settings.API_V2_STR
 PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
+VECTOR_TILES_TEMPLATE = "https://tiles.example.org/basiskarte/{z}/{x}/{y}.pbf"
 STYLE = {"version": "1.0.0", "kind": "vector", "symbol": {"fill": {"color": "#111111"}}}
 
 
@@ -56,6 +57,28 @@ def fill(pattern: str, ids: dict[str, Any]) -> str:
     unknown = set(PLACEHOLDER.findall(pattern)) - set(ids)
     assert not unknown, f"{pattern}: no test resource for {unknown}"
     return PLACEHOLDER.sub(lambda m: str(ids[m.group(1)]), pattern)
+
+
+def with_services(
+    pattern: str, ids: dict[str, Any]
+) -> list[tuple[str, dict[str, Any]]]:
+    """The ids a route is called with: the world's, and for a connection
+    route also with an OGC service's id in place of the connection's, since a
+    service has no access of its own (spec 8, the child case). Each with a
+    label for the report."""
+    variants = [("", ids)]
+    if "{connection_id}" in pattern:
+        service = {**ids, "connection_id": ids["service_connection_id"]}
+        variants.append((", OGC service", service))
+    return variants
+
+
+#: Routes without a placeholder whose body names A's resources (a new layer
+#: names its folder and its connection): the sweeps call them too, with the
+#: body `body` gives them.
+BODY_ADDRESSED: frozenset[tuple[str, str]] = frozenset(
+    {("POST", "layer/raster"), ("POST", "layer/vector-tiles")}
+)
 
 
 def sweep_client() -> AsyncClient:
@@ -98,6 +121,8 @@ def body(method: str, pattern: str, ids: dict[str, Any], grantee_org: UUID) -> A
             "name": "B"
         },
         ("PUT", "layer/{layer_id}/style"): {"document": STYLE},
+        ("PUT", "layer/{layer_id}/schedule"): {"freq": "daily"},
+        ("POST", "layer/{layer_id}/review"): {"action": "turn_off"},
         ("PATCH", "project/{project_id}/layer/{layer_project_id}/map-state"): {
             "visible": False
         },
@@ -111,6 +136,31 @@ def body(method: str, pattern: str, ids: dict[str, Any], grantee_org: UUID) -> A
         },
         ("POST", "template/{template_id}/use/preview"): {
             "project_id": str(ids["project_id"])
+        },
+        ("PATCH", "connection/{connection_id}"): {"name": "B"},
+        ("PUT", "connection/{connection_id}/pin"): {"pinned": True},
+        ("POST", "connection/{connection_id}/status"): {"status": "ok"},
+        ("POST", "connection/{connection_id}/share"): {
+            "grantee_type": "organization",
+            "grantee_id": org,
+            "role": "connection-editor",
+        },
+        ("POST", "layer/raster"): {
+            "name": "B",
+            "type": "raster",
+            "folder_id": str(ids["folder_id"]),
+            "connection_id": str(ids["connection_id"]),
+            "data_type": "wms",
+            "url": "https://example.org/wms?SERVICE=WMS&REQUEST=GetMap&LAYERS=a",
+            "resource": {"layers": ["a"]},
+        },
+        ("POST", "layer/vector-tiles"): {
+            "name": "B",
+            "folder_id": str(ids["folder_id"]),
+            "connection_id": str(ids["vector_tiles_connection_id"]),
+            "resource": {"source_layer": "buildings"},
+            "url": VECTOR_TILES_TEMPLATE,
+            "geometry_type": "polygon",
         },
     }
     return bodies.get((method, pattern), {})
@@ -236,6 +286,31 @@ async def build_org_world(
         role_id=roles["template-viewer"],
     )
     db_session.add(grant)
+    connection_id = await insert_connection(db_session, space_id, folder.id, a_owner.id)
+    # An OGC services entry and its WFS service: every connection route runs
+    # once more with the service's id (`with_services`).
+    entry_id = await insert_connection(
+        db_session,
+        space_id,
+        folder.id,
+        a_owner.id,
+        kind="ogc",
+        url="https://geo.example.org/geoserver/ows",
+    )
+    service_id = (
+        await db_session.execute(
+            text(f"SELECT {S}.connection_child(:p, 'wfs', :u, 'wfs')"),
+            {"p": entry_id, "u": "https://geo.example.org/geoserver/ows"},
+        )
+    ).scalar_one()
+    vector_tiles_id = await insert_connection(
+        db_session,
+        space_id,
+        folder.id,
+        a_owner.id,
+        kind="vector_tiles",
+        url=VECTOR_TILES_TEMPLATE,
+    )
     if in_organization_space:
         for table, row_id in (
             ("folder", folder.id),
@@ -243,6 +318,10 @@ async def build_org_world(
             ("project", project.id),
             ("bundle", bundle.id),
             ("template", template.id),
+            ("connection", connection_id),
+            ("connection", entry_id),
+            ("connection", service_id),
+            ("connection", vector_tiles_id),
         ):
             await db_session.execute(
                 text(f"UPDATE {S}.{table} SET space_id = :s WHERE id = :i"),
@@ -259,6 +338,9 @@ async def build_org_world(
         "folder_id": folder.id,
         "bundle_id": bundle.id,
         "template_id": template.id,
+        "connection_id": connection_id,
+        "service_connection_id": service_id,
+        "vector_tiles_connection_id": vector_tiles_id,
         "workflow_id": workflow.id,
         "layout_id": layout.id,
         "analytics_id": analytics.id,

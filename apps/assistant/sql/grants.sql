@@ -20,12 +20,12 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA assistant
 -- read these tables with the caller's privileges.
 GRANT USAGE ON SCHEMA customer TO goat_assistant;
 GRANT SELECT ON
-  customer.bundle, customer.bundle_layer, customer.folder, customer.layer,
-  customer.layer_project, customer.organization, customer.permission,
-  customer.project, customer.resource, customer.resource_grant,
-  customer.resource_permission, customer.role, customer.role_permission,
-  customer.space, customer.team, customer.template, customer."user",
-  customer.user_role, customer.user_team
+  customer.bundle, customer.bundle_layer, customer.connection, customer.folder,
+  customer.layer, customer.layer_project, customer.organization,
+  customer.permission, customer.project, customer.resource,
+  customer.resource_grant, customer.resource_permission, customer.role,
+  customer.role_permission, customer.space, customer.team, customer.template,
+  customer."user", customer.user_role, customer.user_team
   TO goat_assistant;
 -- EXECUTE on every function of the schema is deliberate: authz functions that
 -- later migrations add need no change to this file.

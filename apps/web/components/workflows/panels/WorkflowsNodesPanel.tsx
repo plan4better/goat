@@ -3,7 +3,6 @@
 import CancelOutlinedIcon from "@mui/icons-material/CancelOutlined";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import SearchIcon from "@mui/icons-material/Search";
 import SettingsIcon from "@mui/icons-material/Settings";
 import {
   Box,
@@ -13,9 +12,7 @@ import {
   Divider,
   Grid,
   IconButton,
-  InputAdornment,
   Stack,
-  TextField,
   Tooltip,
   Typography,
   useTheme,
@@ -25,8 +22,8 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "react-redux";
 
-import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 import { type TOOL_ICON_NAME, toolIconMap } from "@p4b/ui/assets/svg/ToolIcons";
+import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
 import { type JobStatusType, dismissJob, useJobs } from "@/lib/api/processes";
 import type { AppDispatch } from "@/lib/store";
@@ -41,9 +38,10 @@ import type { ToolCategory } from "@/types/map/ogc-processes";
 
 import { useCategorizedProcesses } from "@/hooks/map/useOgcProcesses";
 
-import SettingsGroupHeader from "@/components/builder/widgets/common/SettingsGroupHeader";
 import { addLayerSource } from "@/components/addLayer/sources";
+import SettingsGroupHeader from "@/components/builder/widgets/common/SettingsGroupHeader";
 import BetaSectionDivider from "@/components/common/BetaSectionDivider";
+import SearchField from "@/components/common/SearchField";
 import {
   SIDE_PANEL_WIDTH,
   SidePanelContainer,
@@ -156,7 +154,11 @@ const DraggableToolCard: React.FC<DraggableToolCardProps> = ({ tool, onDragStart
         {/* Integrate dataset looks like Add layer › Connect service, which it opens. */}
         {tool.id === INTEGRATE_PROCESS_ID ? (
           <Icon iconName={addLayerSource("connect").icon} sx={{ fontSize: 44, color: "text.secondary" }} />
-        ) : ToolIconComponent ? <ToolIconComponent sx={{ fontSize: 44 }} /> : <SettingsIcon sx={{ fontSize: 44, color: "text.secondary" }} />}
+        ) : ToolIconComponent ? (
+          <ToolIconComponent sx={{ fontSize: 44 }} />
+        ) : (
+          <SettingsIcon sx={{ fontSize: 44, color: "text.secondary" }} />
+        )}
       </Card>
       <Typography
         variant="caption"
@@ -285,27 +287,19 @@ const ToolsTabContent: React.FC<ToolsTabContentProps> = ({ onDragStart }) => {
   };
 
   const hasNoResults =
-    filteredDataIoItems.length === 0 &&
-    filteredControlItems.length === 0 &&
-    sortedCategories.length === 0;
+    filteredDataIoItems.length === 0 && filteredControlItems.length === 0 && sortedCategories.length === 0;
 
   return (
     <Stack direction="column" height="100%" width="100%">
-      <TextField
-        fullWidth
-        placeholder={t("search")}
-        sx={{ p: 3 }}
-        value={searchTerm}
-        onChange={(e) => setSearchTerm(e.target.value)}
-        InputProps={{
-          startAdornment: (
-            <InputAdornment position="start">
-              <SearchIcon fontSize="small" />
-            </InputAdornment>
-          ),
-        }}
-        size="small"
-      />
+      <Box sx={{ display: "flex", p: 3 }}>
+        <SearchField
+          size="field"
+          fullWidth
+          placeholder={t("search")}
+          value={searchTerm}
+          onChange={setSearchTerm}
+        />
+      </Box>
       <Box sx={{ flex: 1, overflowY: "auto" }}>
         <Stack spacing={4} sx={{ p: 3 }}>
           {/* Data I/O Section - Dataset input and Export output */}
@@ -660,7 +654,12 @@ const WorkflowsNodesPanel: React.FC<WorkflowsNodesPanelProps> = ({
     if (selectedNode && selectedNode.type !== "textAnnotation") {
       return (
         <RightPanelContainer>
-          <WorkflowNodeSettings key={selectedNodeId} node={selectedNode as WorkflowNode} projectLayers={projectLayers} onBack={handleBack} />
+          <WorkflowNodeSettings
+            key={selectedNodeId}
+            node={selectedNode as WorkflowNode}
+            projectLayers={projectLayers}
+            onBack={handleBack}
+          />
         </RightPanelContainer>
       );
     }

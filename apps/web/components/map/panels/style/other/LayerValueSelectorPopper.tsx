@@ -1,20 +1,15 @@
-import ClearIcon from "@mui/icons-material/Clear";
-import SearchIcon from "@mui/icons-material/Search";
 import {
   Box,
   Checkbox,
   Chip,
   Divider,
   Fade,
-  IconButton,
-  InputAdornment,
   List,
   ListItemButton,
   ListItemIcon,
   Popper,
   type PopperPlacementType,
   Stack,
-  TextField,
   debounce,
 } from "@mui/material";
 import { useMemo, useState } from "react";
@@ -26,6 +21,7 @@ import { useLayerUniqueValues } from "@/lib/api/layers";
 import type { GetLayerUniqueValuesQueryParams } from "@/lib/validations/layer";
 
 import { OverflowTypograpy } from "@/components/common/OverflowTypography";
+import SearchField from "@/components/common/SearchField";
 import NoValuesFound from "@/components/map/common/NoValuesFound";
 import DropdownFooter from "@/components/map/panels/style/other/DropdownFooter";
 
@@ -143,39 +139,25 @@ export function LayerValueSelectorPopper(props: {
             </Box>
             {_selectedValues.length > 0 && <Divider />}
 
-            <TextField
-              sx={{ p: 2 }}
-              size="small"
-              autoFocus
-              placeholder={t("search")}
-              value={searchText}
-              InputProps={{
-                sx: { pr: 1 },
-                startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon />
-                  </InputAdornment>
-                ),
-                endAdornment: (
-                  <InputAdornment position="end">
-                    {searchText && (
-                      <IconButton size="small" onClick={handleClearText}>
-                        <ClearIcon />
-                      </IconButton>
-                    )}
-                  </InputAdornment>
-                ),
-              }}
-              onChange={(e) => {
-                setSearchText(e.target.value);
-                debouncedSetSearchText(e.target.value);
-              }}
-              onKeyDown={(e) => {
-                if (e.key !== "Escape") {
-                  e.stopPropagation();
-                }
-              }}
-            />
+            <Box sx={{ display: "flex", p: 2 }}>
+              <SearchField
+                size="compact"
+                fullWidth
+                autoFocus
+                placeholder={t("search")}
+                value={searchText}
+                onChange={(text) => {
+                  setSearchText(text);
+                  debouncedSetSearchText(text);
+                }}
+                onClear={handleClearText}
+                onKeyDown={(e) => {
+                  if (e.key !== "Escape") {
+                    e.stopPropagation();
+                  }
+                }}
+              />
+            </Box>
             <Box sx={{ maxHeight: "280px", overflowY: "auto" }}>
               <List dense={true} disablePadding>
                 {data?.items?.map((item, index) => (

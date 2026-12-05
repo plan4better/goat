@@ -31,6 +31,8 @@ services:
     build: { context: *ctx, dockerfile: apps/processes/workers/Dockerfile, target: worker-tools }
   windmill-worker-workflows:
     build: { context: *ctx, dockerfile: apps/processes/workers/Dockerfile, target: worker-tools }
+  windmill-worker-maintenance:
+    build: { context: *ctx, dockerfile: apps/processes/workers/Dockerfile, target: worker-tools }
   windmill-bootstrap:
     build: { context: *ctx, dockerfile: apps/processes/workers/Dockerfile, target: worker-tools }
   windmill-sync:

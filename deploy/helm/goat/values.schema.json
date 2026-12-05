@@ -35,6 +35,11 @@
           },
           "description": "Hosts geoapi and processes may read raster files from although they resolve to a private address (RASTER_PRIVATE_HOSTS)."
         },
+        "timeZone": {
+          "type": "string",
+          "pattern": "^([A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*)?$",
+          "description": "IANA time zone of kept-updated copies' schedules set without a browser time zone (TZ for core, processes and the tools worker). Empty: UTC."
+        },
         "auth": {
           "type": "object",
           "properties": {
@@ -246,6 +251,33 @@
         },
         "buildingsTilesUrl": {
           "type": "string"
+        }
+      }
+    },
+    "connections": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "secretsKey": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Secret with the Fernet keys that encrypt saved connections' sign-ins (CONNECTION_SECRETS_KEY), for core, geoapi and processes; no worker holds it.",
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            },
+            "existingSecretKey": {
+              "type": "string"
+            }
+          }
+        },
+        "privateHosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[^,\\s]+$"
+          },
+          "description": "Hosts saved connections may reach although they resolve to a private address; a sign-in may use plain http to them (CONNECTION_PRIVATE_HOSTS, for core, geoapi and the tools worker). Never GOAT's own object store."
         }
       }
     },
@@ -774,7 +806,22 @@
           ]
         },
         "config": {
-          "type": "object"
+          "type": "object",
+          "properties": {
+            "CONNECTION_REFRESH_DISPATCH": {
+              "type": [
+                "string",
+                "boolean"
+              ],
+              "enum": [
+                "true",
+                "false",
+                true,
+                false
+              ],
+              "description": "Whether processes starts the due refreshes of kept-updated copies. \"false\" only where another install sharing the database dispatches them."
+            }
+          }
         },
         "extraEnv": {
           "type": "array"
@@ -840,6 +887,52 @@
                   "type": "string"
                 },
                 "realm": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "jobCredentials": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The credentials of jobs: the job role admin that creates each tools job's own database login, and the storage issuer (wired, not read yet).",
+          "properties": {
+            "roleAdmin": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "user": {
+                  "type": "string",
+                  "pattern": "^[a-z_][a-z0-9_]*$",
+                  "description": "JOB_ROLE_ADMIN_USER: a login with CREATEROLE and nothing else."
+                },
+                "existingSecret": {
+                  "type": "string",
+                  "description": "The Secret with the role admin's password (JOB_ROLE_ADMIN_PASSWORD). Empty with the bundled Postgres = the chart's generated <fullname>-pg-job-admin; set with it, the Secret also holds the `sql` key the cluster runs at its first start."
+                },
+                "existingSecretKey": {
+                  "type": "string"
+                }
+              }
+            },
+            "storageIssuer": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "description": "JOB_STORAGE_ISSUER, e.g. garage; empty with garage.enabled = garage."
+                },
+                "adminUrl": {
+                  "type": "string",
+                  "description": "JOB_STORAGE_ADMIN_URL; empty with garage.enabled = the bundled Garage's admin API."
+                },
+                "existingSecret": {
+                  "type": "string",
+                  "description": "Secret with JOB_STORAGE_ADMIN_TOKEN; empty with garage.enabled = the Garage Secret's admin-token."
+                },
+                "existingSecretKey": {
                   "type": "string"
                 }
               }
@@ -1419,6 +1512,29 @@
                     "array",
                     "null"
                   ]
+                },
+                "podSecurityContext": {
+                  "type": "object"
+                },
+                "securityContext": {
+                  "type": "object"
+                },
+                "sandbox": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "The jail each tools job runs in (nsjail). On: SYS_ADMIN, seccomp and AppArmor Unconfined in the worker container, DISABLE_NSJAIL false, DISABLE_NUSER true, ADDITIONAL_PYTHON_PATHS /venv:/python, NSJAIL_RW_BINDS /app/data with a data volume, pod seLinuxOptions.level s0.",
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "seLinuxType": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "SELinux nodes only: the type the tools worker runs as (e.g. container_engine_t or spc_t), decided by ci/sandbox-probe-job.yaml on the nodes. null sets none."
+                    }
+                  }
                 }
               }
             },
@@ -1445,6 +1561,46 @@
                   "type": "object"
                 },
                 "persistence": {
+                  "type": "object"
+                },
+                "nodeSelector": {
+                  "type": [
+                    "object",
+                    "null"
+                  ]
+                },
+                "tolerations": {
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "maintenance": {
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "null = windmill.workers.tools.enabled. GOAT's scheduled tasks run on the maintenance tag."
+                },
+                "replicaCount": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "image": {
+                  "type": "object"
+                },
+                "config": {
+                  "type": "object"
+                },
+                "extraEnv": {
+                  "type": "array"
+                },
+                "resources": {
                   "type": "object"
                 },
                 "nodeSelector": {

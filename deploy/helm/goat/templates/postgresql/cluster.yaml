@@ -68,6 +68,19 @@ spec:
       # neither extension is referenced anywhere in the schema.
       postInitApplicationSQL:
         - CREATE EXTENSION IF NOT EXISTS postgis
+      # The job role admin (processes.jobCredentials.roleAdmin), created as
+      # the superuser from the chart's Secret (postgresql/job-admin-secret.yaml).
+      # NOT under managed.roles below, and neither is the role goat_job:
+      # the admin is an ADMIN member of goat_job and of every job login it
+      # creates (PostgreSQL 16 and later), and CNPG revokes each membership
+      # of a managed role its `inRoles` does not list, at every reconcile.
+      # A GRANT goat_job TO goat_job_admin WITH ADMIN OPTION would be revoked
+      # the same way. On a cluster an earlier chart created this never ran:
+      # NOTES.txt names the one command.
+      postInitSQLRefs:
+        secretRefs:
+          - name: {{ include "goat.jobAdmin.secretName" . }}
+            key: sql
       # The windmill database is intentionally NOT created here via
       # postInitSQL. postInitSQL runs as part of the one-shot initdb Job,
       # BEFORE the cluster is up and BEFORE the operator's controller-level

@@ -25,7 +25,7 @@ plain-text uvicorn-style output with no user / trace context.
 
 import logging
 import sys
-from typing import Any, Callable, MutableMapping
+from typing import Any, Callable, MutableMapping, Sequence
 
 import structlog
 from opentelemetry import trace as otel_trace
@@ -72,6 +72,7 @@ def setup_logging(
     environment: str,
     json_output: bool,
     level: int = logging.INFO,
+    extra_processors: Sequence[Callable[[Any, str, EventDict], EventDict]] = (),
 ) -> None:
     """Configure structlog AND stdlib logging through a shared processor chain.
 
@@ -79,6 +80,11 @@ def setup_logging(
     loggers. Defaults to INFO — appropriate for prod. Local dev / debugging
     can pass DEBUG (or set `LOG_LEVEL=DEBUG` if calling via
     `setup_observability`, which forwards the env var here).
+
+    `extra_processors` run on every record (structlog and stdlib alike)
+    after its exception is rendered to text and before the renderer: a
+    service hands in what goatobs cannot know, such as goatlib's
+    `redact_exception_text`, without goatobs depending on it.
 
     Idempotent: calling twice replaces the prior config (useful in tests).
     """
@@ -124,6 +130,7 @@ def setup_logging(
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
             structlog.processors.format_exc_info,
+            *extra_processors,
             renderer,
         ],
         foreign_pre_chain=shared_processors,

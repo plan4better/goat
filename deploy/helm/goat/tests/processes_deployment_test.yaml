@@ -117,3 +117,262 @@ tests:
     asserts:
       - notExists:
           path: data.CORE_URL
+
+  # processes decrypts a stored sign-in only to seal it into the grant of
+  # the job that uses it: it, core and geoapi hold the key, no worker.
+  - it: gets the connections' secrets key from its Secret
+    template: processes/deployment.yaml
+    set:
+      connections.secretsKey.existingSecret: goat-connections
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: goat-connections
+                key: secrets-key
+
+  - it: gets no connections' secrets key without a Secret
+    template: processes/deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+          any: true
+
+  # The role admin creates each tools job's own database login.
+  - it: logs in as the job role admin with the bundled Postgres' generated password
+    template: processes/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_ROLE_ADMIN_USER
+            value: goat_job_admin
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_ROLE_ADMIN_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-goat-pg-job-admin
+                key: password
+
+  - it: reads the job role admin's password from its Secret with an external Postgres
+    template: processes/deployment.yaml
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      processes.jobCredentials.roleAdmin.existingSecret: goat-job-admin
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_ROLE_ADMIN_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: goat-job-admin
+                key: password
+
+  - it: has no job role admin with an external Postgres and no Secret
+    template: processes/deployment.yaml
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_ROLE_ADMIN_PASSWORD
+          any: true
+
+  - it: a JOB_ROLE_ADMIN_PASSWORD in processes.extraEnv wins and renders once
+    template: processes/deployment.yaml
+    set:
+      processes.extraEnv:
+        - name: JOB_ROLE_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: own-secret
+              key: own-key
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_ROLE_ADMIN_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-goat-pg-job-admin
+                key: password
+
+  # Wired for per-job storage credentials; processes reads none of it yet.
+  - it: names no storage issuer by default
+    template: processes/deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_STORAGE_ISSUER
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_STORAGE_ADMIN_TOKEN
+          any: true
+
+  - it: points the storage issuer at the bundled Garage's admin API
+    template: processes/deployment.yaml
+    set:
+      garage.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_STORAGE_ISSUER
+            value: garage
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_STORAGE_ADMIN_URL
+            value: http://RELEASE-NAME-goat-garage:3903
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_STORAGE_ADMIN_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-goat-garage
+                key: admin-token
+
+  - it: takes the storage issuer from processes.jobCredentials.storageIssuer
+    template: processes/deployment.yaml
+    set:
+      garage.enabled: true
+      processes.jobCredentials.storageIssuer:
+        type: garage
+        adminUrl: https://garage-admin.example.com
+        existingSecret: store-admin
+        existingSecretKey: token
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_STORAGE_ADMIN_URL
+            value: https://garage-admin.example.com
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: JOB_STORAGE_ADMIN_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: store-admin
+                key: token
+
+  # The tools worker holds no database password: with an external Postgres
+  # and no job role admin every tools job would fail, so the chart refuses.
+  - it: refuses an external Postgres without the job role admin while the tools worker runs
+    template: processes/deployment.yaml
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      windmill.workers.tools.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "processes.jobCredentials.roleAdmin.existingSecret must name a Secret with the password of goat_job_admin.*CREATE ROLE goat_job_admin LOGIN CREATEROLE"
+
+  - it: accepts a JOB_ROLE_ADMIN_PASSWORD set in processes.extraEnv instead
+    template: processes/deployment.yaml
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      windmill.workers.tools.enabled: true
+      processes.extraEnv:
+        - name: JOB_ROLE_ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: own-secret
+              key: own-key
+    asserts:
+      - isKind:
+          of: Deployment
+
+  - it: needs no job role admin while the tools worker is off
+    template: processes/deployment.yaml
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+    asserts:
+      - isKind:
+          of: Deployment
+
+  # The copies kept updated: processes starts the due refreshes once a
+  # minute, once across its replicas, unless another install sharing the
+  # database does (processes.config.CONNECTION_REFRESH_DISPATCH "false").
+  - it: dispatches the scheduled refreshes by default
+    template: processes/configmap.yaml
+    asserts:
+      - equal:
+          path: data.CONNECTION_REFRESH_DISPATCH
+          value: "true"
+
+  - it: keeps the dispatch off when processes.config switches it off
+    template: processes/configmap.yaml
+    set:
+      processes.config.CONNECTION_REFRESH_DISPATCH: "false"
+    asserts:
+      - equal:
+          path: data.CONNECTION_REFRESH_DISPATCH
+          value: "false"
+
+  # global.timeZone: the zone of a schedule set without a browser time zone.
+  # Empty (the default) renders nothing, and the schedules run in UTC.
+  - it: has no time zone by default
+    template: processes/configmap.yaml
+    asserts:
+      - notExists:
+          path: data.TZ
+
+  - it: gets global.timeZone as TZ
+    template: processes/configmap.yaml
+    set:
+      global.timeZone: Europe/Berlin
+    asserts:
+      - equal:
+          path: data.TZ
+          value: Europe/Berlin
+
+  - it: a TZ in processes.config wins and renders once
+    template: processes/configmap.yaml
+    set:
+      global.timeZone: Europe/Berlin
+      processes.config.TZ: Europe/Vienna
+    asserts:
+      - equal:
+          path: data.TZ
+          value: Europe/Vienna
+
+  - it: a TZ in processes.extraEnv leaves the ConfigMap without one
+    template: processes/configmap.yaml
+    set:
+      global.timeZone: Europe/Berlin
+      processes.extraEnv:
+        - name: TZ
+          value: Europe/Vienna
+    asserts:
+      - notExists:
+          path: data.TZ
+
+  - it: refuses a time zone that is not an IANA name
+    template: processes/configmap.yaml
+    set:
+      global.timeZone: "Europe Berlin"
+    asserts:
+      - failedTemplate: {}

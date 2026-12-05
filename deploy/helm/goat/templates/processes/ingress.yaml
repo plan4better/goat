@@ -1,6 +1,42 @@
 {{- if and .Values.processes.enabled .Values.processes.ingress.enabled -}}
 {{- $component := "processes" -}}
 {{- $ctx := dict "context" . "component" $component -}}
+{{- /*
+processes' /internal/ routes (grant redemption, child jobs) are for Windmill
+jobs inside the cluster. An Ingress cannot leave a sub-path out of a
+prefix, so a path that would route them is refused at render time: "/" or
+"/internal..." as a prefix, and with config.ROOT_PATH (the service also
+answers under it, normalized as processes does) that prefix as a whole or
+"<ROOT_PATH>/internal...". An ImplementationSpecific path is treated as a
+plain string prefix (ingress-nginx matches it so: "/int" routes
+"/internal/"). Regular expressions are refused too: the chart cannot tell
+what they match. A prefix-stripping annotation is invisible to this check.
+*/ -}}
+{{- $rootPath := "" -}}
+{{- with .Values.processes.config }}{{- $rootPath = toString (index . "ROOT_PATH" | default "") -}}{{- end -}}
+{{- range (.Values.processes.extraEnv | default list) -}}
+{{- if and (kindIs "map" .) (eq (toString .name) "ROOT_PATH") (hasKey . "value") -}}{{- $rootPath = toString .value -}}{{- end -}}
+{{- end -}}
+{{- $rootPath = trimAll "/" (trim $rootPath) -}}
+{{- $internal := list "/internal/" -}}
+{{- with $rootPath -}}{{- $internal = append $internal (printf "/%s/internal/" .) -}}{{- end -}}
+{{- range .Values.processes.ingress.hosts -}}
+{{- $host := .host -}}
+{{- range .paths -}}
+{{- $path := toString .path -}}
+{{- $exact := eq (toString .pathType) "Exact" -}}
+{{- $loose := eq (toString .pathType) "ImplementationSpecific" -}}
+{{- if regexMatch `[()*$^|?\[\]{}+\\]` $path -}}
+{{- fail (printf "processes.ingress: the path %q on %s is a regular expression; the chart cannot tell whether it routes /internal/, which only Windmill jobs inside the cluster may call. List the public routes as plain paths (values.yaml, processes.ingress)." $path $host) -}}
+{{- end -}}
+{{- $p := printf "%s/" (trimSuffix "/" $path) -}}
+{{- range $internal -}}
+{{- if or (and (not $exact) (hasPrefix $p .)) (and $loose (hasPrefix (trimSuffix "/" $path) .)) (hasPrefix . $p) -}}
+{{- fail (printf "processes.ingress: the path %q on %s routes %s, processes' internal routes, which only Windmill jobs inside the cluster may call. List the public routes one by one instead (values.yaml, processes.ingress)." $path $host .) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:

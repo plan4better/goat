@@ -3,16 +3,19 @@
 import { Box, Stack, Typography } from "@mui/material";
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
+
 import type { TypographyStyle } from "@/lib/constants/typography";
 import { DEFAULT_FONT_FAMILY, LEGEND_TYPOGRAPHY_DEFAULTS } from "@/lib/constants/typography";
 import { mapElementLayers } from "@/lib/print/mapElements";
 import type { Geometry } from "@/lib/style/compile/types";
 import { type JsonObject, isObject } from "@/lib/style/json";
+import { serviceLegendUrlOf, serviceStyleOf } from "@/lib/style/layerSource";
 import { type Legend, informative, titleOnly } from "@/lib/style/legend";
 import { printScope } from "@/lib/style/render/viewPresence";
 import { cleanEditedText } from "@/lib/utils/editableText";
 import type { ReportElement } from "@/lib/validations/reportLayout";
 
+import { gatewayLayerOf, useGatewayAccess } from "@/hooks/map/useGatewayAccess";
 import type { MapLayer } from "@/hooks/map/useMapLayers";
 import { legendLayerOf, useLayerLegend } from "@/hooks/style/useLegendPresence";
 
@@ -329,6 +332,8 @@ const LayerLegendItem: React.FC<LayerLegendItemProps> = ({
   const style = (layer.style?.document ?? null) as JsonObject | null;
   const type = layer.feature_layer_geometry_type?.toLowerCase();
   const geometry = type && GEOMETRIES.has(type) ? (type as Geometry) : undefined;
+  // The map element asks the gateway for a layer drawn through GOAT; the legend reads the same answer.
+  const gateway = useGatewayAccess(useMemo(() => [gatewayLayerOf(layer)], [layer]))[String(layer.id)];
   // The classes its `legend.classes` lists: those the layer's filter keeps, or those in the connected map's extent. A
   // raster file's classes ask for the values that close them where no map of the page loaded them (`askValues`).
   const legend = useLayerLegend(
@@ -336,7 +341,7 @@ const LayerLegendItem: React.FC<LayerLegendItemProps> = ({
     {
       geometry,
       zoom,
-      serviceLegendUrl: (layer.other_properties as { legend_urls?: string[] } | null)?.legend_urls?.[0],
+      serviceLegendUrl: serviceLegendUrlOf({ ...layer, gateway }, serviceStyleOf(style)),
       askValues: true,
     },
     legendLayerOf(layer),
@@ -382,7 +387,9 @@ const LayerLegendItem: React.FC<LayerLegendItemProps> = ({
       {caption && (
         <EditableText
           text={
-            editable && textOverrides?.[`caption_${layer.id}`] ? textOverrides[`caption_${layer.id}`] : caption
+            editable && textOverrides?.[`caption_${layer.id}`]
+              ? textOverrides[`caption_${layer.id}`]
+              : caption
           }
           editable={editable}
           onSave={(text) => onTextSave?.(`caption_${layer.id}`, text)}

@@ -149,8 +149,47 @@ vi.mock("@/hooks/addLayer/useDatasetPickerFlow", () => ({
 }));
 vi.mock("@/hooks/addLayer/useCatalogFlow", () => ({ useCatalogFlow: () => controller }));
 vi.mock("@/hooks/addLayer/useCreateFlow", () => ({ useCreateFlow: () => controller }));
-vi.mock("@/hooks/addLayer/useConnectFlow", () => ({ useConnectFlow: () => controller }));
+/** The new connection flow: the connectors still shown (no kind), and the callback the dialog hands it. */
+const newConnection = vi.hoisted(() => ({
+  args: [] as { projectId?: string; onCreated: (id: string) => void }[],
+}));
+vi.mock("@/hooks/addLayer/useNewConnectionFlow", () => ({
+  useNewConnectionFlow: (args: { projectId?: string; onCreated: (id: string) => void }) => {
+    newConnection.args.push(args);
+    return { ...controller, form: { kind: undefined } };
+  },
+}));
 vi.mock("@/hooks/addLayer/useUploadFlow", () => ({ useUploadFlow: () => controller }));
+/** The edit form's flow: the connection the dialog hands it and the callback that leads back. */
+const editConnection = vi.hoisted(() => ({
+  args: [] as { connection: { id: string; name: string }; projectId?: string; onSaved: () => void }[],
+}));
+vi.mock("@/hooks/addLayer/useEditConnectionFlow", () => ({
+  useEditConnectionFlow: (args: {
+    connection: { id: string; name: string };
+    projectId?: string;
+    onSaved: () => void;
+  }) => {
+    editConnection.args.push(args);
+    return { ...controller, action: { ...controller.action, label: "save" }, form: { kind: "wms" } };
+  },
+}));
+/** The connection view's flow: what the dialog hands it, and the connection it shows. */
+const connectionView = vi.hoisted(() => ({
+  args: [] as { connectionId: string; projectId?: string; readOnly?: boolean }[],
+}));
+vi.mock("@/hooks/addLayer/useConnectionView", () => ({
+  useConnectionView: (args: { connectionId: string; projectId?: string; readOnly?: boolean }) => {
+    connectionView.args.push(args);
+    return {
+      ...controller,
+      action: { ...controller.action, label: "connection_add_layers" },
+      view: {
+        connection: connectionsApi.connections.find((connection) => connection.id === args.connectionId),
+      },
+    };
+  },
+}));
 
 /** The shelf as the frame renders it, reduced to the one prop under test. */
 const shelfProps: { fullHeight?: boolean }[] = [];
@@ -177,7 +216,87 @@ vi.mock("@/hooks/catalog/useCatalogFacetSections", () => ({
   }),
 }));
 vi.mock("@/components/addLayer/CreateBody", () => ({ default: () => <div /> }));
-vi.mock("@/components/addLayer/ConnectBody", () => ({ default: () => <div /> }));
+vi.mock("@/components/addLayer/NewConnectionBody", () => ({
+  default: ({ edit }: { edit?: { connectionName: string; onBack: () => void } }) =>
+    edit ? (
+      <div data-testid="edit-body">
+        <button onClick={edit.onBack}>{edit.connectionName}</button>
+      </div>
+    ) : (
+      <div data-testid="connect-body" />
+    ),
+}));
+vi.mock("@/components/addLayer/ConnectionViewBody", () => ({
+  default: ({
+    controller,
+    onEdit,
+    onDelete,
+  }: {
+    controller: { view: { connection?: { name: string } } };
+    onEdit?: () => void;
+    onDelete?: () => void;
+  }) => (
+    <>
+      <h2 data-testid="connection-view">{controller.view.connection?.name}</h2>
+      {onEdit && <button onClick={onEdit}>view-edit</button>}
+      {onDelete && <button onClick={onDelete}>view-delete</button>}
+    </>
+  ),
+  // The table's pin, shared with the view's header.
+  PinButton: () => null,
+}));
+/** The delete dialog, reduced to its confirm: the dialog's own rules are tested with it. */
+vi.mock("@/components/addLayer/ConnectionDeleteDialog", () => ({
+  default: ({
+    connection,
+    onClose,
+    onDeleted,
+  }: {
+    connection: { name: string };
+    onClose: () => void;
+    onDeleted?: () => void;
+  }) => (
+    <div role="alertdialog" aria-label={`delete ${connection.name}`}>
+      <button
+        onClick={() => {
+          onDeleted?.();
+          onClose();
+        }}>
+        confirm-delete
+      </button>
+    </div>
+  ),
+}));
+
+/** The caller's connections, as the list route answers; each list request's params, null asking nothing. */
+const connectionsApi = vi.hoisted(() => ({
+  connections: [] as { id: string; name: string }[],
+  isLoading: false,
+  asked: [] as unknown[],
+}));
+vi.mock("@/lib/api/connections", () => ({
+  useConnections: (params?: unknown) => {
+    connectionsApi.asked.push(params);
+    const answered = params !== null;
+    return {
+      connections: answered ? connectionsApi.connections : [],
+      failing: 0,
+      isLoading: answered && connectionsApi.isLoading,
+      isError: undefined,
+      mutate: vi.fn(),
+    };
+  },
+  useConnection: (id?: string) => {
+    const connection = connectionsApi.connections.find((entry) => entry.id === id);
+    // One the list does not hold answers as core does for a missing connection.
+    return {
+      connection,
+      isLoading: false,
+      isError: connection ? undefined : { status: 404 },
+      mutate: vi.fn(),
+    };
+  },
+}));
 vi.mock("@/components/addLayer/UploadBody", () => ({ default: () => <div /> }));
 vi.mock("@/components/addLayer/ConnectPreview", () => ({ default: () => null }));
 vi.mock("@/components/dashboard/common/DetailMapAttribution", () => ({ default: () => null }));
@@ -192,9 +311,19 @@ vi.mock("@/lib/api/processes", () => ({
   getMirrorSample: vi.fn(),
   usePtNetworkCoverageMask: () => ({ mask: undefined, isLoading: false }),
 }));
-vi.mock("@/lib/api/content", () => ({ refreshContentFeed: vi.fn(), useSpaces: () => ({ spaces: [] }) }));
+/** The user's spaces; none unless a test gives some. */
+const spacesApi = vi.hoisted(() => ({ spaces: [] as unknown[] }));
+vi.mock("@/lib/api/content", () => ({
+  refreshContentFeed: vi.fn(),
+  useSpaces: () => ({ spaces: spacesApi.spaces }),
+}));
+/** The folders list, as the folder a dialog opened from is looked up in. */
+const foldersApi = vi.hoisted(() => ({
+  folders: undefined as { id: string; name: string; space_id?: string }[] | undefined,
+  isLoading: false,
+}));
 vi.mock("@/lib/api/folders", () => ({
-  useFolders: () => ({ folders: undefined }),
+  useFolders: () => ({ folders: foldersApi.folders, isLoading: foldersApi.isLoading }),
   getWritableFolders: () => [],
   getWritableDestinations: () => [],
 }));
@@ -386,6 +515,370 @@ describe("AddLayerDialog — Catalog", () => {
 
   it.each([undefined, 0, 3])("shows no headers when %s of 3 are in the area", async (inArea) => {
     expect(await renderList(inArea)).toEqual(["card a", "card b", "card c"]);
+  });
+});
+
+describe("AddLayerDialog, Connect data rail", () => {
+  const noGrants = { teams: [], organizations: [], users: [] };
+  const connection = (id: string, name: string, overrides: Record<string, unknown> = {}) => ({
+    id,
+    name,
+    kind: "wms",
+    url: `https://${id}.example.org/wms`,
+    config: {},
+    delivery: "browser",
+    auth_kind: "none",
+    allow_public: false,
+    restricted: false,
+    status: "ok",
+    described_at: null,
+    shared_with: noGrants,
+    pinned: false,
+    last_used_at: null,
+    host: `${id}.example.org`,
+    ...overrides,
+  });
+  const ZONING = connection("c1", "Zoning", { last_used_at: "2026-11-05T10:00:00Z" });
+  const RIVERS = connection("c2", "Rivers", { last_used_at: "2026-11-04T10:00:00Z" });
+
+  const rail = () => within(screen.getByRole("navigation"));
+  const railButton = (name: RegExp) => rail().getByRole("button", { name });
+  // Read off the DOM rather than with `toHaveAttribute`, which the repo's ESLint setup reads as Playwright's.
+  const current = (name: RegExp) => railButton(name).getAttribute("aria-current");
+
+  const open = (props: { connectionId?: string; readOnly?: boolean } = {}) =>
+    render(<AddLayerDialog source="connect" projectId="p1" onClose={vi.fn()} {...props} />);
+
+  beforeEach(() => {
+    setViewport(false);
+    connectionsApi.connections = [];
+    connectionsApi.isLoading = false;
+    connectionsApi.asked = [];
+    foldersApi.folders = undefined;
+    foldersApi.isLoading = false;
+    spacesApi.spaces = [];
+  });
+
+  it("opens on New connection when there is no connection yet", () => {
+    open();
+
+    expect(current(/^connections_new/)).toBe("true");
+    expect(screen.getByTestId("connect-body")).toBeInTheDocument();
+    expect(screen.queryByText("connections_pinned")).not.toBeInTheDocument();
+    expect(screen.queryByText("connections_recent")).not.toBeInTheDocument();
+  });
+
+  it("opens on All connections when there are some, with their count", () => {
+    connectionsApi.connections = [ZONING, RIVERS];
+    open();
+
+    expect(current(/^connections_all/)).toBe("true");
+    expect(railButton(/^connections_all/).textContent).toContain("2");
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.queryByTestId("connect-body")).not.toBeInTheDocument();
+  });
+
+  it("waits for the list before it picks a view, and keeps that view when the list changes", () => {
+    connectionsApi.isLoading = true;
+    const { rerender } = open();
+
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
+    expect(screen.queryByTestId("connect-body")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    connectionsApi.isLoading = false;
+    connectionsApi.connections = [ZONING];
+    rerender(<AddLayerDialog source="connect" projectId="p1" onClose={vi.fn()} />);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+
+    // A later answer without connections leaves the open view alone.
+    connectionsApi.connections = [];
+    rerender(<AddLayerDialog source="connect" projectId="p1" onClose={vi.fn()} />);
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(screen.queryByTestId("connect-body")).not.toBeInTheDocument();
+  });
+
+  it("shows Pinned only when a connection is pinned, and Recent without it", () => {
+    connectionsApi.connections = [ZONING, RIVERS];
+    const { unmount } = open();
+
+    expect(screen.queryByText("connections_pinned")).not.toBeInTheDocument();
+    expect(rail().getByText("connections_recent")).toBeInTheDocument();
+    expect(rail().getAllByRole("button", { name: /^(Zoning|Rivers)/ })).toHaveLength(2);
+    unmount();
+
+    connectionsApi.connections = [{ ...ZONING, pinned: true }, RIVERS];
+    open();
+
+    expect(rail().getByText("connections_pinned")).toBeInTheDocument();
+    // Pinned keeps it out of Recent: each connection has one row.
+    expect(rail().getAllByRole("button", { name: /^Zoning/ })).toHaveLength(1);
+    expect(rail().getAllByRole("button", { name: /^Rivers/ })).toHaveLength(1);
+  });
+
+  it("shows the table of every connection on All connections, and opens one from it", async () => {
+    const user = userEvent.setup();
+    connectionsApi.connections = [ZONING, RIVERS];
+    open();
+
+    await user.click(railButton(/^Rivers/));
+    expect(current(/^Rivers/)).toBe("true");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+    await user.click(railButton(/^connections_all/));
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("Zoning")).toBeInTheDocument();
+    expect(within(table).getByText("Rivers")).toBeInTheDocument();
+
+    await user.click(within(table).getByRole("button", { name: "Zoning" }));
+    expect(current(/^Zoning/)).toBe("true");
+  });
+
+  it("opens the connection connectionId names in the connection view, with its action", () => {
+    connectionsApi.connections = [ZONING, RIVERS];
+    connectionView.args = [];
+    open({ connectionId: "c2" });
+
+    expect(current(/^Rivers/)).toBe("true");
+    expect(current(/^connections_all/)).toBe("false");
+    expect(screen.getByTestId("connection-view").textContent).toBe("Rivers");
+    expect(screen.queryByTestId("connect-body")).not.toBeInTheDocument();
+    expect(connectionView.args[connectionView.args.length - 1]).toMatchObject({
+      connectionId: "c2",
+      projectId: "p1",
+    });
+    expect(screen.getByRole("button", { name: "connection_add_layers" })).toBeInTheDocument();
+  });
+
+  it("hides the action of a connection opened read only", () => {
+    connectionsApi.connections = [ZONING, RIVERS];
+    connectionView.args = [];
+    open({ connectionId: "c2", readOnly: true });
+
+    expect(screen.getByTestId("connection-view").textContent).toBe("Rivers");
+    expect(connectionView.args[connectionView.args.length - 1]).toMatchObject({ readOnly: true });
+    expect(screen.queryByRole("button", { name: "connection_add_layers" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "cancel" })).toBeInTheDocument();
+  });
+
+  it("names the owner of a connection that is not the user's own before its host", () => {
+    const personal = "00000000-0000-4000-8000-0000000000a1";
+    spacesApi.spaces = [{ id: personal, kind: "personal", name: "u1", default_role: "editor" }];
+    connectionsApi.connections = [
+      connection("c1", "Zoning", {
+        last_used_at: "2026-11-05T10:00:00Z",
+        space_id: personal,
+        space_kind: "personal",
+        space_name: "Ana Roth",
+      }),
+      connection("c2", "Rivers", {
+        last_used_at: "2026-11-04T10:00:00Z",
+        space_id: "00000000-0000-4000-8000-0000000000a9",
+        space_kind: "personal",
+        space_name: "Lena Schmidt",
+      }),
+    ];
+    open();
+
+    expect(within(railButton(/^Zoning/)).getByText("c1.example.org")).toBeInTheDocument();
+    expect(within(railButton(/^Rivers/)).getByText("owned_by · c2.example.org")).toBeInTheDocument();
+  });
+
+  it("marks a shared connection with its audience", () => {
+    connectionsApi.connections = [
+      ZONING,
+      connection("c3", "Parcels", {
+        last_used_at: "2026-11-03T10:00:00Z",
+        shared_with: {
+          ...noGrants,
+          teams: [
+            { id: "00000000-0000-4000-8000-000000000002", role: "connection-viewer", name: "Planning" },
+          ],
+        },
+      }),
+    ];
+    open();
+
+    expect(
+      within(railButton(/^Parcels/)).getByRole("img", { name: "connection_shared_with" })
+    ).toBeInTheDocument();
+    expect(within(railButton(/^Zoning/)).queryByRole("img")).not.toBeInTheDocument();
+  });
+
+  it("lists its sections in order: Pinned, Recent, All and New, then GOAT's sources", () => {
+    connectionsApi.connections = [
+      RIVERS,
+      connection("c3", "Aerial", { pinned: true }),
+      ZONING,
+      // Never used: in neither Pinned nor Recent.
+      connection("c4", "Parcels"),
+    ];
+    open();
+
+    // Section labels, rows by title, and the divider, as the rail stacks them.
+    const outline = Array.from(screen.getByRole("navigation").querySelectorAll("button, hr, span"))
+      .filter((element) => element.tagName === "BUTTON" || !element.closest("button"))
+      .map((element) =>
+        element.tagName === "BUTTON"
+          ? element.querySelector("p")?.textContent
+          : element.tagName === "HR"
+            ? "divider"
+            : element.textContent
+      );
+    expect(outline).toEqual([
+      "connections_pinned",
+      "Aerial",
+      "connections_recent",
+      "Zoning",
+      "Rivers",
+      "connections_all",
+      "connections_new",
+      "divider",
+      "connect_group_goat",
+      "fetch_features_source_osm",
+      "fetch_features_source_overture",
+      "fetch_features_source_street_network",
+      "fetch_features_source_pt_network",
+    ]);
+  });
+
+  it("marks All connections for an open connection that has no row of its own", async () => {
+    const user = userEvent.setup();
+    connectionsApi.connections = [
+      ZONING,
+      RIVERS,
+      connection("c4", "Parks", { last_used_at: "2026-11-03T10:00:00Z" }),
+      // The oldest of four: Recent keeps three.
+      connection("c5", "Roads", { last_used_at: "2026-11-01T10:00:00Z" }),
+    ];
+    open({ connectionId: "c5" });
+
+    expect(screen.getByRole("heading", { name: "Roads" })).toBeInTheDocument();
+    expect(rail().queryByRole("button", { name: /^Roads/ })).not.toBeInTheDocument();
+    expect(current(/^connections_all/)).toBe("true");
+
+    await user.click(railButton(/^Rivers/));
+    expect(current(/^Rivers/)).toBe("true");
+    expect(current(/^connections_all/)).toBe("false");
+  });
+
+  it("opens the edit form from the connection view, and its breadcrumb leads back", async () => {
+    const user = userEvent.setup();
+    connectionsApi.connections = [ZONING, RIVERS];
+    editConnection.args = [];
+    open({ connectionId: "c2" });
+
+    await user.click(screen.getByRole("button", { name: "view-edit" }));
+
+    const edit = within(screen.getByTestId("edit-body"));
+    expect(screen.queryByTestId("connection-view")).not.toBeInTheDocument();
+    expect(editConnection.args.at(-1)).toMatchObject({ connection: { id: "c2" }, projectId: "p1" });
+    expect(screen.getByRole("button", { name: "save" })).toBeInTheDocument();
+    // The rail keeps the connection marked while its form is open.
+    expect(current(/^Rivers/)).toBe("true");
+
+    await user.click(edit.getByRole("button", { name: "Rivers" }));
+    expect(screen.getByTestId("connection-view").textContent).toBe("Rivers");
+  });
+
+  it("goes back to the connection view after a save", async () => {
+    const user = userEvent.setup();
+    connectionsApi.connections = [ZONING, RIVERS];
+    editConnection.args = [];
+    open({ connectionId: "c2" });
+    await user.click(screen.getByRole("button", { name: "view-edit" }));
+
+    act(() => editConnection.args.at(-1)?.onSaved());
+
+    expect(screen.getByTestId("connection-view").textContent).toBe("Rivers");
+    expect(screen.queryByTestId("edit-body")).not.toBeInTheDocument();
+  });
+
+  it("opens the edit form from the All connections menu", async () => {
+    const user = userEvent.setup();
+    const owned = { ...RIVERS, my_role: "owner" };
+    connectionsApi.connections = [ZONING, owned];
+    editConnection.args = [];
+    open();
+
+    const row = within(screen.getByRole("table"))
+      .getByRole("button", { name: "Rivers" })
+      .closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "more" }));
+    await user.click(screen.getByText("connection_edit"));
+
+    expect(screen.getByTestId("edit-body")).toBeInTheDocument();
+    expect(editConnection.args.at(-1)).toMatchObject({ connection: { id: "c2" } });
+  });
+
+  it("leaves the edit form for All connections when the connection cannot be read", async () => {
+    const user = userEvent.setup();
+    connectionsApi.connections = [ZONING, RIVERS];
+    open({ connectionId: "c2" });
+    // Deleted by someone else while the view was open.
+    connectionsApi.connections = [ZONING];
+
+    await user.click(screen.getByRole("button", { name: "view-edit" }));
+
+    expect(screen.queryByTestId("edit-body")).not.toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(current(/^connections_all/)).toBe("true");
+  });
+
+  it("deletes the open connection from its view and shows All connections", async () => {
+    const user = userEvent.setup();
+    connectionsApi.connections = [ZONING, RIVERS];
+    open({ connectionId: "c2" });
+
+    await user.click(screen.getByRole("button", { name: "view-delete" }));
+    const dialog = screen.getByRole("alertdialog", { name: "delete Rivers" });
+    await user.click(within(dialog).getByRole("button", { name: "confirm-delete" }));
+
+    expect(screen.queryByTestId("connection-view")).not.toBeInTheDocument();
+    expect(screen.getByRole("table")).toBeInTheDocument();
+    expect(current(/^connections_all/)).toBe("true");
+  });
+
+  it("offers a workflow only the two GOAT sources and asks for no connection", () => {
+    connectionsApi.connections = [{ ...ZONING, pinned: true }, RIVERS];
+    render(<AddLayerDialog source="connect" workflow={{ onUse: vi.fn() }} onClose={vi.fn()} />);
+
+    const names = rail()
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(names).toEqual([
+      "fetch_features_source_osmfetch_features_source_osm_hint",
+      "fetch_features_source_overturefetch_features_source_overture_hint",
+    ]);
+    expect(connectionsApi.asked.every((params) => params === null)).toBe(true);
+  });
+
+  it("opens the connection a new one becomes once it is made", () => {
+    newConnection.args = [];
+    open();
+    // The connectors lead to a form; nothing to run yet.
+    expect(screen.queryByRole("button", { name: "add" })).not.toBeInTheDocument();
+    const { projectId, onCreated } = newConnection.args[newConnection.args.length - 1];
+    expect(projectId).toBe("p1");
+
+    connectionsApi.connections = [ZONING];
+    act(() => onCreated("c1"));
+
+    expect(screen.queryByTestId("connect-body")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Zoning" })).toBeInTheDocument();
+  });
+
+  it("saves a new connection in the space of the folder it was opened from, once that is known", () => {
+    const TEAM_SPACE = "00000000-0000-4000-8000-0000000000b2";
+    newConnection.args = [];
+    foldersApi.isLoading = true;
+    const view = render(<AddLayerDialog source="connect" defaultFolderId="f1" onClose={vi.fn()} />);
+    expect(newConnection.args[newConnection.args.length - 1]).toMatchObject({ spaceId: null });
+
+    foldersApi.isLoading = false;
+    foldersApi.folders = [{ id: "f1", name: "Planning", space_id: TEAM_SPACE }];
+    view.rerender(<AddLayerDialog source="connect" defaultFolderId="f1" onClose={vi.fn()} />);
+    expect(newConnection.args[newConnection.args.length - 1]).toMatchObject({ spaceId: TEAM_SPACE });
   });
 });
 
@@ -613,7 +1106,7 @@ describe("AddLayerDialog — Connect service in a workflow", () => {
     expect(screen.getByTestId("draw-control")).toBeInTheDocument();
     expect(screen.getByText("fetch_data")).toBeInTheDocument();
     expect(screen.queryByText("connect_service")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /connect_data_ogc/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^connections_new/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /street_network/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /fetch_features_source_overture/ })).toBeInTheDocument();
 

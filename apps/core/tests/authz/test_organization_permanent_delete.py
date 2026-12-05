@@ -27,6 +27,7 @@ from core.db.models.assistant import (
     AssistantOrganizationSettings,
 )
 from core.db.models.bundle import Bundle
+from core.db.models.connection import Connection
 from core.db.models.folder import Folder
 from core.db.models.invitation import Invitation, InvitationStatusEnum, InvitationType
 from core.db.models.layer import Layer
@@ -478,6 +479,7 @@ BLOCKERS = {
     "a layer in the trash": "layers: 1",
     "a bundle": "bundles: 1",
     "a template": "templates: 1",
+    "a connection": "connections: 1",
     "a team": "teams: 1",
     "a pending invitation": "pending invitations: 1",
     "a custom domain": "custom domains: 1",
@@ -553,6 +555,19 @@ async def _add(
                 folder_id=org_root,
                 user_id=member_id,
                 payload_kind=TemplatePayloadKind.project,
+            )
+        )
+    elif blocker == "a connection":
+        rows.append(
+            Connection(
+                id=uuid4(),
+                name="Aerial",
+                kind="wms",
+                url="https://example.org/wms",
+                delivery="browser",
+                space_id=org_space,
+                folder_id=org_root,
+                user_id=member_id,
             )
         )
     elif blocker == "a team":

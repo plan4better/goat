@@ -10,8 +10,9 @@ from goatlib.config.postgres import (
     parse_transaction_pooler,
     transaction_pooler_enabled,
 )
+from goatlib.secrets import SecretBox, parse_keys
 from goatlib.utils.credentials import postgres_uri
-from pydantic import field_validator, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -122,6 +123,41 @@ class Settings(BaseSettings):
     # Schema settings
     CUSTOMER_SCHEMA: str = os.getenv("CUSTOMER_SCHEMA", "customer")
 
+    # The database login that creates each tools job's own login (a member of
+    # goat_job, valid for the job's limit) and drops it once expired; it
+    # needs CREATEROLE. Without a password processes creates no job logins.
+    JOB_ROLE_ADMIN_USER: str = "goat_job_admin"
+    JOB_ROLE_ADMIN_PASSWORD: SecretStr = SecretStr("")
+
+    # Comma separated Fernet keys, newest first, of saved connections'
+    # sign-ins (core's CONNECTION_SECRETS_KEY): processes decrypts a sign-in
+    # only to seal it into the grant of the job that uses it. Unset, no job
+    # gets a stored sign-in.
+    CONNECTION_SECRETS_KEY: SecretStr = SecretStr("")
+
+    @model_validator(mode="after")
+    def _check_connection_secrets_key(self) -> "Settings":
+        raw = self.CONNECTION_SECRETS_KEY.get_secret_value()
+        # Set but holding no key (only commas or blanks) is malformed; unset
+        # or empty means "not set".
+        if raw:
+            try:
+                SecretBox(parse_keys(raw))
+            except ValueError:
+                # Static message, no chained cause: neither may carry key material.
+                raise ValueError(
+                    "CONNECTION_SECRETS_KEY must be one or more Fernet keys, "
+                    "comma separated"
+                ) from None
+        return self
+
+    def connection_secret_box(self) -> SecretBox | None:
+        """The SecretBox of connection sign-ins, or None without a key. Built
+        on every call: cheap, and a changed setting is seen at once."""
+        return SecretBox.from_keys(
+            parse_keys(self.CONNECTION_SECRETS_KEY.get_secret_value())
+        )
+
     # Windmill settings for job execution
     WINDMILL_URL: str = os.getenv("WINDMILL_URL", "http://windmill-server:8000")
     WINDMILL_WORKSPACE: str = os.getenv("WINDMILL_WORKSPACE", "goat")
@@ -129,6 +165,10 @@ class Settings(BaseSettings):
     # customer.credits_exhausted). Self-hosted installs leave it unset and
     # nothing is checked.
     BILLING_ENABLED: bool = False
+    # Start the scheduled refreshes of kept-updated copies here (the
+    # dispatcher, `services/dispatcher.py`; one replica acts per tick). Off
+    # only where another install sharing the database runs them.
+    CONNECTION_REFRESH_DISPATCH: bool = True
 
     @property
     def WINDMILL_TOKEN(self) -> str:
@@ -222,6 +262,12 @@ class Settings(BaseSettings):
 
 # Global settings instance
 settings = Settings()
+
+
+def default_tz() -> str | None:
+    """The deployment's time zone (`TZ`), the fallback zone of schedules set
+    without one; None for unset or empty, which means UTC."""
+    return os.environ.get("TZ") or None
 
 
 def normalize_email_domains(raw: str | None) -> set[str]:

@@ -1,8 +1,8 @@
 "use client";
 
-import { Box, IconButton, InputBase, Typography, alpha, darken, useTheme } from "@mui/material";
+import { Box, IconButton, Typography, alpha, darken, useTheme } from "@mui/material";
 import type { SxProps, Theme } from "@mui/material";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
@@ -189,81 +189,6 @@ export const ContentDialogSubline = ({ icon, children }: ContentDialogSublinePro
       <Box component="span" sx={{ minWidth: 0 }}>
         {children}
       </Box>
-    </Box>
-  );
-};
-
-interface DialogSearchFieldProps {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  clearLabel: string;
-  inputRef?: RefObject<HTMLInputElement | null>;
-  /** The field took focus — a tab may open its list of candidates on it. */
-  onFocus?: () => void;
-  /** Names the field for assistive tech; the placeholder when unset. */
-  ariaLabel?: string;
-  /** No typing and no clearing meanwhile (a save in flight); the band dims
-   * as a disabled `ToolPill` does. */
-  disabled?: boolean;
-}
-
-/** The pill search field at the top of a Share tab: a soft band with a
- * search mark, the input, and a clear button once something is typed. */
-export const DialogSearchField = ({
-  value,
-  onChange,
-  placeholder,
-  clearLabel,
-  inputRef,
-  onFocus,
-  ariaLabel,
-  disabled,
-}: DialogSearchFieldProps) => {
-  const theme = useTheme();
-
-  return (
-    <Box
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        gap: "9px",
-        flexShrink: 0,
-        backgroundColor: theme.palette.action.hover,
-        border: `1px solid ${theme.palette.divider}`,
-        borderRadius: "999px",
-        padding: "4px 10px 4px 14px",
-        opacity: disabled ? 0.45 : 1,
-      }}>
-      <Icon iconName={ICON_NAME.SEARCH} style={{ fontSize: 14, color: theme.palette.text.secondary }} />
-      <InputBase
-        inputRef={inputRef}
-        placeholder={placeholder}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        onFocus={onFocus}
-        disabled={disabled}
-        inputProps={{ "aria-label": ariaLabel ?? placeholder }}
-        // Dimmed once, by the band: the text and the clear keep their ink.
-        sx={{
-          flex: 1,
-          fontSize: 13,
-          "&.Mui-disabled": { color: "text.primary" },
-          "& .MuiInputBase-input.Mui-disabled": { WebkitTextFillColor: "currentColor" },
-        }}
-        endAdornment={
-          value ? (
-            <IconButton
-              size="small"
-              aria-label={clearLabel}
-              disabled={disabled}
-              onClick={() => onChange("")}
-              sx={{ "&.Mui-disabled": { color: "action.active" } }}>
-              <Icon iconName={ICON_NAME.CLOSE} style={{ fontSize: 13 }} />
-            </IconButton>
-          ) : undefined
-        }
-      />
     </Box>
   );
 };

@@ -100,11 +100,6 @@ export const useTemplateBrowserState = ({
     return [...pinned, ...rest];
   }, [facetDown, page, starred, tags]);
 
-  const toggleTag = (tag: string) =>
-    setTags((current) =>
-      current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag]
-    );
-
   const clearFilters = () => {
     setSource(lockedSource ?? "all");
     setTags([]);
@@ -119,16 +114,10 @@ export const useTemplateBrowserState = ({
     setSource,
     tags,
     setTags,
-    toggleTag,
     availableTags,
     /** The tag list is still on its way — the filter's categories section
      * stands in for it rather than appearing from nowhere. */
     tagsLoading: !facetDown && facetsLoading,
-    // What the Filter pill's badge counts: the source, once it is narrower
-    // than Everyone, plus one per selected tag. Search and the kind pills
-    // carry their own state on screen and are not counted here, and neither
-    // is a locked source — nothing can change it, so it is not a filter.
-    activeFilterCount: (lockedSource || source === "all" ? 0 : 1) + tags.length,
     clearFilters,
     templates,
     total: page?.total ?? 0,

@@ -8,9 +8,10 @@ A dedicated FastAPI service for OGC API Processes, handling:
 Separated from GeoAPI to prevent long-running jobs from blocking tile requests.
 """
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
+from typing import Any, AsyncGenerator
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,9 +29,17 @@ from processes.ducklake import (
     search_ducklake_manager,
 )
 from processes.models import HealthCheck
-from processes.routers import processes_router, pt_network_router, workflows_router
+from processes.routers import (
+    internal_router,
+    processes_router,
+    pt_network_router,
+    refresh_router,
+    workflows_router,
+)
 from processes.services.access import close_pool as close_access_pool
-from processes.services.windmill_client import windmill_client
+from processes.services.dispatcher import start_refresh_dispatcher
+from processes.services.job_logins import prepare_job_roles
+from processes.services.windmill_client import WindmillError, windmill_client
 
 # Configure logging
 logging.basicConfig(
@@ -38,6 +47,33 @@ logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+# The connection key was once handed to workers as this Windmill variable; no
+# worker holds it now (core, geoapi and processes read it from their own
+# environment), so a variable of this name is a copy to delete.
+CONNECTION_KEY_VARIABLE = "f/goat/CONNECTION_SECRETS_KEY"
+
+
+async def check_windmill_connection_key(client: Any = windmill_client) -> None:
+    """Logs an error when Windmill holds the connection key; never its value."""
+    try:
+        value = await client.get_variable(CONNECTION_KEY_VARIABLE)
+    except WindmillError:
+        return  # the client logged it, naming the variable
+    except Exception as error:  # noqa: BLE001
+        logger.error(
+            "Could not check for the Windmill variable %s: %s",
+            CONNECTION_KEY_VARIABLE,
+            error,
+        )
+        return
+    if value:
+        logger.error(
+            "Windmill holds the variable %s, which every job could read: the "
+            "connection key belongs to core, geoapi and processes only. Delete "
+            "the variable in Windmill.",
+            CONNECTION_KEY_VARIABLE,
+        )
 
 
 @asynccontextmanager
@@ -62,12 +98,23 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     )
     logger.info("Analytics query timeout: %ss", settings.ANALYTICS_QUERY_TIMEOUT)
 
+    # Tools jobs' own database logins: the group role and its grants.
+    await prepare_job_roles()
+    await check_windmill_connection_key()
+    # Scheduled refreshes of kept-updated copies (CONNECTION_REFRESH_DISPATCH)
+    # and the cleanup of expired grants and job logins.
+    dispatcher_task = start_refresh_dispatcher()
+
     logger.info("Processes API started successfully")
 
     yield
 
     # Cleanup
     logger.info("Shutting down Processes API...")
+    # Before the pool and the Windmill client it uses close; a tick in
+    # progress finishes first.
+    dispatcher_task.cancel()
+    await asyncio.wait({dispatcher_task})
     await windmill_client.close()
     await close_access_pool()
     ducklake_manager.close()
@@ -126,6 +173,10 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.include_router(processes_router)
 app.include_router(workflows_router)
 app.include_router(pt_network_router)
+# Refresh now and Refresh all now of connection copies.
+app.include_router(refresh_router)
+# For Windmill jobs (grant redemption); ingress leaves /internal/ out.
+app.include_router(internal_router)
 
 
 @app.get(

@@ -123,15 +123,18 @@ export function useStyleData(layer: {
         : undefined,
     [rasterDataset, rasterInfo, rasterError]
   );
+  // A layer drawn through GOAT has no address of its own (`server`): its legend is the gateway's, asked for with the
+  // chosen service style (ServiceSection's `useServiceLegendUrl`).
   const service = useMemo(
     () =>
       source && source.kind !== "cog"
         ? {
             kind: source.kind,
-            url: source.url,
+            url: source.url ?? "",
             layers: source.layers?.length ?? 1,
             layerNames: source.layers ?? [],
             styles: source.styles ?? [],
+            ...(source.server ? { server: true } : {}),
             ...(source.legendUrls?.[0] ? { legendUrl: source.legendUrls[0] } : {}),
           }
         : undefined,

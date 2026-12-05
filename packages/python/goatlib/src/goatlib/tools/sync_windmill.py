@@ -67,6 +67,8 @@ def main(
 
 #: The script that saves a workflow step's temp result as a layer. It names
 #: its parameters and takes no ``**kwargs``, so Windmill passes it only those.
+#: It runs on the tools workers, so processes submits it with a grant, which
+#: it enters first, as a generated tool script does (``codegen``).
 FINALIZE_LAYER_SCRIPT = '''# py311
 """Finalize Workflow Layer.
 
@@ -85,7 +87,22 @@ def main(
     overwrite_previous: bool = False,
     target_layer_id: str | None = None,
     add_to_project: bool = True,
+    _grant_id: str | None = None,
+    _grant_key: str | None = None,
 ) -> dict:
+    from goatlib.grants import GrantExpired, GrantUnavailable, enter_grant
+
+    # The job's credentials, before anything reads a setting. A grant that
+    # expired in the queue, or that housekeeping already deleted, skips it.
+    try:
+        enter_grant(_grant_id, _grant_key)
+    except (GrantExpired, GrantUnavailable):
+        return {
+            "error": "The job waited too long in the queue.",
+            "outcome": "skipped",
+            "reason": "queue_wait",
+        }
+
     from goatlib.tools.finalize_layer import main as _main
     return _main(
         user_id=user_id,

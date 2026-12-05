@@ -97,6 +97,12 @@ def generate_windmill_script(
     the routing mode and cost type, as the form's `default_from` does). A
     static default in the signature would be passed on as if the job had set it.
 
+    The script first takes the hidden arguments `_grant_id` and `_grant_key`
+    out of the job's arguments and enters the job's grant
+    (`goatlib.grants.enter_grant`), so the job's credentials are in its
+    environment before the tool module loads; the grant never reaches the
+    model.
+
     Args:
         module_path: Import path for the module (e.g., "goatlib.tools.buffer")
         params_class: Pydantic model class with tool parameters
@@ -169,6 +175,19 @@ def generate_windmill_script(
     **kwargs
 ) -> dict:
     """Run tool."""
+    from goatlib.grants import GrantExpired, GrantUnavailable, enter_grant
+
+    # The job's credentials, before anything reads a setting. A grant that
+    # expired in the queue, or that housekeeping already deleted, skips it.
+    try:
+        enter_grant(kwargs.pop("_grant_id", None), kwargs.pop("_grant_key", None))
+    except (GrantExpired, GrantUnavailable):
+        return {{
+            "error": "The job waited too long in the queue.",
+            "outcome": "skipped",
+            "reason": "queue_wait",
+        }}
+
     from {module_path} import {params_class_name}, main as _main
 
     # Merge explicit args with kwargs (for hidden fields like _triggered_by_email)

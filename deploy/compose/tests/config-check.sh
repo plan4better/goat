@@ -27,12 +27,12 @@ check_common() {
   exposed=$(jq -r '.services | to_entries[] | select(.value.ports) | .key as $k | .value.ports[] | select((.host_ip // "") != "127.0.0.1") | $k' <<<"$json" | sort -u | tr '\n' ' ')
   [ "$exposed" = "caddy " ] || fail "services publishing ports: $exposed"
   # Every Windmill worker running goatlib jobs has a whitelist.
-  for w in windmill-worker-tools windmill-worker-workflows windmill-worker-print; do
+  for w in windmill-worker-tools windmill-worker-workflows windmill-worker-print windmill-worker-maintenance; do
     jq -e --arg w "$w" '.services[$w].environment.WHITELIST_ENVS | length > 100' <<<"$json" >/dev/null || fail "$w lacks WHITELIST_ENVS"
   done
   # Windmill passes every whitelisted name to jobs, as "" when unset, so each
   # one must be defined on the worker.
-  for w in windmill-worker-tools windmill-worker-workflows windmill-worker-print; do
+  for w in windmill-worker-tools windmill-worker-workflows windmill-worker-print windmill-worker-maintenance; do
     missing=$(jq -r --arg w "$w" '.services[$w].environment as $e | $e.WHITELIST_ENVS | split(",") | map(select(. as $n | $e | has($n) | not)) | join(" ")' <<<"$json")
     [ -z "$missing" ] || fail "$w whitelists unset names: $missing"
   done
@@ -91,6 +91,69 @@ check_common() {
     jq -e --arg s "$svc" '[.services[$s].volumes[] | select(.target == "/init/ca-bundle.sh" and .read_only == true and (.source | endswith("/init/ca/ca-bundle.sh")))] | length == 1' <<<"$json" >/dev/null || fail "$svc lacks the CA wrapper mount"
     jq -e --arg s "$svc" '.services[$s].environment | (has("GDAL_CURL_CA_BUNDLE") or has("AWS_CA_BUNDLE")) | not' <<<"$json" >/dev/null || fail "$svc sets GDAL_CURL_CA_BUNDLE or AWS_CA_BUNDLE itself (only the wrapper sets them, and never empty)"
   done
+  # The tools worker (WFS copies of saved connections; geoapi, their gateway,
+  # is checked above) trusts it the same way, with the same folders mounted:
+  # without them a GOAT_CA_BUNDLE inside /certs or /caddy-data would be a
+  # missing file, which the client logs and leaves out, so the CA would not
+  # be trusted.
+  for name in windmill-worker-tools; do
+    jq -e --arg n "$name" '.services as $s | $s[$n].environment | has("GOAT_CA_BUNDLE") and .GOAT_CA_BUNDLE == $s.core.environment.GOAT_CA_BUNDLE' <<<"$json" >/dev/null || fail "$name GOAT_CA_BUNDLE differs from core"
+    jq -e --arg n "$name" '.services as $s | [$s[$n].volumes[] | select(.target == "/certs" or .target == "/caddy-data") | [.source, .target, .read_only]] as $a | [$s.core.volumes[] | select(.target == "/certs" or .target == "/caddy-data") | [.source, .target, .read_only]] as $c | ($a | length) == 2 and $a == $c' <<<"$json" >/dev/null || fail "$name mounts the CA folders unlike core"
+  done
+  # Saved connections: core encrypts their sign-ins, geoapi decrypts them for
+  # the services it shows, and processes decrypts one only to seal it into the
+  # grant of the job that uses it. All three get the same Fernet key; no
+  # Windmill worker holds it, so no job finds it in its environment.
+  jq -e '[.services | (.core, .geoapi, .processes) | .environment.CONNECTION_SECRETS_KEY] | all((. // "") | test("^[A-Za-z0-9_-]{43}=$")) and (unique | length == 1)' <<<"$json" >/dev/null || fail "connection secrets key missing, not a Fernet key or not the same in core, geoapi and processes"
+  jq -e '[.services | to_entries[] | select(.value.environment | has("CONNECTION_SECRETS_KEY")) | .key] | sort == ["core","geoapi","processes"]' <<<"$json" >/dev/null || fail "CONNECTION_SECRETS_KEY held by other services than core, geoapi and processes"
+  # The private hosts: core and geoapi check addresses against them, and the
+  # tools jobs that copy a service (layer_import, layer_update) fetch from them.
+  jq -e '[.services | to_entries[] | select(.value.environment | has("CONNECTION_PRIVATE_HOSTS")) | .key] | sort == ["core","geoapi","windmill-worker-tools"]' <<<"$json" >/dev/null || fail "CONNECTION_PRIVATE_HOSTS held by other services than core, geoapi and the tools worker"
+  # Scheduled refreshes of copies: processes alone dispatches them, and the
+  # deployment's time zone (schedules set without a browser time zone) reaches
+  # core, processes and the tools worker, whose refresh job computes the next
+  # slot itself, so its jobs get it too.
+  jq -e '[.services | to_entries[] | select(.value.environment | has("CONNECTION_REFRESH_DISPATCH")) | .key] == ["processes"]' <<<"$json" >/dev/null || fail "CONNECTION_REFRESH_DISPATCH held by other services than processes"
+  jq -e '[.services | to_entries[] | select(.value.environment | has("TZ")) | .key] | sort == ["core","processes","windmill-worker-tools"]' <<<"$json" >/dev/null || fail "TZ held by other services than core, processes and the tools worker"
+  jq -e '.services["windmill-worker-tools"].environment.WHITELIST_ENVS | split(",") | index("TZ")' <<<"$json" >/dev/null || fail "windmill-worker-tools does not whitelist TZ"
+  # A tools job gets its database login (and the connection's sign-in) from
+  # processes through its grant: neither the tools worker nor its jobs hold the
+  # database password, a URI with it, the connection key or the web client's
+  # secret.
+  for name in CONNECTION_SECRETS_KEY POSTGRES_PASSWORD POSTGRES_DATABASE_URI KEYCLOAK_CLIENT_SECRET; do
+    jq -e --arg n "$name" '.services["windmill-worker-tools"].environment | (has($n) or (.WHITELIST_ENVS | split(",") | index($n))) | not' <<<"$json" >/dev/null || fail "windmill-worker-tools holds or whitelists $name"
+  done
+  # Storage keys stay on the tools worker until processes issues storage keys
+  # per job (Task 7b): its jobs read uploads and the catalog bucket with them
+  # today. 7b turns this into an absence check.
+  for name in S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY CATALOG_S3_ACCESS_KEY_ID CATALOG_S3_SECRET_ACCESS_KEY; do
+    jq -e --arg n "$name" '.services["windmill-worker-tools"].environment | has($n) and (.WHITELIST_ENVS | split(",") | index($n))' <<<"$json" >/dev/null || fail "windmill-worker-tools lacks $name (environment and whitelist) while jobs get no storage keys of their own"
+  done
+  # The jobs redeem their grants at processes on the compose network; the
+  # workflow runner starts its steps there too.
+  for w in windmill-worker-tools windmill-worker-workflows; do
+    jq -e --arg w "$w" '.services[$w].environment | .PROCESSES_INTERNAL_URL == "http://processes:8000" and (.WHITELIST_ENVS | split(",") | index("PROCESSES_INTERNAL_URL"))' <<<"$json" >/dev/null || fail "$w lacks PROCESSES_INTERNAL_URL (environment and whitelist)"
+  done
+  # The maintenance worker runs the scheduled tasks, which keep the static
+  # login (they work across organizations).
+  jq -e '.services["windmill-worker-maintenance"].environment | (.POSTGRES_PASSWORD // "" | length > 0) and .WORKER_TAGS == "maintenance" and .WORKER_GROUP == "maintenance"' <<<"$json" >/dev/null || fail "windmill-worker-maintenance lacks its tag or the database password"
+  # processes creates each tools job's login as goat_job_admin.
+  jq -e '.services.processes.environment | .JOB_ROLE_ADMIN_USER == "goat_job_admin" and (.JOB_ROLE_ADMIN_PASSWORD | length >= 32) and .JOB_ROLE_ADMIN_PASSWORD == $all.services.postgres.environment.JOB_ROLE_ADMIN_PASSWORD' --argjson all "$json" <<<"$json" >/dev/null || fail "processes and postgres do not share JOB_ROLE_ADMIN_PASSWORD, or the admin is not goat_job_admin"
+  jq -e '.services.processes.environment | .JOB_STORAGE_ISSUER == "garage" and .JOB_STORAGE_ADMIN_URL == "http://garage:3903" and has("JOB_STORAGE_ADMIN_TOKEN")' <<<"$json" >/dev/null || fail "processes lacks the job storage settings"
+  # The whitelists: maintenance and print take the workflows worker's list as
+  # it is; the tools worker's is that list without the secrets above and the
+  # names only print and maintenance jobs read, plus the private hosts and the
+  # time zone.
+  jq -e '.services as $s | ["windmill-worker-maintenance", "windmill-worker-print"] | all(. as $w | ($s[$w].environment.WHITELIST_ENVS | split(",")) == ($s["windmill-worker-workflows"].environment.WHITELIST_ENVS | split(",")))' <<<"$json" >/dev/null || fail "maintenance or print whitelist differs from the workflows worker's"
+  jq -e '.services as $s | ($s["windmill-worker-workflows"].environment.WHITELIST_ENVS | split(",") - ["POSTGRES_PASSWORD", "POSTGRES_DATABASE_URI", "KEYCLOAK_CLIENT_SECRET", "KEYCLOAK_SERVER_URL", "REALM_NAME", "KEYCLOAK_CLIENT_ID", "ATLAS_BATCH_SIZE", "PRINT_BASE_URL", "GOAT_BASE_DATA_URL"]) + ["CONNECTION_PRIVATE_HOSTS", "TZ"] == ($s["windmill-worker-tools"].environment.WHITELIST_ENVS | split(","))' <<<"$json" >/dev/null || fail "tools worker whitelist is not the workflows worker's without the secrets and the print and maintenance names, plus CONNECTION_PRIVATE_HOSTS and TZ"
+  # CI's e2e and workflow-chains jobs read the first folded WHITELIST_ENVS list
+  # of compose.yaml with sed: it must be the workflows worker's.
+  first=$(sed -n '/WHITELIST_ENVS: >-/{n;s/^ *//;p;q}' "$here/compose.yaml")
+  jq -e --arg f "$first" '.services["windmill-worker-workflows"].environment.WHITELIST_ENVS == $f' <<<"$json" >/dev/null || fail "the first WHITELIST_ENVS list in compose.yaml is not the workflows worker's (CI reads it)"
+  # core-migrate runs the migration that links existing layers to connections.
+  # It tells GOAT's own files from external services by the addresses core
+  # serves them from, so it gets core's values of them.
+  jq -e '.services as $s | ["S3_PUBLIC_ENDPOINT_URL", "ASSETS_URL", "STATIC_ASSETS_URL"] | all(. as $k | $s["core-migrate"].environment | has($k) and .[$k] == $s.core.environment[$k])' <<<"$json" >/dev/null || fail "core-migrate lacks core's storage addresses"
   # DuckDB spills to disk only at its own budget, so geoapi's and processes'
   # budgets stay under 3/4 of their memory limits: geoapi's pool shares one
   # connection budgeted POOL_SIZE x MEMORY_LIMIT, plus its read and write
@@ -114,14 +177,29 @@ check_common() {
   # Windmill holds a bounded pool per container: unset, the server's grows to
   # 50; workers below 3 stop at start on Windmill 1.607.
   jq -e '.services["windmill-server"].environment.DATABASE_CONNECTIONS | tonumber | . >= 1 and . <= 20' <<<"$json" >/dev/null || fail "windmill-server without a bounded DATABASE_CONNECTIONS"
-  for w in windmill-worker-default windmill-worker-tools windmill-worker-workflows windmill-worker-print; do
+  for w in windmill-worker-default windmill-worker-tools windmill-worker-workflows windmill-worker-print windmill-worker-maintenance; do
     jq -e --arg w "$w" '.services[$w].environment.DATABASE_CONNECTIONS | tonumber | . >= 3' <<<"$json" >/dev/null || fail "$w DATABASE_CONNECTIONS below 3 or unset"
   done
+  # The tools worker runs each job in an nsjail sandbox (tests/sandbox-check.sh
+  # runs it); the other workers do not.
+  jq -e '.services["windmill-worker-tools"].environment.DISABLE_NSJAIL == "false"' <<<"$json" >/dev/null || fail "windmill-worker-tools runs jobs outside the sandbox"
+  for w in windmill-worker-default windmill-worker-workflows windmill-worker-print windmill-worker-maintenance; do
+    jq -e --arg w "$w" '.services[$w].environment.DISABLE_NSJAIL == "true"' <<<"$json" >/dev/null || fail "$w DISABLE_NSJAIL not true"
+  done
+  # Its jobs get the data directory read-write, and only that.
+  jq -e '[.services | to_entries[] | select(.value.environment.NSJAIL_RW_BINDS) | [.key, .value.environment.NSJAIL_RW_BINDS]] == [["windmill-worker-tools", "/app/data"]]' <<<"$json" >/dev/null || fail "NSJAIL_RW_BINDS is not /app/data on the tools worker alone"
+  # The Windmill token is on its own volume, mounted only where it is written
+  # and read, so no job of the tools worker finds it on the data volume.
+  jq -e '[.services | to_entries[] | select(any(.value.volumes[]?; .source == "windmill-token")) | .key] | sort == ["processes", "windmill-bootstrap", "windmill-sync"]' <<<"$json" >/dev/null || fail "windmill-token mounted by other services than windmill-bootstrap, windmill-sync and processes"
+  jq -e '.services | [.["windmill-bootstrap"], .["windmill-sync"], .processes] | all(.environment.WINDMILL_TOKEN_FILE == "/app/data/windmill/.token" and any(.volumes[]; .source == "windmill-token" and .target == "/app/data/windmill"))' <<<"$json" >/dev/null || fail "WINDMILL_TOKEN_FILE not on the windmill-token volume"
 }
 
 variant=auto
 d=$(make_variant --public-url https://goat.example.org --tls auto --acme-email ops@plan4better.de)
-j=$(render "$d"); check_common "$j"
+# Rendered without the host's TZ (compose prefers a shell variable over
+# .env), so the default TZ checked below is the bundle's own on any host. An
+# unset in the subshell, since render is a function and env -u cannot run it.
+j=$(unset TZ; render "$d"); check_common "$j"
 jq -e '.services.web.environment.NEXT_PUBLIC_GEOAPI_URL == "https://goat.example.org/geoapi"' <<<"$j" >/dev/null || fail "geoapi url"
 jq -e '.services.web.environment.NEXT_PUBLIC_KEYCLOAK_ISSUER == "https://goat.example.org/keycloak/realms/goat"' <<<"$j" >/dev/null || fail "issuer"
 jq -e '.services.core.environment.KEYCLOAK_SERVER_URL == "http://keycloak:8080/keycloak"' <<<"$j" >/dev/null || fail "core keycloak url"
@@ -142,6 +220,12 @@ jq -e '[.services[] | select(.environment | has("ODOO_SUPPORT_API_KEY"))] | leng
 jq -e '[.services | (.core, .geoapi, .processes, .catalog) | .environment.AUTH_ALLOWED_CLIENTS] | all(. == "")' <<<"$j" >/dev/null || fail "allowed clients not empty by default"
 # Raster files are read only from public hosts by default: the private-host list is empty for both readers.
 jq -e '[.services | (.geoapi, .processes) | .environment.RASTER_PRIVATE_HOSTS] | all(. == "")' <<<"$j" >/dev/null || fail "raster private hosts not empty by default"
+# Saved connections reach only public hosts by default: their private-host list is empty for core, geoapi and the tools worker.
+jq -e '[.services | (.core, .geoapi, .["windmill-worker-tools"]) | .environment.CONNECTION_PRIVATE_HOSTS] | all(. == "")' <<<"$j" >/dev/null || fail "connection private hosts not empty by default"
+# processes dispatches scheduled refreshes, and schedules without a browser
+# time zone run in UTC (an empty TZ is unset).
+jq -e '.services.processes.environment.CONNECTION_REFRESH_DISPATCH == "true"' <<<"$j" >/dev/null || fail "refresh dispatch not on by default"
+jq -e '[.services | (.core, .processes, .["windmill-worker-tools"]) | .environment.TZ] | all(. == "")' <<<"$j" >/dev/null || fail "TZ not empty by default"
 # core asks geoapi for a COG layer's bounds on geoapi's in-network port.
 jq -e '.services.core.environment.GOAT_GEOAPI_URL == "http://geoapi:8000"' <<<"$j" >/dev/null || fail "core lacks the geoapi URL"
 
@@ -242,6 +326,53 @@ jq -e '[.services | (.core, .geoapi, .processes, .catalog) | .environment.AUTH_A
 jq -e '[.services | (.geoapi, .processes) | .environment.RASTER_PRIVATE_HOSTS] | all(. == "garage,files.internal")' <<<"$j" >/dev/null || fail "raster private hosts not passed to geoapi and processes"
 jq -e '.services.core.environment.GOAT_GEOAPI_URL == "http://geoapi.internal:8100"' <<<"$j" >/dev/null || fail "geoapi URL not passed to core"
 
+variant=nsjail-limits
+# The tools jobs' sandbox limits: empty by default (the wrapper's defaults),
+# an operator's value from .env reaches the tools worker.
+d=$(make_variant --public-url https://goat.example.org --tls off)
+j=$(render "$d"); check_common "$j"
+jq -e '.services["windmill-worker-tools"].environment | [.NSJAIL_RLIMIT_AS, .NSJAIL_RLIMIT_CPU, .NSJAIL_RLIMIT_FSIZE] == ["", "", ""]' <<<"$j" >/dev/null || fail "sandbox limits not empty by default"
+printf 'NSJAIL_RLIMIT_AS=65536\nNSJAIL_RLIMIT_CPU=inf\nNSJAIL_RLIMIT_FSIZE=20000\n' >> "$d/.env"
+j=$(render "$d"); check_common "$j"
+jq -e '.services["windmill-worker-tools"].environment | [.NSJAIL_RLIMIT_AS, .NSJAIL_RLIMIT_CPU, .NSJAIL_RLIMIT_FSIZE] == ["65536", "inf", "20000"]' <<<"$j" >/dev/null || fail "sandbox limits not passed to the tools worker"
+
+variant=connection-private-hosts
+# A list of its own: GOAT's object store in RASTER_PRIVATE_HOSTS never becomes
+# reachable for saved connections, which every user who can create one could use.
+d=$(make_variant --public-url https://goat.example.org --tls off)
+sed -i '/^CONNECTION_PRIVATE_HOSTS=/d' "$d/.env"
+echo "RASTER_PRIVATE_HOSTS=garage" >> "$d/.env"
+j=$(render "$d"); check_common "$j"
+jq -e '.services.geoapi.environment.RASTER_PRIVATE_HOSTS == "garage"' <<<"$j" >/dev/null || fail "raster private hosts not passed to geoapi"
+jq -e '[.services[] | .environment.CONNECTION_PRIVATE_HOSTS // "" | split(",")[]] | all(. != "garage")' <<<"$j" >/dev/null || fail "raster private hosts leaked into CONNECTION_PRIVATE_HOSTS"
+jq -e '[.services | (.core, .geoapi, .["windmill-worker-tools"]) | .environment.CONNECTION_PRIVATE_HOSTS] | all(. == "")' <<<"$j" >/dev/null || fail "connection private hosts not empty while unset"
+echo "CONNECTION_PRIVATE_HOSTS=wms.example.org,maps.example.com" >> "$d/.env"
+j=$(render "$d"); check_common "$j"
+jq -e '[.services | (.core, .geoapi, .["windmill-worker-tools"]) | .environment.CONNECTION_PRIVATE_HOSTS] | all(. == "wms.example.org,maps.example.com")' <<<"$j" >/dev/null || fail "connection private hosts not passed to core, geoapi and the tools worker"
+jq -e '[.services | (.geoapi, .processes) | .environment.RASTER_PRIVATE_HOSTS] | all(. == "garage")' <<<"$j" >/dev/null || fail "connection private hosts changed the raster list"
+
+variant=refresh-schedules
+# Two installs sharing one database: one switches its dispatch off. The time
+# zone set in .env reaches core, processes and the tools worker unchanged.
+d=$(make_variant --public-url https://goat.example.org --tls off)
+sed -i '/^TZ=/d; /^CONNECTION_REFRESH_DISPATCH=/d' "$d/.env"
+printf 'TZ=Europe/Berlin\nCONNECTION_REFRESH_DISPATCH=false\n' >> "$d/.env"
+# A TZ in the host shell would win over .env in compose interpolation.
+j=$(unset TZ; render "$d"); check_common "$j"
+jq -e '.services.processes.environment.CONNECTION_REFRESH_DISPATCH == "false"' <<<"$j" >/dev/null || fail "refresh dispatch switch not passed to processes"
+jq -e '[.services | (.core, .processes, .["windmill-worker-tools"]) | .environment.TZ] | all(. == "Europe/Berlin")' <<<"$j" >/dev/null || fail "TZ not passed to core, processes and the tools worker"
+
+variant=migrate-storage-hosts
+# core-migrate gets the storage addresses set in .env, not only the defaults.
+d=$(make_variant --public-url https://goat.example.org --tls off)
+cat >> "$d/.env" <<'VARS'
+S3_PUBLIC_ENDPOINT_URL=https://s3.example.org
+ASSETS_URL=https://assets.example.org
+STATIC_ASSETS_URL=https://cdn.example.org/goat
+VARS
+j=$(render "$d"); check_common "$j"
+jq -e '.services["core-migrate"].environment | .S3_PUBLIC_ENDPOINT_URL == "https://s3.example.org" and .ASSETS_URL == "https://assets.example.org" and .STATIC_ASSETS_URL == "https://cdn.example.org/goat"' <<<"$j" >/dev/null || fail "core-migrate lacks the storage addresses set in .env"
+
 variant=auth-false
 d=$(make_variant --public-url http://localhost --tls off)
 sed -i 's/^AUTH=.*/AUTH=False/; s/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=garage/' "$d/.env"
@@ -260,6 +391,7 @@ d=$(make_variant --public-url https://10.0.0.5:8443 --tls internal)
 j=$(render "$d"); check_common "$j"
 jq -e '.services.assistant.environment.GOAT_CA_BUNDLE == "/caddy-data/caddy/pki/authorities/local/root.crt"' <<<"$j" >/dev/null || fail "assistant must trust Caddy's root"
 jq -e '[.services | (.geoapi, .processes) | .environment.GOAT_CA_BUNDLE] | all(. == "/caddy-data/caddy/pki/authorities/local/root.crt")' <<<"$j" >/dev/null || fail "geoapi and processes must trust Caddy's root"
+jq -e '.services["windmill-worker-tools"].environment.GOAT_CA_BUNDLE == "/caddy-data/caddy/pki/authorities/local/root.crt"' <<<"$j" >/dev/null || fail "windmill-worker-tools must trust Caddy's root"
 
 # init/ca/ca-bundle.sh: without GOAT_CA_BUNDLE the command starts unchanged;
 # with it, GDAL_CURL_CA_BUNDLE and AWS_CA_BUNDLE name one file holding
@@ -322,5 +454,30 @@ docker run --rm -v "$here/init/caddy:/etc/caddy:ro" -e GOAT_SITE_ADDRESS=goat.ex
   -e GOAT_TLS_EMAIL_LINE= -e GOAT_HTTP_PORT=80 -e GOAT_HTTPS_PORT=443 -e GOAT_TRUSTED_PROXIES=private_ranges \
   -e GOAT_ADMIN_ALLOW_CIDRS="0.0.0.0/0 ::/0" caddy:2.10-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \
   || fail "caddyfile invalid without acme email"
+
+# The edge answers 403 to processes' internal routes (grant redemption and
+# child jobs are for Windmill jobs on the compose network only) and to the
+# Keycloak admin pages from outside GOAT_ADMIN_ALLOW_CIDRS. Both are `handle`
+# blocks: Caddy runs `handle` before a top-level `respond`, so a `respond`
+# beside them never fires for a path one of them handles. The upstreams do
+# not exist here: a request that gets past the edge's rule answers 502.
+variant=caddy-closed-routes
+cname="goat-config-check-caddy-$$"
+docker run -d --rm --name "$cname" -v "$here/init/caddy:/etc/caddy:ro" \
+  -e GOAT_SITE_ADDRESS=:80 -e GOAT_HOSTNAME=goat.example.org -e GOAT_TLS=off -e GOAT_TLS_EMAIL_LINE= \
+  -e GOAT_HTTP_PORT=80 -e GOAT_HTTPS_PORT=443 -e GOAT_TRUSTED_PROXIES=private_ranges \
+  -e GOAT_ADMIN_ALLOW_CIDRS="192.0.2.0/24" caddy:2.10-alpine >/dev/null
+trap 'docker rm -f "$cname" >/dev/null 2>&1 || true' EXIT
+status() {
+  # status PATH -> the HTTP status Caddy answers for PATH
+  docker exec "$cname" sh -c "wget -S -O /dev/null 'http://127.0.0.1:80$1' 2>&1 | sed -n 's/^ *HTTP\/[0-9.]* \([0-9]*\).*/\1/p' | tail -n1"
+}
+for _ in $(seq 1 30); do [ -n "$(status /processes/)" ] && break; sleep 1; done
+[ "$(status /processes/internal/grants/x/redeem)" = 403 ] || fail "/processes/internal/ is reachable through the edge ($(status /processes/internal/grants/x/redeem))"
+[ "$(status /processes/internal/jobs/child)" = 403 ] || fail "/processes/internal/jobs/child is reachable through the edge"
+[ "$(status /processes/jobs)" = 502 ] || fail "/processes/ is not proxied ($(status /processes/jobs))"
+[ "$(status /keycloak/admin/master/console/)" = 403 ] || fail "Keycloak's admin console answers outside GOAT_ADMIN_ALLOW_CIDRS ($(status /keycloak/admin/master/console/))"
+[ "$(status /keycloak/realms/goat)" = 502 ] || fail "/keycloak/ is not proxied ($(status /keycloak/realms/goat))"
+docker rm -f "$cname" >/dev/null
 
 echo "config-check: PASS"

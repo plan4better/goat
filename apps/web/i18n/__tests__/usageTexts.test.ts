@@ -91,6 +91,7 @@ const PLAIN_KEYS = [
   "usage_download_period",
   "usage_deleted_workflow",
   "usage_deleted_layer",
+  "usage_connection_previews",
   "usage_deleted_project",
   "usage_public_pages_sub",
   "usage_period_open",

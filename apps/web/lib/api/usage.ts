@@ -113,6 +113,9 @@ export interface BreakdownRow {
   owner?: string | null;
   /** group_by=layer: the data requests charged. */
   requests?: number;
+  /** group_by=layer, on a row of no layer (`key` null): what its traffic was charged for, "connections" for the
+   * previews of connections. */
+  service?: string | null;
   /** group_by=period: the day the period ends (exclusive); null for the current one. */
   until?: string | null;
   /** group_by=tool: "compute" for a tool, "ai" for the assistant's row (key "assistant"). */

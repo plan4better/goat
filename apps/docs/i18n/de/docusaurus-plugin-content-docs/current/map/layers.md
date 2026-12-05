@@ -1,5 +1,5 @@
 ---
-description: "Fügen Sie Layer per Upload, als neuen Layer, über WFS, WMS, WMTS, XYZ oder COG, mit Daten aus OpenStreetMap oder Overture Maps, aus Ihren Datensätzen oder dem Katalog hinzu und ordnen oder gruppieren Sie sie."
+description: "Fügen Sie Layer per Upload, als neuen Layer, über eine gespeicherte Verbindung zu WFS, WMS, WMTS, XYZ oder COG, mit Daten aus OpenStreetMap oder Overture Maps, aus Ihren Datensätzen oder dem Katalog hinzu und ordnen oder gruppieren Sie sie."
 sidebar_position: 2
 ---
 
@@ -33,7 +33,7 @@ Sie können Layer aus [verschiedenen Quellen](../data/dataset_types) zu Ihrer Ka
 
 - **Datensatz hochladen**: ein Datensatz von Ihrem Gerät (GeoPackage, GeoJSON, Shapefile, KML, GML, CSV, XLSX, Parquet sowie [GTFS](https://www.plan4better.de/de/glossar/gtfs)- und [Overture](https://www.plan4better.de/de/glossar/overture-maps)-Archive)
 - **Layer erstellen**: ein neuer, leerer Layer, in den Sie zeichnen
-- **Daten abrufen / verbinden**: ein Layer, der über WFS, WMS, WMTS, XYZ-Kacheln oder COG bereitgestellt wird, per URL eingebunden, Features aus OpenStreetMap oder Overture Maps für ein Gebiet, oder das Straßennetz oder ÖPNV-Netz von GOAT für ein Gebiet als Datenpaket
+- **Daten verbinden**: ein Layer aus einer gespeicherten [Verbindung](../data/connections.md) zu einem WFS-, WMS-, WMTS-, XYZ-Kachel- oder COG-Dienst, Features aus OpenStreetMap oder Overture Maps für ein Gebiet, oder das Straßennetz oder ÖPNV-Netz von GOAT für ein Gebiet als Datenpaket
 
 **Vorhandene Daten**
 
@@ -105,38 +105,48 @@ Sie können Layer aus [verschiedenen Quellen](../data/dataset_types) zu Ihrer Ka
 </div>
 
   </TabItem>
-  <TabItem value="External" label="Daten abrufen / verbinden" className="tabItemBox">
+  <TabItem value="External" label="Daten verbinden" className="tabItemBox">
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Wählen Sie links eine Quelle:<ul><li>Unter <code>Von GOAT bereitgestellt</code>: <code>OpenStreetMap</code> bzw. <code>Overture Maps</code>, um deren Features für ein Gebiet hinzuzufügen, <code>Straßennetz</code>, um das Routing-Netz von GOAT auf ein Gebiet zuzuschneiden, oder <code>ÖPNV-Netz</code>, um das ÖPNV-Netz von GOAT auf ein Gebiet zuzuschneiden.</li><li>Unter <code>Dienst verbinden</code>: <code>OGC-Dienste</code>, um einen Webdienst über seine Adresse einzubinden.</li></ul></div>
+  <div class="content">Wählen Sie links eine Quelle:<ul><li>Eine gespeicherte Verbindung unter <code>Angeheftet</code> oder <code>Zuletzt verwendet</code>, <code>Alle Verbindungen</code>, um jede zu sehen, oder <code>Neue Verbindung</code>, um einen Dienst über seine Adresse zu verbinden.</li><li>Unter <code>Von GOAT bereitgestellt</code>: <code>OpenStreetMap</code> bzw. <code>Overture Maps</code>, um deren Features für ein Gebiet hinzuzufügen, <code>Straßennetz</code>, um das Routing-Netz von GOAT auf ein Gebiet zuzuschneiden, oder <code>ÖPNV-Netz</code>, um das ÖPNV-Netz von GOAT auf ein Gebiet zuzuschneiden.</li></ul></div>
 </div>
 
 <Tabs>
-  <TabItem value="OGC" label="OGC-Dienste" default className="tabItemBox">
+  <TabItem value="Connections" label="Verbindungen" default className="tabItemBox">
+
+Eine [Verbindung](../data/connections.md) merkt sich die Adresse eines WMS-, WMTS-, WFS-, XYZ-Kachel- oder COG-Dienstes und, falls er eine verlangt, seine Anmeldung. So fügen Sie und alle, mit denen Sie sie teilen, seine Layer hinzu, ohne die Adresse erneut einzugeben.
 
 <div class="step">
   <div class="step-number">4</div>
-  <div class="content">Geben Sie die <code>Adresse des Dienstes</code> ein und drücken Sie Enter oder klicken Sie auf <code>Verbinden</code>. GOAT erkennt die Art des Dienstes an der Adresse.</div>
+  <div class="content">Öffnen Sie eine Verbindung. Um eine anzulegen, klicken Sie auf <code>Neue Verbindung</code>, fügen die Adresse unter <code>Link einfügen</code> ein, klicken auf <code>Erkennen</code>, wählen eine <code>Anmeldung</code>, falls der Dienst eine verlangt, und klicken auf <code>Verbinden</code>. [Verbindung anlegen](../data/connections.md#create) erklärt jedes Feld.</div>
 </div>
 
 <div class="step">
   <div class="step-number">5</div>
-  <div class="content">Wählen Sie den Layer, prüfen Sie die Vorschau und fügen Sie ihn hinzu. Was Sie wählen können, hängt von der Art des Dienstes ab:</div>
+  <div class="content">Haken Sie die gewünschten Layer an. Die Vorschau zeigt den Layer, den Sie anklicken.</div>
 </div>
+
+<div class="step">
+  <div class="step-number">6</div>
+  <div class="content">Klicken Sie auf die Schaltfläche, die nennt, wie viele Layer Sie angehakt haben, zum Beispiel <code>3 Layer hinzufügen</code>.</div>
+</div>
+
+Was Sie von jeder Art von Dienst erwarten können:
 
 <Tabs>
   <TabItem value="WFS" label="WFS" default className="tabItemBox">
 
-- Benötigt einen **GetCapabilities**-Link.
+- Wird über seinen **GetCapabilities**-Link eingebunden.
 - Es lässt sich **jeweils ein Layer** wählen.
-- Der Layer wird als Kopie in GOAT importiert: Klicken Sie auf <code>Layer importieren</code>.
+- Seine Features werden als neuer Datensatz **in GOAT kopiert**, den Sie gestalten, filtern und analysieren können.
+- Betreibt ein WMS-Server unter derselben Adresse auch einen WFS, lässt Sie das Formular zwischen <code>Live anzeigen (WMS)</code> und <code>Features importieren (WFS)</code> wählen.
 
 </TabItem>
   <TabItem value="WMS" label="WMS" className="tabItemBox">
 
-- Benötigt einen **GetCapabilities**-Link.
-- Sie können mehrere Layer wählen, GOAT **führt sie jedoch zu einem** Kartenlayer zusammen, in der Reihenfolge Ihrer Auswahl gezeichnet.
+- Wird über seinen **GetCapabilities**-Link eingebunden.
+- Sie können mehrere Layer wählen, GOAT **zeichnet sie jedoch als einen** Kartenlayer, in der Reihenfolge Ihrer Auswahl.
 
 </TabItem>
   <TabItem value="WMTS" label="WMTS" className="tabItemBox">
@@ -150,7 +160,7 @@ Sie können Layer aus [verschiedenen Quellen](../data/dataset_types) zu Ihrer Ka
 
 - Jede Kachel-URL mit <code>&#123;z&#125;/&#123;x&#125;/&#123;y&#125;</code>-Platzhaltern ist ein **XYZ-Kacheln**-Layer.
 - Zählt ein Dienst seine Kachelzeilen von Süden (TMS), schreiben Sie <code>&#123;-y&#125;</code> statt <code>&#123;y&#125;</code>.
-- <code>&#123;s&#125;</code> verteilt die Anfragen auf die Subdomains a, b und c, <code>&#123;switch:1,2,3&#125;</code> auf die genannten (höchstens 16).
+- <code>&#123;s&#125;</code> verteilt die Anfragen auf die Subdomains a, b und c, <code>&#123;switch:1,2,3&#125;</code> auf die genannten (höchstens 16). Layer, die über GOAT angezeigt werden, laden jede Kachel von der ersten dieser Subdomains; Layer, die Ihr Browser lädt, verteilen ihre Anfragen auf alle.
 - Die Adresse ist der Layer, es gibt also keine Layerliste zur Auswahl. Prüfen Sie, ob die Vorschau zeigt, was Sie erwarten.
 
 </TabItem>
@@ -158,6 +168,7 @@ Sie können Layer aus [verschiedenen Quellen](../data/dataset_types) zu Ihrer Ka
 
 - Ein **Cloud Optimized GeoTIFF (COG)** wird über einen direkten <code>.tif</code>- oder <code>.tiff</code>-Link eingebunden.
 - Die Datei wird stückweise direkt von ihrem Speicherort gelesen, es wird nichts zu GOAT hochgeladen.
+- Ein COG hat keine Anmeldung.
 
 </TabItem>
 </Tabs>
@@ -277,11 +288,11 @@ Klicken Sie auf das <img src={require('/img/icons/eye.png').default} alt="Layer 
 
 ### Layer gruppieren
 
-Klicken Sie auf die <img src={require('/img/icons/layer.png').default} alt="Layer gruppieren" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> <code> Layer gruppieren</code> Schaltfläche oben im Layer Panel, um **Layer-Gruppen zu erstellen**, die dabei helfen, verwandte Datensätze zusammen zu organisieren.
+Klicken Sie auf die <img src={require('/img/icons/layer.png').default} alt="Layer gruppieren" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> <code>Gruppe erstellen</code> Schaltfläche oben im Layer Panel, um **Layer-Gruppen zu erstellen**, die dabei helfen, verwandte Datensätze zusammen zu organisieren.
 
 <div class="step">
   <div class="step-number">1</div>
-  <div class="content">Klicken Sie auf die <code>Layer gruppieren</code> Schaltfläche <img src={require('/img/icons/layer.png').default} alt="Layer gruppieren" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> oben im Layer Panel.</div>
+  <div class="content">Klicken Sie auf die <code>Gruppe erstellen</code> Schaltfläche <img src={require('/img/icons/layer.png').default} alt="Layer gruppieren" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> oben im Layer Panel.</div>
 </div>
 
 <div class="step">
@@ -306,7 +317,7 @@ Klicken Sie auf die <img src={require('/img/icons/layer.png').default} alt="Laye
 
 ### Optionen
 
-Durch Klicken auf das <code>weitere Optionen</code> <img src={require('/img/icons/3dots.png').default} alt="Optionen" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> Symbol haben Sie weitere Optionen zur <strong>Verwaltung und Organisation</strong> des ausgewählten Layers.
+Durch Klicken auf das <code>Weitere Optionen</code> <img src={require('/img/icons/3dots.png').default} alt="Optionen" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> Symbol haben Sie weitere Optionen zur <strong>Verwaltung und Organisation</strong> des ausgewählten Layers.
 
 <div style={{ display: 'flex', justifyContent: 'center' }}>
 <img src={require('/img/map/layers/layer_options_de.webp').default} alt="Layer-Optionen" style={{ maxHeight: "auto", maxWidth: "420px", objectFit: "cover", alignItems: 'center'}}/>
@@ -323,7 +334,7 @@ Möchten Sie nur Teile Ihres Datensatzes visualisieren? Siehe [Filter](./filter)
 
 ### Datenpakete
 
-Ein [Datenpaket](../data/dataset_types#datensätze-aus-mehreren-layern) erscheint im Projekt als Gruppe mit seinen Layern. Sein Menü <code>weitere Optionen</code> bietet <code>Zoomen auf</code>, das alle seine Layer zeigt, <code>Umbenennen</code> und <code>Datenpaket entfernen</code>; ein ÖPNV-Netz bietet zusätzlich <code>Explorer</code> und <code>Herunterladen</code>.
+Ein [Datenpaket](../data/dataset_types#datensätze-aus-mehreren-layern) erscheint im Projekt als Gruppe mit seinen Layern. Sein Menü <code>Weitere Optionen</code> bietet <code>Zoomen auf</code>, das alle seine Layer zeigt, <code>Umbenennen</code> und <code>Datenpaket entfernen</code>; ein ÖPNV-Netz bietet zusätzlich <code>Explorer</code> und <code>Herunterladen</code>.
 
 Ein Straßennetz oder ÖPNV-Netz erstellt aus seinen Layern die Daten, auf denen GOAT routet: nach dem Import und nach jeder Bearbeitung. Solange das läuft, zeigt die Zeile des Datenpakets ein Ladesymbol; schlägt es fehl, nennt ein Warnsymbol die Teile, die nicht erstellt werden konnten, zum Beispiel <code>Erstellung fehlgeschlagen: Haltestellen-Verknüpfung</code>. Ein Klick darauf oder auf die Zeile öffnet die Einstellungen des Datenpakets. Unter <code>Metadaten</code> lautet der Status jedes Teils <code>Wird erstellt</code>, <code>Erfolgreich erstellt</code>, <code>Erstellung fehlgeschlagen</code> oder <code>Veraltet</code>, und <code>Datenpaket neu erstellen</code> erstellt es erneut. Eine Erstellung, die nach einer Stunde nicht abgeschlossen ist, gilt als fehlgeschlagen. Routing-Werkzeuge nutzen ein Datenpaket, sobald sein Status <code>Erfolgreich erstellt</code> lautet.
 

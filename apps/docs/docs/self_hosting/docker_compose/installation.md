@@ -28,6 +28,7 @@ In addition, you need:
 - **A DNS name pointing at the server** if you want automatic HTTPS with Let's Encrypt.
 - **Outgoing internet access** to pull the images from `ghcr.io`, and for the routing base data, the basemaps, the files of raster layers (geoapi and processes read each COG where its address points) and the optional integrations.
 - **`openssl`** for `setup.sh`, and **`curl` and `jq`** for `smoke.sh`.
+- **A Docker host that lets a container set up a sandbox.** The tools worker runs each analysis in its own sandbox (nsjail), which takes the `SYS_ADMIN` capability and no AppArmor or seccomp profile for that container. `compose.yaml` grants both; rootless Docker or a policy that forbids them cannot run it.
 
 The bundle does not install or upgrade Docker. Install it by following the [Docker documentation](https://docs.docker.com/engine/install/), on Ubuntu with [Docker's apt repository](https://docs.docker.com/engine/install/ubuntu/). The distribution's own `docker.io` package is often too old. `setup.sh` checks the Docker Engine and Compose versions before it writes anything, and `smoke.sh` checks for `curl` and `jq`; both stop with a message if something is missing or too old.
 

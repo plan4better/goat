@@ -22,6 +22,8 @@ class RessourceTypeEnum(str, Enum):
     project = "project"
     folder = "folder"
     bundle = "bundle"
+    template = "template"
+    connection = "connection"
 
 
 class Role(UUIDServerDefaultBase, table=True):

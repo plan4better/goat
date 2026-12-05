@@ -8,6 +8,7 @@ These tests verify only the SQL issued and the resulting counts; no live
 Postgres or DuckLake is needed.
 """
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -501,6 +502,172 @@ class TestTemplatePurge:
 
 
 # ---------------------------------------------------------------------------
+# Connections: their layers stay, marked "Source missing"
+# ---------------------------------------------------------------------------
+
+
+class TestConnectionPurge:
+    async def test_purge_deletes_connection_grants_and_marks_its_layers(
+        self,
+    ) -> None:
+        # A connection past retention goes like the other simple types (its
+        # grants, then its row), but the layers drawn from it stay: their
+        # connection_layer rows are marked source_missing first, then the
+        # row delete sets their connection_id NULL (ON DELETE SET NULL) and
+        # removes each user's connection_user row (ON DELETE CASCADE). The
+        # layer rows themselves are never touched.
+        cid = uuid4()
+        conn = _conn({"FROM customer.connection r": [{"id": cid}]})
+        task = _make_task()
+        with patch(
+            "goatlib.tasks.purge_trash.asyncpg.connect",
+            AsyncMock(return_value=conn),
+        ):
+            out = await task._run(PurgeTrashParams())
+
+        assert out.purged["connection"] == 1
+        calls = [(str(c.args[0]), c.args[1:]) for c in conn.execute.await_args_list]
+
+        def index_of(fragment: str) -> int:
+            found = next(
+                (i for i, (sql, _) in enumerate(calls) if fragment in sql), None
+            )
+            assert found is not None, f"no executed statement contains {fragment!r}"
+            return found
+
+        mark = index_of("UPDATE customer.connection_layer ")
+        grants = index_of("resource_type = 'connection'")
+        delete = index_of("DELETE FROM customer.connection ")
+        mark_sql, mark_args = calls[mark]
+        assert "SET state = 'source_missing'" in mark_sql
+        assert "updated_at = now()" in mark_sql
+        # Re-checked like the row delete: a connection restored since the
+        # select keeps its layers as they are.
+        assert (
+            "SELECT id FROM customer.connection "
+            "WHERE id = ANY($1::uuid[]) AND deleted_at IS NOT NULL"
+        ) in mark_sql
+        assert mark_args == ([cid],)
+        assert "DELETE FROM customer.resource_grant" in calls[grants][0]
+        assert calls[grants][1] == ([cid],)
+        assert "AND deleted_at IS NOT NULL" in calls[delete][0]
+        assert calls[delete][1] == ([cid],)
+        assert mark < delete, "marked before the delete clears connection_id"
+        assert grants < delete, "grants go before the row, like the other types"
+        executed = _executed(conn)
+        assert "customer.layer " not in executed, "the layer rows stay as they are"
+        assert "connection_user" not in executed, "removed by the cascade"
+
+    async def test_purge_turns_off(self) -> None:
+        # Purging an OGC services entry deletes its services by cascade
+        # (`connection.parent_id` ON DELETE CASCADE) with the entry's row.
+        # Before that delete, the copies of the entry and of each service
+        # stop being kept updated: Source missing, schedule Off, no slot,
+        # no status of a run and no review. A service is never trashed on
+        # its own (its trash is its entry's), so it is reached through the
+        # entry's re-checked row.
+        parent = uuid4()
+        conn = _conn({"FROM customer.connection r": [{"id": parent}]})
+        task = _make_task()
+        with patch(
+            "goatlib.tasks.purge_trash.asyncpg.connect",
+            AsyncMock(return_value=conn),
+        ):
+            await task._run(PurgeTrashParams())
+
+        calls = [(str(c.args[0]), c.args[1:]) for c in conn.execute.await_args_list]
+        marks = [
+            i
+            for i, (sql, _) in enumerate(calls)
+            if "UPDATE customer.connection_layer " in sql
+        ]
+        delete = next(
+            i
+            for i, (sql, _) in enumerate(calls)
+            if "DELETE FROM customer.connection " in sql
+        )
+        assert len(marks) == 1, "one statement marks the entry and its services"
+        mark_sql, mark_args = calls[marks[0]]
+        assert mark_args == ([parent],)
+        flat = " ".join(mark_sql.split())
+        for assignment in (
+            "state = 'source_missing'",
+            "schedule_freq = 'off'",
+            "next_refresh_at = NULL",
+            "refresh_status = NULL",
+            "review = NULL",
+        ):
+            assert assignment in flat, assignment
+        purged = (
+            "SELECT id FROM customer.connection "
+            "WHERE id = ANY($1::uuid[]) AND deleted_at IS NOT NULL"
+        )
+        assert (
+            "WHERE connection_id IN (SELECT id FROM customer.connection "
+            f"WHERE id IN ({purged}) OR parent_id IN ({purged}))"
+        ) in flat
+        assert marks[0] < delete, "the services' copies are marked before the cascade"
+        assert "DELETE FROM customer.connection WHERE parent_id" not in " ".join(
+            sql for sql, _ in calls
+        ), "the services go by the cascade"
+
+    async def test_mark_and_delete_commit_together_with_the_rows_locked(
+        self,
+    ) -> None:
+        # A restore must never land between the mark and the delete: the
+        # still-trashed rows are locked first and every statement runs in
+        # one transaction (the real interleaving is proven against Postgres
+        # in core's test_keep_updated_lifecycle.py).
+        events: list[str] = []
+        conn = _conn({"FROM customer.connection r": [{"id": uuid4()}]})
+
+        async def execute(sql: str, *args: Any) -> str:
+            events.append(sql)
+            return "DELETE 1"
+
+        class Transaction:
+            async def __aenter__(self) -> None:
+                events.append("BEGIN")
+
+            async def __aexit__(self, *exc: object) -> None:
+                events.append("COMMIT")
+
+        conn.execute = AsyncMock(side_effect=execute)
+        conn.transaction = MagicMock(return_value=Transaction())
+        task = _make_task()
+        with patch(
+            "goatlib.tasks.purge_trash.asyncpg.connect",
+            AsyncMock(return_value=conn),
+        ):
+            await task._run(PurgeTrashParams())
+
+        begin, commit = events.index("BEGIN"), events.index("COMMIT")
+        inside = events[begin + 1 : commit]
+        # Entries locked before their services, the order a restore writes.
+        assert inside[0].endswith(
+            "AND deleted_at IS NOT NULL ORDER BY parent_id IS NOT NULL, id FOR UPDATE"
+        )
+        assert "SELECT id FROM customer.connection " in inside[0]
+        assert "UPDATE customer.connection_layer " in inside[1]
+        assert "DELETE FROM customer.resource_grant" in inside[2]
+        assert "DELETE FROM customer.connection " in inside[3]
+        assert len(inside) == 4
+        assert events.count("BEGIN") == 1, "only the connection pass"
+
+    async def test_dry_run_leaves_connection_layers_alone(self) -> None:
+        conn = _conn({"FROM customer.connection r": [{"id": uuid4()}]})
+        task = _make_task()
+        with patch(
+            "goatlib.tasks.purge_trash.asyncpg.connect",
+            AsyncMock(return_value=conn),
+        ):
+            out = await task._run(PurgeTrashParams(dry_run=True))
+
+        conn.execute.assert_not_awaited()
+        assert out.purged["connection"] == 1
+
+
+# ---------------------------------------------------------------------------
 # Folders: leaves only
 # ---------------------------------------------------------------------------
 
@@ -569,6 +736,42 @@ class TestFolderPurge:
         async def fetch(sql: str, *args: Any) -> list[dict[str, Any]]:
             if "FROM customer.folder f" in sql:
                 if "customer.template t WHERE t.folder_id = f.id" in sql:
+                    return []
+                return [{"id": fid}]
+            return []
+
+        conn.fetch = AsyncMock(side_effect=fetch)
+        conn.execute = AsyncMock(return_value="DELETE 1")
+        conn.close = AsyncMock()
+
+        task = _make_task()
+        with patch(
+            "goatlib.tasks.purge_trash.asyncpg.connect",
+            AsyncMock(return_value=conn),
+        ):
+            out = await task._run(PurgeTrashParams())
+
+        assert out.purged["folder"] == 0
+        assert "DELETE FROM customer.folder" not in _executed(conn)
+
+    async def test_folder_with_live_connection_not_purged(self) -> None:
+        # `connection.folder_id` is ON DELETE CASCADE too: purging the folder
+        # would take a live (or still restorable) connection with it, leave
+        # its grants behind and drop its layers' link without the "Source
+        # missing" mark. So a connection child keeps the folder out of the
+        # select like any other child. The fake answers like Postgres: the
+        # folder comes back only when the connection guard is missing.
+        fid = uuid4()
+        conn = MagicMock()
+        # `NOT EXISTS (` right before the guard, so a plain `EXISTS` fails.
+        guard = re.compile(
+            r"NOT EXISTS \(\s*SELECT 1 FROM customer\.connection cn "
+            r"WHERE cn\.folder_id = f\.id\s*\)"
+        )
+
+        async def fetch(sql: str, *args: Any) -> list[dict[str, Any]]:
+            if "FROM customer.folder f" in sql:
+                if guard.search(sql):
                     return []
                 return [{"id": fid}]
             return []

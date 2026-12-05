@@ -523,17 +523,20 @@ def _breakdown_sql(group_by: str, base: str, schema: str) -> tuple[str, str]:
         # As the workflows: a layer deleted since it was read keeps its row,
         # with name and owner null. A row is one rollup's charge of many
         # requests (payload request_count); a row without the count is one.
+        # Traffic of no layer (a connection's preview, a workflow's export)
+        # has a row per action, which `service` names.
         return (
-            f"SELECT b.key, l.name, l.user_id::text AS owner_id, "
+            f"SELECT b.key, b.service, l.name, l.user_id::text AS owner_id, "
             f"{_PERSON} AS owner, b.credits, b.units, b.count, b.requests "
-            f"FROM (SELECT payload->>'layer_id' AS key, sum(cost) AS credits, "
-            f"sum(unit) AS units, count(*) AS count, "
+            f"FROM (SELECT payload->>'layer_id' AS key, "
+            f"CASE WHEN payload->>'layer_id' IS NULL THEN action END AS service, "
+            f"sum(cost) AS credits, sum(unit) AS units, count(*) AS count, "
             f"sum(COALESCE((payload->>'request_count')::bigint, 1))::bigint "
             f"AS requests "
-            f"{base} AND category = 'egress' GROUP BY payload->>'layer_id') b "
+            f"{base} AND category = 'egress' GROUP BY 1, 2) b "
             f"LEFT JOIN {schema}.layer l ON l.id::text = b.key "
             f'LEFT JOIN {schema}."user" u ON u.id = l.user_id',
-            "g.credits DESC, g.key",
+            "g.credits DESC, g.key, g.service",
         )
     if group_by == "member":
         # Traffic of public pages has no user: it is the organization's own.

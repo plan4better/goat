@@ -6,8 +6,8 @@ import { useTranslation } from "react-i18next";
 
 import { ICON_NAME } from "@p4b/ui/components/Icon";
 
+import SearchField from "@/components/common/SearchField";
 import LayoutToggle from "@/components/dashboard/common/LayoutToggle";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import type { SortOption } from "@/components/dashboard/common/SortMenu";
 import SortMenu from "@/components/dashboard/common/SortMenu";
 import ToolPill from "@/components/dashboard/common/ToolPill";
@@ -56,7 +56,7 @@ const CatalogToolbar = ({
 
   return (
     <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" gap={2.5}>
-      <SearchInput
+      <SearchField
         value={text}
         onChange={(next) => {
           setText(next);

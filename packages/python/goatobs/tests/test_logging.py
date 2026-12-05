@@ -148,3 +148,59 @@ def test_setup_logging_neutralises_fastapi_cli_log_config():
 
     cfg = fastapi_cli.cli.get_uvicorn_log_config()
     assert cfg == {"version": 1, "disable_existing_loggers": False}
+
+
+def _scrub_exception(_logger, _method, event_dict):
+    """Stands in for a service's redaction: it must see the traceback already
+    rendered to text, so it never has to render `exc_info` itself."""
+    assert "exc_info" not in event_dict
+    if "exception" in event_dict:
+        assert isinstance(event_dict["exception"], str)
+        event_dict["exception"] = event_dict["exception"].replace("hidden", "***")
+    return event_dict
+
+
+def test_extra_processors_run_on_the_rendered_exception(capsys):
+    setup_logging(
+        service_name="testsvc",
+        environment="test",
+        json_output=True,
+        extra_processors=[_scrub_exception],
+    )
+
+    try:
+        raise ValueError("hidden value")
+    except ValueError:
+        structlog.get_logger().exception("structlog_crash")
+    try:
+        raise ValueError("hidden too")
+    except ValueError:
+        logging.getLogger("some.library").exception("stdlib_crash")
+
+    first, second = _captured_lines(capsys)
+    assert first["event"] == "structlog_crash"
+    assert "ValueError: *** value" in first["exception"]
+    assert second["event"] == "stdlib_crash"
+    assert "ValueError: *** too" in second["exception"]
+    assert "hidden" not in json.dumps([first, second])
+
+
+def test_extra_processors_run_before_the_text_renderer(capsys):
+    setup_logging(
+        service_name="testsvc",
+        environment="dev",
+        json_output=False,
+        extra_processors=[_scrub_exception],
+    )
+
+    # The console renderer warns that the traceback reaches it already as
+    # text: goatobs' text mode has always rendered it that way.
+    with pytest.warns(UserWarning, match="Remove `format_exc_info`"):
+        try:
+            raise ValueError("hidden value")
+        except ValueError:
+            structlog.get_logger().exception("crash_happened")
+
+    out = capsys.readouterr().out
+    assert "ValueError: *** value" in out
+    assert "hidden" not in out

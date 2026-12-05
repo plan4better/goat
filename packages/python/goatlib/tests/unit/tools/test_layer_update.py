@@ -44,7 +44,7 @@ class TestLayerUpdateParams:
 
     def test_invalid_no_source(self):
         """Must specify either s3_key or refresh_wfs."""
-        with pytest.raises(ValueError, match="Either s3_key or refresh_wfs"):
+        with pytest.raises(ValueError, match="Either s3_key, run_id or refresh_wfs"):
             LayerUpdateParams(
                 user_id="00000000-0000-0000-0000-000000000001",
                 layer_id="00000000-0000-0000-0000-000000000002",
@@ -351,6 +351,7 @@ class TestLayerUpdateIntegration:
             patch.object(
                 runner, "_get_layer_full_info", new_callable=AsyncMock
             ) as mock_get_info,
+            patch.object(runner, "_linked", new_callable=AsyncMock, return_value=False),
             patch.object(runner, "_import_from_wfs") as mock_import_wfs,
             patch.object(runner, "_replace_ducklake_table") as mock_replace,
             patch.object(runner, "_update_layer_metadata", new_callable=AsyncMock),
@@ -394,9 +395,12 @@ class TestLayerUpdateIntegration:
             "other_properties": {},  # No URL!
         }
 
-        with patch.object(
-            runner, "_get_layer_full_info", new_callable=AsyncMock
-        ) as mock_get_info:
+        with (
+            patch.object(
+                runner, "_get_layer_full_info", new_callable=AsyncMock
+            ) as mock_get_info,
+            patch.object(runner, "_linked", new_callable=AsyncMock, return_value=False),
+        ):
             mock_get_info.return_value = layer_info
 
             params = LayerUpdateParams(
@@ -409,6 +413,139 @@ class TestLayerUpdateIntegration:
 
             assert result["updated"] is False
             assert "not a WFS layer" in result["error"]
+
+    def _refresh(self, runner, layer_info, tmp_path, *, linked, pool=None):
+        """Runs a WFS refresh of `layer_info` with the copy pipeline and the
+        storage steps stubbed; returns the result and the copy's mock."""
+        from goatlib.connections.resources import WfsResource
+        from goatlib.connections.source import WfsCopy
+        from goatlib.models.io import DatasetMetadata
+
+        copied = tmp_path / "copy.parquet"
+        copied.write_bytes(b"PAR1")
+        table_info = {
+            "table_name": "lake.user_xxx.t_yyy",
+            "feature_count": 3,
+            "size": 2048,
+            "geometry_type": "POINT",
+            "extent_wkt": "POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))",
+        }
+        with (
+            patch.object(
+                runner, "_get_layer_full_info", new_callable=AsyncMock
+            ) as info,
+            patch.object(
+                runner,
+                "_linked",
+                new_callable=AsyncMock,
+                return_value=linked is not None,
+            ),
+            patch(
+                "goatlib.connections.source.load_layer_source",
+                new_callable=AsyncMock,
+                return_value=linked,
+            ) as load,
+            patch.object(
+                runner, "get_postgres_pool", new_callable=AsyncMock, return_value=pool
+            ),
+            patch("goatlib.connections.source.run_wfs_copy") as run_wfs_copy,
+            patch.object(runner, "_replace_ducklake_table", return_value=table_info),
+            patch.object(runner, "_delete_old_pmtiles"),
+            patch.object(runner, "_regenerate_pmtiles"),
+            patch.object(runner, "_update_layer_metadata", new_callable=AsyncMock),
+        ):
+            info.return_value = layer_info
+            run_wfs_copy.return_value = WfsCopy(
+                parquet=copied,
+                metadata=DatasetMetadata(
+                    path=str(copied), source_type="vector", feature_count=3
+                ),
+                route="json",
+                resource=WfsResource(type_name="ave:Flurstueck"),
+            )
+            result = runner.run(
+                LayerUpdateParams(
+                    user_id="00000000-0000-0000-0000-000000000002",
+                    layer_id="00000000-0000-0000-0000-000000000001",
+                    refresh_wfs=True,
+                )
+            )
+        return result, run_wfs_copy, load
+
+    def test_refresh_of_a_linked_layer_is_refused(self, mock_settings, tmp_path):
+        """A layer with a `connection_layer` row is refreshed only through its
+        refresh route (a run with `run_id`, validated before the swap):
+        `refresh_wfs` reads nothing and changes nothing."""
+        from goatlib.connections.auth import UpstreamAuth
+        from goatlib.connections.source import ConnectionSource
+        from goatlib.tools.layer_update import REFRESH_ROUTE_ERROR
+
+        runner = LayerUpdateRunner()
+        runner.settings = mock_settings
+        auth = UpstreamAuth("basic", "geo.example.org", username="u", password="pw")
+        source = ConnectionSource(
+            address="https://geo.example.org/wfs",
+            auth=auth,
+            private_hosts=frozenset(),
+            secrets=auth.secrets(),
+        )
+        layer_info = {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "user_id": "00000000-0000-0000-0000-000000000002",
+            "folder_id": "00000000-0000-0000-0000-000000000003",
+            "name": "Parcels",
+            "type": "feature",
+            "data_type": None,
+            "feature_layer_type": "standard",
+            "geometry_type": "point",
+            "other_properties": {},
+        }
+
+        result, run_wfs_copy, load = self._refresh(
+            runner,
+            layer_info,
+            tmp_path,
+            linked=(source, "ave:Flurstueck"),
+            pool=AsyncMock(),
+        )
+
+        assert result["updated"] is False
+        assert result["error"] == REFRESH_ROUTE_ERROR
+        run_wfs_copy.assert_not_called()
+        load.assert_not_awaited()
+
+    def test_refresh_without_link_uses_address(self, mock_settings, tmp_path):
+        """No `connection_layer` row: the address stored in other_properties
+        (as asyncpg hands jsonb back, text), without a sign-in."""
+        from goatlib.connections.source import source_from_address
+
+        runner = LayerUpdateRunner()
+        runner.settings = mock_settings
+        mock_settings.connection_private_hosts = ""
+        layer_info = {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "user_id": "00000000-0000-0000-0000-000000000002",
+            "folder_id": "00000000-0000-0000-0000-000000000003",
+            "name": "WFS Layer",
+            "type": "feature",
+            "data_type": None,
+            "feature_layer_type": "standard",
+            "geometry_type": "point",
+            "other_properties": '{"url": "https://geo.example.org/wfs", '
+            '"layers": ["ave:GebaeudeBauwerk"]}',
+        }
+
+        result, run_wfs_copy, _ = self._refresh(
+            runner, layer_info, tmp_path, linked=None, pool=AsyncMock()
+        )
+
+        assert result["updated"] is True, result["error"]
+        copied_from, type_name, _ = run_wfs_copy.call_args.args
+        assert copied_from == source_from_address(
+            "https://geo.example.org/wfs", mock_settings
+        )
+        assert copied_from.auth.kind == "none"
+        assert type_name == "ave:GebaeudeBauwerk"
 
     def test_run_permission_denied(self, mock_settings):
         """Test error when user doesn't own layer."""
@@ -461,17 +598,10 @@ class TestLayerUpdateRegistry:
         assert "refresh_wfs" in schema["properties"]
 
 
-def test_a_wfs_refresh_that_finds_no_data_names_the_service_without_its_key(
-    caplog,
-):
-    """The job's error and the log name the service by scheme, host and path:
-    a WFS copy's source address can carry an access key."""
-    import sys
-    import types
-
+def test_a_failed_update_logs_its_traceback_without_the_key(caplog):
+    """An error a reader's library raises may quote the whole address; the log
+    line and the traceback attached to it name it without its key."""
     service = "https://user:pw@example.org/wfs?key=secret"
-    fake = types.ModuleType("goatlib.io.remote_source.wfs")
-    fake.from_wfs = MagicMock(return_value=(None, None))
     runner = LayerUpdateRunner()
     runner.settings = MagicMock()
     layer_info = {
@@ -486,8 +616,14 @@ def test_a_wfs_refresh_that_finds_no_data_names_the_service_without_its_key(
         "other_properties": {"url": service, "layers": ["trees"]},
     }
     with (
-        patch.dict(sys.modules, {"goatlib.io.remote_source.wfs": fake}),
         patch.object(runner, "_get_layer_full_info", new_callable=AsyncMock) as layer,
+        # A layer without a link to a connection: read from its own address.
+        patch.object(runner, "_linked", new_callable=AsyncMock, return_value=False),
+        patch.object(
+            runner,
+            "_import_from_wfs",
+            side_effect=RuntimeError(f"Could not open {service}"),
+        ) as read,
         caplog.at_level("INFO"),
     ):
         layer.return_value = layer_info
@@ -499,49 +635,7 @@ def test_a_wfs_refresh_that_finds_no_data_names_the_service_without_its_key(
             )
         )
     # The service is still read at its whole address.
-    assert fake.from_wfs.call_args.kwargs["url"] == service
-    assert result["updated"] is False
-    for text in (result["error"], caplog.text):
-        assert "example.org/wfs" in text
-        # `?key=`: the job's own line reads "s3_key=None".
-        assert "?key=" not in text and "secret" not in text and "pw@" not in text
-
-
-def test_a_failed_update_logs_its_traceback_without_the_key(caplog):
-    """An error a reader's library raises may quote the whole address; the log
-    line and the traceback attached to it name it without its key."""
-    import sys
-    import types
-
-    service = "https://user:pw@example.org/wfs?key=secret"
-    fake = types.ModuleType("goatlib.io.remote_source.wfs")
-    fake.from_wfs = MagicMock(side_effect=RuntimeError(f"Could not open {service}"))
-    runner = LayerUpdateRunner()
-    runner.settings = MagicMock()
-    layer_info = {
-        "id": "00000000-0000-0000-0000-000000000001",
-        "user_id": "00000000-0000-0000-0000-000000000002",
-        "folder_id": "00000000-0000-0000-0000-000000000003",
-        "name": "Trees",
-        "type": "feature",
-        "data_type": "wfs",
-        "feature_layer_type": "standard",
-        "geometry_type": "point",
-        "other_properties": {"url": service, "layers": ["trees"]},
-    }
-    with (
-        patch.dict(sys.modules, {"goatlib.io.remote_source.wfs": fake}),
-        patch.object(runner, "_get_layer_full_info", new_callable=AsyncMock) as layer,
-        caplog.at_level("INFO"),
-    ):
-        layer.return_value = layer_info
-        result = runner.run(
-            LayerUpdateParams(
-                user_id="00000000-0000-0000-0000-000000000002",
-                layer_id="00000000-0000-0000-0000-000000000001",
-                refresh_wfs=True,
-            )
-        )
+    assert read.call_args.kwargs["wfs_url"] == service
     assert result["updated"] is False
     assert "example.org/wfs" in caplog.text
     assert "Traceback" in caplog.text

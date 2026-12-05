@@ -9,7 +9,7 @@ import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 import { focusRing } from "@/components/assistant/styles";
 import { MenuRow } from "@/components/common/MenuRow";
 
-export type RolePrefix = "layer" | "project" | "folder" | "bundle" | "template";
+export type RolePrefix = "layer" | "project" | "folder" | "bundle" | "template" | "connection";
 
 interface RolePickerProps {
   /** "" (no access), "<prefix>-viewer", or "<prefix>-editor". */

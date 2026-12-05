@@ -18,8 +18,8 @@ import { organizationRoles } from "@/lib/validations/organization";
 import { useLocalList } from "@/hooks/settings/useLocalList";
 import { useOrganizationId } from "@/hooks/settings/useOrganizationId";
 
+import SearchField from "@/components/common/SearchField";
 import PillMenu from "@/components/dashboard/common/PillMenu";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import ToolPill from "@/components/dashboard/common/ToolPill";
 import UserAvatar from "@/components/dashboard/common/UserAvatar";
 import { personName } from "@/components/settings/common/personName";
@@ -203,8 +203,8 @@ export const EditorsDetail = ({
       header={balance ? seatsHeader(balance, t, language) : undefined}
       toolbar={
         <>
-          <SearchInput
-            size="toolbar"
+          <SearchField
+            size="list"
             fullWidth={isPhone}
             value={list.query}
             onChange={list.setQuery}

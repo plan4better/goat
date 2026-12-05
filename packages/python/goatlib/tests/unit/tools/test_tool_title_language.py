@@ -113,6 +113,8 @@ def test_the_tool_script_passes_the_language_on_without_showing_it(
     inputs: not in Windmill's form, but on to the parameter model."""
     seen: list[Any] = []
     monkeypatch.setattr("goatlib.tools.buffer.main", lambda params: seen.append(params))
+    # The job's grant is not what this test looks at (test_codegen_grants).
+    monkeypatch.setattr("goatlib.grants.enter_grant", lambda grant_id, grant_key: None)
     namespace: dict[str, Any] = {}
     exec(compile(windmill_script("f/goat/tools/buffer"), "buffer", "exec"), namespace)
     main = namespace["main"]

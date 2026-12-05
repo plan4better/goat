@@ -36,6 +36,7 @@ import {
 } from "@/lib/api/organizationAnalytics";
 import { publishProject, unpublishProject, useProjectLayers, usePublicProject } from "@/lib/api/projects";
 import { useOrganization } from "@/lib/api/users";
+import { GATEWAY_KINDS } from "@/lib/style/layerSource";
 import { copyText } from "@/lib/utils/clipboard";
 import type { Project } from "@/lib/validations/project";
 
@@ -106,6 +107,42 @@ const CopyPill = ({ value, label }: { value: string; label: string }) => {
   );
 };
 
+/** A note in the tab's warning tone, on what the public map does not show: a bold line, then any details. */
+const WarningNote = ({ title, children }: { title: string; children?: React.ReactNode }) => {
+  const theme = useTheme();
+  return (
+    <Box
+      sx={{
+        mb: 3,
+        px: 3,
+        py: 2,
+        borderRadius: "9px",
+        textAlign: "left",
+        backgroundColor: alpha(theme.palette.warning.main, 0.08),
+        border: `1px solid ${alpha(theme.palette.warning.main, 0.27)}`,
+      }}>
+      <Typography component="div" sx={{ fontSize: 12.5, fontWeight: 700, mb: children ? "4px" : 0 }}>
+        {title}
+      </Typography>
+      {children}
+    </Box>
+  );
+};
+
+/** The project's layers the gateway draws from a connection that may not be shown in published projects: the public
+ * map cannot draw them. A WFS copy is GOAT's own data, and a COG is read in the browser: both publish like any
+ * other layer. */
+const ConnectionsNote = ({ projectId }: { projectId: string }) => {
+  const { t } = useTranslation("common");
+  const { layers } = useProjectLayers(projectId);
+  const count = (layers ?? []).filter(
+    ({ connection }) =>
+      connection?.delivery === "server" && GATEWAY_KINDS.includes(connection.kind) && !connection.allow_public
+  ).length;
+  if (!count) return null;
+  return <WarningNote title={t("publish_connections_warning", { count })} />;
+};
+
 /** The layers whose style differs from the published snapshot, each with why (spec 13.2): edited in the project, or
  * its classes recomputed for new data. Republishing takes them over. */
 const UnpublishedNote = ({ projectId }: { projectId: string }) => {
@@ -117,18 +154,7 @@ const UnpublishedNote = ({ projectId }: { projectId: string }) => {
   if (!changes.length) return null;
   const nameOf = (id: number) => layers?.find((layer) => layer.id === id)?.name ?? String(id);
   return (
-    <Box
-      sx={{
-        mb: 3,
-        px: 3,
-        py: 2,
-        borderRadius: "9px",
-        backgroundColor: alpha(theme.palette.warning.main, 0.08),
-        border: `1px solid ${alpha(theme.palette.warning.main, 0.27)}`,
-      }}>
-      <Typography component="div" sx={{ fontSize: 12.5, fontWeight: 700, mb: "4px" }}>
-        {t("unpublished_changes")}
-      </Typography>
+    <WarningNote title={t("unpublished_changes")}>
       <Stack component="ul" spacing={0.5} sx={{ m: 0, pl: 4 }}>
         {changes.map((change) => (
           <Typography
@@ -142,7 +168,7 @@ const UnpublishedNote = ({ projectId }: { projectId: string }) => {
       <Typography component="div" sx={{ fontSize: 11.8, color: theme.palette.text.secondary, mt: "4px" }}>
         {t("unpublished_changes_hint")}
       </Typography>
-    </Box>
+    </WarningNote>
   );
 };
 
@@ -359,6 +385,9 @@ const ShareWithPublicTab: React.FC<ShareWithPublicTabProps> = ({ project }) => {
           }}>
           <Trans i18nKey="common:publish_to_web_explanation" components={{ b: <b /> }} />
         </Typography>
+        <Box sx={{ width: "100%", maxWidth: 340 }}>
+          <ConnectionsNote projectId={project.id} />
+        </Box>
         {/* `color="warning"` rather than an `sx` background: publishing to the
          * web is the one act that leaves the organization, and the palette
          * colour carries its own hover and contrast text. */}
@@ -433,6 +462,7 @@ const ShareWithPublicTab: React.FC<ShareWithPublicTabProps> = ({ project }) => {
         </LoadingButton>
       </Stack>
       <UnpublishedNote projectId={project.id} />
+      <ConnectionsNote projectId={project.id} />
 
       <SectionLabel first>{t("address")}</SectionLabel>
       {showDomainPicker && (

@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Capabilities in the form ArcGIS Server writes them: a RESTful and a KVP
+     endpoint for GetTile (RESTful first), the default028mm tile matrix set with
+     matrices named 0..n. The layer has no ResourceURL, so it is drawn through
+     KVP. Its Format is image/png: ArcGIS's image/jpgpng is no format the map
+     draws as imagery. -->
+<Capabilities xmlns="http://www.opengis.net/wmts/1.0" xmlns:ows="http://www.opengis.net/ows/1.1" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gml="http://www.opengis.net/gml" xsi:schemaLocation="http://www.opengis.net/wmts/1.0 http://schemas.opengis.net/wmts/1.0/wmtsGetCapabilities_response.xsd" version="1.0.0">
+<!-- Service Identification -->
+<ows:ServiceIdentification>
+  <ows:Title>World</ows:Title>
+  <ows:ServiceType>OGC WMTS</ows:ServiceType>
+  <ows:ServiceTypeVersion>1.0.0</ows:ServiceTypeVersion>
+</ows:ServiceIdentification>
+<!-- Operations Metadata -->
+<ows:OperationsMetadata>
+  <ows:Operation name="GetCapabilities">
+    <ows:DCP>
+      <ows:HTTP>
+        <ows:Get xlink:href="https://maps.example.org/arcgis/rest/services/World/MapServer/WMTS/1.0.0/WMTSCapabilities.xml">
+          <ows:Constraint name="GetEncoding">
+            <ows:AllowedValues>
+              <ows:Value>RESTful</ows:Value>
+            </ows:AllowedValues>
+          </ows:Constraint>
+        </ows:Get>
+        <ows:Get xlink:href="https://maps.example.org/arcgis/rest/services/World/MapServer/WMTS?">
+          <ows:Constraint name="GetEncoding">
+            <ows:AllowedValues>
+              <ows:Value>KVP</ows:Value>
+            </ows:AllowedValues>
+          </ows:Constraint>
+        </ows:Get>
+      </ows:HTTP>
+    </ows:DCP>
+  </ows:Operation>
+  <ows:Operation name="GetTile">
+    <ows:DCP>
+      <ows:HTTP>
+        <ows:Get xlink:href="https://maps.example.org/arcgis/rest/services/World/MapServer/WMTS/tile/1.0.0/">
+          <ows:Constraint name="GetEncoding">
+            <ows:AllowedValues>
+              <ows:Value>RESTful</ows:Value>
+            </ows:AllowedValues>
+          </ows:Constraint>
+        </ows:Get>
+        <ows:Get xlink:href="https://maps.example.org/arcgis/rest/services/World/MapServer/WMTS?">
+          <ows:Constraint name="GetEncoding">
+            <ows:AllowedValues>
+              <ows:Value>KVP</ows:Value>
+            </ows:AllowedValues>
+          </ows:Constraint>
+        </ows:Get>
+      </ows:HTTP>
+    </ows:DCP>
+  </ows:Operation>
+</ows:OperationsMetadata>
+<Contents>
+  <!--Layer-->
+  <Layer>
+    <ows:Title>World</ows:Title>
+    <ows:Identifier>World</ows:Identifier>
+    <ows:BoundingBox crs="urn:ogc:def:crs:EPSG::3857">
+      <ows:LowerCorner>-2.0037507067161843E7 -1.9971868880408604E7</ows:LowerCorner>
+      <ows:UpperCorner>2.0037507067161843E7 1.997186888040863E7</ows:UpperCorner>
+    </ows:BoundingBox>
+    <ows:WGS84BoundingBox crs="urn:ogc:def:crs:OGC:2:84">
+      <ows:LowerCorner>-179.99999550841463 -85.00000000000003</ows:LowerCorner>
+      <ows:UpperCorner>179.99999550841463 85.0</ows:UpperCorner>
+    </ows:WGS84BoundingBox>
+    <Style isDefault="true">
+      <ows:Title>Default Style</ows:Title>
+      <ows:Identifier>default</ows:Identifier>
+    </Style>
+    <Format>image/png</Format>
+    <TileMatrixSetLink>
+      <TileMatrixSet>default028mm</TileMatrixSet>
+    </TileMatrixSetLink>
+    <TileMatrixSetLink>
+      <TileMatrixSet>GoogleMapsCompatible</TileMatrixSet>
+    </TileMatrixSetLink>
+  </Layer>
+  <!--TileMatrixSet-->
+  <TileMatrixSet>
+    <ows:Title>Default TileMatrix using 0.28mm</ows:Title>
+    <ows:Abstract>The tile matrix set that has scale values calculated based on the dpi defined by OGC specification (dpi assumes 0.28mm as the physical distance of a pixel).</ows:Abstract>
+    <ows:Identifier>default028mm</ows:Identifier>
+    <ows:SupportedCRS>urn:ogc:def:crs:EPSG::3857</ows:SupportedCRS>
+    <TileMatrix>
+      <ows:Identifier>0</ows:Identifier>
+      <ScaleDenominator>5.590822640285016E8</ScaleDenominator>
+      <TopLeftCorner>-2.0037508342787E7 2.0037508342787E7</TopLeftCorner>
+      <TileWidth>256</TileWidth>
+      <TileHeight>256</TileHeight>
+      <MatrixWidth>1</MatrixWidth>
+      <MatrixHeight>1</MatrixHeight>
+    </TileMatrix>
+    <TileMatrix>
+      <ows:Identifier>1</ows:Identifier>
+      <ScaleDenominator>2.795411320142508E8</ScaleDenominator>
+      <TopLeftCorner>-2.0037508342787E7 2.0037508342787E7</TopLeftCorner>
+      <TileWidth>256</TileWidth>
+      <TileHeight>256</TileHeight>
+      <MatrixWidth>2</MatrixWidth>
+      <MatrixHeight>2</MatrixHeight>
+    </TileMatrix>
+    <TileMatrix>
+      <ows:Identifier>2</ows:Identifier>
+      <ScaleDenominator>1.397705660071254E8</ScaleDenominator>
+      <TopLeftCorner>-2.0037508342787E7 2.0037508342787E7</TopLeftCorner>
+      <TileWidth>256</TileWidth>
+      <TileHeight>256</TileHeight>
+      <MatrixWidth>4</MatrixWidth>
+      <MatrixHeight>4</MatrixHeight>
+    </TileMatrix>
+  </TileMatrixSet>
+  <TileMatrixSet>
+    <ows:Title>GoogleMapsCompatible</ows:Title>
+    <ows:Abstract>the wellknown 'GoogleMapsCompatible' tile matrix set defined by OGC WMTS specification</ows:Abstract>
+    <ows:Identifier>GoogleMapsCompatible</ows:Identifier>
+    <ows:SupportedCRS>urn:ogc:def:crs:EPSG:6.18.3:3857</ows:SupportedCRS>
+    <WellKnownScaleSet>urn:ogc:def:wkss:OGC:1.0:GoogleMapsCompatible</WellKnownScaleSet>
+    <TileMatrix>
+      <ows:Identifier>0</ows:Identifier>
+      <ScaleDenominator>559082264.0287178</ScaleDenominator>
+      <TopLeftCorner>-20037508.34278925 20037508.34278925</TopLeftCorner>
+      <TileWidth>256</TileWidth>
+      <TileHeight>256</TileHeight>
+      <MatrixWidth>1</MatrixWidth>
+      <MatrixHeight>1</MatrixHeight>
+    </TileMatrix>
+    <TileMatrix>
+      <ows:Identifier>1</ows:Identifier>
+      <ScaleDenominator>279541132.0143589</ScaleDenominator>
+      <TopLeftCorner>-20037508.34278925 20037508.34278925</TopLeftCorner>
+      <TileWidth>256</TileWidth>
+      <TileHeight>256</TileHeight>
+      <MatrixWidth>2</MatrixWidth>
+      <MatrixHeight>2</MatrixHeight>
+    </TileMatrix>
+  </TileMatrixSet>
+</Contents>
+<ServiceMetadataURL xlink:href="https://maps.example.org/arcgis/rest/services/World/MapServer/WMTS/1.0.0/WMTSCapabilities.xml"/>
+</Capabilities>

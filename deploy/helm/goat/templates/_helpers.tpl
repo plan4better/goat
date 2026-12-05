@@ -419,6 +419,148 @@ RASTER_PRIVATE_HOSTS: {{ $hosts | quote }}
 {{- end }}
 
 {{/*
+CONNECTION_PRIVATE_HOSTS for core and geoapi (the tools worker gets it from
+goat.worker.appEnv): the hosts in `connections.privateHosts`,
+comma-separated, rendered when the list is not empty and the service's own
+config does not set it. Never derived from `global.rasterPrivateHosts`,
+which may list GOAT's own object store. Param: dict with "root" and
+"config" (the service's config map).
+*/}}
+{{- define "goat.connectionPrivateHosts" -}}
+{{- $hosts := join "," ((.root.Values.connections | default dict).privateHosts | default list) -}}
+{{- if and $hosts (not (hasKey .config "CONNECTION_PRIVATE_HOSTS")) }}
+CONNECTION_PRIVATE_HOSTS: {{ $hosts | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+TZ for core and processes: `global.timeZone`, the zone of a kept-updated
+copy's schedule set without a browser time zone, rendered when it is not
+empty and the service sets no TZ in its `config` or `extraEnv` (the tools
+worker gets it from goat.worker.appEnv). Empty: nothing, and those
+schedules run in UTC. Param: dict with "root" and "values" (the service's
+values block).
+*/}}
+{{- define "goat.timeZone" -}}
+{{- $zone := toString (.root.Values.global.timeZone | default "") -}}
+{{- if and $zone (not (include "goat.env.userSet" (dict "values" .values "key" "TZ"))) }}
+TZ: {{ $zone | quote }}
+{{- end }}
+{{- end }}
+
+{{/*
+CONNECTION_SECRETS_KEY for core, geoapi and processes, an env entry (indent with
+nindent) from the Secret `connections.secretsKey.existingSecret` names,
+never a literal. Renders nothing without that Secret or when the service
+sets the variable in its `config` or `extraEnv`. Params: root, values (the
+service's values block).
+*/}}
+{{- define "goat.connections.secretsKeyEnv" -}}
+{{- $key := (.root.Values.connections | default dict).secretsKey | default dict -}}
+{{- if and $key.existingSecret (not (include "goat.env.userSet" (dict "values" .values "key" "CONNECTION_SECRETS_KEY"))) }}
+- name: CONNECTION_SECRETS_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ $key.existingSecret }}
+      key: {{ $key.existingSecretKey | default "secrets-key" }}
+{{- end }}
+{{- end }}
+
+{{/*
+──── Jobs' credentials (processes.jobCredentials) ───────────────────────────
+The job role admin's Secret: `roleAdmin.existingSecret`, or with the
+bundled Postgres the one the chart generates (postgresql/job-admin-secret.yaml).
+With the bundled Postgres the cluster runs its `sql` key at its first start.
+Empty: none. Param: root.
+*/}}
+{{- define "goat.jobAdmin.secretName" -}}
+{{- $admin := ((.Values.processes.jobCredentials | default dict).roleAdmin | default dict) -}}
+{{- if $admin.existingSecret -}}
+{{- $admin.existingSecret -}}
+{{- else if .Values.postgresql.cluster.enabled -}}
+{{- printf "%s-pg-job-admin" (include "goat.fullname" .) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Refuses to render a release whose tools jobs could get no database login:
+the tools worker and processes on, an external Postgres, and the job role
+admin's password neither in `roleAdmin.existingSecret` nor set in
+processes' `config` / `extraEnv`. The tools worker holds no database
+password, so every tools job would fail. Param: root.
+*/}}
+{{- define "goat.jobAdmin.required" -}}
+{{- $admin := ((.Values.processes.jobCredentials | default dict).roleAdmin | default dict) -}}
+{{- if and .Values.windmill.workers.tools.enabled .Values.processes.enabled (not .Values.postgresql.cluster.enabled) (not $admin.existingSecret) (not (include "goat.env.userSet" (dict "values" .Values.processes "key" "JOB_ROLE_ADMIN_PASSWORD"))) -}}
+{{- fail (printf "processes.jobCredentials.roleAdmin.existingSecret must name a Secret with the password of %s: the tools worker holds no database password, and processes creates each tools job's own login as that role. On your Postgres (16 or newer) run as a superuser: CREATE ROLE %s LOGIN CREATEROLE PASSWORD '<picked by you>'; REVOKE CONNECT ON DATABASE windmill FROM PUBLIC; then put the password into a Secret (key password) and name it in processes.jobCredentials.roleAdmin.existingSecret." (include "goat.jobAdmin.user" .) (include "goat.jobAdmin.user" .)) -}}
+{{- end -}}
+{{- end }}
+
+{{/* The job role admin's name (a PostgreSQL identifier). Param: root. */}}
+{{- define "goat.jobAdmin.user" -}}
+{{- $user := ((.Values.processes.jobCredentials | default dict).roleAdmin | default dict).user | default "goat_job_admin" -}}
+{{- if not (regexMatch "^[a-z_][a-z0-9_]*$" $user) -}}
+{{- fail (printf "processes.jobCredentials.roleAdmin.user %q must be a lower-case PostgreSQL name (letters, digits, _)" $user) -}}
+{{- end -}}
+{{- $user -}}
+{{- end }}
+
+{{/*
+processes' env entries for jobs' credentials (indent with nindent): the job
+role admin (JOB_ROLE_ADMIN_USER, and JOB_ROLE_ADMIN_PASSWORD from its
+Secret) and the storage issuer (JOB_STORAGE_*: `storageIssuer`, or with
+garage.enabled the bundled Garage's admin API; processes reads none of it
+yet). A variable set in `processes.config` or `processes.extraEnv` wins.
+Param: root.
+*/}}
+{{- define "goat.processes.jobCredentialsEnv" -}}
+{{- $v := .Values.processes -}}
+{{- $jc := $v.jobCredentials | default dict -}}
+{{- $admin := $jc.roleAdmin | default dict -}}
+{{- $adminSecret := include "goat.jobAdmin.secretName" . -}}
+{{- $plain := list (list "JOB_ROLE_ADMIN_USER" (include "goat.jobAdmin.user" .)) -}}
+{{- $secrets := list -}}
+{{- if $adminSecret -}}
+{{- $key := "password" -}}
+{{- if $admin.existingSecret -}}{{- $key = $admin.existingSecretKey | default "password" -}}{{- end -}}
+{{- $secrets = append $secrets (list "JOB_ROLE_ADMIN_PASSWORD" $adminSecret $key) -}}
+{{- end -}}
+{{- $si := $jc.storageIssuer | default dict -}}
+{{- $type := $si.type -}}
+{{- $url := $si.adminUrl -}}
+{{- $tokenSecret := $si.existingSecret -}}
+{{- $tokenKey := $si.existingSecretKey | default "admin-token" -}}
+{{- if .Values.garage.enabled -}}
+{{- $type = $type | default "garage" -}}
+{{- $url = $url | default (printf "http://%s:3903" (include "goat.garage.fullname" .)) -}}
+{{- if not $tokenSecret -}}
+{{- $tokenSecret = include "goat.garage.secretName" . -}}
+{{- $tokenKey = "admin-token" -}}
+{{- end -}}
+{{- end -}}
+{{- $plain = concat $plain (list (list "JOB_STORAGE_ISSUER" $type) (list "JOB_STORAGE_ADMIN_URL" $url)) -}}
+{{- if $tokenSecret -}}
+{{- $secrets = append $secrets (list "JOB_STORAGE_ADMIN_TOKEN" $tokenSecret $tokenKey) -}}
+{{- end -}}
+{{- range $plain -}}
+{{- $value := toString (index . 1 | default "") -}}
+{{- if and $value (not (include "goat.env.userSet" (dict "values" $v "key" (index . 0)))) }}
+- name: {{ index . 0 }}
+  value: {{ $value | quote }}
+{{- end -}}
+{{- end -}}
+{{- range $secrets -}}
+{{- if not (include "goat.env.userSet" (dict "values" $v "key" (index . 0))) }}
+- name: {{ index . 0 }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ index . 1 }}
+      key: {{ index . 2 }}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
 The AUTH value a service gets: "true" or "false", never empty — no service
 may fall back to its code default (geoapi/processes default to AUTH on).
 */}}
@@ -551,9 +693,10 @@ Params: values, root.
 {{/*
 ──── Company CA ─────────────────────────────────────────────────────────────
 `global.caBundle` names a ConfigMap or a Secret holding a PEM CA certificate.
-Mounted at /etc/goat/ca/ca.pem in core, web, the assistant and the Windmill
-print, tools and workflows workers; each points its own variable at that file.
-geoapi and processes get a file built from it (goat.caBundle.trustInit).
+Mounted at /etc/goat/ca/ca.pem in core, web, geoapi, the assistant and the
+Windmill print, tools and workflows workers; each points its own variable at
+that file. geoapi and processes also get a file built from it
+(goat.caBundle.trustInit).
 */}}
 {{- define "goat.caBundle.enabled" -}}
 {{- $ca := .Values.global.caBundle | default dict -}}

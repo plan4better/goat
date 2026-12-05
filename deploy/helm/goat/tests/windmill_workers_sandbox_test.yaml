@@ -1,0 +1,280 @@
+suite: windmill workers, the tools jail and what a job can reach in its pod
+templates:
+  - windmill/worker-default/deployment.yaml
+  - windmill/worker-print/deployment.yaml
+  - windmill/worker-tools/deployment.yaml
+  - windmill/worker-workflows/deployment.yaml
+  - windmill/worker-maintenance/deployment.yaml
+  - windmill/worker-default/configmap.yaml
+  - windmill/worker-print/configmap.yaml
+  - windmill/worker-tools/configmap.yaml
+  - windmill/worker-workflows/configmap.yaml
+  - windmill/worker-maintenance/configmap.yaml
+set:
+  postgresql.cluster.enabled: false
+  postgresql.external.host: "pg.example.com"
+  postgresql.external.existingSecret: "pg-secret"
+  processes.jobCredentials.roleAdmin.existingSecret: goat-job-admin  # the tools worker needs it with an external Postgres
+  windmill.db.reuseGoatConnection: false
+  windmill.db.external.host: "pg.example.com"
+  windmill.db.external.existingSecret: "windmill-pg-secret"
+  windmill.workers.print.enabled: true
+  windmill.workers.tools.enabled: true
+  windmill.workers.workflows.enabled: true
+  windmill.workers.legacyPersistence.acknowledgeDeletion: true
+tests:
+  # The workers need no Kubernetes API, and a token mounted into a worker
+  # is one jail escape away from a job (ci/sandbox-probe-job.yaml checks it).
+  - it: mounts no service account token into any worker
+    templates:
+      - windmill/worker-default/deployment.yaml
+      - windmill/worker-print/deployment.yaml
+      - windmill/worker-tools/deployment.yaml
+      - windmill/worker-workflows/deployment.yaml
+      - windmill/worker-maintenance/deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.automountServiceAccountToken
+          value: false
+
+  - it: runs the tools worker without the jail and without extra privileges by default
+    template: windmill/worker-tools/deployment.yaml
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext
+      - notExists:
+          path: spec.template.spec.securityContext
+
+  - it: builds the jail with the settings it needs when the sandbox is on
+    set:
+      windmill.workers.tools.sandbox.enabled: true
+    asserts:
+      - template: windmill/worker-tools/configmap.yaml
+        equal:
+          path: data.DISABLE_NSJAIL
+          value: "false"
+      - template: windmill/worker-tools/configmap.yaml
+        equal:
+          path: data.DISABLE_NUSER
+          value: "true"
+      # The jail sees only what is bound into it: the image's Python
+      # packages read-only, the data volume read-write.
+      - template: windmill/worker-tools/configmap.yaml
+        equal:
+          path: data.ADDITIONAL_PYTHON_PATHS
+          value: /venv:/python
+      - template: windmill/worker-tools/configmap.yaml
+        equal:
+          path: data.NSJAIL_RW_BINDS
+          value: /app/data
+      - template: windmill/worker-tools/deployment.yaml
+        equal:
+          path: spec.template.spec.containers[0].securityContext
+          value:
+            capabilities:
+              add: [SYS_ADMIN]
+            seccompProfile:
+              type: Unconfined
+            appArmorProfile:
+              type: Unconfined
+      - template: windmill/worker-tools/deployment.yaml
+        equal:
+          path: spec.template.spec.securityContext
+          value:
+            seLinuxOptions:
+              level: s0
+
+  # The SELinux type the nodes need is decided by the probe on the cluster
+  # (README "The tools jail"): the chart names none of its own.
+  - it: sets the SELinux type only when one is given
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      windmill.workers.tools.sandbox.enabled: true
+      windmill.workers.tools.sandbox.seLinuxType: container_engine_t
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.seLinuxOptions
+          value:
+            type: container_engine_t
+            level: s0
+
+  - it: ignores the SELinux type while the sandbox is off
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      windmill.workers.tools.sandbox.seLinuxType: spc_t
+    asserts:
+      - notExists:
+          path: spec.template.spec.securityContext
+
+  - it: lets the worker's own securityContext and podSecurityContext win over the sandbox's
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      windmill.workers.tools.sandbox.enabled: true
+      windmill.workers.tools.securityContext:
+        seccompProfile:
+          type: Localhost
+          localhostProfile: profiles/nsjail.json
+      windmill.workers.tools.podSecurityContext:
+        runAsUser: 0
+    asserts:
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.seccompProfile
+          value:
+            type: Localhost
+            localhostProfile: profiles/nsjail.json
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.add
+          value: [SYS_ADMIN]
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 0
+      - equal:
+          path: spec.template.spec.securityContext.seLinuxOptions.level
+          value: s0
+
+  - it: a DISABLE_NSJAIL in the tools worker's config wins
+    template: windmill/worker-tools/configmap.yaml
+    set:
+      windmill.workers.tools.sandbox.enabled: true
+      windmill.workers.tools.config.DISABLE_NSJAIL: "true"
+    asserts:
+      - equal:
+          path: data.DISABLE_NSJAIL
+          value: "true"
+
+  - it: keeps the jail's settings out of WHITELIST_ENVS
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      windmill.workers.tools.sandbox.enabled: true
+      windmill.workers.tools.config.DISABLE_NUSER: "true"
+      windmill.workers.tools.config.ADDITIONAL_PYTHON_PATHS: /venv:/python
+      windmill.workers.tools.config.NSJAIL_RW_BINDS: /app/data
+      windmill.workers.tools.config.NSJAIL_RLIMIT_AS: "8192"
+      windmill.workers.tools.extraEnv:
+        - name: NSJAIL_PATH
+          value: /usr/local/bin/nsjail-goat
+        - name: NSJAIL_RLIMIT_CPU
+          value: "3600"
+        - name: NSJAIL_RLIMIT_FSIZE
+          value: "4096"
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)(DISABLE_(NSJAIL|NUSER)|ADDITIONAL_PYTHON_PATHS|NSJAIL_[A-Z_]+)(,|$)
+
+  - it: binds nothing read-write into the jail without a data volume
+    template: windmill/worker-tools/configmap.yaml
+    set:
+      windmill.workers.tools.sandbox.enabled: true
+      data.enabled: false
+      windmill.workers.tools.persistence.enabled: false
+    asserts:
+      - notExists:
+          path: data.NSJAIL_RW_BINDS
+      - equal:
+          path: data.ADDITIONAL_PYTHON_PATHS
+          value: /venv:/python
+
+  - it: binds the legacy claim's mount when the tools worker has its own volume
+    template: windmill/worker-tools/configmap.yaml
+    set:
+      windmill.workers.tools.sandbox.enabled: true
+      data.enabled: false
+    asserts:
+      - equal:
+          path: data.NSJAIL_RW_BINDS
+          value: /app/data
+
+  - it: the jail's paths in the tools worker's config win
+    template: windmill/worker-tools/configmap.yaml
+    set:
+      windmill.workers.tools.sandbox.enabled: true
+      windmill.workers.tools.config.ADDITIONAL_PYTHON_PATHS: /venv
+      windmill.workers.tools.config.NSJAIL_RW_BINDS: /app/data:/scratch
+    asserts:
+      - equal:
+          path: data.ADDITIONAL_PYTHON_PATHS
+          value: /venv
+      - equal:
+          path: data.NSJAIL_RW_BINDS
+          value: /app/data:/scratch
+
+  - it: sets none of the jail's paths while the sandbox is off
+    template: windmill/worker-tools/configmap.yaml
+    asserts:
+      - notExists:
+          path: data.ADDITIONAL_PYTHON_PATHS
+      - notExists:
+          path: data.NSJAIL_RW_BINDS
+
+  - it: leaves the other workers out of the sandbox
+    templates:
+      - windmill/worker-print/deployment.yaml
+      - windmill/worker-workflows/deployment.yaml
+      - windmill/worker-maintenance/deployment.yaml
+    set:
+      windmill.workers.tools.sandbox.enabled: true
+      windmill.workers.tools.sandbox.seLinuxType: spc_t
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].securityContext
+      - notExists:
+          path: spec.template.spec.securityContext
+
+  # ── maintenance worker ──────────────────────────────────────────────────
+  # GOAT's scheduled tasks (syncs, rollups, cleanups) run on the
+  # `maintenance` tag with the static login, apart from the tools jobs.
+  - it: runs the maintenance worker whenever the tools worker runs
+    template: windmill/worker-maintenance/deployment.yaml
+    asserts:
+      - isKind:
+          of: Deployment
+      - equal:
+          path: metadata.name
+          value: RELEASE-NAME-goat-windmill-worker-maintenance
+      - matchRegex:
+          path: spec.template.spec.containers[0].image
+          pattern: "^ghcr\\.io/plan4better/goat/windmill-worker-tools:.+"
+      - equal:
+          path: spec.template.spec.nodeSelector
+          value:
+            node.kubernetes.io/server-usage: geodata
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0].name
+          value: goat-data
+
+  - it: has no maintenance worker without the tools worker
+    template: windmill/worker-maintenance/deployment.yaml
+    set:
+      windmill.workers.tools.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: an explicit maintenance.enabled wins over the tools worker's
+    set:
+      windmill.workers.tools.enabled: false
+      windmill.workers.maintenance.enabled: true
+    asserts:
+      - template: windmill/worker-maintenance/deployment.yaml
+        isKind:
+          of: Deployment
+      - template: windmill/worker-maintenance/configmap.yaml
+        equal:
+          path: data.WORKER_GROUP
+          value: maintenance
+
+  - it: turns the maintenance worker off on its own
+    template: windmill/worker-maintenance/deployment.yaml
+    set:
+      windmill.workers.maintenance.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: accepts only a name or null as the SELinux type
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      windmill.workers.tools.sandbox.seLinuxType: 5
+    asserts:
+      - failedTemplate: {}

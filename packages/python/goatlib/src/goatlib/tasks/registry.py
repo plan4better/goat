@@ -33,7 +33,10 @@ class TaskDefinition:
             schedule is first created — a later sync leaves whatever state the
             Windmill UI is in, so turning one on there is not undone by the
             next sync.
-        worker_tag: Windmill worker tag for job routing
+        worker_tag: Windmill worker tag for job routing. ``maintenance``: the
+            workers that keep static credentials and run only GOAT's own
+            tasks. Never ``tools``: those workers hold no credentials and run
+            only jobs processes submitted with a grant.
     """
 
     name: str
@@ -44,7 +47,7 @@ class TaskDefinition:
     windmill_path: str
     schedule: str | None = None
     enabled: bool = True
-    worker_tag: str = "tools"
+    worker_tag: str = "maintenance"
 
     def get_params_class(self: Self) -> type["BaseModel"]:
         """Dynamically import and return the params class."""
@@ -64,7 +67,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="PMTilesSyncParams",
         windmill_path="f/goat/tasks/sync_pmtiles",
         schedule=None,  # Run manually
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="generate_thumbnails",
@@ -84,7 +87,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="DownloadS3FolderParams",
         windmill_path="f/goat/tasks/download_s3_folder",
         schedule=None,  # Run manually
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="rebuild_edited_pmtiles",
@@ -94,7 +97,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="RebuildEditedPMTilesParams",
         windmill_path="f/goat/tasks/rebuild_edited_pmtiles",
         schedule="0 */5 * * * *",  # Every 5 minutes
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="ducklake_maintenance",
@@ -107,7 +110,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="DuckLakeMaintenanceParams",
         windmill_path="f/goat/tasks/ducklake_maintenance",
         schedule="0 0 0 * * *",  # Daily at 00:00 UTC
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="catalog_gc",
@@ -124,7 +127,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="CatalogGCParams",
         windmill_path="f/goat/tasks/catalog_gc",
         schedule="0 0 3 * * *",  # Daily, 03:00
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="sync_catalog",
@@ -138,7 +141,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="SyncCatalogParams",
         windmill_path="f/goat/tasks/sync_catalog",
         schedule="0 */5 * * * *",  # Every 5 minutes
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="sync_nuts",
@@ -151,7 +154,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         module_path="goatlib.tasks.sync_nuts",
         params_class_name="SyncNutsParams",
         windmill_path="f/goat/tasks/sync_nuts",
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="sync_geoip",
@@ -177,7 +180,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         # mounts the geo database, so switching it on is a deliberate act per
         # deployment rather than something a sync turns on everywhere.
         enabled=False,
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="sync_base_data",
@@ -197,7 +200,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         # Created switched off: which data sets, which region and which source
         # are per-deployment choices, and a first run can move tens of GB.
         enabled=False,
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="trial_expiry",
@@ -210,7 +213,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="TrialExpiryParams",
         windmill_path="f/goat/tasks/trial_expiry",
         schedule="0 0 3 * * *",
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="ducklake_compact",
@@ -226,15 +229,15 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         # 30 min after maintenance — gives ducklake_maintenance a clear
         # window to finish before compaction starts writing.
         schedule="0 30 0 * * *",
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="purge_trash",
         display_name="Purge Trash",
         description=(
-            "Permanently delete folders, layers, templates, projects and "
-            "bundles that have been in the trash past their retention "
-            "period: DuckLake "
+            "Permanently delete folders, layers, templates, projects, "
+            "bundles and connections that have been in the trash past "
+            "their retention period: DuckLake "
             "tables first, then the rows and their resource_grant rows, "
             "children before parents."
         ),
@@ -242,7 +245,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="PurgeTrashParams",
         windmill_path="f/goat/tasks/purge_trash",
         schedule="0 0 3 * * *",  # Daily, 03:00
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="compute_rollup",
@@ -252,7 +255,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="ComputeRollupParams",
         windmill_path="f/goat/tasks/compute_rollup",
         schedule="0 */5 * * * *",  # every 5 minutes
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="traffic_rollup",
@@ -262,7 +265,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="TrafficRollupParams",
         windmill_path="f/goat/tasks/traffic_rollup",
         schedule="0 */5 * * * *",  # every 5 minutes
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="credit_reset",
@@ -272,7 +275,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="CreditResetParams",
         windmill_path="f/goat/tasks/credit_reset",
         schedule="0 0 1 * * *",  # daily at 01:00 UTC
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="ducklake_orphan_tables",
@@ -290,7 +293,7 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         # schedule starts with no arguments, so it only reports; dropping is
         # set on the schedule or a manual run, and a sync keeps those args.
         schedule="0 0 5 * * *",
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
     TaskDefinition(
         name="gtfs_typed_storage",
@@ -304,6 +307,6 @@ TASK_REGISTRY: tuple[TaskDefinition, ...] = (
         params_class_name="GtfsTypedStorageParams",
         windmill_path="f/goat/tasks/gtfs_typed_storage",
         schedule=None,  # Run manually
-        worker_tag="tools",
+        worker_tag="maintenance",
     ),
 )

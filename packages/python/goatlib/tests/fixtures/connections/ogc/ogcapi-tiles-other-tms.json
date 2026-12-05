@@ -1,0 +1,84 @@
+{
+  "links": [
+    {
+      "rel": "self",
+      "type": "application/json",
+      "href": "https://geo.example.org/ogc/v1/collections/gebaeude/tiles?f=json"
+    }
+  ],
+  "tilesets": [
+    {
+      "title": "Gebäude (WorldCRS84Quad)",
+      "dataType": "vector",
+      "crs": "http://www.opengis.net/def/crs/OGC/1.3/CRS84",
+      "tileMatrixSetURI": "http://www.opengis.net/def/tilematrixset/OGC/1.0/WorldCRS84Quad",
+      "links": [
+        {
+          "rel": "self",
+          "type": "application/json",
+          "href": "https://geo.example.org/ogc/v1/collections/gebaeude/tiles/WorldCRS84Quad?f=json"
+        },
+        {
+          "rel": "http://www.opengis.net/def/rel/ogc/1.0/tiling-scheme",
+          "type": "application/json",
+          "href": "https://geo.example.org/ogc/v1/tileMatrixSets/WorldCRS84Quad?f=json"
+        },
+        {
+          "rel": "item",
+          "type": "application/vnd.mapbox-vector-tile",
+          "templated": true,
+          "href": "https://geo.example.org/ogc/v1/collections/gebaeude/tiles/WorldCRS84Quad/{tileMatrix}/{tileRow}/{tileCol}?f=mvt"
+        }
+      ],
+      "tileMatrixSetLimits": [
+        {
+          "tileMatrix": "10",
+          "minTileRow": 0,
+          "maxTileRow": 1023,
+          "minTileCol": 0,
+          "maxTileCol": 1023
+        },
+        {
+          "tileMatrix": "11",
+          "minTileRow": 0,
+          "maxTileRow": 2047,
+          "minTileCol": 0,
+          "maxTileCol": 2047
+        }
+      ],
+      "layers": [
+        {
+          "id": "buildings",
+          "title": "Gebäude",
+          "geometryType": "polygons",
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "height": {
+                "type": "number"
+              }
+            }
+          },
+          "minTileMatrix": "12",
+          "maxTileMatrix": "18"
+        },
+        {
+          "id": "building_parts",
+          "title": "Gebäudeteile",
+          "geometryType": "polygons",
+          "propertiesSchema": {
+            "type": "object",
+            "properties": {
+              "height": {
+                "type": "number"
+              },
+              "levels": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -70,6 +70,8 @@ jobs:
       # this runner instead of compose service names. No status or website
       # feeds: the run does not depend on the live website, and a fresh user
       # would otherwise get the first-visit spotlight, a modal over every page.
+      # Saved connections get a key and may reach 127.0.0.1, where the
+      # protected service double of the connection specs listens.
       - name: ⚙️ Environment
         run: |
           cp .env.example .env
@@ -82,6 +84,8 @@ jobs:
           # Garage keys have their own shape: GK + 24 hex, and 64 hex.
           key_id="GK$(openssl rand -hex 12)"
           key_secret="$(openssl rand -hex 32)"
+          # Garage's admin token, also processes' token for per-job storage keys
+          garage_admin_token="$(openssl rand -hex 32)"
           cat >> .env <<EOF
           POSTGRES_SERVER=localhost
           DUCKLAKE_POSTGRES_SERVER=localhost
@@ -99,11 +103,19 @@ jobs:
           S3_BUCKET_NAME=goat
           AWS_S3_ASSETS_BUCKET=goat-assets
           GARAGE_RPC_SECRET=$(openssl rand -hex 32)
-          GARAGE_ADMIN_TOKEN=$(openssl rand -hex 32)
+          GARAGE_ADMIN_TOKEN=$garage_admin_token
           DATA_DIR=$data_dir
           DUCKLAKE_DATA_DIR=$data_dir/ducklake
           TILES_DATA_DIR=$data_dir/tiles
           GOAT_PROCESSES_URL=http://localhost:8300
+          PROCESSES_INTERNAL_URL=http://localhost:8300
+          JOB_ROLE_ADMIN_USER=goat_job_admin
+          JOB_ROLE_ADMIN_PASSWORD=$(openssl rand -hex 24)
+          JOB_STORAGE_ISSUER=garage
+          JOB_STORAGE_ADMIN_URL=http://localhost:3903
+          JOB_STORAGE_ADMIN_TOKEN=$garage_admin_token
+          CONNECTION_SECRETS_KEY=$(openssl rand -base64 32 | tr '+/' '-_')
+          CONNECTION_PRIVATE_HOSTS=127.0.0.1
           WINDMILL_URL=http://localhost:8110
           WINDMILL_WORKSPACE=goat
           WINDMILL_TOKEN_FILE=$data_dir/windmill/.token
@@ -205,8 +217,12 @@ jobs:
           ASSETS_BUCKET: goat-assets
         run: uv run --no-sync python -m goatlib.storage.garage_init
 
+      # goat_job_admin, the login processes creates each tools job's own
+      # database login with, made by the compose bundle's init script; it
+      # reads POSTGRES_USER and POSTGRES_DB as the postgres image does.
       - name: 🗄️ Database, seed data, DuckLake catalog
         run: |
+          PGHOST=localhost PGPASSWORD="$POSTGRES_PASSWORD" sh deploy/compose/init/postgres/20-goat-job.sh
           (cd apps/core && uv run --no-sync alembic upgrade head)
           (cd apps/core && uv run --no-sync python -m core.scripts.initial_data)
           uv run --no-sync python -m goatlib.storage.ducklake_init
@@ -223,11 +239,13 @@ jobs:
         run: |
           image=ghcr.io/plan4better/goat
           windmill_db="postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:5432/windmill?sslmode=disable"
-          whitelist=$(sed -n '/WHITELIST_ENVS: >-/{n;s/^ *//;p}' deploy/compose/compose.yaml)
+          whitelist=$(sed -n '/WHITELIST_ENVS: >-/{n;s/^ *//;p;q}' deploy/compose/compose.yaml)
           [ -n "$whitelist" ] || { echo "::error::WHITELIST_ENVS not found in the compose bundle"; exit 1; }
           # The settings every service reads, with the last value of a name
           # winning, as in GITHUB_ENV.
+          # Not the secrets only processes and Garage use.
           grep -E '^[A-Z_][A-Z0-9_]*=' .env | sed 's/"//g' \
+            | grep -Ev '^(CONNECTION_SECRETS_KEY|JOB_ROLE_ADMIN_PASSWORD|JOB_STORAGE_ADMIN_TOKEN|GARAGE_ADMIN_TOKEN)=' \
             | awk -F= '{last[$1]=$0} END {for (k in last) print last[k]}' > "$RUNNER_TEMP/worker.env"
           cat >> "$RUNNER_TEMP/worker.env" <<EOF
           DATABASE_URL=$windmill_db
@@ -235,6 +253,7 @@ jobs:
           DISABLE_NSJAIL=true
           BASE_INTERNAL_URL=http://localhost:8110
           POSTGRES_DATABASE_URI=postgresql://$POSTGRES_USER:$POSTGRES_PASSWORD@localhost:5432/$POSTGRES_DB
+          PROCESSES_INTERNAL_URL=http://localhost:8300
           WHITELIST_ENVS=$whitelist
           EOF
           for image_name in windmill-server windmill-worker-default windmill-worker-tools windmill-worker-print; do
@@ -248,7 +267,7 @@ jobs:
             -e DISABLE_SERVER=true -e DISABLE_NSJAIL=true -e BASE_INTERNAL_URL=http://localhost:8110 \
             "$image/windmill-worker-default:latest"
           goatlib="$PWD/packages/python/goatlib/src/goatlib:/venv/lib/python3.11/site-packages/goatlib:ro"
-          for group in tools workflows; do
+          for group in tools workflows maintenance; do
             docker run -d --name "windmill-worker-$group" --network host --user "$(id -u):$(id -g)" \
               --env-file "$RUNNER_TEMP/worker.env" -e WORKER_GROUP="$group" -e WORKER_TAGS="$group" \
               -e JOB_DEFAULT_TIMEOUT=1800 -v "$goatlib" -v /app/data:/app/data \
@@ -345,7 +364,8 @@ jobs:
         if: failure()
         run: |
           for c in keycloak mailpit garage windmill-server windmill-worker-default \
-            windmill-worker-tools windmill-worker-workflows windmill-worker-print; do
+            windmill-worker-tools windmill-worker-workflows windmill-worker-maintenance \
+            windmill-worker-print; do
             docker logs "$c" > "logs/$c.log" 2>&1 || true
           done
 

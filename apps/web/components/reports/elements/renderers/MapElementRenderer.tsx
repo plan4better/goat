@@ -11,7 +11,7 @@ import { BASEMAPS, DEFAULT_BASEMAP, getBasemapUrl } from "@/lib/constants/basema
 import type { AtlasPage } from "@/lib/print/atlas-utils";
 import { calculateMapViewport, zoomToScale } from "@/lib/print/atlas-utils";
 import { mapElementTone } from "@/lib/print/mapElements";
-import { mmToPx, SCREEN_DPI } from "@/lib/print/units";
+import { SCREEN_DPI, mmToPx } from "@/lib/print/units";
 import { isImageryBasemap, toneOf } from "@/lib/scene/auto";
 import { buildingsAnchor } from "@/lib/scene/compile";
 import { cameraFor, viewModeOf } from "@/lib/scene/view";
@@ -109,12 +109,12 @@ const MapElementRenderer: React.FC<MapElementRendererProps> = ({
 
   // Use locked basemap when layers are locked, otherwise live from props
   const mapStyleUrl: string | StyleSpecification =
-    (lockLayers && lockedBasemapUrl) ? lockedBasemapUrl : (basemapUrl || DEFAULT_BASEMAP_URL);
+    lockLayers && lockedBasemapUrl ? lockedBasemapUrl : basemapUrl || DEFAULT_BASEMAP_URL;
 
   // Check if this map element is controlled by atlas
   const isAtlasControlled = element.config?.atlas?.enabled === true;
   // The locked or drawn layers, the atlas page's coverage layer hidden or filtered to its feature.
-  const renderLayers = useMapElementRenderLayers(
+  const { layers: renderLayers, accessAnswered } = useMapElementRenderLayers(
     layers,
     (element.config ?? {}) as Record<string, unknown>,
     atlasPage
@@ -161,10 +161,7 @@ const MapElementRenderer: React.FC<MapElementRendererProps> = ({
   const atlasMode = (element.config?.atlas?.mode as string) ?? "best_fit";
   const atlasMarginPercent = (element.config?.atlas?.margin_percent as number) ?? 10;
   const atlasFixedScale = element.config?.atlas?.fixed_scale as number | null | undefined;
-  const atlasPredefinedScales = element.config?.atlas?.predefined_scales as
-    | number[]
-    | null
-    | undefined;
+  const atlasPredefinedScales = element.config?.atlas?.predefined_scales as number[] | null | undefined;
 
   useEffect(() => {
     if (!atlasPage || !isAtlasControlled) return;
@@ -329,22 +326,56 @@ const MapElementRenderer: React.FC<MapElementRendererProps> = ({
 
   // For atlas-controlled maps, notify parent once atlas viewState is written back (and a 3D map once its scene is on)
   useEffect(() => {
-    if (mapLoaded && atlasViewStateReady && sceneReady && valuesReady && !hasNotifiedReady.current) {
+    if (
+      mapLoaded &&
+      atlasViewStateReady &&
+      sceneReady &&
+      valuesReady &&
+      accessAnswered &&
+      !hasNotifiedReady.current
+    ) {
       hasNotifiedReady.current = true;
       onMapLoaded?.();
     }
-  }, [mapLoaded, atlasViewStateReady, sceneReady, valuesReady, onMapLoaded]);
+  }, [mapLoaded, atlasViewStateReady, sceneReady, valuesReady, accessAnswered, onMapLoaded]);
 
   // Handle map idle - called when the map has finished rendering
   // This is more reliable for print than onLoad which fires when style is loaded
+  // A layer drawn through GOAT waits for the gateway's answer: before it, an idle map is missing that layer.
+  const idleSeen = useRef(false);
   const handleMapIdle = useCallback(() => {
+    idleSeen.current = true;
     // Only notify once when the map first becomes idle after loading
     // For atlas-controlled maps, the useEffect above handles notification
-    if (mapLoaded && sceneReady && valuesReady && !hasNotifiedReady.current && !isAtlasControlled) {
+    if (
+      mapLoaded &&
+      sceneReady &&
+      valuesReady &&
+      accessAnswered &&
+      !hasNotifiedReady.current &&
+      !isAtlasControlled
+    ) {
       hasNotifiedReady.current = true;
       onMapLoaded?.();
     }
-  }, [mapLoaded, sceneReady, valuesReady, onMapLoaded, isAtlasControlled]);
+  }, [mapLoaded, sceneReady, valuesReady, accessAnswered, onMapLoaded, isAtlasControlled]);
+
+  // The answer came after the map was idle: a refusal changes nothing on the map, so no idle follows; paths that
+  // were granted add tiles, whose idle notifies above.
+  useEffect(() => {
+    if (
+      !accessAnswered ||
+      !idleSeen.current ||
+      !mapLoaded ||
+      !sceneReady ||
+      !valuesReady ||
+      isAtlasControlled
+    )
+      return;
+    if (hasNotifiedReady.current || mapRef.current?.getMap().loaded() === false) return;
+    hasNotifiedReady.current = true;
+    onMapLoaded?.();
+  }, [accessAnswered, mapLoaded, sceneReady, valuesReady, isAtlasControlled, onMapLoaded]);
 
   // Calculate inverse scale to render map at native size
   // The parent container is already scaled by zoom, so we render the map

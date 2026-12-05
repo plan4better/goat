@@ -11,6 +11,22 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 vi.mock("@/i18n/utils", () => ({ useDateFnsLocale: () => undefined }));
+// The connection a layer's Source row asks for: answered for the ids in `readable`, as for a viewer who may read it.
+const connections = vi.hoisted(() => ({ readable: new Set<string>() }));
+vi.mock("@/lib/api/connections", () => ({
+  useConnection: (id?: string) => ({
+    connection: id && connections.readable.has(id) ? { id } : undefined,
+  }),
+}));
+// The Connect data dialog a connection's name opens.
+vi.mock("@/components/addLayer/AddLayerDialog", () => ({
+  default: (props: { source: string; connectionId?: string; readOnly?: boolean; onClose: () => void }) => (
+    <div data-testid="connect-dialog">
+      {`${props.source} ${props.connectionId} ${props.readOnly}`}
+      <button onClick={props.onClose}>close</button>
+    </div>
+  ),
+}));
 
 // The dataset's queryables and feature count: what the other tabs already asked for, keyed by the layer.
 const data = vi.hoisted(() => ({
@@ -37,6 +53,7 @@ afterEach(() => {
   data.queryables = undefined;
   data.featureCount = undefined;
   data.asked = { queryables: [], count: [] };
+  connections.readable.clear();
 });
 
 const CATALOG_ITEM = {
@@ -245,7 +262,11 @@ describe("PropertiesPanel dataset", () => {
 
   it("lists a table's fields", () => {
     data.queryables = QUERYABLES;
-    render(<PropertiesPanel activeLayer={featureLayer({ type: "table", feature_layer_geometry_type: undefined })} />);
+    render(
+      <PropertiesPanel
+        activeLayer={featureLayer({ type: "table", feature_layer_geometry_type: undefined })}
+      />
+    );
 
     expect(screen.getByRole("heading", { name: "fields" })).toBeDefined();
   });
@@ -254,7 +275,11 @@ describe("PropertiesPanel dataset", () => {
     data.queryables = QUERYABLES;
     render(
       <PropertiesPanel
-        activeLayer={featureLayer({ type: "raster", feature_layer_geometry_type: undefined, size: undefined })}
+        activeLayer={featureLayer({
+          type: "raster",
+          feature_layer_geometry_type: undefined,
+          size: undefined,
+        })}
       />
     );
 
@@ -361,6 +386,62 @@ describe("PropertiesPanel origin", () => {
     const link = screen.getByRole("link");
     expect(link.textContent).toBe("example.org/b.tif?sig=x");
     expect(link.getAttribute("href")).toBe(SIGNED);
+  });
+
+  it("names the connection of a layer shown through GOAT, opens it for who may read it, and never shows an address", () => {
+    const connection = { id: "c-1", name: "Basemap DE", delivery: "server", trashed: false };
+    connections.readable.add("c-1");
+    render(
+      <PropertiesPanel activeLayer={remoteFile("", { data_type: "wms", url: null, connection })} canEdit />
+    );
+
+    const details = screen.getByRole("heading", { name: "details" }).closest("section") as HTMLElement;
+    expect(within(details).getByText("source")).toBeDefined();
+    expect(within(details).getByText(/metadata\.source_map_service:WMS/)).toBeDefined();
+    expect(screen.queryByText("address")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Basemap DE" }));
+    expect(screen.getByTestId("connect-dialog").textContent).toContain("connect c-1 true");
+    fireEvent.click(screen.getByRole("button", { name: "close" }));
+    expect(screen.queryByTestId("connect-dialog")).toBeNull();
+  });
+
+  it("names the connection without a link for who may not read it (a public map too), and for a trashed one", () => {
+    const connection = { id: "c-1", name: "Basemap DE", delivery: "server", trashed: false };
+    // An editor of the layer who may not read the connection: its read is refused.
+    const { unmount } = render(
+      <PropertiesPanel activeLayer={remoteFile("", { data_type: "wms", url: null, connection })} canEdit />
+    );
+    expect(screen.getByText(/Basemap DE/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Basemap DE" })).toBeNull();
+    unmount();
+
+    render(
+      <PropertiesPanel
+        activeLayer={remoteFile("", {
+          data_type: "wms",
+          url: null,
+          connection: { ...connection, trashed: true },
+        })}
+        canEdit
+      />
+    );
+    connections.readable.add("c-1");
+    expect(screen.getByText(/Basemap DE/)).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Basemap DE" })).toBeNull();
+  });
+
+  it("keeps the address of a layer the browser loads from a connection, beside the connection's name", () => {
+    const connection = { id: "c-2", name: "OSM", delivery: "browser", trashed: false };
+    connections.readable.add("c-2");
+    render(
+      <PropertiesPanel
+        activeLayer={remoteFile("https://tile.example.org/{z}/{x}/{y}.png", { data_type: "xyz", connection })}
+        canEdit
+      />
+    );
+
+    expect(screen.getByText("address")).toBeDefined();
+    expect(screen.getByRole("button", { name: "OSM" })).toBeDefined();
   });
 
   it("gives a catalog layer no address, whatever it carries", () => {

@@ -36,7 +36,7 @@ from fastapi import (
     Response,
 )
 from fastapi.responses import JSONResponse
-from goatlib.io.remote_source.url_guard import UnsafeUrlError
+from goatlib.connections.guard import UnsafeUrlError
 from goatlib.raster.formula import Formula, FormulaError, parse_formula
 from goatlib.raster.source import (
     TILE_SIZE,

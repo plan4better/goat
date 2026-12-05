@@ -8,8 +8,9 @@ schema on the dev database is never dropped) and seeds roles/resources.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable
-from typing import cast
+from typing import Any, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -234,6 +235,42 @@ async def find_resource(db: AsyncSession, url_pattern: str, method: str) -> UUID
                 f"SELECT id FROM {S}.resource WHERE url_pattern = :p AND :m = ANY(method)"
             ),
             {"p": url_pattern, "m": method},
+        )
+    ).scalar_one()
+    return cast(UUID, row)
+
+
+async def insert_connection(
+    db: AsyncSession,
+    space_id: UUID | None,
+    folder_id: UUID | None,
+    user_id: UUID | None,
+    **cols: Any,
+) -> UUID:
+    """Insert a `connection` row as stored and return its id: a WMS named "c"
+    at `https://example.org/wms`, drawn by the browser, unless `cols` says
+    otherwise. A gallery connection has no space, folder or user. Inserted
+    directly, so a test needs no connection route. A dict in `cols` (the
+    jsonb columns) is sent as JSON text, which the driver cannot bind as is."""
+    values: dict[str, Any] = {
+        "name": "c",
+        "kind": "wms",
+        "url": "https://example.org/wms",
+        "delivery": "browser",
+        "space_id": space_id,
+        "folder_id": folder_id,
+        "user_id": user_id,
+        **{k: json.dumps(v) if isinstance(v, dict) else v for k, v in cols.items()},
+    }
+    columns = ", ".join(values)
+    params = ", ".join(f":{name}" for name in values)
+    row = (
+        await db.execute(
+            text(
+                f"INSERT INTO {S}.connection ({columns}, updated_at) "
+                f"VALUES ({params}, now()) RETURNING id"
+            ),
+            values,
         )
     ).scalar_one()
     return cast(UUID, row)

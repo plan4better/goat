@@ -43,7 +43,7 @@ import uuid as uuid_module
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Generic, Self, TypeVar
 
@@ -97,8 +97,55 @@ from goatlib.utils.shared_disk import wait_for
 
 logger = logging.getLogger(__name__)
 
+#: Settings read from the job's own environment only, never from a Windmill
+#: variable `f/goat/<name>`: a job's database login and storage keys are what
+#: its grant put there (`goatlib.grants.enter_grant`), and the connection key
+#: is no worker's at all. A variable of that name must not override them.
+ENV_ONLY = frozenset(
+    {
+        "CONNECTION_SECRETS_KEY",
+        "POSTGRES_USER",
+        "POSTGRES_ROLE",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_DATABASE_URI",
+        "S3_ACCESS_KEY_ID",
+        "S3_SECRET_ACCESS_KEY",
+        "S3_SESSION_TOKEN",
+        "CATALOG_S3_ACCESS_KEY_ID",
+        "CATALOG_S3_SECRET_ACCESS_KEY",
+    }
+)
+
+
+def _windmill_client() -> Any | None:
+    """The Windmill client of this job, None outside a Windmill job (no
+    `WM_WORKSPACE`, `WM_TOKEN` or base URL) or without `wmill`."""
+    base_url = os.environ.get("BASE_INTERNAL_URL") or os.environ.get("WM_BASE_URL")
+    token = os.environ.get("WM_TOKEN")
+    workspace = os.environ.get("WM_WORKSPACE")
+    if not (base_url and token and workspace):
+        return None
+    return _cached_windmill_client(base_url, token, workspace)
+
+
+@functools.lru_cache(maxsize=1)
+def _cached_windmill_client(base_url: str, token: str, workspace: str) -> Any | None:
+    """One client for all of a job's settings reads."""
+    try:
+        from wmill.client import Windmill
+    except ImportError:
+        return None
+    return Windmill(base_url=base_url, token=token, workspace=workspace)
+
+
 # Catalog connections a tool run's DuckLake attach keeps between reads.
 TOOLS_CATALOG_CONNECTIONS = 3
+
+# A job login's DuckLake ATTACH options, after the others: no inlined data or
+# deletes, so its writes create no catalog table (it may create none).
+JOB_ATTACH_OPTIONS = ", DATA_INLINING_ROW_LIMIT 0"
+# Catalog options a job found missing and could not store, warned once each.
+_UNSTORED_LAKE_OPTIONS_LOGGED: set[str] = set()
 
 #: The data a workflow preview's computed style values are stamped with: a
 #: preview has no layer, so no snapshot. Saving it computes them again.
@@ -236,6 +283,8 @@ class ToolSettings:
     s3_public_endpoint_url: str | None = None  # Public URL for presigned URLs
     s3_access_key_id: str | None = None
     s3_secret_access_key: str | None = None
+    # Set with temporary storage keys (a job's grant may carry them).
+    s3_session_token: str | None = field(default=None, repr=False)
     s3_region_name: str = "us-east-1"
     s3_bucket_name: str | None = None  # Bucket for user uploads/imports
     # Largest object a browser upload may be; checked before download.
@@ -262,6 +311,15 @@ class ToolSettings:
     pmtiles_min_zoom: int = 0
     pmtiles_max_zoom: int = 14  # Maximum zoom level for PMTiles generation
 
+    # Saved connections (WFS copies): the hosts a connection may reach
+    # although they resolve to a private address. Never the raster list. A
+    # copy's sign-in comes from the job's grant (`goatlib.grants`).
+    connection_private_hosts: str = ""
+
+    # The role the job's login acts as (`SET ROLE`), from its grant; None for
+    # a login that is its own role.
+    postgres_role: str | None = None
+
     def get_s3_client(self: Self) -> Any:
         """boto3 S3 client for the configured store."""
         import boto3
@@ -270,6 +328,7 @@ class ToolSettings:
             "s3",
             aws_access_key_id=self.s3_access_key_id,
             aws_secret_access_key=self.s3_secret_access_key,
+            aws_session_token=self.s3_session_token,
             region_name=self.s3_region_name,
             **boto_client_kwargs(
                 endpoint_url=self.s3_endpoint_url,
@@ -289,6 +348,7 @@ class ToolSettings:
             "s3",
             aws_access_key_id=self.s3_access_key_id,
             aws_secret_access_key=self.s3_secret_access_key,
+            aws_session_token=self.s3_session_token,
             region_name=self.s3_region_name,
             **boto_client_kwargs(
                 endpoint_url=self.s3_public_endpoint_url or self.s3_endpoint_url,
@@ -303,46 +363,83 @@ class ToolSettings:
         """Keyword arguments for asyncpg.connect and asyncpg.create_pool.
 
         `application_name` is what operators see for the session in
-        pg_stat_activity.
+        pg_stat_activity. A job login's role is set at connect, except behind
+        a transaction pooler, which passes on no such startup setting: there
+        the login's own default role setting applies.
         """
+        args = asyncpg_connect_args(application_name, self.postgres_transaction_pooler)
+        if self.postgres_role and not self.postgres_transaction_pooler:
+            args["server_settings"]["role"] = self.postgres_role
         return {
             "host": self.postgres_server,
             "port": int(self.postgres_port),
             "user": self.postgres_user,
             "password": self.postgres_password,
             "database": self.postgres_db,
-            **asyncpg_connect_args(application_name, self.postgres_transaction_pooler),
+            **args,
         }
 
     @classmethod
-    def _get_secret(cls: type[Self], name: str, default: str = "") -> str:
-        """Get a secret value from Windmill or environment variable.
+    def _windmill_variable(cls: type[Self], name: str) -> str | None:
+        """The Windmill variable `f/goat/{name}`, None when there is none.
 
-        First tries Windmill variable (for secrets stored in Windmill),
-        then falls back to environment variable.
+        A variable that does not exist (404) is the normal case, a setting
+        nobody overrides: logged at debug. Any other failure is logged as an
+        error and the setting falls back to the environment. The lookup asks
+        Windmill directly rather than through `wmill.get_variable`, which
+        logs every 404 as an error itself.
         """
-        # Try Windmill variable first (path: f/goat/{name})
+        client = _windmill_client()
+        if client is None:
+            return None
+        path = f"f/goat/{name}"
         try:
-            import wmill
+            response = client.get(
+                f"/w/{client.workspace}/variables/get_value/{path}",
+                raise_for_status=False,
+            )
+        except Exception as error:  # noqa: BLE001
+            logger.error("Reading the Windmill variable %s failed: %s", path, error)
+            return None
+        if response.status_code == 404:
+            logger.debug("No Windmill variable %s; the environment applies", path)
+            return None
+        if response.is_error:
+            logger.error(
+                "Reading the Windmill variable %s failed with status %s",
+                path,
+                response.status_code,
+            )
+            return None
+        try:
+            value = response.json()
+        except ValueError:
+            logger.error("The Windmill variable %s is no JSON string", path)
+            return None
+        return value if isinstance(value, str) else None
 
-            path = f"f/goat/{name}"
-            value = wmill.get_variable(path)
+    @classmethod
+    def _get_secret(cls: type[Self], name: str, default: str = "") -> str:
+        """A setting from its Windmill variable, else the environment.
+
+        Names in `ENV_ONLY` are read from the environment only.
+        """
+        if name not in ENV_ONLY:
+            value = cls._windmill_variable(name)
             if value:
                 return value
-        except Exception:
-            pass  # wmill not available or variable doesn't exist
 
-        # Fall back to environment variable. Empty counts as unset: Windmill
-        # passes whitelisted variables the worker lacks as "".
+        # Empty counts as unset: Windmill passes whitelisted variables the
+        # worker lacks as "".
         return os.environ.get(name) or default
 
     @classmethod
     def from_env(cls: type[Self]) -> Self:
         """Load settings from environment variables and Windmill secrets.
 
-        Non-sensitive config is read from environment variables.
-        Sensitive values (passwords, keys) are read from Windmill secrets first,
-        falling back to environment variables for local development.
+        A Windmill variable `f/goat/<name>` overrides the environment for
+        every name but those in `ENV_ONLY`: the job's login and storage keys
+        are read from the environment its grant set.
         """
         # Get base connection info (try Windmill vars first, then env vars)
         pg_server = cls._get_secret("POSTGRES_SERVER", "db")
@@ -405,6 +502,7 @@ class ToolSettings:
             or None,
             s3_access_key_id=cls._get_secret("S3_ACCESS_KEY_ID", ""),
             s3_secret_access_key=cls._get_secret("S3_SECRET_ACCESS_KEY", ""),
+            s3_session_token=cls._get_secret("S3_SESSION_TOKEN", "") or None,
             s3_region_name=cls._get_secret("S3_REGION", "us-east-1"),
             s3_force_path_style=cls._get_secret("S3_FORCE_PATH_STYLE", "false").lower()
             in ("1", "true", "yes"),
@@ -426,6 +524,8 @@ class ToolSettings:
             in ("true", "1", "yes"),
             pmtiles_min_zoom=int(cls._get_secret("PMTILES_MIN_ZOOM", "0")),
             pmtiles_max_zoom=int(cls._get_secret("PMTILES_MAX_ZOOM", "14")),
+            connection_private_hosts=cls._get_secret("CONNECTION_PRIVATE_HOSTS", ""),
+            postgres_role=cls._get_secret("POSTGRES_ROLE", "") or None,
         )
 
 
@@ -470,6 +570,8 @@ class SimpleToolRunner:
             logging.Formatter("%(name)s - %(levelname)s - %(message)s")
         )
         root_logger.addHandler(handler)
+        # httpx logs every request at INFO: one line per settings lookup.
+        logging.getLogger("httpx").setLevel(logging.WARNING)
 
     def init_from_env(self: Self) -> None:
         """Initialize settings from environment variables."""
@@ -498,6 +600,7 @@ class SimpleToolRunner:
                 endpoint_url=self.settings.s3_endpoint_url,
                 access_key=self.settings.s3_access_key_id,
                 secret_key=self.settings.s3_secret_access_key,
+                session_token=self.settings.s3_session_token,
                 region=self.settings.s3_region_name,
                 provider=self.settings.s3_provider,
                 force_path_style=self.settings.s3_force_path_style,
@@ -512,13 +615,24 @@ class SimpleToolRunner:
         # node's worth of catalog connections for the whole job.
         cap_catalog_connections(con, TOOLS_CATALOG_CONNECTIONS)
         catalog_uri = postgres_attach_target(con, catalog_uri)
+        # A job's own login (its grant set postgres_role) may create no
+        # table, so its writes inline nothing: inlined data and deletes would
+        # go into catalog tables the write creates. Only the ATTACH option
+        # does this; a limit stored in the catalog would beat it.
+        job = bool(self.settings.postgres_role)
         con.execute(f"""
             ATTACH 'ducklake:postgres:{catalog_uri}' AS lake (
                 DATA_PATH '{storage_path}',
                 METADATA_SCHEMA '{self.settings.ducklake_catalog_schema}',
-                OVERRIDE_DATA_PATH true
+                OVERRIDE_DATA_PATH true{JOB_ATTACH_OPTIONS if job else ""}
             )
         """)
+        if job:
+            try:
+                self._refuse_stored_inlining_limit(con)
+            except Exception:
+                con.close()
+                raise
 
         # Configure DuckLake parquet options for optimal spatial performance:
         # - ZSTD compression: better compression ratio than Snappy
@@ -542,6 +656,28 @@ class SimpleToolRunner:
         )
 
         return con
+
+    def _refuse_stored_inlining_limit(
+        self: Self, con: duckdb.DuckDBPyConnection
+    ) -> None:
+        """Raises when the catalog stores a data_inlining_row_limit other
+        than 0 (any scope): it beats a job's attach option, and every write
+        of the job would then fail at the end with an opaque error. A stored
+        0 is what the job sets itself."""
+        if self.settings is None:
+            raise RuntimeError("Settings not initialized")
+        schema = self.settings.ducklake_catalog_schema
+        stored = con.execute(
+            f"SELECT count(*) FROM __ducklake_metadata_lake.{schema}.ducklake_metadata "  # noqa: S608
+            "WHERE key = 'data_inlining_row_limit' "
+            "AND TRY_CAST(trim(value) AS BIGINT) IS DISTINCT FROM 0"
+        ).fetchone()
+        if stored and stored[0]:
+            raise RuntimeError(
+                "The lake catalog stores a data_inlining_row_limit, so jobs "
+                "cannot write to it. Delete that key from the catalog's "
+                f"{schema}.ducklake_metadata table."
+            )
 
     def _ensure_lake_option(
         self: Self,
@@ -582,6 +718,18 @@ class SimpleToolRunner:
             rows = None
 
         if rows and all(row[0] == expected for row in rows):
+            return
+        if self.settings.postgres_role:
+            # A job's own login only reads ducklake_metadata. Said once per
+            # process: a job reconnects many times (recycle_duckdb_connection).
+            if key not in _UNSTORED_LAKE_OPTIONS_LOGGED:
+                _UNSTORED_LAKE_OPTIONS_LOGGED.add(key)
+                logger.warning(
+                    "DuckLake option %s is not %s in the catalog; a job cannot "
+                    "store it, so this job writes with the catalog's setting",
+                    key,
+                    expected,
+                )
             return
         try:
             con.execute(f"CALL lake.set_option('{key}', '{value}')")
@@ -1226,6 +1374,12 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
             Job ID string if running in Windmill, None otherwise
         """
         return os.environ.get("WM_JOB_ID")
+
+    def layer_link_fields(self: Self, params: TParams) -> dict[str, Any]:
+        """Extra `create_layer` arguments that link the output layer to its
+        source: none for a tool; a copy from a saved connection returns its
+        `connection_id` and `resource` (`LayerImportRunner`)."""
+        return {}
 
     def get_feature_layer_type(self: Self, params: TParams) -> str:
         """Return the feature_layer_type for the output.
@@ -2474,6 +2628,7 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
             # Only the tools that take one (an import, a new empty layer) have
             # it; the user typed it, or GOAT AI wrote where the data came from.
             description=getattr(params, "description", None),
+            **self.layer_link_fields(params),
         )
 
         # Add to project if requested

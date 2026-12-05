@@ -1,6 +1,5 @@
 import { useDraggable } from "@dnd-kit/core";
-import SearchIcon from "@mui/icons-material/Search";
-import { Box, Grid, InputAdornment, Stack, TextField } from "@mui/material";
+import { Box, Grid, Stack } from "@mui/material";
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -9,6 +8,7 @@ import { chartTypes, dataTypes, elementTypes, informationTypes } from "@/lib/val
 
 import { DraggableItem } from "@/components/builder/widgets/common/DraggableItem";
 import SettingsGroupHeader from "@/components/builder/widgets/common/SettingsGroupHeader";
+import SearchField from "@/components/common/SearchField";
 
 function Draggable(props) {
   const Element = props.element || "div";
@@ -94,21 +94,15 @@ const WidgetTab = () => {
   return (
     <>
       <Stack direction="column" height="100%" width="100%">
-        <TextField
-          fullWidth
-          placeholder={t("search")}
-          sx={{ p: 3 }}
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon fontSize="small" />
-              </InputAdornment>
-            ),
-          }}
-          size="small"
-        />
+        <Box sx={{ display: "flex", p: 3 }}>
+          <SearchField
+            size="field"
+            fullWidth
+            placeholder={t("search")}
+            value={searchTerm}
+            onChange={setSearchTerm}
+          />
+        </Box>
         {/* Scrollable Content */}
         <Box
           sx={{

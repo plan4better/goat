@@ -121,7 +121,11 @@ const ContentRow = ({
         />
       )}
 
-      <MarkBlock kind={markKindOf(item)} geometryType={item.feature_layer_geometry_type} />
+      <MarkBlock
+        kind={markKindOf(item)}
+        geometryType={item.feature_layer_geometry_type}
+        connectionKind={item.connection_kind}
+      />
 
       <Box sx={{ flex: "1 1 40%", minWidth: 0 }}>
         <Typography component="div" noWrap title={item.name} sx={{ fontSize: 13.5, fontWeight: 700 }}>

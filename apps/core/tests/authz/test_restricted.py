@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from core.core.config import settings
+from core.crud.crud_space import space as crud_space
 from core.db.models._link_model import UserTeamLink
 from core.db.models.folder import Folder
 from core.db.models.layer import Layer
@@ -25,7 +26,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
-from tests.authz.conftest import find_resource
+from tests.authz.conftest import find_resource, insert_connection
 from tests.authz.test_content_feed import _unverified_bearer
 
 S = settings.SCHEMA
@@ -383,6 +384,123 @@ async def test_patch_restricted_refuses_a_space_root(
         json={"restricted": True},
     )
     assert root.status_code == 400, root.text
+
+
+@pytest.mark.asyncio
+async def test_restricted_connection_patch(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    roles: dict[str, UUID],
+    make_user: Callable[..., Awaitable[User]],
+    make_org: Callable[[], Awaitable[Organization]],
+    make_team: Callable[..., Awaitable[Team]],
+    make_space: Callable[..., Awaitable[Space]],
+) -> None:
+    """`PATCH /content/connection/{id}/restricted` belongs to the space
+    owner/admin: a plain member is refused, and once it is set the member
+    loses the space default on the connection, the owner keeps it and the
+    feed shows the badge."""
+    me = fixture_create_user
+    org = await make_org()
+    me_user = await db_session.get(User, me)
+    assert me_user is not None
+    member = await make_user(org.id)
+    member_id = member.id
+    space = await _team_space(
+        db_session, roles, make_team, make_space, org=org, lead=me_user, member=member
+    )
+    space_id = space.id
+    assert space_id is not None
+    home = await crud_space.ensure_root_folder(db_session, space_id)
+    cid = await insert_connection(db_session, space_id, home, me, name="Aerial WMS")
+    await db_session.commit()
+
+    assert await _role(db_session, "connection", cid, member_id) == "editor"
+
+    url = f"{settings.API_V2_STR}/content/connection/{cid}/restricted"
+    refused = await client.patch(
+        url,
+        json={"restricted": True},
+        headers={"Authorization": f"Bearer {_unverified_bearer(member_id)}"},
+    )
+    assert refused.status_code == 403, refused.text
+
+    r = await client.patch(url, json={"restricted": True})
+    assert r.status_code == 204, r.text
+
+    assert await _role(db_session, "connection", cid, member_id) is None
+    assert await _role(db_session, "connection", cid, me) == "owner"
+    page = await client.get(
+        f"{settings.API_V2_STR}/content",
+        params={"view": "space", "space_id": str(space_id)},
+    )
+    assert page.status_code == 200, page.text
+    row = next(i for i in page.json()["items"] if i["id"] == str(cid))
+    assert row["restricted"] is True and row["restricted_inherited"] is False
+
+
+@pytest.mark.asyncio
+async def test_connection_in_a_restricted_folder_is_closed_through_it(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    fixture_create_user: UUID,
+    roles: dict[str, UUID],
+    make_user: Callable[..., Awaitable[User]],
+    make_org: Callable[[], Awaitable[Organization]],
+    make_team: Callable[..., Awaitable[Team]],
+    make_space: Callable[..., Awaitable[Space]],
+) -> None:
+    """A connection inside a restricted folder is closed through the folder:
+    the member loses the space default on it, the owner keeps it, and the
+    feed marks the row `restricted_inherited` while its own flag stays off."""
+    me = fixture_create_user
+    org = await make_org()
+    me_user = await db_session.get(User, me)
+    assert me_user is not None
+    member = await make_user(org.id)
+    member_id = member.id
+    space = await _team_space(
+        db_session, roles, make_team, make_space, org=org, lead=me_user, member=member
+    )
+    space_id = space.id
+    assert space_id is not None
+    home = await crud_space.ensure_root_folder(db_session, space_id)
+    folder_id = (
+        await db_session.execute(
+            text(
+                f"INSERT INTO {S}.folder (id, name, space_id, parent_id, updated_at) "
+                "VALUES (gen_random_uuid(), 'Closed', :s, :p, now()) RETURNING id"
+            ),
+            {"s": space_id, "p": home},
+        )
+    ).scalar_one()
+    cid = await insert_connection(
+        db_session, space_id, folder_id, me, name="Closed WMS"
+    )
+    await db_session.commit()
+
+    assert await _role(db_session, "connection", cid, member_id) == "editor"
+
+    r = await client.patch(
+        f"{settings.API_V2_STR}/content/folder/{folder_id}/restricted",
+        json={"restricted": True},
+    )
+    assert r.status_code == 204, r.text
+
+    assert await _role(db_session, "connection", cid, member_id) is None
+    assert await _role(db_session, "connection", cid, me) == "owner"
+    page = await client.get(
+        f"{settings.API_V2_STR}/content",
+        params={
+            "view": "space",
+            "space_id": str(space_id),
+            "folder_id": str(folder_id),
+        },
+    )
+    assert page.status_code == 200, page.text
+    row = next(i for i in page.json()["items"] if i["id"] == str(cid))
+    assert row["restricted"] is False and row["restricted_inherited"] is True
 
 
 @pytest.mark.asyncio

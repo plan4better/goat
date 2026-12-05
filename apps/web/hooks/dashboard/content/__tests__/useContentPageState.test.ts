@@ -187,7 +187,7 @@ describe("useContentPageState", () => {
     currentParams = new URLSearchParams();
     rerender();
 
-    expect(result.current.types).toEqual(["folder", "project", "layer", "bundle", "template"]);
+    expect(result.current.types).toEqual(["folder", "project", "layer", "bundle", "template", "connection"]);
     expect(result.current.feedParams?.types).toBeUndefined();
   });
 

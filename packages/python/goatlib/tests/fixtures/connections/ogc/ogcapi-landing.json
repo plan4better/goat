@@ -1,0 +1,42 @@
+{
+  "title": "Musterstadt OGC API",
+  "description": "Vektorkacheln und Daten der Stadt Musterstadt.",
+  "links": [
+    {
+      "rel": "self",
+      "type": "application/json",
+      "title": "This document",
+      "href": "https://geo.example.org/ogc/v1?f=json"
+    },
+    {
+      "rel": "alternate",
+      "type": "text/html",
+      "title": "This document as HTML",
+      "href": "https://geo.example.org/ogc/v1?f=html"
+    },
+    {
+      "rel": "service-desc",
+      "type": "application/vnd.oai.openapi+json;version=3.0",
+      "title": "API definition",
+      "href": "https://geo.example.org/ogc/v1/api?f=json"
+    },
+    {
+      "rel": "conformance",
+      "type": "application/json",
+      "title": "Conformance classes",
+      "href": "https://geo.example.org/ogc/v1/conformance?f=json"
+    },
+    {
+      "rel": "data",
+      "type": "application/json",
+      "title": "Collections",
+      "href": "https://geo.example.org/ogc/v1/collections?f=json"
+    },
+    {
+      "rel": "http://www.opengis.net/def/rel/ogc/1.0/tiling-schemes",
+      "type": "application/json",
+      "title": "Tile matrix sets",
+      "href": "https://geo.example.org/ogc/v1/tileMatrixSets?f=json"
+    }
+  ]
+}

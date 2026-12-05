@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import { compileSourceFor, getClusterGeoJsonUrl, sourceOf, versionParam } from "@/lib/style/layerSource";
+import { GEOAPI_BASE_URL } from "@/lib/constants";
+import { compileLayer } from "@/lib/style/compile";
+import type { LayerStyle } from "@/lib/style/generated/types";
+import {
+  type GatewayAccess,
+  type SourceLayer,
+  compileSourceFor,
+  getClusterGeoJsonUrl,
+  serviceLayerNames,
+  serviceLegendUrlOf,
+  sourceOf,
+  versionParam,
+  wmsTileSize,
+} from "@/lib/style/layerSource";
+import type { ConnectionSummary } from "@/lib/validations/connection";
 
 const GEOAPI = "https://geoapi.test";
 const feature = { id: 7, layer_id: "d1", type: "feature" };
@@ -53,7 +67,7 @@ describe("compileSourceFor", () => {
     expect(params((other as { tiles: string[] }).tiles[0]).has("dynamic")).toBe(false);
   });
 
-  it("COG, WMS, WMTS and XYZ sources carry tile size and service layer count", () => {
+  it("COG, WMS, WMTS and XYZ sources carry tile size", () => {
     const cog = { id: 3, layer_id: "r1", type: "raster", data_type: "cog", url: "https://files/a.tif" };
     expect(compileSourceFor(cog, { kind: "raster", geoapiUrl: GEOAPI })).toEqual({
       type: "raster",
@@ -73,7 +87,7 @@ describe("compileSourceFor", () => {
         type: "raster",
         data_type: service,
         url: "https://maps/{z}/{x}/{y}",
-        other_properties: { tile_size: 512, layers: ["a", "b"] },
+        other_properties: { tile_size: 512 },
       };
       expect(compileSourceFor(layer, { kind: "service" })).toEqual({
         type: "service",
@@ -81,7 +95,6 @@ describe("compileSourceFor", () => {
         service,
         tiles: "https://maps/{z}/{x}/{y}",
         tileSize: 512,
-        layers: 2,
       });
     }
     expect(sourceOf(feature)).toBeUndefined();
@@ -145,5 +158,193 @@ describe("getClusterGeoJsonUrl", () => {
     const url = getClusterGeoJsonUrl("http://geoapi", "layer-1", '{"op":"="}');
     expect(url).toContain("filter=");
     expect(url).toContain(encodeURIComponent('{"op":"="}'));
+  });
+});
+
+const connection = (delivery: "server" | "browser"): ConnectionSummary => ({
+  id: "00000000-0000-0000-0000-0000000000c1",
+  name: "Aerial",
+  kind: "wms",
+  status: "ok",
+  delivery,
+  allow_public: false,
+  trashed: false,
+});
+
+const gateway: GatewayAccess = {
+  state: "ok",
+  tiles: `${GEOAPI_BASE_URL}/layers/d9/proxy/tiles/{z}/{x}/{y}?v=1&exp=9&sig=s`,
+  legends: [`${GEOAPI_BASE_URL}/layers/d9/proxy/legend/0?v=1&exp=9&sig=s`],
+};
+
+/** A raster layer drawn through GOAT: a published snapshot carries no url for it. */
+const server = (extra: Partial<SourceLayer> = {}): SourceLayer => ({
+  id: 9,
+  layer_id: "d9",
+  type: "raster",
+  data_type: "wms",
+  url: null,
+  other_properties: { tile_size: 512 },
+  connection: connection("server"),
+  connection_state: "ok",
+  connection_legend_urls: null,
+  connection_styles: [{ name: "night", title: "Night", legend_url: null }],
+  ...extra,
+});
+
+const browser = (extra: Partial<SourceLayer> = {}): SourceLayer => ({
+  id: 10,
+  layer_id: "d10",
+  type: "raster",
+  data_type: "wms",
+  url: "https://wms.example.org/?SERVICE=WMS&LAYERS=a,b&STYLES=&BBOX={bbox-epsg-3857}",
+  // Stored before connections; never read for a connection layer.
+  other_properties: { legend_urls: ["https://old.example.org/legend.png"], layers: ["x"] },
+  connection: connection("browser"),
+  connection_state: "ok",
+  connection_legend_urls: ["https://wms.example.org/legend-a.png"],
+  connection_styles: [{ name: "grey", title: "Grey", legend_url: "https://wms.example.org/grey.png" }],
+  ...extra,
+});
+
+describe("connection layers", () => {
+  it("sourceOf draws a server layer from the gateway tiles", () => {
+    const source = compileSourceFor(server({ gateway }), { kind: "service" });
+    expect(source).toMatchObject({ type: "service", service: "wms", server: true, tileSize: 512 });
+    expect((source as { tiles: string }).tiles.startsWith(`${GEOAPI_BASE_URL}/layers/`)).toBe(true);
+    expect(sourceOf(server({ gateway }))).toMatchObject({ server: true, legendUrls: gateway.legends });
+  });
+
+  it("sourceOf draws nothing while access loads or when the state is not ok", () => {
+    // Still a map service while access loads, so the style panel keeps its sections; no url, nothing drawn.
+    expect(sourceOf(server())?.url).toBeUndefined();
+    expect(compileSourceFor(server(), { kind: "service" })).toBeNull();
+    const refused: GatewayAccess = { state: "not_public", legends: [] };
+    expect(compileSourceFor(server({ gateway: refused }), { kind: "service" })).toBeNull();
+    expect(sourceOf(server({ gateway, connection_state: "source_missing" }))).toBeUndefined();
+    expect(sourceOf(browser({ connection_state: "no_longer_offered" }))).toBeUndefined();
+    expect(compileSourceFor(browser({ connection_state: "needs_sign_in" }), { kind: "service" })).toBeNull();
+  });
+
+  it("browser connection legends come from connection_legend_urls, not other_properties", () => {
+    const source = sourceOf(browser());
+    expect(source?.kind === "wms" ? source.legendUrls : undefined).toEqual([
+      "https://wms.example.org/legend-a.png",
+    ]);
+    const none = sourceOf(browser({ connection_legend_urls: null }));
+    expect(none?.kind === "wms" ? none.legendUrls : "unset").toBeUndefined();
+    // A raster layer without a connection (the catalog's) keeps its own legend.
+    const unlinked = sourceOf(
+      browser({ connection: null, connection_state: null, connection_legend_urls: null })
+    );
+    expect(unlinked?.kind === "wms" ? unlinked.legendUrls : undefined).toEqual([
+      "https://old.example.org/legend.png",
+    ]);
+  });
+
+  it("the service layer count comes from the url's LAYERS", () => {
+    expect(compileSourceFor(browser(), { kind: "service" })).toMatchObject({ layers: 2 });
+    expect(serviceLayerNames("https://wms.example.org/?layers=a%3Ab,c&STYLES=")).toEqual(["a:b", "c"]);
+    expect(serviceLayerNames("https://tiles.example.org/{z}/{x}/{y}.png")).toBeUndefined();
+    const xyz = compileSourceFor(
+      browser({ data_type: "xyz", url: "https://tiles.example.org/{z}/{x}/{y}.png" }),
+      {
+        kind: "service",
+      }
+    );
+    expect((xyz as { layers?: number }).layers).toBeUndefined();
+  });
+
+  it("offered styles come from connection_styles", () => {
+    const source = sourceOf(
+      browser({ other_properties: { service_styles: [{ name: "old" }] } as SourceLayer["other_properties"] })
+    );
+    expect(source?.kind === "wms" ? source.styles?.map((style) => style.name) : []).toEqual(["grey"]);
+    const drawn = sourceOf(server());
+    expect(drawn?.kind === "wms" ? drawn.styles?.map((style) => style.name) : []).toEqual(["night"]);
+  });
+
+  it("serviceLegendUrlOf prefers gateway legends for server delivery", () => {
+    expect(serviceLegendUrlOf(server({ gateway }))).toBe(gateway.legends[0]);
+    expect(serviceLegendUrlOf(server())).toBeUndefined();
+    expect(
+      serviceLegendUrlOf(server({ gateway, connection_legend_urls: ["https://x.example.org/l.png"] }))
+    ).toBe(gateway.legends[0]);
+    expect(serviceLegendUrlOf(browser())).toBe("https://wms.example.org/legend-a.png");
+    expect(serviceLegendUrlOf({ id: 1, type: "feature" })).toBeUndefined();
+  });
+
+  it("the legend follows the chosen service style", () => {
+    // Browser delivery: the chosen style's legend among the offered styles, else the layer's first.
+    expect(serviceLegendUrlOf(browser(), "grey")).toBe("https://wms.example.org/grey.png");
+    expect(serviceLegendUrlOf(browser(), "gone")).toBe("https://wms.example.org/legend-a.png");
+    // Server delivery: the gateway's legend, already signed for the chosen style.
+    expect(serviceLegendUrlOf(server({ gateway }), "night")).toBe(gateway.legends[0]);
+  });
+});
+
+/** The WMS template goatlib builds now, and the one the web stored before (256 px). */
+const getMap = (size: number) =>
+  "https://wms.example.org/?bbox={bbox-epsg-3857}&service=WMS&REQUEST=GetMap&layers=a&FORMAT=image/png" +
+  `&TRANSPARENT=true&WIDTH=${size}&HEIGHT=${size}&SRS=EPSG:3857&CRS=EPSG:3857&VERSION=1.3.0&STYLES=`;
+
+/** The MapLibre source the map draws the layer with, compiled as every map compiles it. */
+const drawnSource = (layer: SourceLayer) => {
+  const source = compileSourceFor(layer, { kind: "service" });
+  if (!source) throw new Error("nothing to draw");
+  const style = { version: "1.0.0", kind: "raster", render: { type: "image", service_style: "grey" } };
+  const out = compileLayer({ id: "9", style: style as unknown as LayerStyle, source });
+  return out.sources[source.id] as { tiles: string[]; tileSize: number };
+};
+
+describe("WMS tile size", () => {
+  it("wmsTileSize reads WIDTH in any case, and nothing else", () => {
+    expect(wmsTileSize(getMap(512))).toBe(512);
+    expect(wmsTileSize("https://w.example.org/?layers=a&width=256&height=256")).toBe(256);
+    expect(wmsTileSize("https://w.example.org/?MAX_WIDTH=512&LAYERS=a")).toBeUndefined();
+    expect(wmsTileSize("https://w.example.org/?WIDTH=&LAYERS=a")).toBeUndefined();
+    expect(wmsTileSize("https://w.example.org/?WIDTH=0")).toBeUndefined();
+    expect(wmsTileSize("https://w.example.org/?WIDTH=512px")).toBeUndefined();
+    expect(wmsTileSize("https://tiles.example.org/{z}/{x}/{y}.png")).toBeUndefined();
+  });
+
+  it("a browser template is drawn at the size it asks for, whatever the layer's hint says", () => {
+    // Drawn at another size than it was asked at, the service's labels and lines show at another scale.
+    for (const size of [512, 256]) {
+      for (const hint of [undefined, 256, 512]) {
+        const source = drawnSource(
+          browser({ url: getMap(size), other_properties: hint ? { tile_size: hint } : {} })
+        );
+        expect(source.tileSize).toBe(size);
+        expect(wmsTileSize(source.tiles[0])).toBe(source.tileSize);
+      }
+    }
+    // A layer stored before connections, with its 256 px template, stays at 256 px.
+    const old = browser({ url: getMap(256), connection: null, connection_state: null });
+    expect(drawnSource(old).tileSize).toBe(256);
+  });
+
+  it("a gateway path is drawn at the size the gateway names for it", () => {
+    for (const size of [512, 256]) {
+      for (const hint of [undefined, 256, 512]) {
+        const layer = server({
+          gateway: { ...gateway, tileSize: size },
+          other_properties: hint ? { tile_size: hint } : {},
+        });
+        expect(drawnSource(layer).tileSize).toBe(size);
+      }
+    }
+    // An answer naming no size (a tile service's) draws as before: the hint, else 256 px.
+    expect(drawnSource(server({ gateway, other_properties: {} })).tileSize).toBe(256);
+  });
+
+  it("WMTS and XYZ keep their own size: the hint, else 256 px", () => {
+    const xyz = "https://tiles.example.org/{z}/{x}/{y}.png?width=512";
+    for (const data_type of ["xyz", "wmts"]) {
+      expect(drawnSource(browser({ data_type, url: xyz, other_properties: {} })).tileSize).toBe(256);
+      expect(
+        drawnSource(browser({ data_type, url: xyz, other_properties: { tile_size: 512 } })).tileSize
+      ).toBe(512);
+    }
   });
 });

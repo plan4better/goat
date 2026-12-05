@@ -31,6 +31,14 @@ from processes.services.access import (
     refused_workflow_nodes,
     workflow_references,
 )
+from processes.services.child_jobs import (
+    FINALIZE_LAYER_PATH,
+    FINALIZE_LAYER_TAG,
+    WORKFLOW_RUNNER_PATH,
+    WORKFLOW_RUNNER_TAG,
+)
+from processes.services.grants import GrantIssueError
+from processes.services.job_submit import ParentRecordError, submit_job
 from processes.services.windmill_client import WindmillClient, WindmillError
 from processes.services.workflow_checks import (
     check_workflow,
@@ -46,8 +54,6 @@ router = APIRouter(prefix="/workflows", tags=["Workflows"])
 # Windmill client
 windmill_client = WindmillClient()
 
-# Path to workflow runner script in Windmill
-WORKFLOW_RUNNER_PATH = "f/goat/tools/workflow_runner"
 
 # Temp data root - matches temp_writer.py
 TEMP_DATA_ROOT = Path("/app/data/temporary")
@@ -382,9 +388,15 @@ async def execute_workflow(
         job_inputs["variables"] = request.variables
 
     try:
-        job_id = await windmill_client.run_script_async(
-            script_path=WORKFLOW_RUNNER_PATH,
-            args=job_inputs,
+        # The runner runs on the workflows workers, which keep their static
+        # credentials in 2a: no grant (submit_job grants tools jobs only).
+        # Its steps are tools jobs of their own.
+        job_id = await submit_job(
+            WORKFLOW_RUNNER_PATH,
+            job_inputs,
+            user_id=user_id,
+            worker_tag=WORKFLOW_RUNNER_TAG,
+            windmill=windmill_client,
         )
 
         logger.info(
@@ -398,6 +410,12 @@ async def execute_workflow(
             status="submitted",
         )
 
+    except ParentRecordError:
+        logger.error("Workflow job for %s could not be recorded", workflow_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The workflow could not be started, try again",
+        )
     except WindmillError as e:
         logger.error(f"Failed to submit workflow job: {e}")
         raise HTTPException(
@@ -457,9 +475,14 @@ async def finalize_workflow_layer(
     }
 
     try:
-        job_id = await windmill_client.run_script_async(
-            script_path="f/goat/tools/finalize_layer",
-            args=job_inputs,
+        # finalize_layer runs on the tools workers: it gets a grant, which
+        # its script enters first (goatlib sync_windmill).
+        job_id = await submit_job(
+            FINALIZE_LAYER_PATH,
+            job_inputs,
+            user_id=user_id,
+            worker_tag=FINALIZE_LAYER_TAG,
+            windmill=windmill_client,
         )
 
         logger.info(
@@ -469,7 +492,7 @@ async def finalize_workflow_layer(
 
         return WorkflowFinalizeResponse(job_id=job_id)
 
-    except WindmillError as e:
+    except (WindmillError, GrantIssueError) as e:
         logger.error(f"Failed to submit finalize job: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
