@@ -18,6 +18,7 @@ from goatlib.workflows.checks import Issue
 
 from processes.services.workflow_checks import (
     MAX_LISTED_FIELDS,
+    ProjectLayer,
     check_workflow,
     step_name,
 )
@@ -1925,3 +1926,187 @@ async def test_an_additional_layer_the_query_reads_is_no_issue() -> None:
 
 async def test_an_empty_query_is_not_an_issue() -> None:
     assert await sql_issues("") == []
+
+
+# -- the area of a dataset step -----------------------------------------------
+
+AREAS = "33333333-3333-3333-3333-333333333333"
+
+
+def area_dataset(
+    layers: list[dict[str, Any]] | None = None, **extra: Any
+) -> dict[str, Any]:
+    row = {
+        "id": "area",
+        "type": "spatial",
+        "attribute": "geom",
+        "expression": "s_intersects",
+        "value": "",
+        "layers": layers
+        if layers is not None
+        else [{"layerId": AREAS, "name": "Districts"}],
+    }
+    return dataset(filter={"op": "and", "expressions": [row]}, **extra)
+
+
+def project_of(layers: dict[str, ProjectLayer]) -> Any:
+    async def known() -> dict[str, ProjectLayer]:
+        return layers
+
+    return known
+
+
+async def check_area(
+    node: dict[str, Any],
+    project: dict[str, ProjectLayer] | None,
+    *,
+    unreadable: frozenset[str] = frozenset(),
+    fields: FakeFields | None = None,
+) -> list[Issue]:
+    async def unknown() -> None:
+        return None
+
+    return await check_workflow(
+        [node, tool("buffer", "buffer", {"distances": [100], "units": "meters"})],
+        [edge("data", "buffer", "input_layer_id")],
+        [],
+        language="en",
+        unreadable_layer_ids=unreadable,
+        layer_fields=fields or FakeFields(),
+        project_layers=project_of(project) if project is not None else unknown,
+    )
+
+
+POLYGONS = ProjectLayer("feature", "polygon")
+
+
+async def test_a_polygon_layer_of_the_project_is_a_valid_area() -> None:
+    assert await check_area(area_dataset(), {AREAS: POLYGONS}) == []
+
+
+async def test_an_area_layer_not_in_the_project() -> None:
+    issues = await check_area(area_dataset(), {OTHER: POLYGONS})
+
+    issue = only(issues, "area_layer_not_in_project")
+    assert (issue.level, issue.node_ids) == ("error", ("data",))
+    assert issue.params == {"step": "Schools", "layer": "Districts"}
+
+
+async def test_an_area_layer_that_is_not_polygon() -> None:
+    for layer in (ProjectLayer("feature", "point"), ProjectLayer("table", None)):
+        issues = await check_area(area_dataset(), {AREAS: layer})
+        assert codes(issues) == ["area_layer_not_polygon"]
+
+
+async def test_an_area_layer_that_cannot_be_read() -> None:
+    issues = await check_area(
+        area_dataset(), {AREAS: POLYGONS}, unreadable=frozenset({AREAS})
+    )
+
+    assert codes(issues) == ["area_layer_not_readable"]
+
+
+async def test_an_area_condition_on_a_missing_field() -> None:
+    condition = {
+        "op": "and",
+        "expressions": [
+            {
+                "id": "c",
+                "type": "logical",
+                "attribute": "nope",
+                "expression": "is",
+                "value": "x",
+            }
+        ],
+    }
+    node = area_dataset([{"layerId": AREAS, "name": "Districts", "filter": condition}])
+
+    issues = await check_area(
+        node, {AREAS: POLYGONS}, fields=FakeFields({AREAS: ["name"]})
+    )
+
+    assert only(issues, "area_condition_invalid").params["layer"] == "Districts"
+    ok = await check_area(node, {AREAS: POLYGONS}, fields=FakeFields({AREAS: ["nope"]}))
+    assert ok == []
+
+
+async def test_an_area_condition_that_does_not_convert() -> None:
+    condition = {
+        "op": "and",
+        "expressions": [
+            {
+                "id": "c",
+                "type": "logical",
+                "attribute": "n",
+                "expression": "is_between",
+                "value": [1],
+            }
+        ],
+    }
+    node = area_dataset([{"layerId": AREAS, "filter": condition}])
+
+    issues = await check_area(node, {AREAS: POLYGONS})
+
+    assert codes(issues) == ["area_condition_invalid"]
+
+
+async def test_a_table_cannot_be_filtered_by_an_area() -> None:
+    issues = await check_area(area_dataset(layerType="table"), {AREAS: POLYGONS})
+
+    assert codes(issues) == ["area_needs_geometry"]
+
+
+async def test_without_project_layers_only_the_step_itself_is_judged() -> None:
+    assert await check_area(area_dataset(), None) == []
+
+
+async def test_an_area_inside_an_area_layers_condition_is_refused() -> None:
+    inner = {
+        "op": "and",
+        "expressions": [
+            {
+                "id": "area",
+                "type": "spatial",
+                "value": "",
+                "layers": [{"layerId": OTHER}],
+            }
+        ],
+    }
+    node = area_dataset([{"layerId": AREAS, "name": "Districts", "filter": inner}])
+
+    issues = await check_area(node, {AREAS: POLYGONS})
+
+    assert only(issues, "area_condition_invalid").params["reason"] == (
+        "it cannot hold an area."
+    )
+
+
+async def test_a_condition_row_that_is_not_an_object_is_refused() -> None:
+    node = area_dataset(
+        [{"layerId": AREAS, "filter": {"op": "and", "expressions": ["x"]}}]
+    )
+
+    issues = await check_area(node, {AREAS: POLYGONS})
+
+    assert codes(issues) == ["area_condition_invalid"]
+
+
+async def test_an_if_step_over_a_dataset_with_an_area_layer_is_reported() -> None:
+    condition = {"op": "and", "expressions": [COUNT_ROW]}
+    nodes = [area_dataset(), if_step(condition=condition)]
+    nodes.append(tool("buffer", "buffer", {"distances": [100]}))
+    edges = [edge("data", "if"), edge("if", "buffer", "input_layer_id")]
+
+    issues = await check(nodes, edges)
+
+    found = only(issues, "area_not_supported")
+    assert found.node_ids == ("if",)
+    plain = await check([dataset(), *nodes[1:]], edges)
+    assert "area_not_supported" not in codes(plain)
+
+
+async def test_an_area_layer_that_is_not_chosen_is_reported() -> None:
+    for ref in ({"name": "Districts"}, {"layerId": "", "unresolved": True}):
+        issues = await check_area(area_dataset([ref]), {AREAS: POLYGONS})
+        assert codes(issues) == ["area_layer_not_chosen"]
+        assert only(issues, "area_layer_not_chosen").node_ids == ("data",)

@@ -357,6 +357,26 @@ features pass.
   types. "In the last N days" counts back from the day the run started, to
   the start of that day as the layer filter's `daysAgo` does, written once per
   run so every step reads the same day.
+- **A dataset step's area can name other project layers** (`filter/area_layers.py`).
+  The step stores one row with id `area` (a region, layers, or both), never a
+  copy of the geometry, so each run reads the layer's current features. That
+  row holds for every other row of the filter, also under "or", and several
+  area rows all apply. The runner writes a reference node
+  (`{"type": "AreaLayers", "ref": key}`, nothing else) into the CQL and hands
+  the layers, out of band, as the tool job's `area_filters` input
+  (`AreaSpecs` in `tools/workflow_runner.py`); a filter written by hand can
+  never name layers, so the API refuses an `AreaLayers` node and the
+  `area_filters` input everywhere (`workflows/checks.py`, processes
+  `apps/processes/src/processes/services/access.py`), the export refuses one that is more than a reference, and each
+  area layer is checked with `customer.can` when it is read. `export_layer_to_parquet`
+  (`tools/base.py`) exports the rest of the filter and keeps the rows with an
+  inner spatial join (DuckDB plans a `SEMI JOIN ... ON ST_Intersects` as a
+  nested loop over all pairs) and a row number to keep each row once, so a
+  large area stays a join on boxes. Each area layer is exported once per run.
+  The reference is refused anywhere but under a top-level `and`. An If step
+  cannot be evaluated over a dataset with such an area (the check reports it);
+  starting points of a catchment area read it through the same exporter.
+  Variables are not substituted in filters, as for a step's own filter.
 
 ## Raster files (`raster/`)
 

@@ -832,3 +832,106 @@ def test_the_viewport_shows_the_notes_too() -> None:
         assert top * view["zoom"] + view["y"] >= 0
         assert right * view["zoom"] + view["x"] <= CANVAS_WIDTH
         assert bottom * view["zoom"] + view["y"] <= CANVAS_HEIGHT
+
+
+def _area_layer_filter(**area: Any) -> dict[str, Any]:
+    return {"area_layer": {"layer": 33, **area}}
+
+
+def test_the_features_of_a_polygon_layer_are_an_area_by_reference() -> None:
+    [node] = _convert(_draft([_shops(filter=_area_layer_filter())]))["nodes"]
+    [expression] = node["data"]["filter"]["expressions"]
+    assert expression == {
+        # The row with id "area" is the area: it holds beside every other row.
+        "id": "area",
+        "type": "spatial",
+        "attribute": "geom",
+        "expression": "s_intersects",
+        "value": "",
+        "layers": [
+            {
+                "layerId": "e2000000-0000-0000-0000-000000000033",
+                "projectLayerId": 33,
+                "name": "Einwohner Raster",
+            }
+        ],
+    }
+
+
+def test_an_area_layer_keeps_its_condition_and_the_steps_own_follow() -> None:
+    step = _shops(
+        filter={
+            **_area_layer_filter(
+                where=[{"field": "name", "op": "=", "value": "Mitte"}]
+            ),
+            "where": [{"field": "kette", "op": "=", "value": "Aldi"}],
+        }
+    )
+    [node] = _convert(_draft([step]))["nodes"]
+    area, own = node["data"]["filter"]["expressions"]
+    [inner] = area["layers"][0]["filter"]["expressions"]
+    assert (inner["type"], inner["attribute"], inner["expression"], inner["value"]) == (
+        "logical",
+        "name",
+        "is",
+        "Mitte",
+    )
+    assert node["data"]["filter"]["op"] == "and"
+    assert own["attribute"] == "kette"
+    assert inner["id"] != own["id"]
+
+
+@pytest.mark.parametrize(
+    ("layer", "message"),
+    [
+        (99, "there is no layer 99 in the project"),
+        (31, "is not a polygon layer"),
+    ],
+)
+def test_an_area_layer_must_be_a_polygon_layer_of_the_project(
+    layer: int, message: str
+) -> None:
+    with pytest.raises(DraftError, match=message):
+        _convert(_draft([_shops(filter={"area_layer": {"layer": layer}})]))
+
+
+def test_a_step_is_not_limited_by_its_own_layer() -> None:
+    step = _shops(layer=33, filter=_area_layer_filter())
+    with pytest.raises(DraftError, match="is the step's own layer"):
+        _convert(_draft([step]))
+
+
+def test_a_raster_layer_is_no_area_layer() -> None:
+    layers = {
+        **LAYERS,
+        50: ProjectLayer(
+            50, "e2000000-0000-0000-0000-000000000050", "Luftbild", "raster"
+        ),
+    }
+    draft = _draft([_shops(filter={"area_layer": {"layer": 50}})])
+    with pytest.raises(DraftError, match="not a polygon layer"):
+        to_config(draft, layers=layers, regions={}, titles=TITLES)
+
+
+@pytest.mark.parametrize(
+    "filter_",
+    [
+        {"area": "DE212", "area_layer": {"layer": 33}},
+        {
+            "area_layer": {
+                "layer": 33,
+                "where": [{"field": "a", "op": "in", "value": 1}],
+            }
+        },
+        {
+            "area_layer": {
+                "layer": 33,
+                "where": [{"field": "a", "op": "like", "value": 1}],
+            }
+        },
+    ],
+    ids=["two areas", "bad value for op", "unknown op"],
+)
+def test_an_area_layer_follows_the_drafts_filter_rules(filter_: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        _draft([_shops(filter=filter_)])

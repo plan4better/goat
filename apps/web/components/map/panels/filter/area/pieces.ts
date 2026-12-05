@@ -1,10 +1,14 @@
 // The area's pieces as the picker changes them, and what the area's row says of them. Nothing here reads the map or
 // the area's host: a piece comes in, the next area goes out.
 import circle from "@turf/circle";
+import type { TFunction } from "i18next";
 
 import { DEFAULT_BUFFER_KM } from "@/lib/catalog/spatial";
 import type { AreaFeature, AreaPiece, FilterArea, PolygonCoords, Position } from "@/lib/filter/area";
 import { areaPolygons, roundPolygons, viewPolygon } from "@/lib/filter/area";
+import type { FilterCondition } from "@/lib/filter/model";
+
+import { rowSentence } from "@/components/map/panels/filter/ConditionRow";
 
 /** West, south, east, north. */
 export type Bounds = [number, number, number, number];
@@ -140,12 +144,54 @@ export function withoutFeature(
   return { ...area, pieces: area.pieces.map((p) => (p === piece ? next : p)) };
 }
 
+/** A workflow step's area keeps a layer's features by their names, in one piece per layer: the area with one more
+ * name in the layer's piece (a piece of every feature or of someone's condition gives way to the picked names). `column`
+ * is the field the names are of. */
+export function withName(
+  area: FilterArea | undefined,
+  source: string,
+  name: string,
+  column: string
+): FilterArea {
+  const piece = featuresPiece(area, source);
+  const feature: AreaFeature = { id: name, name, n: 0 };
+  if (!area || !piece) {
+    return withPiece(area, { kind: "features", source, features: [feature], polygons: [], column });
+  }
+  if (piece.features.some((f) => f.id === name)) return area;
+  const next: FeaturesPiece = {
+    kind: "features",
+    source,
+    polygons: [],
+    column,
+    features: piece.all || piece.condition ? [feature] : [...piece.features, feature],
+  };
+  return { ...area, pieces: area.pieces.map((p) => (p === piece ? next : p)) };
+}
+
+/** A workflow step's area with every feature of a layer in place of any of its pieces. */
+export function withWholeLayer(area: FilterArea | undefined, source: string): FilterArea {
+  const piece: FeaturesPiece = { kind: "features", source, features: [], polygons: [], all: true };
+  const at = area?.pieces.findIndex((p) => p.kind === "features" && p.source === source) ?? -1;
+  if (!area || at < 0) return withPiece(area, piece);
+  return { ...area, pieces: area.pieces.map((p, i) => (i === at ? piece : p)) };
+}
+
 const shapeName = (piece: Extract<AreaPiece, { kind: "shape" }>, t: Translate) =>
   piece.label || t(piece.shape ? `filter_panel.area_shape_${piece.shape}` : "filter_panel.area_shape");
 
 /** Picked features: one by its name, else counted, with the layer they are of when it is given (`layer`, never for
  * regions). The layer's name is the user's own and goes into the page as text: nothing to escape. */
 const featuresName = (piece: FeaturesPiece, t: Translate, layer?: string) => {
+  const options = { layer, interpolation: { escapeValue: false } };
+  if (piece.all) return t(layer ? "filter_panel.area_all_of" : "filter_panel.area_all", options);
+  if (piece.condition) {
+    const rows = piece.condition.rows.map((row) =>
+      rowSentence(row as FilterCondition, row.field, t as TFunction)
+    );
+    const said = rows.join(t(`filter_panel.area_condition_${piece.condition.match}`));
+    return layer ? t("filter_panel.area_condition_of", { ...options, condition: said }) : said;
+  }
   const [only] = piece.features;
   if (piece.features.length === 1 && only.name) return only.name;
   const count = piece.features.length;
@@ -188,8 +234,12 @@ export function areaSummary(area: FilterArea, t: Translate, layers?: ReadonlyMap
   const parts: string[] = [];
   let counted = false;
   for (const piece of area.pieces) {
-    if (piece.kind !== "shape" || shapes.length === 1) parts.push(pieceName(piece, t, layer));
-    else if (!counted) {
+    if (piece.kind !== "shape" || shapes.length === 1) {
+      // A piece of every feature, or of a condition, says its own layer.
+      const own =
+        piece.kind === "features" && (piece.all || piece.condition) ? layers?.get(piece.source) : layer;
+      parts.push(pieceName(piece, t, own));
+    } else if (!counted) {
       counted = true;
       parts.push(t("filter_panel.area_shapes", { count: shapes.length }));
     }

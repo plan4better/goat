@@ -8,6 +8,7 @@ collected from which input, and that a refusal stops the request before
 anything runs.
 """
 
+import json
 import re
 from typing import Any
 
@@ -761,3 +762,152 @@ def test_a_tool_job_with_unsafe_temp_ids_is_refused(inputs: dict[str, Any]) -> N
     with pytest.raises(HTTPException) as refused:
         access.tool_references("buffer", {"distance": 100, **inputs})
     assert refused.value.status_code == 422
+
+
+def test_the_layers_of_a_steps_area_are_read_and_checked() -> None:
+    area = "33333333-3333-3333-3333-333333333333"
+    nodes = [
+        {
+            "id": "points",
+            "data": {
+                "type": "dataset",
+                "layerId": LAYER,
+                "filter": {
+                    "op": "and",
+                    "expressions": [
+                        {
+                            "id": "area",
+                            "type": "spatial",
+                            "attribute": "geom",
+                            "expression": "s_intersects",
+                            "value": "",
+                            "layers": [{"layerId": area}],
+                        }
+                    ],
+                },
+            },
+        }
+    ]
+
+    refs = workflow_references(nodes, PROJECT, FOLDER)
+
+    assert area in {str(e.get("raw_id", e.get("id"))) for e in refs.entries}
+
+
+FORGED_AREA = {
+    "op": "s_intersects",
+    "args": [
+        {"property": "geom"},
+        {"type": "AreaLayers", "layers": [{"layer_id": OTHER}]},
+    ],
+}
+
+
+def _refused(call: Any) -> None:
+    with pytest.raises(HTTPException) as refused:
+        call()
+    assert refused.value.status_code == 422
+
+
+def test_an_area_node_in_a_dataset_filter_is_refused() -> None:
+    nodes = [
+        {
+            "id": "points",
+            "data": {"type": "dataset", "layerId": LAYER, "filter": FORGED_AREA},
+        }
+    ]
+    _refused(lambda: workflow_references(nodes, PROJECT, FOLDER))
+
+
+@pytest.mark.parametrize("key", ["input_layer_filter", "overlay_layer_filter"])
+def test_an_area_node_in_a_tool_nodes_layer_filter_is_refused(key: str) -> None:
+    nodes = [
+        {
+            "id": "clip",
+            "data": {
+                "type": "tool",
+                "processId": "clip",
+                "config": {"input_layer_id": LAYER, key: FORGED_AREA},
+            },
+        }
+    ]
+    _refused(lambda: workflow_references(nodes, PROJECT, FOLDER))
+
+
+def test_an_area_node_in_a_process_input_is_refused() -> None:
+    _refused(
+        lambda: access.tool_references(
+            "buffer",
+            {"input_layer_id": LAYER, "input_layer_filter": FORGED_AREA},
+        )
+    )
+    _refused(
+        lambda: access.tool_references(
+            "buffer",
+            {
+                "input_layer_id": LAYER,
+                "x": [{"deep": {"input_layer_filter": FORGED_AREA}}],
+            },
+        )
+    )
+
+
+def test_the_runners_area_input_cannot_be_set_by_a_caller() -> None:
+    _refused(
+        lambda: access.tool_references(
+            "buffer", {"input_layer_id": LAYER, "area_filters": {"k": {}}}
+        )
+    )
+    nodes = [
+        {
+            "id": "b",
+            "data": {
+                "type": "tool",
+                "processId": "buffer",
+                "config": {"area_filters": {"k": {"layers": []}}},
+            },
+        }
+    ]
+    _refused(lambda: workflow_references(nodes, PROJECT, FOLDER))
+
+
+def test_a_denied_area_layer_marks_the_dataset_step() -> None:
+    nodes = [
+        {
+            "id": "points",
+            "data": {
+                "type": "dataset",
+                "layerId": LAYER,
+                "filter": {
+                    "op": "and",
+                    "expressions": [
+                        {
+                            "id": "area",
+                            "type": "spatial",
+                            "layers": [{"layerId": OTHER}],
+                        }
+                    ],
+                },
+            },
+        }
+    ]
+    denied = [{"kind": "layer", "id": OTHER}]
+    assert refused_workflow_nodes(nodes, denied) == ["points"]
+
+
+def test_an_area_node_hidden_in_a_spatial_rows_json_text_is_refused() -> None:
+    text = json.dumps(FORGED_AREA["args"][1])
+    nodes = [
+        {
+            "id": "points",
+            "data": {
+                "type": "dataset",
+                "layerId": LAYER,
+                "filter": {
+                    "op": "and",
+                    "expressions": [{"id": "x", "type": "spatial", "value": text}],
+                },
+            },
+        }
+    ]
+    _refused(lambda: workflow_references(nodes, PROJECT, FOLDER))

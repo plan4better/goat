@@ -37,7 +37,12 @@ import type { AppDispatch } from "@/lib/store";
 import { selectActiveDataPanelView } from "@/lib/store/workflow/selectors";
 import { requestMapView, requestTableView, updateNode } from "@/lib/store/workflow/slice";
 import { isRasterDataset, takesLayer } from "@/lib/utils/workflowDatasets";
-import { inheritedNodeFilter, nodeFilterFrom, nodeFilterModel } from "@/lib/utils/workflowFilter";
+import {
+  type AreaLayerMeta,
+  inheritedNodeFilter,
+  nodeFilterFrom,
+  nodeFilterModel,
+} from "@/lib/utils/workflowFilter";
 import type { ContentItem } from "@/lib/validations/content";
 import type { ProjectLayer } from "@/lib/validations/project";
 import type { WorkflowNode } from "@/lib/validations/workflow";
@@ -53,6 +58,7 @@ import Container from "@/components/map/panels/Container";
 import Selector from "@/components/map/panels/common/Selector";
 import ToolsHeader from "@/components/map/panels/common/ToolsHeader";
 import { FilterPanel } from "@/components/map/panels/filter/FilterPanel";
+import type { AreaLayer } from "@/components/map/panels/filter/area/AreaTools";
 import StepIssuesSummary from "@/components/workflows/issues/StepIssuesSummary";
 import { useStepIssues } from "@/components/workflows/issues/WorkflowIssuesContext";
 
@@ -148,6 +154,33 @@ export default function DatasetNodeSettings({ node, projectLayers = [], onBack }
   const storedFilter = node.type === "dataset" && node.data.type === "dataset" ? node.data.filter : undefined;
   const filterModel = useMemo(() => nodeFilterModel(storedFilter, fields), [storedFilter, fields]);
   const filterRowIssues = useMemo(() => filterIssues(filterModel, fields), [filterModel, fields]);
+  // The layers an area can take features from: the project's polygon layers other than the step's own, one per
+  // dataset. A layer the step's area names that the project no longer shows stays listed under its stored name, so
+  // the area still says it.
+  const areaLayers = useMemo(() => {
+    const out = new Map<string, AreaLayer>();
+    for (const layer of offeredLayers) {
+      if (layer.type !== "feature" || layer.feature_layer_geometry_type !== "polygon") continue;
+      if (layer.layer_id === nodeLayerId || out.has(layer.layer_id)) continue;
+      out.set(layer.layer_id, { id: layer.layer_id, name: layer.name, projectLayerId: layer.id });
+    }
+    const stored = (storedFilter as { expressions?: Array<{ layers?: unknown }> } | undefined)?.expressions;
+    for (const row of stored ?? []) {
+      for (const entry of Array.isArray(row.layers) ? (row.layers as Record<string, unknown>[]) : []) {
+        const id = entry?.layerId;
+        if (typeof id === "string" && !out.has(id))
+          out.set(id, { id, name: typeof entry.name === "string" && entry.name ? entry.name : id });
+      }
+    }
+    return [...out.values()];
+  }, [offeredLayers, nodeLayerId, storedFilter]);
+  const areaLayerMeta = useMemo<AreaLayerMeta>(
+    () =>
+      new Map(
+        areaLayers.map((layer) => [layer.id, { projectLayerId: layer.projectLayerId, name: layer.name }])
+      ),
+    [areaLayers]
+  );
 
   // Convert layers to selector items
   const layerSelectorItems: SelectorItem[] = useMemo(() => {
@@ -289,14 +322,14 @@ export default function DatasetNodeSettings({ node, projectLayers = [], onBack }
           changes: {
             data: {
               ...current.data,
-              filter: nodeFilterFrom(next, current.data.filter, fields),
+              filter: nodeFilterFrom(next, current.data.filter, fields, areaLayerMeta),
               filterInitialized: true, // Preserve this flag so filter doesn't get re-inherited
             },
           },
         })
       );
     },
-    [dispatch, fields]
+    [dispatch, fields, areaLayerMeta]
   );
 
   // Panel title - always "Dataset" for dataset nodes
@@ -558,8 +591,11 @@ export default function DatasetNodeSettings({ node, projectLayers = [], onBack }
                   canEdit
                   // The step's saved rows have no switch: a row switched off would be lost on save.
                   canSwitch={false}
-                  // No map to draw on or read here: a step's filter has conditions only.
-                  area={false}
+                  // No map to draw on here: a step's area is regions and a layer's features, kept as a reference.
+                  // A table has no geometry to hold against an area.
+                  area={selectedLayer.type === "feature"}
+                  areaByReference
+                  areaLayers={areaLayers}
                   onApply={saveFilterToNode}
                   layerId={selectedLayer.id}
                   scope={node.id}

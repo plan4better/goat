@@ -6,6 +6,7 @@ import re
 from typing import Any
 from uuid import UUID
 
+from goatlib.filter.area_layers import node_area_refs
 from goatlib.utils.builder_config import remap_interactions, remap_layer_project_ids
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -460,6 +461,17 @@ def _remap_dataset_node_links(
             replacements.append((link_id, old_to_new_link_id[link_id]))
         elif unique_link_by_layer and str(data.get("layerId")) in unique_link_by_layer:
             data["projectLayerId"] = unique_link_by_layer[str(data["layerId"])]
+        # The layers of the node's area filter are entries of the source
+        # project too, and follow the copy the same way.
+        for ref in node_area_refs(node):
+            ref_link = ref.get("projectLayerId")
+            if isinstance(ref_link, int) and ref_link in old_to_new_link_id:
+                ref["projectLayerId"] = old_to_new_link_id[ref_link]
+                replacements.append((ref_link, old_to_new_link_id[ref_link]))
+            elif (
+                unique_link_by_layer and str(ref.get("layerId")) in unique_link_by_layer
+            ):
+                ref["projectLayerId"] = unique_link_by_layer[str(ref["layerId"])]
     _rewrite_tool_configs(nodes, replacements)
     return remapped
 

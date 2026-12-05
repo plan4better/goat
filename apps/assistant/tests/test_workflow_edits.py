@@ -1130,6 +1130,49 @@ def _filtered_row(value: str = "Grundschule") -> dict[str, Any]:
     return row
 
 
+async def test_get_shows_an_area_of_another_layers_features() -> None:
+    row = _filtered_row()
+    row["config"]["nodes"][1]["data"]["filter"]["expressions"].insert(
+        0,
+        {
+            "id": "a1",
+            "type": "spatial",
+            "attribute": "geom",
+            "expression": "s_intersects",
+            "value": "",
+            "layers": [
+                {
+                    "layerId": "e2000000-0000-0000-0000-000000000033",
+                    "projectLayerId": 33,
+                    "name": "Bezirke",
+                    "filter": {
+                        "op": "and",
+                        "expressions": [
+                            {
+                                "id": "c1",
+                                "type": "logical",
+                                "attribute": "name",
+                                "expression": "is",
+                                "value": "Mitte",
+                            }
+                        ],
+                    },
+                }
+            ],
+        },
+    )
+    core, processes, geoapi = _services(row=row)
+    result = await execute(GET, _env(core, processes, geoapi), {"workflow_id": WF})
+    shown = result["steps"][0]["filter"]
+    assert shown["area_layer"] == {
+        "layer": 33,
+        "name": "Bezirke",
+        "where": [{"field": "name", "op": "=", "value": "Mitte"}],
+    }
+    assert "area" not in shown
+    assert shown["where"] == [{"field": "art", "op": "=", "value": "Grundschule"}]
+
+
 async def test_get_shows_filter_values() -> None:
     core, processes, geoapi = _services(row=_filtered_row())
     result = await execute(GET, _env(core, processes, geoapi), {"workflow_id": WF})

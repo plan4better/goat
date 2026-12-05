@@ -47,3 +47,26 @@ def test_steps_of_an_unexpected_shape_are_skipped() -> None:
 def test_a_config_without_a_list_of_steps_is_left_alone() -> None:
     for config in ({"nodes": "steps"}, {"nodes": 3}, {}, [], None):
         assert _rewritten(config, {5: NEW}, {OLD: NEW}) is None
+
+
+def _area_step(link: int, layer: str) -> dict[str, Any]:
+    ref = {"layerId": layer, "projectLayerId": link}
+    return {
+        "id": "points",
+        "data": {
+            "type": "dataset",
+            "layerId": "own",
+            "filter": {"op": "and", "expressions": [{"id": "area", "layers": [ref]}]},
+        },
+    }
+
+
+def test_an_area_layer_moves_with_its_entry_and_its_old_id_is_rewritten() -> None:
+    config = {"nodes": [_area_step(5, OLD), _tool({"area": OLD})]}
+
+    rewritten = _rewritten(config, {5: NEW}, {OLD: NEW})
+
+    assert rewritten is not None
+    ref = rewritten["nodes"][0]["data"]["filter"]["expressions"][0]["layers"][0]
+    assert ref["layerId"] == NEW
+    assert rewritten["nodes"][1]["data"]["config"] == {"area": NEW}

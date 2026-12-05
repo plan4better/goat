@@ -17,6 +17,8 @@ import copy
 from typing import Any
 from uuid import UUID
 
+from goatlib.filter.area_layers import node_area_refs
+
 from core.schemas.template import (
     DATASET_MODES,
     DetectedInput,
@@ -65,6 +67,37 @@ def _input_key_by_node(config: dict[str, Any]) -> dict[str, str]:
     return keys
 
 
+def _bound_area_refs(
+    config: dict[str, Any],
+) -> list[tuple[dict[str, Any], dict[str, Any], UUID]]:
+    """Every layer an area filter of a dataset node names (``node``, the live
+    reference, its parsed layer id). A reference with no valid ``layerId`` has
+    nothing to ship or ask for and is skipped, as for a dataset node."""
+    found: list[tuple[dict[str, Any], dict[str, Any], UUID]] = []
+    for node in config.get("nodes", []):
+        if not isinstance(node, dict) or node.get("type") != _DATASET_NODE:
+            continue
+        for ref in node_area_refs(node):
+            try:
+                found.append((node, ref, UUID(ref["layerId"])))
+            except (ValueError, TypeError, AttributeError, KeyError):
+                continue
+    return found
+
+
+def _input_key_by_layer(config: dict[str, Any]) -> dict[UUID, str]:
+    """The input each layer belongs to: the dataset input of a layer a dataset
+    node reads (an area layer that is also a dataset is one input), else
+    ``"area:<dataset node id>:<layer id>"`` of the first area filter naming
+    it."""
+    keys: dict[UUID, str] = {}
+    for node, layer_id in _bound_dataset_nodes(config):
+        keys.setdefault(layer_id, f"node:{node['id']}")
+    for node, _ref, layer_id in _bound_area_refs(config):
+        keys.setdefault(layer_id, f"area:{node['id']}:{layer_id}")
+    return keys
+
+
 def detect_workflow_inputs(config: dict[str, Any]) -> list[DetectedInput]:
     """Find every dataset a workflow config's dataset nodes are bound to.
 
@@ -90,6 +123,23 @@ def detect_workflow_inputs(config: dict[str, Any]) -> list[DetectedInput]:
                 project_layer_id=data.get("projectLayerId"),
                 layer_type=normalize_layer_type(data.get("layerType")),
                 geometry_type=data.get("geometryType"),
+            )
+        )
+    # The layers of area filters are inputs too: a template that ships or
+    # asks for the datasets has to say what the areas read.
+    keys = _input_key_by_layer(config)
+    for _node, ref, layer_id in _bound_area_refs(config):
+        if layer_id in seen:
+            continue
+        seen.add(layer_id)
+        detected.append(
+            DetectedInput(
+                key=keys[layer_id],
+                label=str(ref.get("name") or ""),
+                layer_id=layer_id,
+                project_layer_id=ref.get("projectLayerId"),
+                layer_type="feature",
+                geometry_type="polygon",
             )
         )
     return detected
@@ -276,6 +326,30 @@ def freeze_workflow_config(
             if isinstance(old_layer_id, str):
                 replacements.append((old_layer_id, None))
             _rewrite_tool_configs(nodes, replacements)
+    # The layers of the area filters follow their input the same way.
+    layer_keys = _input_key_by_layer(config)
+    for _node, ref, layer_id in _bound_area_refs(result):
+        area_key = layer_keys.get(layer_id)
+        area_input = inputs_by_key.get(area_key) if area_key else None
+        if area_key is None or area_input is None:
+            continue
+        old_link = ref.get("projectLayerId")
+        old_layer = ref.get("layerId")
+        ref.pop("projectLayerId", None)
+        ref["templateInput"] = area_key
+        if area_input.mode in DATASET_MODES:
+            if old_link is not None:
+                ref["templateSourceProjectLayerId"] = old_link
+        else:
+            ref.pop("layerId", None)
+            ref.pop("name", None)
+            ref["unresolved"] = True
+            ask: list[tuple[int | str, int | str | None]] = []
+            if isinstance(old_link, int):
+                ask.append((old_link, None))
+            if isinstance(old_layer, str):
+                ask.append((old_layer, None))
+            _rewrite_tool_configs(nodes, ask)
     return result
 
 
@@ -376,6 +450,43 @@ def bind_workflow_config(
             and old_project_layer_id != project_layer_id
         ):
             replacements.append((old_project_layer_id, project_layer_id))
+    for _node, ref in [
+        (n, r)
+        for n in nodes
+        if isinstance(n, dict) and n.get("type") == _DATASET_NODE
+        for r in node_area_refs(n)
+    ]:
+        key = ref.get("templateInput")
+        if key is None:
+            continue
+        old_link = ref.pop("templateSourceProjectLayerId", None)
+        binding = bindings.get(key)
+        bound_layer, bound_link = binding if binding is not None else (None, None)
+        if bound_layer is None:
+            old_layer = ref.pop("layerId", None)
+            ref.pop("name", None)
+            ref.pop("projectLayerId", None)
+            ref["unresolved"] = True
+            if key not in unresolved:
+                unresolved.append(key)
+            if isinstance(old_link, int):
+                replacements.append((old_link, None))
+            if isinstance(old_layer, str):
+                replacements.append((old_layer, None))
+            continue
+        if ref.get("layerId") != str(bound_layer):
+            # The name described the template's layer, not the bound one.
+            ref.pop("name", None)
+        ref["layerId"] = str(bound_layer)
+        if bound_link is not None:
+            ref["projectLayerId"] = bound_link
+        ref.pop("unresolved", None)
+        if (
+            isinstance(old_link, int)
+            and bound_link is not None
+            and old_link != bound_link
+        ):
+            replacements.append((old_link, bound_link))
     _rewrite_tool_configs(nodes, replacements)
     return result, unresolved
 

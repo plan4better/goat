@@ -437,7 +437,15 @@ def execute_if_node(
     # judged over the whole layer would pick a branch the rows do not support.
     filter_where: str | None = None
     if upstream_filter and upstream_layer_id:
+        from goatlib.filter.area_layers import contains_area_node
         from goatlib.storage import checked_cql_filter, inline_params
+
+        if contains_area_node(upstream_filter):
+            raise ValueError(
+                "A condition cannot be evaluated over a dataset filtered by "
+                "an area of other layers. Filter the dataset with a tool step "
+                "first."
+            )
 
         filters = checked_cql_filter(upstream_filter, field_types, "geometry")
         if filters.clauses:

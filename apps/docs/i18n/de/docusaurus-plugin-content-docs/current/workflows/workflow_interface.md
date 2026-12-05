@@ -152,7 +152,12 @@ Wenn ein **Datensatz-Knoten** ausgewählt ist, erscheint das Datensatz-Panel mit
 
 Ein leerer Datensatz-Knoten zeigt <code>Datensatz hinzufügen</code> mit zwei Quellen: <code>Aus Projekt</code> und <code>Meine Datensätze</code>. Sobald ein Datensatz gesetzt ist, wählen Sie mit <code>Datensatz ändern</code> einen anderen. Workflows verwenden Feature-Layer und Tabellen; Raster-Layer werden nicht angeboten und lassen sich nicht auf die Leinwand ziehen.
 
-**Filter Tab**: Wenden Sie spezifische Filter für den Workflow an, ohne die ursprüngliche Ebene zu beeinträchtigen.
+**Filter Tab**: Wenden Sie spezifische Filter für den Workflow an, ohne die ursprüngliche Ebene zu beeinträchtigen. Neben Bedingungen auf Attributen gibt es ein <code>Gebiet</code>, das nur die Objekte darin behält, wie beim [Kartenfilter](../map/filter.md#nach-einem-gebiet-filtern), mit zwei Arten von Bestandteilen (im Workflow-Editor gibt es keine Karte, daher werden keine Formen gezeichnet):
+
+- <code>Regionen</code>: Verwaltungsregionen aus dem Katalog.
+- <code>Objekte eines Layers</code>: die Objekte eines anderen Polygon-Layers des Projekts, zum Beispiel ein Bezirk oder alle Bezirke. Wählen Sie einzelne Objekte aus oder begrenzen Sie den Layer durch eine Bedingung, etwa der Name ist Mitte. Der Schritt speichert den Layer und seine Bedingung, keine Kopie der Formen: Jeder Lauf liest die aktuellen Objekte des Layers, Änderungen an diesem Layer werden also beim nächsten Lauf des Workflows übernommen.
+
+Ein Objekt bleibt erhalten, wenn es das Gebiet berührt. Gebiet und Bedingungen wirken zusammen: Ein Objekt muss beides erfüllen. Die Objekte behalten ihre ursprüngliche Geometrie, ein zusätzlicher Schritt ist nicht nötig. Verwenden Sie stattdessen [Ausschneiden](../toolbox/geoprocessing/clip.md), wenn Formen an der Grenze zugeschnitten werden müssen. Nur Datensätze mit Geometrien lassen sich nach Gebiet filtern: Eine Tabelle hat kein Gebiet, das sich prüfen ließe. Ein Schritt, der nicht laufen kann, zeigt eine Prüfmeldung, zum Beispiel wenn der Gebiets-Layer nicht mehr im Projekt ist, kein Polygon-Layer ist, mit Ihrem Zugriff nicht gelesen werden kann oder seine Bedingung nicht mehr zu seinen Attributen passt. Das Gebiet gilt immer zusätzlich zu den anderen Bedingungen, auch wenn diese auf „eine davon“ gestellt sind. Bei jedem Lauf wird erneut geprüft, dass Sie den Gebiets-Layer lesen dürfen. Eine Bedingung auf einem Gebiets-Layer wird wie die Bedingungen des Schritts geschrieben, Workflow-Variablen werden darin aber nicht ersetzt. Eine Bedingung (Wenn-Schritt) kann nicht über einen Datensatz mit einem Gebiet aus Layern geprüft werden: Filtern Sie den Datensatz zuerst mit einem Werkzeug-Schritt.
 
 ## 2. Beispielhafte Anwendungsfälle
 

@@ -95,6 +95,11 @@ def field_list(fields: Sequence[str]) -> str:
     return f"Its fields: {listed}{suffix}."
 
 
+def area_layer_key(step_id: str) -> str:
+    """The key of a step's area layer in the fields ``filter_field_issues`` takes."""
+    return f"{step_id}#area"
+
+
 def filter_field_issues(
     draft: Draft,
     fields: Mapping[str, Sequence[str] | None],
@@ -108,13 +113,17 @@ def filter_field_issues(
     for step in draft.steps:
         if not isinstance(step, DatasetStep) or step.filter is None:
             continue
-        known = fields.get(step.id)
-        if known is None:
-            continue
-        listed = field_list(known)
-        for condition in step.filter.where:
-            if condition.field in known:
+        conditions = [(step.id, c, "") for c in step.filter.where]
+        if step.filter.area_layer is not None:
+            conditions += [
+                (area_layer_key(step.id), c, "area ")
+                for c in step.filter.area_layer.where
+            ]
+        for key, condition, whose in conditions:
+            known = fields.get(key)
+            if known is None or condition.field in known:
                 continue
+            listed = field_list(known)
             found.append(
                 DraftIssue(
                     code=FILTER_FIELD_CODE,
@@ -123,7 +132,7 @@ def filter_field_issues(
                     field=condition.field,
                     message=(
                         f"{labels[step.id]}: the filter's field {condition.field!r} "
-                        f"is not in the layer. {listed}"
+                        f"is not in the {whose}layer. {listed}"
                     ),
                 )
             )

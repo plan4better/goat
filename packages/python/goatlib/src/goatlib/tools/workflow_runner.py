@@ -19,8 +19,16 @@ from typing import Any
 
 import asyncpg
 import wmill
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator
 
+from goatlib.filter.area_layers import (
+    area_ref_node,
+    area_spec,
+    contains_area_node,
+    is_area_row,
+    row_geometry,
+    row_layers,
+)
 from goatlib.filter.normalize import days_ago
 from goatlib.i18n import supported_language
 from goatlib.tools.child_jobs import submit_child_job
@@ -78,6 +86,9 @@ class WorkflowRunnerParams(BaseModel):
     language: str | None = Field(
         None, description="Language of the legend titles the steps write"
     )
+    # The areas of layers the run's filters refer to (`AreaSpecs`); built by the
+    # run from the stored rows, never read from the job's inputs.
+    _areas: "AreaSpecs | None" = PrivateAttr(default=None)
 
     @field_validator("language", mode="before")
     @classmethod
@@ -659,10 +670,62 @@ def _convert_expression_to_cql(
     return None
 
 
+class AreaFilterError(ValueError):
+    """A dataset step's area cannot be written; never left to fail later."""
+
+
+class AreaSpecs:
+    """The areas of layers a run's filters refer to, by key.
+
+    A dataset step's area row with layers becomes a reference in the CQL
+    (`area_ref_node`) and its geometry and layers are kept here, to go to the
+    tool jobs as their `area_filters` input: the layers a job reads for an area
+    are only ever those of a stored area row, never ones named in a filter.
+    """
+
+    def __init__(self, user_id: str | None = None) -> None:
+        self.user_id = user_id
+        self.specs: dict[str, dict[str, Any]] = {}
+
+    def add(self, row: dict, now: datetime) -> str:
+        """Register an area row with layers; the key of its reference."""
+        layers = []
+        for ref in row_layers(row):
+            layer_id = ref.get("layerId")
+            if not layer_id or ref.get("unresolved") is True:
+                raise AreaFilterError("An area layer is not chosen.")
+            layers.append(
+                {
+                    "layer_id": str(layer_id),
+                    "filter": self._condition(str(layer_id), ref.get("filter"), now),
+                }
+            )
+        key = f"area{len(self.specs) + 1}"
+        self.specs[key] = area_spec(row_geometry(row), layers)
+        return key
+
+    def _condition(self, layer_id: str, condition: Any, now: datetime) -> dict | None:
+        """A layer's condition written like a step's own filter, with the
+        layer's field types (so "is empty" and dates read as they do there)."""
+        if not condition:
+            return None
+        if not isinstance(condition, dict):
+            raise AreaFilterError("The condition of an area layer is not a filter.")
+        if any(is_area_row(r) for r in condition.get("expressions") or []):
+            raise AreaFilterError("The condition of an area layer cannot hold an area.")
+        types = (
+            layer_field_types(layer_id, self.user_id)
+            if self.user_id and _needs_field_types(condition)
+            else None
+        )
+        return convert_filter_to_cql(condition, field_types=types, now=now)
+
+
 def convert_filter_to_cql(
     filter_config: dict,
     field_types: Mapping[str, str] | None = None,
     now: datetime | None = None,
+    areas: AreaSpecs | None = None,
 ) -> dict | None:
     """A dataset step's filter or an If step's rows as CQL2-JSON.
 
@@ -672,13 +735,21 @@ def convert_filter_to_cql(
     condition (`_convert_expression_to_cql`, which takes `field_types` and
     `now`), so the steps keep the rows a layer filter would.
 
-    If already in CQL2-JSON format (has 'args' key), returns as-is.
+    The area row (`goatlib.filter.area_layers.is_area_row`) holds for every
+    other row together, whatever the rows are matched by; every area row
+    counts, none is dropped. One with layers is registered in `areas` and
+    written as a reference; without `areas` it is refused.
+
+    If already in CQL2-JSON format (has 'args' key), returns as-is, except
+    that an area node written by hand is refused.
     """
     if not filter_config:
         return None
 
     # Already in CQL2-JSON format
     if "args" in filter_config and "expressions" not in filter_config:
+        if contains_area_node(filter_config, only_forged=True):
+            raise AreaFilterError("An area of layers cannot be written into a filter.")
         return filter_config
 
     expressions = filter_config.get("expressions", [])
@@ -688,16 +759,41 @@ def convert_filter_to_cql(
     logical_op = filter_config.get("op", "and")
     when = now or datetime.now(UTC)
     cql_args = []
+    area_nodes: list[dict] = []
     for expr in expressions:
+        if is_area_row(expr):
+            node = _area_node(expr, when, areas)
+            if node is not None:
+                area_nodes.append(node)
+            continue
         cql_node = _convert_expression_to_cql(expr, field_types, when)
         if cql_node:
             cql_args.append(cql_node)
 
-    if not cql_args:
-        return None
+    rest: dict | None = None
     if len(cql_args) == 1:
-        return cql_args[0]
-    return {"op": logical_op, "args": cql_args}
+        rest = cql_args[0]
+    elif cql_args:
+        rest = {"op": logical_op, "args": cql_args}
+    parts = [*area_nodes, *([rest] if rest else [])]
+    if not parts:
+        return None
+    return parts[0] if len(parts) == 1 else {"op": "and", "args": parts}
+
+
+def _area_node(row: dict, now: datetime, areas: AreaSpecs | None) -> dict | None:
+    """One area row as CQL: a reference for layers (their geometry is read
+    when the layer is exported), the geometry itself for a region alone, None
+    for a row that names neither."""
+    attribute = row.get("attribute") or "geom"
+    if row_layers(row):
+        if areas is None:
+            raise AreaFilterError("An area of layers is not available here.")
+        return area_ref_node(areas.add(row, now), attribute)
+    geometry = row_geometry(row)
+    if geometry is None:
+        return None
+    return {"op": "s_intersects", "args": [{"property": attribute}, geometry]}
 
 
 def _needs_field_types(filter_config: dict) -> bool:
@@ -708,7 +804,10 @@ def _needs_field_types(filter_config: dict) -> bool:
 
 
 def dataset_filters_as_cql(
-    nodes: list[dict[str, Any]], user_id: str, now: datetime | None = None
+    nodes: list[dict[str, Any]],
+    user_id: str,
+    now: datetime | None = None,
+    areas: AreaSpecs | None = None,
 ) -> list[dict[str, Any]]:
     """The nodes with each dataset step's filter rows as CQL2, written once
     for the run, so that "in the last N days" counts back from the same
@@ -738,7 +837,11 @@ def dataset_filters_as_cql(
             else None
         )
         try:
-            cql = convert_filter_to_cql(raw, field_types=types, now=when)
+            cql = convert_filter_to_cql(raw, field_types=types, now=when, areas=areas)
+        except AreaFilterError as exc:
+            # Not left for a later step to fail on: the run says which step.
+            label = data.get("label") or node.get("id")
+            raise AreaFilterError(f"{label}: {exc}") from exc
         except ValueError:
             out.append(node)
             continue
@@ -984,10 +1087,14 @@ def add_run_context(
     folder_id: str,
     workflow_id: str,
     language: str | None = None,
+    areas: AreaSpecs | None = None,
 ) -> dict[str, Any]:
     """`inputs` with what every tool job of a workflow run gets besides its
-    parameters: who runs it, where results go, temp mode, and the language
-    of the titles it writes (the run's, over any a step's settings hold)."""
+    parameters: who runs it, where results go, temp mode, the language
+    of the titles it writes (the run's, over any a step's settings hold), and
+    the areas of layers its filters refer to (always set here, so a value a
+    step's settings hold under that name is never passed on)."""
+    inputs["area_filters"] = (areas.specs or None) if areas else None
     inputs["user_id"] = user_id
     inputs["language"] = language
     inputs["project_id"] = project_id
@@ -1033,6 +1140,7 @@ def build_tool_inputs(
         folder_id=params.folder_id,
         workflow_id=params.workflow_id,
         language=params.language,
+        areas=params._areas,
     )
 
 
@@ -1152,6 +1260,7 @@ def copy_passed_on_dataset(
         folder_id=params.folder_id,
         workflow_id=params.workflow_id,
         language=params.language,
+        areas=params._areas,
     )
     return run_tool_node(step["id"], "layer_create_filtered", inputs)
 
@@ -1365,7 +1474,8 @@ def main(
     # have put a new layer behind an entry the node still names by old id.
     nodes = resolve_dataset_layers(params)
     # Their filters as CQL2, the same for every step that reads them.
-    nodes = dataset_filters_as_cql(nodes, params.user_id)
+    params._areas = AreaSpecs(params.user_id)
+    nodes = dataset_filters_as_cql(nodes, params.user_id, areas=params._areas)
     params.nodes = nodes
 
     # Clean up previous temp results for this workflow

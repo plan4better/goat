@@ -10,6 +10,8 @@ import copy
 import re
 from typing import Any
 
+from goatlib.filter.area_layers import node_area_refs
+
 # Keys of a tool's config that name a layer: the shapes the processes access
 # check treats as layer references.
 _LAYER_KEY = re.compile(r"^(?:\w+_)?layer(?:_\d+)?_id$|^(?:\w+_)?layer_ids$|^layerId$")
@@ -44,6 +46,9 @@ def workflow_layer_refs(config: dict[str, Any] | None) -> set[str]:
             continue
         if data.get("type") == "dataset":
             found.update(_layer_values(data.get("layerId")))
+            # The layers of the step's area filter are read when it runs.
+            for ref in node_area_refs(node):
+                found.update(_layer_values(ref.get("layerId")))
         elif data.get("type") == "tool":
             found |= _tool_layer_refs(data.get("config"))
     return found
@@ -74,6 +79,13 @@ def drop_layer_refs(config: dict[str, Any], drop: set[str]) -> dict[str, Any]:
         data = node.get("data") if isinstance(node, dict) else None
         if not isinstance(data, dict):
             continue
+        # An area layer that is dropped is emptied: the step then asks for
+        # another (`unresolved`), as a dataset does.
+        for ref in node_area_refs(node):
+            if ref.get("layerId") in drop:
+                for key in ("layerId", "projectLayerId", "name"):
+                    ref.pop(key, None)
+                ref["unresolved"] = True
         if data.get("type") == "dataset" and data.get("layerId") in drop:
             data.pop("layerId", None)
             data.pop("projectLayerId", None)

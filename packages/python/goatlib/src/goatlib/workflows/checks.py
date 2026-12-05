@@ -13,6 +13,8 @@ import dataclasses
 from collections.abc import Iterator
 from typing import Any, Literal, TypeGuard
 
+from goatlib.filter.area_layers import NODE_TYPE, contains_area_node
+
 Level = Literal["damaged", "error", "warning"]
 Source = Literal["check", "run"]
 
@@ -128,6 +130,49 @@ def _edge_issues(edges: list[Any]) -> list[Issue]:
     ]
 
 
+# Tool input the runner alone writes: the areas of layers a filter refers to.
+RESERVED_INPUT = "area_filters"
+
+
+def holds_key(data: Any, key: str) -> bool:
+    """Whether JSON has a dict key `key` anywhere, at any depth."""
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if key in item:
+                return True
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return False
+
+
+def _reserved_issues(config: dict[str, Any]) -> list[Issue]:
+    """What only the runner may write: an area node in a filter (a person
+    could name layers there that the access check never sees) and the tool
+    input that carries the areas to a job."""
+    issues: list[Issue] = []
+    if contains_area_node(config):
+        issues.append(
+            _damaged(
+                "reserved_content",
+                "The workflow holds an area node, which only the runner writes "
+                "into a filter.",
+                params={"what": NODE_TYPE},
+            )
+        )
+    if holds_key(config, RESERVED_INPUT):
+        issues.append(
+            _damaged(
+                "reserved_content",
+                f"The workflow sets {RESERVED_INPUT}, which only the runner sets.",
+                params={"what": RESERVED_INPUT},
+            )
+        )
+    return issues
+
+
 def shape_issues(config: object) -> list[Issue]:
     """The damaged issues of `config`; empty when it reads as a workflow.
 
@@ -155,6 +200,7 @@ def shape_issues(config: object) -> list[Issue]:
         issues.append(
             _damaged("edges_not_list", "The workflow has no list of connections.")
         )
+    issues.extend(_reserved_issues(config))
     return issues
 
 

@@ -30,6 +30,7 @@ import asyncpg
 from pydantic import BaseModel, Field
 
 from goatlib.connections.resources import without_service_keys
+from goatlib.filter.area_layers import node_area_refs
 from goatlib.io.bbox_columns import is_bbox_struct
 from goatlib.models.project import DEFAULT_INITIAL_VIEW_STATE
 from goatlib.style.compute import stamp_computed
@@ -513,6 +514,20 @@ class ProjectImportRunner(SimpleToolRunner):
                     del node_data["projectLayerId"]
                 else:
                     node_data["projectLayerId"] = new_link_id
+
+            # The layers of a dataset step's area filter follow the import the
+            # same way (the serial of an entry not recreated is dropped).
+            for ref in node_area_refs(node):
+                if ref.get("layerId") in id_map:
+                    ref["layerId"] = id_map[ref["layerId"]]
+                if "projectLayerId" in ref:
+                    new_ref_link = (layer_project_id_map or {}).get(
+                        ref["projectLayerId"]
+                    )
+                    if new_ref_link is None:
+                        del ref["projectLayerId"]
+                    else:
+                        ref["projectLayerId"] = new_ref_link
 
             # Clear export state fields
             for state_field in ("exportedLayerId", "jobId", "status"):

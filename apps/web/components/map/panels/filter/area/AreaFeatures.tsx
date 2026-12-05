@@ -4,8 +4,17 @@
 // another polygon layer of the project, as far as its saved filter shows them on the map. Both are one searchable
 // check list, the picked features first. A list mounts only when it is opened, so a closed one asks the server for
 // nothing.
-import { Box, Divider, MenuList, Typography } from "@mui/material";
-import { type KeyboardEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Box, Button, Divider, MenuList, Typography } from "@mui/material";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { useCatalogNutsRegions } from "@/lib/api/catalog";
@@ -30,6 +39,8 @@ import {
   REGION_SOURCE,
   featuresPiece,
   withFeature,
+  withName,
+  withWholeLayer,
   withoutFeature,
 } from "@/components/map/panels/filter/area/pieces";
 
@@ -56,6 +67,7 @@ function CheckList({
   loading,
   emptyText,
   note,
+  header,
   footer,
   onAdd,
   onDrop,
@@ -73,6 +85,8 @@ function CheckList({
   emptyText: string;
   /** A line under the search. */
   note?: string;
+  /** Above the search. */
+  header?: ReactNode;
   /** A line under the list. */
   footer?: string;
   onAdd: (feature: Listed) => void;
@@ -147,6 +161,7 @@ function CheckList({
   const nothing = !top.length && !rest.length;
   return (
     <Box sx={{ px: 1, pt: 1 }}>
+      {header}
       <ListSearch value={search} onChange={onSearch} label={searchLabel} onKeyDown={onSearchKey} />
       {note && (
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", px: 2, pb: 1 }}>
@@ -278,7 +293,7 @@ interface ItemsPage {
  * comes with its row, so a page is no bigger than the value list's. */
 export const LayerFeatures = memo(function LayerFeatures({ layerId }: { layerId: string }) {
   const { t } = useTranslation("common");
-  const { read, add: addOutline, layers } = useAreaTools();
+  const { area, read, setArea, add: addOutline, layers, reference } = useAreaTools();
   const shown = useMemo(() => layers.find((layer) => layer.id === layerId)?.filter, [layers, layerId]);
   const [search, setSearch] = useState("");
   const needle = useDebouncedValue(search.trim(), SEARCH_PAUSE);
@@ -325,13 +340,17 @@ export const LayerFeatures = memo(function LayerFeatures({ layerId }: { layerId:
       for (const feature of pages[`${query}|${i}`]?.features ?? []) {
         count += 1;
         if (feature.id === undefined || feature.id === null) continue;
-        const id = String(feature.id);
-        const name = column ? feature.properties?.[column] : undefined;
-        listed.push({ id, name: name === undefined || name === null || name === "" ? id : String(name) });
+        const raw = column ? feature.properties?.[column] : undefined;
+        const named = raw !== undefined && raw !== null && raw !== "";
+        // A reference keeps the names, as ids shift when features are deleted: a feature with no name, or one a
+        // name already stands for, is not listed.
+        if (reference && (!named || outlines.has(String(raw)))) continue;
+        const id = reference ? String(raw) : String(feature.id);
+        listed.push({ id, name: named ? String(raw) : id });
         outlines.set(id, feature.geometry);
       }
     return { listed, outlines, count };
-  }, [pages, page, query, column, wildcard]);
+  }, [pages, page, query, column, wildcard, reference]);
   const last = pages[`${query}|${page}`];
   const total = last?.total ?? 0;
   // More after the page shown: fewer listed than found, or a full page where the count was not to be had.
@@ -342,6 +361,10 @@ export const LayerFeatures = memo(function LayerFeatures({ layerId }: { layerId:
 
   const add = useCallback(
     (feature: Listed) => {
+      if (reference) {
+        if (column) setArea(withName(read(), layerId, feature.name, column));
+        return;
+      }
       const outline = geometryPolygons(outlines.get(feature.id));
       if (!outline?.length) return;
       addOutline(
@@ -351,11 +374,21 @@ export const LayerFeatures = memo(function LayerFeatures({ layerId }: { layerId:
         layerId
       );
     },
-    [outlines, addOutline, read, layerId]
+    [outlines, addOutline, read, setArea, layerId, reference, column]
   );
+  const whole = featuresPiece(area, layerId)?.all;
   return (
     <CheckList
       source={layerId}
+      header={
+        reference && (
+          <Box sx={{ px: 2, pb: 1 }}>
+            <Button size="small" disabled={whole} onClick={() => setArea(withWholeLayer(read(), layerId))}>
+              {t("filter_panel.area_use_all_features")}
+            </Button>
+          </Box>
+        )
+      }
       search={search}
       onSearch={setSearch}
       searchLabel={t("filter_panel.area_search_features")}

@@ -265,3 +265,56 @@ def test_nothing_names_the_source_nothing_changes() -> None:
         )
         is None
     )
+
+
+def _area_node(entry: int | None, layer: str, link: int | None = None) -> dict:
+    ref: dict = {"layerId": layer}
+    if link is not None:
+        ref["projectLayerId"] = link
+    return {
+        "id": "d",
+        "type": "dataset",
+        "data": {
+            "type": "dataset",
+            "layerId": "own",
+            "projectLayerId": entry,
+            "filter": {
+                "op": "and",
+                "expressions": [{"id": "area", "layers": [ref]}],
+            },
+        },
+    }
+
+
+def _area_layers(config: dict) -> list[dict]:
+    return config["nodes"][0]["data"]["filter"]["expressions"][0]["layers"]
+
+
+def test_replacing_a_dataset_retargets_the_area_layers_that_show_it() -> None:
+    from goatlib.tools.workflow_dataset_nodes import _retargeted
+
+    config = {"nodes": [_area_node(1, "own", None), {"id": "t", "type": "tool"}]}
+    config["nodes"][0]["data"]["filter"]["expressions"][0]["layers"][0] = {
+        "layerId": "old-area",
+        "projectLayerId": 9,
+    }
+    out = _retargeted(config, 9, "new-area")
+    assert out is not None
+    assert _area_layers(out)[0]["layerId"] == "new-area"
+    assert _retargeted(config, 8, "new-area") is None
+    assert _area_layers(config)[0]["layerId"] == "old-area"
+
+
+def test_an_area_layer_without_an_entry_is_given_the_new_one() -> None:
+    from goatlib.tools.workflow_dataset_nodes import _unlinked_retargeted
+
+    config = {"nodes": [_area_node(1, "old-area")]}
+    out = _unlinked_retargeted(
+        config,
+        source_layer_id="old-area",
+        layer_id="new-area",
+        link_id=9,
+        project_link_ids={1},
+    )
+    assert out is not None
+    assert _area_layers(out)[0] == {"layerId": "new-area", "projectLayerId": 9}

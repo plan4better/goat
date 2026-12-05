@@ -5,7 +5,15 @@
 // A stored row the panel shows as a condition reads as one; an area or a row no condition says is a custom row
 // holding the CQL it filters by (for the previews) and goes back as it was stored. A row the user did not change goes
 // back as it was stored too, so opening and editing one row never rewrites the others.
-import { areaGeometry } from "@/lib/filter/area";
+import {
+  type AreaCondition,
+  type AreaPiece,
+  type FilterArea,
+  areaGeometry,
+  areaNotes,
+  readArea,
+  readAreaNotes,
+} from "@/lib/filter/area";
 import { FILTER_OPERATORS } from "@/lib/filter/generated/operators";
 import {
   type CustomRow,
@@ -113,12 +121,89 @@ const expressionId = (expression: Record<string, unknown>, at: number) =>
 const storedAsCql = (filter: unknown): filter is JsonObject =>
   isObject(filter) && Array.isArray(filter.args) && !Array.isArray(filter.expressions);
 
-/** The stored filter as the panel's rows. A row's id is its stored id. */
+// The step's area. One stored row says it: `{id: "area", type: "spatial", expression: "s_intersects", value, layers,
+// notes}`. `value` is the GeoJSON text of the regions it holds (`notes` say which: area.ts), `layers` the layers whose
+// features it also takes, each as a reference the run reads (`layer`, its entry in the project, and a `filter` of the
+// rows the dataset step's own filter stores): never the features' geometry. A feature is kept when it touches any of
+// them. Only the row with id "area" is the area: a spatial row under another id (the assistant's regions, copied layer
+// filters) stays a custom row.
+
+/** The region pieces' source in `AreaPiece` (the map's `REGION_SOURCE`). */
+const REGION = "region";
+const AREA_ID = "area";
+const PICKED_ID = "area-picked";
+
+/** What the editor knows of the layers an area refers to, by dataset id. */
+export type AreaLayerMeta = ReadonlyMap<string, { projectLayerId?: number; name?: string }>;
+
+/** The area row is the one with id "area", whether it holds regions, layers or both (goatlib's `is_area_row`). It holds
+ * for every other row, also when they match any. A spatial row under another id is a plain row. */
+const isAreaRow = (expression: Record<string, unknown>) => expression.id === AREA_ID;
+
+/** A layer's stored condition as a piece: none is every feature, one `includes` of names the picked features, any
+ * other what it says, kept as stored. */
+function layerPiece(entry: Record<string, unknown>, fields: Fields): AreaPiece | null {
+  if (typeof entry.layerId !== "string" || !entry.layerId) return null;
+  const base = { kind: "features" as const, source: entry.layerId, features: [], polygons: [] };
+  const expressions = expressionsOf(entry.filter);
+  if (!expressions?.length) return { ...base, all: true };
+  const [only] = expressions;
+  if (
+    expressions.length === 1 &&
+    only.expression === "includes" &&
+    typeof only.attribute === "string" &&
+    Array.isArray(only.value) &&
+    only.value.length > 0 &&
+    only.value.every((v) => typeof v === "string")
+  )
+    return {
+      ...base,
+      column: only.attribute,
+      features: (only.value as string[]).map((name) => ({ id: name, name, n: 0 })),
+    };
+  const condition: AreaCondition = {
+    match: isObject(entry.filter) && entry.filter.op === "or" ? "any" : "all",
+    rows: expressions.map((expression) => {
+      const row = expressionCondition(expression, fields);
+      return row ?? { field: String(expression.attribute ?? ""), op: String(expression.expression ?? "") };
+    }),
+    stored: entry.filter as Record<string, unknown>,
+  };
+  return { ...base, condition };
+}
+
+function readAreaRow(expression: Record<string, unknown>, fields: Fields): FilterArea | undefined {
+  const pieces: AreaPiece[] = [];
+  if (typeof expression.value === "string" && expression.value) {
+    try {
+      const geometry: unknown = JSON.parse(expression.value);
+      const property = typeof expression.attribute === "string" ? expression.attribute : "geom";
+      const read = readArea(
+        { op: "s_intersects", args: [{ property }, geometry] },
+        readAreaNotes(expression.notes),
+        true
+      );
+      if (read) pieces.push(...read.pieces);
+    } catch {
+      // A value that is no JSON holds no region.
+    }
+  }
+  for (const entry of Array.isArray(expression.layers) ? expression.layers : []) {
+    const piece = isObject(entry) ? layerPiece(entry, fields) : null;
+    if (piece) pieces.push(piece);
+  }
+  return pieces.length ? { pieces, op: "inside", enabled: true } : undefined;
+}
+
+/** The stored filter as the panel's rows and area. A row's id is its stored id. */
 export function nodeFilterModel(filter: unknown, fields: Fields): FilterModel {
   if (storedAsCql(filter)) return readFilter(filter, undefined, fields);
-  const expressions = expressionsOf(filter);
-  if (!expressions) return { match: "all", rows: [] };
+  const all = expressionsOf(filter);
+  if (!all) return { match: "all", rows: [] };
   const match = isObject(filter) && filter.op === "or" ? "any" : "all";
+  const areaAt = all.findIndex(isAreaRow);
+  const area = areaAt >= 0 ? readAreaRow(all[areaAt], fields) : undefined;
+  const expressions = area ? all.filter((_, at) => at !== areaAt) : all;
   const rows = expressions.map((expression, at): FilterRow | CustomRow => {
     const id = expressionId(expression, at);
     const condition = expressionCondition(expression, fields);
@@ -126,7 +211,61 @@ export function nodeFilterModel(filter: unknown, fields: Fields): FilterModel {
       ? { id, ...condition, enabled: true }
       : { id, cql: expressionCql(expression), enabled: true };
   });
-  return { match, rows };
+  return { match, rows, ...(area && { area }) };
+}
+
+/** The area as its stored row. A layer is named by what the original row (or `layers`) knows of it. */
+function areaExpression(
+  area: FilterArea,
+  original: Record<string, unknown> | undefined,
+  layers: AreaLayerMeta | undefined
+): FilterExpression | null {
+  const own = area.pieces.filter((p) => p.kind !== "features" || p.source === REGION);
+  const geometry = areaGeometry({ ...area, pieces: own });
+  const references = area.pieces.flatMap((p) => (p.kind === "features" && p.source !== REGION ? [p] : []));
+  if (!geometry && !references.length) return null;
+  const known = new Map(
+    (Array.isArray(original?.layers) ? original.layers : [])
+      .filter(isObject)
+      .flatMap((e) => (typeof e.layerId === "string" ? [[e.layerId, e] as const] : []))
+  );
+  const entries = references.map((piece) => {
+    const before = known.get(piece.source);
+    const meta = layers?.get(piece.source);
+    const stored = before?.projectLayerId;
+    const projectLayerId = meta?.projectLayerId ?? (typeof stored === "number" ? stored : undefined);
+    const name = meta?.name ?? before?.name;
+    let filter: JsonObject | undefined;
+    if (piece.condition) filter = piece.condition.stored as JsonObject;
+    else if (!piece.all && piece.column)
+      filter = {
+        op: "and",
+        expressions: [
+          {
+            id: PICKED_ID,
+            type: FilterType.Logical,
+            attribute: piece.column,
+            expression: "includes",
+            value: piece.features.map((f) => f.id),
+          },
+        ],
+      };
+    return {
+      layerId: piece.source,
+      ...(projectLayerId !== undefined && { projectLayerId }),
+      ...(typeof name === "string" && name && { name }),
+      ...(filter && { filter }),
+    };
+  });
+  return {
+    id: AREA_ID,
+    type: FilterType.Spatial,
+    attribute: area.property ?? "geom",
+    expression: "s_intersects",
+    value: geometry ? JSON.stringify(geometry) : "",
+    ...(entries.length && { layers: entries as FilterExpression["layers"] }),
+    ...(geometry && { notes: areaNotes({ ...area, pieces: own }) }),
+  };
 }
 
 /** A row as the stored row the workflow runner reads, or null while it is unfinished. */
@@ -155,12 +294,26 @@ const conditionKey = (row: FilterCondition) =>
 export function nodeFilterFrom(
   model: FilterModel,
   stored: unknown,
-  fields: Fields
+  fields: Fields,
+  layers?: AreaLayerMeta
 ): NodeFilter | JsonObject | undefined {
   const active = model.rows.filter((row) => row.enabled);
   if (storedAsCql(stored)) return writeFilter({ ...model, rows: active }, fields).cql;
-  const originals = new Map((expressionsOf(stored) ?? []).map((e, at) => [expressionId(e, at), e]));
+  const all = expressionsOf(stored) ?? [];
+  const originalArea = all.find(isAreaRow);
+  const originals = new Map(
+    all.filter((e) => e !== originalArea).map((e, at) => [expressionId(e, at), e] as const)
+  );
   const expressions: FilterExpression[] = [];
+  // An area as it was stored goes back as it was; the rest is written again.
+  if (model.area?.enabled) {
+    const unchanged =
+      originalArea && JSON.stringify(readAreaRow(originalArea, fields)) === JSON.stringify(model.area);
+    const row = unchanged
+      ? (originalArea as unknown as FilterExpression)
+      : areaExpression(model.area, originalArea, layers);
+    if (row) expressions.push(row);
+  }
   for (const row of active) {
     const original = originals.get(row.id);
     if (isCustomRow(row)) {

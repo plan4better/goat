@@ -167,6 +167,25 @@ class Condition(_Model):
         return self
 
 
+class AreaLayer(_Model):
+    layer: int = Field(
+        ge=1,
+        description=(
+            "A polygon layer of the project (layer_project_id from "
+            "project_get_layers), other than the step's own."
+        ),
+    )
+    where: list[Condition] = Field(
+        default_factory=list,
+        max_length=MAX_CONDITIONS,
+        description=(
+            "Keeps only the polygons matching every condition, on fields of "
+            "that layer (project_get_fields), e.g. the district named Mitte. "
+            "Without it every polygon of the layer counts."
+        ),
+    )
+
+
 class StepFilter(_Model):
     area: str | None = Field(
         default=None,
@@ -174,6 +193,14 @@ class StepFilter(_Model):
         description=(
             "A region (nuts_id from catalog_find_region): keeps the features "
             "inside it, e.g. Munich when the dataset covers all of Germany."
+        ),
+    )
+    area_layer: AreaLayer | None = Field(
+        default=None,
+        description=(
+            "The features of another polygon layer of the project: keeps the "
+            "features that intersect them, read from the layer when the "
+            "workflow runs. Instead of area, not with it."
         ),
     )
     where: list[Condition] = Field(
@@ -184,8 +211,14 @@ class StepFilter(_Model):
 
     @model_validator(mode="after")
     def _limits_something(self) -> "StepFilter":
-        if self.area is None and not self.where:
-            raise ValueError("a filter needs an area, conditions in where, or both")
+        if self.area is not None and self.area_layer is not None:
+            raise ValueError(
+                "a filter has one area: a region in area or a layer in area_layer"
+            )
+        if self.area is None and self.area_layer is None and not self.where:
+            raise ValueError(
+                "a filter needs an area, an area_layer, conditions in where, or more"
+            )
         return self
 
 
@@ -708,16 +741,81 @@ def _expression_id(step_id: str, index: int, salt: str) -> str:
     return str(uuid.uuid5(_namespace(salt), f"{step_id}:filter:{index}"))
 
 
+def _logical(key: str, condition: Condition, salt: str) -> dict[str, Any]:
+    return {
+        "id": str(uuid.uuid5(_namespace(salt), key)),
+        "type": "logical",
+        "attribute": condition.field,
+        "expression": EXPRESSIONS[condition.op],
+        "value": condition.value,
+    }
+
+
+def _area_layer_row(
+    step: DatasetStep, layers: Mapping[int, ProjectLayer], salt: str
+) -> dict[str, Any]:
+    """The area row for the features of another project layer: a reference
+    (the layer and its condition), never a copy of its geometry, so each run
+    reads the layer's current features (``workflow_runner``)."""
+    assert step.filter is not None and step.filter.area_layer is not None
+    area = step.filter.area_layer
+    layer = layers.get(area.layer)
+    if layer is None:
+        raise DraftError(
+            f"step {step.id!r}: filter.area_layer: there is no layer {area.layer} "
+            "in the project; call project_get_layers for the layer_project_ids"
+        )
+    if layer.type == "raster" or (layer.geometry_type or "").lower() != "polygon":
+        raise DraftError(
+            f"step {step.id!r}: filter.area_layer: {layer.name!r} is not a polygon "
+            "layer. Choose a layer of polygons (districts, boundaries)."
+        )
+    if layer.layer_project_id == step.layer:
+        raise DraftError(
+            f"step {step.id!r}: filter.area_layer: {layer.name!r} is the step's own "
+            "layer. Choose another layer, or use where to limit this one."
+        )
+    reference: dict[str, Any] = {
+        "layerId": layer.layer_id,
+        "projectLayerId": layer.layer_project_id,
+        "name": layer.name,
+    }
+    if area.where:
+        reference["filter"] = {
+            "op": "and",
+            "expressions": [
+                _logical(f"{step.id}:filter:area:{n}", condition, salt)
+                for n, condition in enumerate(area.where, start=1)
+            ],
+        }
+    return {
+        # The row with id "area" is the step's area (goatlib's `is_area_row`).
+        "id": "area",
+        "type": "spatial",
+        "attribute": "geom",
+        "expression": "s_intersects",
+        "value": "",
+        "layers": [reference],
+    }
+
+
 def dataset_filter(
-    step: DatasetStep, regions: Mapping[str, Region], salt: str = ""
+    step: DatasetStep,
+    regions: Mapping[str, Region],
+    salt: str = "",
+    layers: Mapping[int, ProjectLayer] | None = None,
 ) -> dict[str, Any] | None:
     """The step's filter in the editor's own format (``DatasetNodeSettings``):
     an area is a spatial ``s_intersects`` expression on ``geom`` whose value is
     the geometry as JSON text, with the ``properties`` the editor reads back
-    (``type``, ``label``); each condition is a logical expression."""
+    (``type``, ``label``), or, for the features of a project layer, a spatial
+    expression with no geometry and the layer in ``layers`` (the layer, its
+    name and its condition); each condition is a logical expression."""
     if step.filter is None:
         return None
     expressions: list[dict[str, Any]] = []
+    if step.filter.area_layer is not None:
+        expressions.append(_area_layer_row(step, layers or {}, salt))
     if step.filter.area is not None:
         region = regions.get(step.filter.area)
         if region is None:
@@ -745,15 +843,7 @@ def dataset_filter(
             }
         )
     for index, condition in enumerate(step.filter.where, start=1):
-        expressions.append(
-            {
-                "id": _expression_id(step.id, index, salt),
-                "type": "logical",
-                "attribute": condition.field,
-                "expression": EXPRESSIONS[condition.op],
-                "value": condition.value,
-            }
-        )
+        expressions.append(_logical(f"{step.id}:filter:{index}", condition, salt))
     return {"op": "and", "expressions": expressions}
 
 
@@ -793,7 +883,7 @@ def _dataset_data(
         data["geometryType"] = layer.geometry_type
     if layer.type in ("feature", "table"):
         data["layerType"] = layer.type
-    step_filter = dataset_filter(step, regions, salt)
+    step_filter = dataset_filter(step, regions, salt, layers)
     if step_filter is not None:
         data["filter"] = step_filter
     return data

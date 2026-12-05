@@ -27,6 +27,7 @@ from processes.services.access import (
     References,
     ensure_allowed,
     ensure_safe_workflow_ids,
+    refuse_reserved_content,
     refused_references,
     refused_workflow_nodes,
     workflow_references,
@@ -43,6 +44,7 @@ from processes.services.windmill_client import WindmillClient, WindmillError
 from processes.services.workflow_checks import (
     check_workflow,
     ducklake_layer_fields,
+    project_layers_of,
     recorded_feature_count,
     step_name,
 )
@@ -217,13 +219,19 @@ async def _workflow_issues(
         unreadable_layer_ids=unreadable,
         layer_fields=ducklake_layer_fields,
         layer_feature_count=recorded_feature_count,
+        project_layers=lambda: project_layers_of(project_id),
     )
     issues = [*checked, *_access_issues(steps, edges, denied, checked, language)]
     if (
         run
         and denied
         and not any(
-            issue.code in ("layer_not_readable", "destination_not_writable")
+            issue.code
+            in (
+                "layer_not_readable",
+                "area_layer_not_readable",
+                "destination_not_writable",
+            )
             for issue in issues
         )
     ):
@@ -330,6 +338,8 @@ async def execute_workflow(
             if isinstance(node, dict) and node.get("id") not in (None, "")
         ],
     )
+    # Variables reach the run too: what only the runner writes is refused there.
+    refuse_reserved_content(request.variables)
     issues = shape_issues({"nodes": request.nodes, "edges": request.edges})
     if not issues:
         # The runner reads with service credentials: what the caller may not

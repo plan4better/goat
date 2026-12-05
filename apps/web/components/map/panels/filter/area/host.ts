@@ -39,4 +39,7 @@ export interface AreaHost {
   /** The ways the picker offers; it lists them in its own order. */
   ways: readonly AreaWay[];
   map: AreaMap;
+  /** A workflow step's area: a layer's features are kept as a reference, by their names, not as their outlines
+   * (the workflow reads the layer when it runs). */
+  reference?: boolean;
 }

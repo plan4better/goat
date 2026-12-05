@@ -299,6 +299,42 @@ class TestProjectImportRunner:
         assert result["nodes"][0]["data"]["projectLayerId"] == 5001
         assert "projectLayerId" not in result["nodes"][1]["data"]
 
+    def test_remap_workflow_config_remaps_the_area_layers(
+        self, runner: ProjectImportRunner
+    ) -> None:
+        """An area layer follows the import like a dataset: its layer id, its
+        entry, and the entry serial is dropped when not recreated."""
+        refs = [
+            {"layerId": "old-a", "projectLayerId": 101},
+            {"layerId": "old-b", "projectLayerId": 4711},
+        ]
+        config = {
+            "nodes": [
+                {
+                    "id": "n1",
+                    "data": {
+                        "type": "dataset",
+                        "filter": {
+                            "op": "and",
+                            "expressions": [{"id": "area", "layers": refs}],
+                        },
+                    },
+                }
+            ],
+            "edges": [],
+        }
+
+        result = runner._remap_workflow_config(
+            config, {"old-a": "new-a", "old-b": "new-b"}, {101: 5001}
+        )
+
+        out = result["nodes"][0]["data"]["filter"]["expressions"][0]["layers"]
+        assert out == [
+            {"layerId": "new-a", "projectLayerId": 5001},
+            {"layerId": "new-b"},
+        ]
+        assert refs[0]["layerId"] == "old-a"
+
     def test_remap_layer_other_properties_workflow_export(
         self, runner: ProjectImportRunner
     ) -> None:

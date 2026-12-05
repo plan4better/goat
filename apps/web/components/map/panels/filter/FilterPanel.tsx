@@ -95,6 +95,9 @@ export interface FilterPanelProps {
   area?: boolean;
   /** The polygon layers whose features the area can be picked from. */
   areaLayers?: readonly AreaLayer[];
+  /** A workflow step's area: there is no map, so it is made of regions and of a layer's features, which it keeps as a
+   * reference (the workflow reads the layer when it runs), only inside. */
+  areaByReference?: boolean;
   /** The caller's action on what the filter keeps, under the result's count and bar. It opens its popovers in the
    * panel's stack, so they take the place of a condition's editor rather than covering it. */
   resultAction?: ReactNode;
@@ -104,15 +107,22 @@ export interface FilterPanelProps {
 }
 
 const FILTER_WAYS: readonly AreaWay[] = ["view", "polygon", "circle", "regions", "features"];
+const REFERENCE_WAYS: readonly AreaWay[] = ["regions", "features"];
 
 /** The draft's area as the area picker works on it, within what one filter may hold. */
-function useFilterAreaHost(store: DraftStore, actions: DraftActions, fields: Fields): AreaHost {
+function useFilterAreaHost(
+  store: DraftStore,
+  actions: DraftActions,
+  fields: Fields,
+  byReference: boolean
+): AreaHost {
   const read = useCallback(() => store.get().area, [store]);
   const area = useSyncExternalStore(store.subscribe, read, read);
   const limits = useMemo<AreaLimits>(
     () => ({
       shapes: FILTER_LIMITS.shapes,
-      features: FILTER_LIMITS.features,
+      // A step keeps picked features as the values of one condition.
+      features: byReference ? FILTER_LIMITS.values : FILTER_LIMITS.features,
       // The points limit, and the length a map request takes. Measured switched on: a switched-off area has to fit
       // once it is switched on again.
       fits: (next) => {
@@ -121,11 +131,20 @@ function useFilterAreaHost(store: DraftStore, actions: DraftActions, fields: Fie
         return urlLength(writeFilter(model, fields).cql) <= FILTER_LIMITS.length;
       },
     }),
-    [store, fields]
+    [store, fields, byReference]
   );
   return useMemo(
-    () => ({ area, read, setArea: actions.setArea, limits, ops: true, ways: FILTER_WAYS, map: MAIN_MAP }),
-    [area, read, actions, limits]
+    () => ({
+      area,
+      read,
+      setArea: actions.setArea,
+      limits,
+      ops: !byReference,
+      ways: byReference ? REFERENCE_WAYS : FILTER_WAYS,
+      map: MAIN_MAP,
+      reference: byReference,
+    }),
+    [area, read, actions, limits, byReference]
   );
 }
 
@@ -159,6 +178,7 @@ export function FilterPanel({
   scope,
   area = true,
   areaLayers,
+  areaByReference = false,
   shown = true,
   resultAction,
 }: FilterPanelProps) {
@@ -216,7 +236,7 @@ export function FilterPanel({
     () => ({ store, actions, fields, fieldInfos: infos, layerId }),
     [store, actions, fields, infos, layerId]
   );
-  const host = useFilterAreaHost(store, actions, fields);
+  const host = useFilterAreaHost(store, actions, fields, areaByReference);
 
   const body = (
     <PopoverProvider scope={scope} shown={shown}>
@@ -234,6 +254,7 @@ export function FilterPanel({
         actions={actions}
         resultAction={resultAction}
         shown={shown}
+        onMap={!areaByReference}
       />
     </PopoverProvider>
   );
@@ -253,7 +274,7 @@ export function FilterPanel({
         {/* The area's tools stay above the popovers: a shape is drawn on the map with them closed. */}
         {area ? (
           <AreaToolsProvider host={host} layers={areaLayers}>
-            <AreaOutline shown={shown} />
+            {!areaByReference && <AreaOutline shown={shown} />}
             {body}
           </AreaToolsProvider>
         ) : (
@@ -278,6 +299,7 @@ function FilterBody({
   actions,
   resultAction,
   shown,
+  onMap,
 }: {
   model: FilterModel;
   issues: FilterIssues;
@@ -292,6 +314,8 @@ function FilterBody({
   actions: DraftActions;
   resultAction?: ReactNode;
   shown: boolean;
+  /** Whether the area is drawn on a map: its outline is said to be there. */
+  onMap: boolean;
 }) {
   const { t } = useTranslation("common");
   const popover = usePopover();
@@ -377,7 +401,7 @@ function FilterBody({
         actions={resultAction}
       />
       {area ? (
-        <AreaSection canEdit={canEdit} canSwitch={canSwitch} shown={shown} />
+        <AreaSection canEdit={canEdit} canSwitch={canSwitch} shown={shown && onMap} />
       ) : (
         <SavedArea canEdit={canEdit} />
       )}

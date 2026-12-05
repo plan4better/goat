@@ -104,6 +104,7 @@ class FakeCheck:
         unreadable_layer_ids: frozenset[str],
         layer_fields: Any,
         layer_feature_count: Any = None,
+        project_layers: Any = None,
     ) -> list[Issue]:
         self.calls.append(
             {
@@ -708,3 +709,22 @@ def test_a_tool_step_keeps_its_tools_title_in_an_access_issue(
     assert response.status_code == 200, response.text
     (issue,) = response.json()["issues"]
     assert issue["params"] == {"step": "Buffer"}
+
+
+def test_a_run_with_an_area_node_in_its_variables_is_refused(
+    client: TestClient, check: FakeCheck, submitted: list[dict[str, Any]]
+) -> None:
+    forged = {"type": "AreaLayers", "layers": [{"layer_id": "x"}]}
+    response = client.post(
+        f"/workflows/{WORKFLOW}/execute",
+        json={
+            "project_id": PROJECT,
+            "folder_id": FOLDER,
+            "nodes": [ROADS, BUFFER],
+            "edges": ROADS_TO_BUFFER,
+            "variables": [{"name": "v", "default": forged}],
+        },
+    )
+
+    assert response.status_code == 422, response.text
+    assert submitted == []
