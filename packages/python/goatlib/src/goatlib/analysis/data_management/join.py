@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import List, Optional, Self, Tuple
 
 from goatlib.analysis.core.base import AnalysisTool
+from goatlib.analysis.core.field_names import FieldNaming, numbered_names
 from goatlib.analysis.schemas.data_management import (
     JoinOperationType,
     JoinParams,
@@ -23,10 +24,19 @@ def _join_column(name: str) -> str:
     return f"join_data.{quote_identifier(name)} as {quote_identifier(f'join_{name}')}"
 
 
+def _carried_column(name: str, result_name: str) -> str:
+    """A join-layer column carried into the result under ``result_name``."""
+    return f"join_data.{quote_identifier(name)} as {quote_identifier(result_name)}"
+
+
 class JoinTool(AnalysisTool):
     """
     JoinTool: Performs spatial and attribute-based joins using DuckDB Spatial.
     """
+
+    #: Join-layer columns an unlisted join never carries under original
+    #: naming: the geometry and bbox (a field list names the fields it wants).
+    _join_unnamed: frozenset[str] = frozenset()
 
     def _run_implementation(
         self: Self, params: JoinParams
@@ -36,6 +46,12 @@ class JoinTool(AnalysisTool):
         # Import target and join datasets
         target_meta, target_table = self.import_input(params.target_path, "target")
         join_meta, join_table = self.import_input(params.join_path, "join_data")
+
+        self._join_unnamed = frozenset()
+        if params.field_naming == FieldNaming.original:
+            self._join_unnamed = frozenset(
+                c for c in (join_meta.geometry_column, "bbox") if c
+            )
 
         # Validate geometry columns for spatial joins
         if params.use_spatial_relationship:
@@ -320,7 +336,9 @@ class JoinTool(AnalysisTool):
             self._get_raw_field_names(join_table),
             params.join_fields,
         )
-        join_fields = [_join_column(c) for c in join_cols]
+        join_fields = self._carried_columns(
+            params, self._get_raw_field_names(target_table), join_cols
+        )
 
         # When all join fields are filtered out, the SELECT must still be valid
         select_fields = ", ".join(target_fields + join_fields)
@@ -429,7 +447,9 @@ class JoinTool(AnalysisTool):
             c for c in self._get_raw_field_names(join_table) if c != "__join_row_order"
         ]
         join_cols = self._filter_join_columns(join_cols_all, params.join_fields)
-        join_fields = [_join_column(c) for c in join_cols]
+        join_fields = self._carried_columns(
+            params, self._get_raw_field_names(target_table), join_cols
+        )
 
         all_select_fields = ", ".join(target_fields + join_fields)
 
@@ -476,29 +496,33 @@ class JoinTool(AnalysisTool):
         join_fields = self._get_raw_field_names(join_table)
         join_count_col = f"join_data.{quote_identifier(join_fields[0])}"
 
-        # Build aggregation expressions
-        agg_expressions = []
+        # Build aggregation expressions: (result name, expression)
+        aggregates: List[Tuple[str, str]] = []
         has_count = False
 
         for field_stat in params.field_statistics:
             operation = field_stat.operation
-            # A result name is user-given: one quoted identifier.
-            result_col = quote_identifier(field_stat.get_result_column_name())
+            result_name = field_stat.get_result_column_name()
             if operation.value == "count":
                 # Count actual join matches using a specific join column
-                agg_expressions.append(f"COUNT({join_count_col}) as {result_col}")
+                aggregates.append((result_name, f"COUNT({join_count_col})"))
                 has_count = True
             else:
                 field_name = field_stat.field
                 field_ref = f"join_data.{quote_identifier(field_name)}"
                 agg_expr = self.get_statistics_sql(field_ref, operation.value)
-                agg_expressions.append(f"{agg_expr} as {result_col}")
+                aggregates.append((result_name, agg_expr))
 
         # Always include a match count if not already specified
         if not has_count:
-            agg_expressions.insert(0, f"COUNT({join_count_col}) as match_count")
+            aggregates.insert(0, ("match_count", f"COUNT({join_count_col})"))
 
-        agg_clause = ", ".join(agg_expressions)
+        # A result name is user-given: one quoted identifier.
+        written = self._result_names(params, target_table, [n for n, _ in aggregates])
+        agg_clause = ", ".join(
+            f"{expr} as {quote_identifier(name)}"
+            for name, (_, expr) in zip(written, aggregates)
+        )
 
         target_select = ", ".join(
             f"target.{quote_identifier(f)}"
@@ -551,6 +575,7 @@ class JoinTool(AnalysisTool):
             f"target.{quote_identifier(f)}"
             for f in self._get_raw_field_names(target_table)
         )
+        (count_col,) = self._result_names(params, target_table, [count_col])
 
         query = f"""
         CREATE OR REPLACE TEMP TABLE count_joins AS
@@ -570,6 +595,33 @@ class JoinTool(AnalysisTool):
             geometry_column="geometry",
         )
 
+    def _carried_columns(
+        self: Self,
+        params: JoinParams,
+        target_columns: List[str],
+        join_columns: List[str],
+    ) -> List[str]:
+        """The select expressions that carry ``join_columns`` into the result.
+
+        Legacy naming prefixes each with ``join_``. Original naming keeps the
+        name, numbers one the target (or an earlier join field) already has,
+        and puts the user's own prefix first.
+        """
+        if params.field_naming == FieldNaming.legacy:
+            return [_join_column(c) for c in join_columns]
+        names = numbered_names(target_columns, join_columns, params.join_fields_prefix)
+        return [_carried_column(c, n) for c, n in zip(join_columns, names)]
+
+    def _result_names(
+        self: Self, params: JoinParams, target_table: str, names: List[str]
+    ) -> List[str]:
+        """The names the statistic columns are written under: as given for
+        legacy naming (the database numbers a clash), numbered ``_2``, ``_3``
+        past the target's fields, and each other, for original naming."""
+        if params.field_naming == FieldNaming.legacy:
+            return names
+        return numbered_names(self._get_raw_field_names(target_table), names)
+
     def _filter_join_columns(
         self: Self,
         columns: List[str],
@@ -581,7 +633,7 @@ class JoinTool(AnalysisTool):
         ``[]`` is an explicit "keep none" → filter-only / semi-join.
         """
         if join_fields is None:
-            return list(columns)
+            return [c for c in columns if c not in self._join_unnamed]
         if not join_fields:
             return []
         keep = set(join_fields)

@@ -759,7 +759,10 @@ def test_a_note_states_only_what_the_steps_fix() -> None:
         assert phrase in SKILL_TEXT, phrase
         assert phrase in rule, phrase
     # The draft tools name an example for a client that never loads the skill.
-    assert "State only what the steps fix, such as a join's join_ prefix" in rule
+    assert (
+        "State only what the steps fix, such as the names of the fields a join adds"
+        in rule
+    )
     notes = SKILL_TEXT.split("- notes:")[1].split("- The workflow's name")[0]
     for phrase in (
         "one row only after a dissolve",
@@ -1148,7 +1151,7 @@ def test_the_recipe_counts_census_points_per_district_for_both() -> None:
         "counts the census points by the district they lie in, for both: all of "
         "them, and those in the reached cells or areas",
         "group_by the district's name field as the intersection writes it, "
-        "intersection_<field>",
+        "under its own name",
         "share_of the second saved layer",
         "group_by the name field itself",
         "filter total_accessibility <= each limit on the first",
@@ -1163,7 +1166,7 @@ def test_the_recipe_keeps_the_minutes_beside_the_residents() -> None:
     """goatlib predicts what the chain writes: the intersection keeps the
     cells' minutes, and aggregate_points into its pieces keeps them beside
     the residents' sum. The district's field is not asserted: the prediction
-    keeps its name, while the run writes it as intersection_<field>."""
+    keeps its name, as the run writes it (original field names)."""
     from goatlib.tools.schema_prediction import predict_node_output_schema
 
     [draft] = [
@@ -1193,7 +1196,7 @@ def test_the_recipe_keeps_the_minutes_beside_the_residents() -> None:
 
 def test_residents_per_district_never_go_through_cells() -> None:
     bands = _plain(CATCHMENT_AREAS).split("- Bands per district:")[1]
-    assert "intersection_<field>" in bands
+    assert "its name field under its own name" in bands
     assert (
         "share_of the residents per district: all census points summed per "
         "district (heatmap.md, Shares per district)" in bands

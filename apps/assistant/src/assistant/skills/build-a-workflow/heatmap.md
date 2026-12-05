@@ -100,7 +100,8 @@ piece; all residents are summed per district:
     {"id": "districts", "kind": "dataset", "label": "Districts", "layer": 15},
     {"id": "heat", "kind": "tool", "tool": "heatmap_closest_average", "label": "Walking time to the nearest supermarket",
      "settings": {"routing_mode": "walking", "show_advanced": true, "opportunity_1_n_destinations": 1}},
-    {"id": "cut", "kind": "tool", "tool": "intersection", "label": "Cells per district"},
+    {"id": "cut", "kind": "tool", "tool": "intersection", "label": "Cells per district",
+     "settings": {"field_naming": "original"}},
     {"id": "reached", "kind": "tool", "tool": "aggregate_points", "label": "Residents per cell and district",
      "settings": {"area_type": "polygon",
                   "column_statistics": [{"operation": "sum", "field": "einwohner"}]}},
@@ -127,7 +128,7 @@ piece; all residents are summed per district:
 
 - Read it with project_group_statistics on the first saved layer: the sum of
   `einwohner_sum`, group_by the district's name field as the intersection
-  writes it, `intersection_<field>`, and `share_of` the second saved layer, the
+  writes it, under its own name, and `share_of` the second saved layer, the
   sum of `einwohner_sum`, group_by the name field itself. One run answers
   every limit: filter `total_accessibility` `<=` each limit on the first, as in
   the heatmap recipe.

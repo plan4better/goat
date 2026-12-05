@@ -49,12 +49,14 @@ import {
 import { requestMapView, requestTableView, updateNode } from "@/lib/store/workflow/slice";
 import {
   applyDynamicDefaults,
+  applyWhenAbsent,
   getDefaultValues,
   getVisibleInputs,
   hasOpportunityHandles,
   isFormResetField,
   isSectionEnabled,
   processInputsWithSections,
+  resetFormValues,
 } from "@/lib/utils/ogc-utils";
 import { isRasterDataset, isToolNode } from "@/lib/utils/workflowDatasets";
 import type { ContentItem } from "@/lib/validations/content";
@@ -244,7 +246,7 @@ export default function WorkflowNodeSettings({
   const savedConfig = node.data.type === "tool" ? node.data.config : undefined;
   const defaultValues = useMemo(() => {
     if (!process) return {};
-    return getDefaultValues(process, savedConfig ?? {});
+    return applyWhenAbsent(process, getDefaultValues(process, savedConfig ?? {}), savedConfig);
   }, [process, savedConfig]);
 
   // Detect connected layer inputs and create virtual values for them
@@ -319,7 +321,11 @@ export default function WorkflowNodeSettings({
   // Initialize values when process loads (but preserve node's saved values)
   useEffect(() => {
     if (process) {
-      const defaults = getDefaultValues(process);
+      const defaults = applyWhenAbsent(
+        process,
+        getDefaultValues(process),
+        node.type === "tool" && node.data.type === "tool" ? node.data.config : undefined
+      );
       setValues((prev) => {
         // Merge defaults with existing values (node config takes precedence)
         return { ...defaults, ...prev };
@@ -335,7 +341,7 @@ export default function WorkflowNodeSettings({
       setCollapsedSections(collapsed);
       setAdvancedCollapsed(advCollapsed);
     }
-  }, [process, sections]);
+  }, [process, sections]); // eslint-disable-line react-hooks/exhaustive-deps -- the saved config is read once, when the process loads
 
   // The oev_gueteklassen schema doesn't expose station_config as an input, so seed
   // the default here and render a fallback control (same special-casing as GenericTool).
@@ -951,7 +957,13 @@ export default function WorkflowNodeSettings({
         values[name] !== undefined &&
         values[name] !== value;
       const newValues = resets
-        ? getDefaultValues(process, { [name]: value })
+        ? resetFormValues(
+            process,
+            name,
+            value,
+            values,
+            node.type === "tool" && node.data.type === "tool" ? node.data.config : undefined
+          )
         : applyDynamicDefaults(allInputs, values, name, value);
 
       // Update local state

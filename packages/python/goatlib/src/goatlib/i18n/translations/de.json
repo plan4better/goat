@@ -866,6 +866,22 @@
     },
     "pt_count_weekday": {
       "description": "Tagestyp der Analyse. Pro Linie wird der häufigste Fahrplan für diesen Tagestyp berücksichtigt."
+    },
+    "field_naming": {
+      "label": "Feldnamen",
+      "description": "Originalnamen behalten den Namen jedes Feldes und hängen _2, _3, ... nur an, wenn der Name im Ergebnis schon vorkommt. Früher gespeicherte Schritte behalten ihre bisherige Benennung."
+    },
+    "join_fields_prefix": {
+      "label": "Präfix für hinzugefügte Felder",
+      "description": "Ein kurzes eigenes Präfix für jedes Feld, das der Join hinzufügt. Standardmäßig leer."
+    },
+    "carry_starting_point_fields": {
+      "label": "Felder der Startpunkte übernehmen",
+      "description": "Felder der Startpunkte unter ihrem eigenen Namen ins Ergebnis übernehmen, damit kein Join zurück zu den Punkten nötig ist"
+    },
+    "starting_point_fields": {
+      "label": "Felder der Startpunkte",
+      "description": "Felder der Startpunkte, die ins Ergebnis übernommen werden. Ohne Auswahl: das Referenzfeld und ein Namensfeld der Ebene."
     }
   },
   "enums": {
@@ -1040,6 +1056,10 @@
       "infrastructure_points": "Infrastruktur (Punkte)",
       "infrastructure_lines": "Infrastruktur (Linien)",
       "infrastructure_areas": "Infrastruktur (Flächen)"
+    },
+    "field_naming": {
+      "original": "Originalnamen (_2 bei Konflikt)",
+      "legacy": "Wie in älteren Schritten"
     }
   },
   "tools": {

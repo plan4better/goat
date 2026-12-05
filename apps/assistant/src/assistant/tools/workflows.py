@@ -191,9 +191,18 @@ NOTE_RULE = (
     "Give every workflow you create one short note (notes) of at most three "
     "short lines: what it answers and how to read its results, e.g. which "
     "result holds the answer or what the bands mean. State only what the steps "
-    "fix, such as a join's `join_` prefix. Never put data values or personal "
+    "fix, such as the names of the fields a join adds. Never put data values or personal "
     "data in a note, nor counts that come from the data (rows, classes or "
     "features)."
+)
+#: The naming rule of the tools that carry fields from a second layer.
+FIELD_NAMES_RULE = (
+    "Set `field_naming` to `original` on every new join, intersection and union "
+    "step: the added fields then keep their names, and one the result has "
+    "already gets `_2`, `_3` (a step without the setting keeps the old `join_` "
+    "and `intersection_` prefixes). A separated catchment writes the reference "
+    "field's value as `origin`; set `carry_starting_point_fields` to true to "
+    "carry fields of its starting points under their own names."
 )
 TEMPLATE_NOT_CHECKED = (
     "Not created: the workflow the template makes could not be checked right "
@@ -340,6 +349,15 @@ def _refuse_tools_outside(draft: Draft, toolbox: frozenset[str]) -> None:
         )
 
 
+def new_step_settings(descriptions: Descriptions | None) -> dict[str, dict[str, Any]]:
+    """Tool id -> the settings a new step stores (``tool_info.new_step_settings``)."""
+    return {
+        tool: found
+        for tool, described in (descriptions or {}).items()
+        if described and (found := tool_info.new_step_settings(described))
+    }
+
+
 def tool_titles(descriptions: Descriptions | None) -> dict[str, str]:
     return {
         tool: str(described["title"])
@@ -427,6 +445,7 @@ async def prepare(env: ToolEnv, project_id: UUID, draft: Draft) -> Prepared:
             regions=regions,
             titles=tool_titles(descriptions),
             salt=uuid4().hex,
+            new_step_settings=new_step_settings(descriptions),
         )
     except DraftError as exc:
         raise InputInvalid(str(exc)) from exc
@@ -830,7 +849,10 @@ CHECK_DRAFT: ToolSpec[DraftInput, DraftCheck] = ToolSpec(
     description=(
         "Check a workflow draft the way the Workflows editor checks a workflow, "
         "before creating it. The issues come back by your step ids; a one-step "
-        "issue's message starts with the step's name. Nothing is saved. " + NOTE_RULE
+        "issue's message starts with the step's name. Nothing is saved. "
+        + NOTE_RULE
+        + " "
+        + FIELD_NAMES_RULE
     ),
     input_model=DraftInput,
     output_model=DraftCheck,
@@ -976,7 +998,7 @@ CREATE: ToolSpec[DraftInput, WorkflowCreated] = ToolSpec(
         "it; workflow_update takes either), the issues left open for the user, "
         "and warnings on the draft for you. When it answers, the workflow exists: "
         "never create it again for a warning, and mention a warning in your "
-        "answer when it matters. " + NOTE_RULE
+        "answer when it matters. " + NOTE_RULE + " " + FIELD_NAMES_RULE
     ),
     input_model=DraftInput,
     output_model=WorkflowCreated,

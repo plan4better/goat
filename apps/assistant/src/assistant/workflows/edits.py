@@ -343,6 +343,9 @@ class EditContext:
     toolbox: frozenset[str]
     salt: str
     draft_ids: Mapping[str, str] = field(default_factory=dict)
+    # Tool id -> the settings a step added to the workflow starts with
+    # (``tool_info.new_step_settings``).
+    new_step_settings: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -512,6 +515,7 @@ class _Planner:
             regions=self.context.regions,
             titles=self.context.titles,
             salt=self.context.salt,
+            new_step_settings=self.context.new_step_settings,
         )
         if isinstance(step, DatasetStep):
             self.layers[node] = (step.layer, data.get("label"))

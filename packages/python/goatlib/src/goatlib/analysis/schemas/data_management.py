@@ -9,6 +9,7 @@ from typing import Any, List, Literal, Optional, Self
 
 from pydantic import BaseModel, Field, model_validator
 
+from goatlib.analysis.core.field_names import FieldNaming
 from goatlib.analysis.schemas.base import FieldStatistic
 from goatlib.analysis.schemas.ui import ui_field
 
@@ -182,6 +183,18 @@ class JoinParams(BaseModel):
         "regular join. An explicit empty list ``[]`` keeps no join columns "
         "(filter-only / semi-join behavior). A non-empty list keeps only the "
         "listed columns.",
+    )
+
+    field_naming: FieldNaming = Field(
+        FieldNaming.legacy,
+        description="How the join names the fields it adds. ``original`` keeps "
+        "each field's name and numbers a name that is taken (``_2``, ``_3``). "
+        "``legacy`` prefixes every field with ``join_``, as joins did before.",
+    )
+    join_fields_prefix: str = Field(
+        "",
+        description="With ``original`` naming: a short prefix for every field the "
+        "join adds. Empty by default.",
     )
 
     # Output configuration

@@ -291,7 +291,8 @@ def test_field_settings_pair_with_the_layer_input_they_read() -> None:
         "group_by_field": "source_layer_id"
     }
     assert tool_info.field_inputs(DESCRIPTIONS["catchment_area_v2"]) == {
-        "reference_field": "starting_points"
+        "reference_field": "starting_points",
+        "starting_point_fields": "starting_points",
     }
     assert tool_info.field_inputs(DESCRIPTIONS["join"]) == {
         "join_fields": "join_layer_id",

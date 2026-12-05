@@ -15,6 +15,7 @@ import duckdb
 from pydantic import Field, model_validator
 
 from goatlib.analysis.accessibility import CatchmentAreaToolV2
+from goatlib.analysis.core.field_names import numbered_names
 from goatlib.analysis.schemas.catchment_area import (
     CATCHMENT_AREA_TYPE_LABELS,
     ROUTING_MODE_ICONS,
@@ -56,6 +57,7 @@ from goatlib.tools.limits import (
     CATCHMENT_MAX_STARTING_POINTS_PT,
 )
 from goatlib.tools.pt_network import ensure_pt_date, pt_date_field
+from goatlib.tools.schema_prediction import carried_fields
 from goatlib.tools.schemas import ToolInputBase, get_default_layer_name
 
 logger = logging.getLogger(__name__)
@@ -230,6 +232,72 @@ CATCHMENT_TYPE_LABELS: dict[str, str] = {
 # =========================================================================
 # Windmill Params
 # =========================================================================
+
+
+#: Text fields of a layer that name its features, the likeliest first. The
+#: default of "carry fields from the starting points" picks the first one the
+#: layer has (any case), else the first text field with "name" in its name.
+NAME_FIELDS = ("name", "title", "label", "bezeichnung")
+
+
+def name_like_field(columns: dict[str, str]) -> str | None:
+    """The layer's field that names its features, or None: a text field called
+    ``name``, ``title``, ``label`` or ``bezeichnung`` (in that order, any
+    case), else the first text field with ``name`` in its name."""
+    texts = [
+        name
+        for name, dtype in columns.items()
+        if dtype.upper() in ("VARCHAR", "TEXT", "STRING")
+    ]
+    for wanted in NAME_FIELDS:
+        for name in texts:
+            if name.casefold() == wanted:
+                return name
+    return next((name for name in texts if "name" in name.casefold()), None)
+
+
+def carried_start_fields(
+    columns: dict[str, str],
+    reference_field: str | None,
+    carry: bool,
+    picked: list[str] | None,
+) -> list[tuple[str, str]]:
+    """The starting points' fields a separated catchment carries into its
+    result, with their types, in order.
+
+    Nothing unless ``carry`` is on (a step stored without the setting does not
+    carry). The ``picked`` fields in the list's order, or, with none picked,
+    the default: the reference field and a name-like field
+    (``name_like_field``). The geometry and bounding boxes are never carried,
+    nor is a name the layer lacks (case aside).
+    """
+    if not carry:
+        return []
+    if picked:
+        # A picked name matches the layer's field regardless of case; the
+        # field keeps the layer's spelling.
+        by_case = {}
+        for column in columns:
+            by_case.setdefault(column.casefold(), column)
+        names = list(
+            dict.fromkeys(
+                name if name in columns else by_case.get(name.casefold(), name)
+                for name in picked
+            )
+        )
+    else:
+        names = [reference_field] if reference_field else []
+        name = name_like_field(columns)
+        if name and name not in names:
+            names.append(name)
+    flat = {
+        name: dtype
+        for name, dtype in columns.items()
+        if not any(
+            mark in dtype.upper() for mark in ("STRUCT(", "MAP(", "UNION(", "[]")
+        )
+    }
+    return carried_fields(flat, names) if names else []
 
 
 class CatchmentAreaV2WindmillParams(ToolInputBase):
@@ -435,6 +503,62 @@ class CatchmentAreaV2WindmillParams(ToolInputBase):
                 ]
             },
             widget_options={"source_layer": "starting_points.layer_id"},
+        ),
+    )
+
+    carry_starting_point_fields: bool = Field(
+        default=False,
+        description=(
+            "Carry fields of the starting points into the result under their own "
+            "names, so a catchment needs no join back to its point. With none "
+            "picked in `starting_point_fields`: the reference field and a "
+            "name-like field of the layer, if it has one. A name the result "
+            "already has (`id`, `cost_step`, `origin`) gets _2, _3, ... `origin` "
+            "stays: it holds the reference field's value. Turn it on for new "
+            "steps; a step without this setting carries nothing."
+        ),
+        json_schema_extra={
+            **ui_field(
+                section="starting",
+                field_order=3,
+                label_key="carry_starting_point_fields",
+                widget="switch",
+                visible_when={
+                    "$and": [
+                        {"shape_style": "separated"},
+                        {"starting_points.layer_id": {"$ne": None}},
+                    ]
+                },
+                widget_options={"when_absent": False},
+            ),
+            "default": True,
+        },
+    )
+
+    starting_point_fields: list[str] | None = Field(
+        default=None,
+        description=(
+            "Fields of the starting points to carry into the result (see "
+            "`carry_starting_point_fields`). Leave it out for the default: the "
+            "reference field and a name-like field."
+        ),
+        json_schema_extra=ui_field(
+            section="starting",
+            field_order=4,
+            label_key="starting_point_fields",
+            widget="field-selector",
+            visible_when={
+                "$and": [
+                    {"shape_style": "separated"},
+                    {"starting_points.layer_id": {"$ne": None}},
+                    {"carry_starting_point_fields": True},
+                ]
+            },
+            widget_options={
+                "source_layer": "starting_points.layer_id",
+                "multiple": True,
+            },
+            optional=True,
         ),
     )
 
@@ -1015,7 +1139,12 @@ class CatchmentAreaV2ToolRunner(CatchmentAreaToolRunner):
         - cost, each point's own travel cost, for a point grid;
         - origin for separated shapes: the reference field's value of the
           starting point a catchment comes from, in the field's type on the
-          starting points layer, or the point's number from 1 without a field.
+          starting points layer, or the point's number from 1 without a field;
+        - then, for separated shapes of a starting points layer with
+          ``carry_starting_point_fields`` on, each carried field of the
+          starting points under its own name (``carried_start_fields``), a
+          name the result has already numbered ``_2``, ``_3``, ...
+        The geometry is written last.
         """
         columns = {"id": "INTEGER"}
         if params.get("catchment_area_type") == CatchmentType.point_grid:
@@ -1027,6 +1156,24 @@ class CatchmentAreaV2ToolRunner(CatchmentAreaToolRunner):
             columns["origin"] = (
                 starting_points.get(reference, "VARCHAR") if reference else "INTEGER"
             )
+            from_layer = isinstance(params.get("starting_points"), dict) and bool(
+                params["starting_points"].get("layer_id")
+            )
+            if from_layer and params.get("carry_starting_point_fields"):
+                picked = params.get("starting_point_fields")
+                if starting_points:
+                    carried = carried_start_fields(
+                        starting_points, reference, True, picked
+                    )
+                else:
+                    # The layer's columns are not known: only fields named.
+                    names = ([reference] if reference else []) if not picked else picked
+                    carried = [(name, "VARCHAR") for name in dict.fromkeys(names)]
+                taken = [*columns, "geometry"]
+                for name, (_, dtype) in zip(
+                    numbered_names(taken, [n for n, _ in carried]), carried
+                ):
+                    columns[name] = dtype
         columns["geometry"] = "GEOMETRY"
         return columns
 
@@ -1042,6 +1189,19 @@ class CatchmentAreaV2ToolRunner(CatchmentAreaToolRunner):
             params.starting_points,
             params.user_id,
             reference_field=params.reference_field,
+            carry=(
+                (
+                    lambda columns: carried_start_fields(
+                        columns,
+                        params.reference_field,
+                        True,
+                        params.starting_point_fields,
+                    )
+                )
+                if params.carry_starting_point_fields
+                and params.shape_style == ShapeStyle.separated
+                else None
+            ),
         )
         if not latitudes:
             # The starting points' filter matched nothing: the run goes on
@@ -1304,42 +1464,83 @@ class CatchmentAreaV2ToolRunner(CatchmentAreaToolRunner):
             return stripped
 
         references = self._starting_point_references
+        carried = self._starting_point_carried
         rewritten = temp_dir / "output_with_ids.parquet"
 
-        if references:
+        # The origin, then the carried starting point fields under their own
+        # names (a name the result has numbered _2, _3, ...), then the
+        # geometry, as the schema prediction lists them.
+        taken = [*(c for c in columns if c != "origin_idx"), "origin"]
+        names = numbered_names(taken, [name for name, _, _ in carried])
+        join = ""
+        # Carried values are addressed by position like the references, and
+        # they exist whether or not a reference field was chosen.
+        has_values = bool(carried) and len(carried[0][2]) > 0
+        if references or has_values:
             # Positional join: the engine's index is the position in the list
-            # the coordinates were read from, and the references came out of
-            # that same query in that same order.
-            mapping = ", ".join(
-                f"({i}, {self._sql_literal(value)})"
-                for i, value in enumerate(references)
+            # the coordinates were read from, and the references and carried
+            # values came out of that same query in that same order.
+            count = len(references) if references else len(carried[0][2])
+            rows = []
+            for i in range(count):
+                cells = [str(i)]
+                if references:
+                    cells.append(self._sql_literal(references[i]))
+                cells += [
+                    self._typed_literal(values[i], dtype)
+                    for _, dtype, values in carried
+                ]
+                rows.append(f"({', '.join(cells)})")
+            labels = ["idx"]
+            if references:
+                labels.append("ref")
+            labels += [f"c{i}" for i in range(len(carried))]
+            join = (
+                f"LEFT JOIN (VALUES {', '.join(rows)}) m({', '.join(labels)}) "
+                "ON m.idx = r.origin_idx"
             )
-            query = f"""
-                SELECT r.* EXCLUDE (origin_idx),
-                       m.ref AS origin
-                FROM '{result_path}' r
-                LEFT JOIN (VALUES {mapping}) m(idx, ref)
-                  ON m.idx = r.origin_idx
-            """
-        elif self._starting_point_reference_type:
-            # A reference field on a layer that gave no point: nothing to
-            # map, and the column keeps the field's type.
-            query = f"""
-                SELECT * EXCLUDE (origin_idx),
-                       CAST(NULL AS {self._starting_point_reference_type}) AS origin
-                FROM '{result_path}'
-            """
+            values_of = [f"m.c{i}" for i in range(len(carried))]
         else:
-            query = f"""
-                SELECT * EXCLUDE (origin_idx),
-                       origin_idx + 1 AS origin
-                FROM '{result_path}'
-            """
+            values_of = [f"CAST(NULL AS {dtype})" for _, dtype, _ in carried]
+        if references:
+            origin = "m.ref"
+        else:
+            # A reference field on a layer that gave no point keeps the
+            # field's type; map clicks have no field, and their points are
+            # numbered from 1.
+            origin = (
+                f"CAST(NULL AS {self._starting_point_reference_type})"
+                if self._starting_point_reference_type
+                else "r.origin_idx + 1"
+            )
+        carried_select = "".join(
+            f", {value} AS {_quote(name)}" for value, name in zip(values_of, names)
+        )
+        query = f"""
+            SELECT r.* EXCLUDE (origin_idx, geometry),
+                   {origin} AS origin{carried_select},
+                   r.geometry
+            FROM '{result_path}' r
+            {join}
+        """
 
         self.duckdb_con.execute(
             f"COPY ({query}) TO '{rewritten}' {parquet_copy_options()}"
         )
         return rewritten
+
+    @classmethod
+    def _typed_literal(cls, value: Any, dtype: str) -> str:
+        """A carried field's value as a literal of the field's own type: the
+        text of the value cast to it, so dates, decimals and the like keep
+        their type, and NULL is typed too."""
+        if value is None:
+            return f"CAST(NULL AS {dtype})"
+        if isinstance(value, bool):
+            return "TRUE" if value else "FALSE"
+        if isinstance(value, int):
+            return f"CAST({value} AS {dtype})"
+        return f"CAST({cls._sql_literal(str(value))} AS {dtype})"
 
     @staticmethod
     def _sql_literal(value: Any) -> str:
@@ -1357,6 +1558,11 @@ class CatchmentAreaV2ToolRunner(CatchmentAreaToolRunner):
             return str(value)
         escaped = str(value).replace("'", "''")
         return f"'{escaped}'"
+
+
+def _quote(name: str) -> str:
+    """One quoted identifier: field names are layer data."""
+    return '"' + name.replace('"', '""') + '"'
 
 
 def main(params: CatchmentAreaV2WindmillParams) -> dict:

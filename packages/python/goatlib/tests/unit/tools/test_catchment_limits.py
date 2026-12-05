@@ -57,7 +57,11 @@ def test_the_runner_refuses_one_point_too_many(
         lambda *args, **kwargs: ([0.0] * n_points, [0.0] * n_points),
     )
     params = SimpleNamespace(
-        starting_points=None, user_id=None, reference_field=None, routing_mode=mode
+        starting_points=None,
+        user_id=None,
+        reference_field=None,
+        carry_starting_point_fields=False,
+        routing_mode=mode,
     )
     with pytest.raises(ValueError) as error:
         runner.process(params, tmp_path)

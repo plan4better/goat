@@ -12,6 +12,7 @@ from typing import List, Literal, Optional, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from goatlib.analysis.core.field_names import FieldNaming
 from goatlib.analysis.schemas.base import (
     ALL_GEOMETRY_TYPES,
     POLYGON_TYPES,
@@ -360,9 +361,17 @@ class IntersectionParams(BaseModel):
         ),
     )
     overlay_fields_prefix: Optional[str] = Field(
-        "intersection_",
-        description="Prefix to add to overlay field names to avoid naming conflicts. Default is 'intersection_'.",
+        None,
+        description="A short prefix of your own for every overlay field in the "
+        "result. Empty by default. With ``legacy`` field naming an empty prefix "
+        "means 'intersection_'.",
         json_schema_extra=ui_field(section="field_selection", field_order=3),
+    )
+    field_naming: FieldNaming = Field(
+        FieldNaming.legacy,
+        description="How the result names the overlay's fields. ``original`` keeps "
+        "each name and numbers one that is taken (``_2``, ``_3``). ``legacy`` "
+        "prefixes them with ``intersection_``, as intersections did before.",
     )
     output_path: Optional[str] = Field(
         None,
@@ -418,12 +427,19 @@ class UnionParams(BaseModel):
     )
     overlay_fields_prefix: Optional[str] = Field(
         None,
-        description="Prefix to add to overlay field names to avoid naming conflicts.",
+        description="A short prefix of your own for every overlay field in the "
+        "result. Empty by default.",
         json_schema_extra=ui_field(
             section="overlay",
             field_order=2,
             visible_when={"overlay_path": {"$ne": None}},
         ),
+    )
+    field_naming: FieldNaming = Field(
+        FieldNaming.legacy,
+        description="How the result names the overlay's fields. ``original`` keeps "
+        "each name and numbers one that is taken (``_2``, ``_3``). ``legacy`` "
+        "leaves a clash to the database, which numbers it ``_1``.",
     )
     output_path: Optional[str] = Field(
         None,

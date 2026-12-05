@@ -260,7 +260,7 @@ def _form_values(
     required.
     """
     values = {
-        name: entry.schema_["default"]
+        name: _absent_value(entry.schema_)
         for name, entry in description.inputs.items()
         if "default" in entry.schema_
     }
@@ -1561,7 +1561,7 @@ class _WorkflowCheck:
                 for name in sorted(upstream)
             }
         defaults = {
-            name: entry.schema_["default"]
+            name: _absent_value(entry.schema_)
             for name, entry in description.inputs.items()
             if "default" in entry.schema_
         }
@@ -1574,6 +1574,15 @@ class _WorkflowCheck:
         if predicted is None or not predicted.columns:
             return None
         return set(predicted.columns)
+
+
+def _absent_value(schema: dict[str, Any]) -> Any:
+    """The value a step without the setting runs with: the setting's
+    `when_absent` where it has one (join, intersection and union keep the
+    names of steps saved before `field_naming`), else its default."""
+    options = _ui(schema).get("widget_options")
+    absent = options.get("when_absent") if isinstance(options, dict) else None
+    return schema["default"] if absent is None else absent
 
 
 def _runs_something(steps: list[dict[str, Any]], edges: list[dict[str, Any]]) -> bool:

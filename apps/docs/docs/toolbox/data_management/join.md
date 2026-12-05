@@ -179,5 +179,12 @@ Configure both <code>Spatial Match</code> (select the spatial relationship) and 
 
 <div class="step">
   <div class="step-number">8</div>
+  <div class="content">
+  Under <code>Field names</code>, keep <code>Original names (_2 on a clash)</code>: the fields added from the Join Layer keep their names. A name that is already in the result gets the suffix <code>_2</code> (then <code>_3</code> and so on), so chained joins stay readable (<code>name</code>, <code>name_2</code>, <code>name_3</code>). To mark where the fields come from, enter your own <code>Prefix for added fields</code> (for example <code>zone_</code>); it is empty by default. Steps saved before this option existed keep their old names, where every added field starts with <code>join_</code>.
+  </div>
+</div>
+
+<div class="step">
+  <div class="step-number">9</div>
   <div class="content">Click <code>Run</code> to execute the join. The result layer will be added to the map.</div>
 </div>

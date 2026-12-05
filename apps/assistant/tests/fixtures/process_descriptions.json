@@ -3648,6 +3648,93 @@
      "keywords": [],
      "metadata": []
     },
+    "carry_starting_point_fields": {
+     "title": "Carry fields from the starting points",
+     "description": "Carry fields of the starting points into the result under their own names, so no join back to the points is needed",
+     "schema": {
+      "default": true,
+      "description": "Carry fields of the starting points into the result under their own names, so no join back to the points is needed",
+      "title": "Carry fields from the starting points",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 3,
+       "section": "starting",
+       "visible_when": {
+        "$and": [
+         {
+          "shape_style": "separated"
+         },
+         {
+          "starting_points.layer_id": {
+           "$ne": null
+          }
+         }
+        ]
+       },
+       "widget": "switch",
+       "widget_options": {
+        "when_absent": false
+       },
+       "label": "Carry fields from the starting points",
+       "description": "Carry fields of the starting points into the result under their own names, so no join back to the points is needed"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "starting_point_fields": {
+     "title": "Starting point fields",
+     "description": "Fields of the starting points to carry into the result. Without a pick: the reference field and a name field of the layer.",
+     "schema": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Fields of the starting points to carry into the result. Without a pick: the reference field and a name field of the layer.",
+      "title": "Starting point fields",
+      "x-ui": {
+       "field_order": 4,
+       "optional": true,
+       "section": "starting",
+       "visible_when": {
+        "$and": [
+         {
+          "shape_style": "separated"
+         },
+         {
+          "starting_points.layer_id": {
+           "$ne": null
+          }
+         },
+         {
+          "carry_starting_point_fields": true
+         }
+        ]
+       },
+       "widget": "field-selector",
+       "widget_options": {
+        "multiple": true,
+        "source_layer": "starting_points.layer_id"
+       },
+       "label": "Starting point fields",
+       "description": "Fields of the starting points to carry into the result. Without a pick: the reference field and a name field of the layer."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
     "cost_type": {
      "title": "Calculate by",
      "description": "Measure travel cost by time or distance",
@@ -9187,15 +9274,45 @@
         "type": "null"
        }
       ],
-      "default": "intersection_",
+      "default": null,
       "description": "Prefix for overlay field names",
       "title": "Overlay Fields Prefix",
       "x-ui": {
        "field_order": 3,
        "section": "field_selection",
+       "visible_when": {
+        "field_naming": "original"
+       },
        "label": "Overlay Fields Prefix",
        "description": "Prefix for overlay field names"
       }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "field_naming": {
+     "title": "Field names",
+     "description": "Original names keep each field's name and add _2, _3, ... only when the name is already in the result. Steps saved earlier keep their older naming.",
+     "schema": {
+      "$ref": "#/$defs/FieldNaming",
+      "default": "original",
+      "description": "Original names keep each field's name and add _2, _3, ... only when the name is already in the result. Steps saved earlier keep their older naming.",
+      "x-ui": {
+       "enum_labels": {
+        "legacy": "As in older steps",
+        "original": "Original names (_2 on a clash)"
+       },
+       "field_order": 4,
+       "section": "field_selection",
+       "widget_options": {
+        "when_absent": "legacy"
+       },
+       "label": "Field names",
+       "description": "Original names keep each field's name and add _2, _3, ... only when the name is already in the result. Steps saved earlier keep their older naming."
+      },
+      "title": "Field names"
      },
      "minOccurs": 0,
      "maxOccurs": 1,
@@ -9609,7 +9726,17 @@
      "label": "Output"
     }
    ],
-   "$defs": {}
+   "$defs": {
+    "FieldNaming": {
+     "description": "How a tool names the fields it carries from a second layer.",
+     "enum": [
+      "original",
+      "legacy"
+     ],
+     "title": "FieldNaming",
+     "type": "string"
+    }
+   }
   },
   "join": {
    "id": "join",
@@ -10447,6 +10574,56 @@
      "maxOccurs": 1,
      "keywords": [],
      "metadata": []
+    },
+    "field_naming": {
+     "title": "Field names",
+     "description": "Original names keep each field's name and add _2, _3, ... only when the name is already in the result. Steps saved earlier keep their older naming.",
+     "schema": {
+      "$ref": "#/$defs/FieldNaming",
+      "default": "original",
+      "description": "Original names keep each field's name and add _2, _3, ... only when the name is already in the result. Steps saved earlier keep their older naming.",
+      "x-ui": {
+       "enum_labels": {
+        "legacy": "As in older steps",
+        "original": "Original names (_2 on a clash)"
+       },
+       "field_order": 7,
+       "section": "join_options",
+       "widget_options": {
+        "when_absent": "legacy"
+       },
+       "label": "Field names",
+       "description": "Original names keep each field's name and add _2, _3, ... only when the name is already in the result. Steps saved earlier keep their older naming."
+      },
+      "title": "Field names"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "join_fields_prefix": {
+     "title": "Prefix for added fields",
+     "description": "A short prefix of your own for every field the join adds. Empty by default.",
+     "schema": {
+      "default": "",
+      "description": "A short prefix of your own for every field the join adds. Empty by default.",
+      "title": "Prefix for added fields",
+      "type": "string",
+      "x-ui": {
+       "field_order": 8,
+       "section": "join_options",
+       "visible_when": {
+        "field_naming": "original"
+       },
+       "label": "Prefix for added fields",
+       "description": "A short prefix of your own for every field the join adds. Empty by default."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
     }
    },
    "outputs": {
@@ -10572,6 +10749,15 @@
      ],
      "title": "AttributeRelationship",
      "type": "object"
+    },
+    "FieldNaming": {
+     "description": "How a tool names the fields it carries from a second layer.",
+     "enum": [
+      "original",
+      "legacy"
+     ],
+     "title": "FieldNaming",
+     "type": "string"
     },
     "FieldStatistic": {
      "description": "Configuration for a statistical operation on a field.\n\nUsed by join and aggregate tools for computing statistics.\nFor 'count' operation, field is not required.\nFor all other operations, field is required.",
@@ -11462,13 +11648,47 @@
        "field_order": 3,
        "section": "overlay",
        "visible_when": {
-        "overlay_layer_id": {
-         "$ne": null
-        }
+        "$and": [
+         {
+          "overlay_layer_id": {
+           "$ne": null
+          }
+         },
+         {
+          "field_naming": "original"
+         }
+        ]
        },
        "label": "Overlay Fields Prefix",
        "description": "Prefix for overlay field names"
       }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "field_naming": {
+     "title": "Field names",
+     "description": "Original names keep each field's name and add _2, _3, ... only when the name is already in the result. Steps saved earlier keep their older naming.",
+     "schema": {
+      "$ref": "#/$defs/FieldNaming",
+      "default": "original",
+      "description": "Original names keep each field's name and add _2, _3, ... only when the name is already in the result. Steps saved earlier keep their older naming.",
+      "x-ui": {
+       "enum_labels": {
+        "legacy": "As in older steps",
+        "original": "Original names (_2 on a clash)"
+       },
+       "field_order": 4,
+       "section": "overlay",
+       "widget_options": {
+        "when_absent": "legacy"
+       },
+       "label": "Field names",
+       "description": "Original names keep each field's name and add _2, _3, ... only when the name is already in the result. Steps saved earlier keep their older naming."
+      },
+      "title": "Field names"
      },
      "minOccurs": 0,
      "maxOccurs": 1,
@@ -11882,7 +12102,17 @@
      "label": "Output"
     }
    ],
-   "$defs": {}
+   "$defs": {
+    "FieldNaming": {
+     "description": "How a tool names the fields it carries from a second layer.",
+     "enum": [
+      "original",
+      "legacy"
+     ],
+     "title": "FieldNaming",
+     "type": "string"
+    }
+   }
   }
  }
 }

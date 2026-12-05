@@ -10,6 +10,7 @@ from typing import Any, Optional, Self
 
 from pydantic import ConfigDict, Field
 
+from goatlib.analysis.core.field_names import FieldNaming, numbered_names
 from goatlib.analysis.geoprocessing.union import UnionTool
 from goatlib.analysis.schemas.geoprocessing import UnionParams
 from goatlib.analysis.schemas.ui import (
@@ -22,6 +23,7 @@ from goatlib.analysis.schemas.ui import (
 )
 from goatlib.models.io import DatasetMetadata
 from goatlib.tools.base import BaseToolRunner
+from goatlib.tools.field_naming import field_naming_field
 from goatlib.tools.schema_prediction import carried_fields, layer_geometry
 from goatlib.tools.schemas import (
     LayerInputMixin,
@@ -72,12 +74,23 @@ class UnionToolParams(ToolInputBase, LayerInputMixin, UnionParams):
     # Override to reference overlay_layer_id instead of overlay_path
     overlay_fields_prefix: Optional[str] = Field(
         None,
-        description="Prefix to add to overlay field names to avoid naming conflicts.",
+        description="A short prefix of your own for every overlay field in the "
+        "result, for example 'zone_'. Empty by default.",
         json_schema_extra=ui_field(
             section="overlay",
             field_order=3,
-            visible_when={"overlay_layer_id": {"$ne": None}},
+            visible_when={
+                "$and": [
+                    {"overlay_layer_id": {"$ne": None}},
+                    {"field_naming": "original"},
+                ]
+            },
         ),
+    )
+    field_naming: FieldNaming = field_naming_field(
+        "overlay",
+        field_order=4,
+        legacy="leaves a clash to the database, which numbers it _1",
     )
 
     # Override result_layer_name with tool-specific defaults
@@ -117,12 +130,13 @@ class UnionToolRunner(BaseToolRunner[UnionToolParams]):
         result holds a feature id ``fid`` and the input's geometry. With one,
         the input layer's fields under their own names, then the overlay's
         under ``overlay_fields_prefix`` (no prefix when unset), then the
-        input's geometry under its name; a name taken already gets ``_1``,
-        ``_2``, ... as DuckDB renames it. Types are the layers' own, while
-        the run fills the fields of the side a piece lacks with untyped
-        NULLs, which widens a narrow type (``DECIMAL(4,1)`` to
-        ``DECIMAL(11,1)``, ``BOOLEAN`` to ``INTEGER``). Nothing is predicted
-        while the input layer's columns are unknown.
+        input's geometry under its name. A name already taken gets ``_2``,
+        ``_3``, ... with ``field_naming`` ``original``, and ``_1`` as DuckDB
+        renames it for ``legacy`` (also a step without the setting). Types are
+        the layers' own, while the run fills the fields of the side a piece
+        lacks with untyped NULLs, which widens a narrow type (``DECIMAL(4,1)``
+        to ``DECIMAL(11,1)``, ``BOOLEAN`` to ``INTEGER``). Nothing is
+        predicted while the input layer's columns are unknown.
         """
         input_layer = input_schemas.get("input_layer_id", {})
         if not input_layer:
@@ -131,17 +145,22 @@ class UnionToolRunner(BaseToolRunner[UnionToolParams]):
         if "overlay_layer_id" not in input_schemas:
             return {"fid": "BIGINT", geometry[0]: geometry[1]}
         prefix = params.get("overlay_fields_prefix") or ""
+        original = params.get("field_naming", FieldNaming.legacy) == "original"
 
         columns: dict[str, str] = {}
-        for name, dtype in [
-            *carried_fields(input_layer),
-            *(
-                (f"{prefix}{name}", dtype)
-                for name, dtype in carried_fields(input_schemas["overlay_layer_id"])
-            ),
-            geometry,
-        ]:
+        for name, dtype in carried_fields(input_layer):
             columns[cls.unique_column_name(columns, name)] = dtype
+        overlay = carried_fields(input_schemas["overlay_layer_id"])
+        if original:
+            taken = [*columns, geometry[0]]
+            for name, (_, dtype) in zip(
+                numbered_names(taken, [n for n, _ in overlay], prefix), overlay
+            ):
+                columns[name] = dtype
+        else:
+            for name, dtype in overlay:
+                columns[cls.unique_column_name(columns, f"{prefix}{name}")] = dtype
+        columns[cls.unique_column_name(columns, geometry[0])] = geometry[1]
         return columns
 
     def process(

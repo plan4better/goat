@@ -1181,6 +1181,36 @@ so the assistant's workflow check reads the same numbers and refuses such a
 draft before it runs. The travel cost matrix's cap on origin and destination
 pairs lives there for the same reason.
 
+## Names of fields carried from a second layer
+
+Join, intersection and union put fields of a second layer beside the first
+layer's, and a separated catchment can carry fields of its starting points. The
+result keeps the original names; a name already in the result (the first
+layer's, one carried before it, the geometry, or a catchment's `id`,
+`cost_step`, `origin`) gets `_2`, then `_3`, whatever its case, as QGIS does
+(`analysis/core/field_names.py`, `numbered_names`). The user may add a short
+prefix of their own (`join_fields_prefix`, `overlay_fields_prefix`). Chained
+joins then give `name`, `name_2`, `name_3`, not `join_join_name`.
+
+Steps saved before the rule keep their names, with no migration of stored
+workflows. `field_naming` (`original` or `legacy`) says which rule a step
+follows, and a configuration without it is `legacy`: join prefixes `join_`,
+intersection `intersection_`, union leaves a clash to DuckDB, which numbers it
+`_1`. The setting's JSON schema default is `original`, so the toolbox form, a
+new workflow step and the assistant start at the new rule, while the Python
+default stays `legacy` for a step that never named one. Its `when_absent` hint
+(`tools/field_naming.py`) tells the workflow editor (`applyWhenAbsent`) and
+the assistant which value a saved step without the setting runs with, so
+opening an old step and changing another setting does not switch it. A step
+with no settings at all cannot be told from a new one and takes the schema
+default in the editor, which matters only for an intersection or union that was
+left entirely at its defaults. Catchments follow the same pattern with
+`carry_starting_point_fields` (off without the setting, on in the form).
+
+`predict_output_schema` of each tool follows the run exactly, in names, order
+and types, for both rules (`tests/unit/tools/test_join_field_naming.py`,
+`test_overlay_schema_prediction.py`, `test_catchment_start_fields.py`).
+
 ## Measuring areas
 
 Area statistics (`analysis/statistics/area_statistics.py`, processes'

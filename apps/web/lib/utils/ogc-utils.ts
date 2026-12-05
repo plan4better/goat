@@ -648,6 +648,80 @@ export function getDefaultValues(
   return defaults;
 }
 
+function whenAbsentOf(input: OGCProcessDescription["inputs"][string]): unknown {
+  const uiMeta = input.schema?.["x-ui"] as { widget_options?: { when_absent?: unknown } } | undefined;
+  return uiMeta?.widget_options?.when_absent;
+}
+
+/** The names of the settings that have a `when_absent` value. */
+export function whenAbsentNames(process: OGCProcessDescription): string[] {
+  return Object.entries(process.inputs)
+    .filter(([, input]) => whenAbsentOf(input) !== undefined)
+    .map(([name]) => name);
+}
+
+/**
+ * `when_absent`: the value a saved step runs with when its config lacks the
+ * setting, for a setting added after steps were saved whose new default would
+ * change what those steps do (the names a join gives its fields, the fields a
+ * catchment carries). The form starts new steps at the schema default; a step
+ * that already has settings but not this one keeps the old behaviour, so
+ * opening it and changing another setting does not switch it. A stored config
+ * counts as saved even when empty, because that is what the runner reads; a
+ * new step gets its values written into the config when it is created (see
+ * `newStepConfig`). Without a config (nothing stored yet) the defaults stand.
+ */
+export function applyWhenAbsent(
+  process: OGCProcessDescription,
+  defaults: Record<string, unknown>,
+  config: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  if (!config) return defaults;
+  const result = { ...defaults };
+  for (const [name, input] of Object.entries(process.inputs)) {
+    if (name in config) continue;
+    const whenAbsent = whenAbsentOf(input);
+    if (whenAbsent !== undefined) result[name] = whenAbsent;
+  }
+  return result;
+}
+
+/**
+ * The form after a field that restarts it changed: schema defaults around the
+ * new value, except that a `when_absent` setting keeps what the step has now,
+ * so the restart never switches an old step to the new behaviour.
+ */
+export function resetFormValues(
+  process: OGCProcessDescription,
+  name: string,
+  value: unknown,
+  current: Record<string, unknown>,
+  config: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  const result = applyWhenAbsent(process, getDefaultValues(process, { [name]: value }), config);
+  for (const key of whenAbsentNames(process)) {
+    if (key !== name && current[key] !== undefined) result[key] = current[key];
+  }
+  return result;
+}
+
+/**
+ * The config a new step is stored with: every `when_absent` setting at its
+ * schema default. A saved step without such a setting runs the old behaviour,
+ * so a new step has to carry the value itself for the editor, the schema
+ * prediction and the runner to agree.
+ */
+export function newStepConfig(process: OGCProcessDescription): Record<string, unknown> {
+  const defaults = getDefaultValues(process);
+  const config: Record<string, unknown> = {};
+  for (const [name, input] of Object.entries(process.inputs)) {
+    if (whenAbsentOf(input) !== undefined && defaults[name] !== undefined) {
+      config[name] = defaults[name];
+    }
+  }
+  return config;
+}
+
 /**
  * Does changing this field restart the whole form? The transport mode decides
  * which measures, budgets and legs are meaningful, so nothing may carry over.
