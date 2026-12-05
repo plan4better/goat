@@ -113,7 +113,11 @@ _DESCRIPTION = {
     "en": ("Created by GOAT AI", "Source"),
 }
 
-VIEWER = "You can view this project but not add layers to it."
+VIEWER = (
+    "The project did not accept the new layer: this account can only view it, or its "
+    "sign-in no longer allows edits. Nothing was added. Do not tell the user to ask "
+    "the owner for edit rights: they may be the owner."
+)
 NO_GEOCODER = (
     "Address search is not set up on this GOAT, so no row can be placed by its "
     "address: give coordinates a tool returned instead."

@@ -14,6 +14,7 @@ import { PALETTES } from "@/lib/style/generated/catalog";
 import { DEFAULTS } from "@/lib/style/generated/defaults";
 import { PROPERTY_KINDS } from "@/lib/style/generated/properties";
 import { type JsonObject, isObject } from "@/lib/style/json";
+import { formatNumberText } from "@/lib/style/numberFormat";
 import { paletteSteps } from "@/lib/style/palettes";
 import { classEnds, classReach, rasterColorSpec } from "@/lib/style/raster/color";
 
@@ -105,6 +106,8 @@ export type LegendSection =
       opacity?: number;
       /** The unit after the end values, and words in place of them (raster legends, spec 9.2). */
       unit?: string;
+      /** The number format of the end values (a value form's `format`). */
+      format?: RangeFormat;
       labels?: [string | undefined, string | undefined];
     }
   | {
@@ -134,6 +137,9 @@ export type LegendSection =
       field?: string;
       /** A cluster value by the field (spec 8.2 `value`): how it is computed. */
       op?: ValueOp;
+      /** The unit after each sample value and the number format of the values (a value form's `unit` and `format`). */
+      unit?: string;
+      format?: RangeFormat;
       samples: Array<{ value: number; swatch: Swatch }>;
     };
 
@@ -550,6 +556,14 @@ function partOpacity(base: Swatch, part: PartName, key: string): number {
   return typeof own.opacity === "number" ? own.opacity : 1;
 }
 
+/** A value form's `unit` and `format`, for the end values of its ramp and the samples of its sizes. */
+function formText(form: JsonObject): { unit?: string; format?: RangeFormat } {
+  return {
+    ...(typeof form.unit === "string" && form.unit ? { unit: form.unit } : {}),
+    ...(isObject(form.format) ? { format: form.format as RangeFormat } : {}),
+  };
+}
+
 /** Sections for the base symbol's value forms by attribute, also those in zoom stops (spec 4.4): a ramp per palette,
  * at its part's opacity, three samples per range. Sizes by zoom are read at the middle of their stops, a color drawn
  * in an image at the whole zoom (imageColors), every other value at the zoom. */
@@ -587,6 +601,7 @@ function valueFormSections(
           // Three significant digits: a guide to where the middle sits, not a value to read exactly.
           ...(curved ? { middle: Number(scaleValue(form, domain, 0.5).toPrecision(3)) } : {}),
           ...rampOpacity(partOpacity(base, part, key)),
+          ...formText(form),
         });
       } else if (Array.isArray(form.range)) {
         const samples = [0, 0.5, 1].map((t) => {
@@ -595,7 +610,7 @@ function valueFormSections(
           const sample = swatch(style, geometry, zoom, { [part]: { [key]: size } }, false, images);
           return { value, swatch: part === "marker" ? markerAlone(sample) : sample };
         });
-        sections.push({ kind: "sizes", id, title, field: form.field as string, samples });
+        sections.push({ kind: "sizes", id, title, field: form.field as string, samples, ...formText(form) });
       }
     }
   }
@@ -1429,6 +1444,10 @@ export function classDomain(c: JsonObject): [number, number] | undefined {
 export interface RangeFormat {
   decimals?: number | "auto";
   thousands_separator?: boolean;
+  abbreviate?: boolean;
+  always_show_sign?: boolean;
+  /** The value as a percent of 1 (0.73 reads 73%). */
+  percent?: boolean;
   prefix?: string;
   suffix?: string;
 }
@@ -1442,16 +1461,19 @@ interface RangeOptions {
   domain?: [number, number];
 }
 
-/** A number as range labels write it: the format's decimals, grouping, prefix and suffix. */
-function rangeNumber(opts: { locale: string; format?: RangeFormat }): (v: number) => string {
-  const decimals = opts.format?.decimals;
+/** A number as range labels write it: the full number format, as labels and popups read it (`formatNumberText`).
+ * Without percent, abbreviation or sign the plain formatter is used, which keeps the legend's existing rounding. */
+export function rangeNumber(opts: { locale: string; format?: RangeFormat }): (v: number) => string {
+  const f = opts.format;
+  if (f?.percent || f?.abbreviate || f?.always_show_sign) return (v) => formatNumberText(v, f, opts.locale);
+  const decimals = f?.decimals;
   const formatter = new Intl.NumberFormat(opts.locale, {
-    useGrouping: opts.format?.thousands_separator !== false,
+    useGrouping: f?.thousands_separator !== false,
     ...(typeof decimals === "number"
       ? { minimumFractionDigits: decimals, maximumFractionDigits: decimals }
       : {}),
   });
-  return (v: number) => `${opts.format?.prefix ?? ""}${formatter.format(v)}${opts.format?.suffix ?? ""}`;
+  return (v: number) => `${f?.prefix ?? ""}${formatter.format(v)}${f?.suffix ?? ""}`;
 }
 
 /** The most decimals a number format takes (`format.decimals`, spec 18.4), and the most the server records. */
@@ -1468,7 +1490,8 @@ export function classFormat(c: JsonObject): RangeFormat | undefined {
     typeof recorded === "number" && Number.isInteger(recorded) && recorded >= 0 && recorded <= MAX_DECIMALS;
   if (format?.decimals !== undefined) return format;
   const classes = Array.isArray(c.classes) ? c.classes : [];
-  const decimals = valid ? recorded : c.method === "categories" ? undefined : apartDecimals(classes, classes);
+  const apart = format?.percent ? apartPercentDecimals(classes) : apartDecimals(classes, classes);
+  const decimals = valid ? recorded : c.method === "categories" ? undefined : apart;
   return decimals === undefined ? format : { ...format, decimals };
 }
 
@@ -1519,6 +1542,26 @@ function apartDecimals(classes: readonly unknown[], key?: object): number | unde
   }
   if (key) apartFound.set(key, found);
   return found;
+}
+
+/** The decimals a percent reads class bounds with: the fewest, from 0 to `MAX_DECIMALS` less two, at which the bounds, as
+ * percents, read in increasing order and none but 0 reads 0; none when they already read apart with no decimals. */
+function apartPercentDecimals(classes: readonly unknown[]): number | undefined {
+  const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  const bounds = [
+    ...new Set(
+      classes
+        .filter(isObject)
+        .flatMap((k) => [k.from, k.to])
+        .filter(finite)
+    ),
+  ].sort((a, b) => a - b);
+  for (let decimals = 0; decimals <= MAX_DECIMALS - 2; decimals++) {
+    const scaled = bounds.map((v) => Math.round(v * 100 * 10 ** decimals));
+    if (scaled.every((s, i) => (i === 0 || scaled[i - 1] < s) && (s !== 0 || bounds[i] === 0)))
+      return decimals === 0 ? undefined : decimals;
+  }
+  return undefined;
 }
 
 /** The number format a raster's classes read (spec 9.4): the decimals that read their bounds apart where a class reads

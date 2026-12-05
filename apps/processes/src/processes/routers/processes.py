@@ -375,6 +375,7 @@ def _execute_analytics_sync(
                 compute=style_input.compute,
                 stored=style_input.stored,
                 fingerprint=style_input.fingerprint,
+                filter_cql=style_input.filter,
                 raster_file=raster_file,
                 issue_params=issue_params,
             )

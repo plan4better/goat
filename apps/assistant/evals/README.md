@@ -1,6 +1,6 @@
 # GOAT eval set
 
-36 catalog, 26 project, 67 workflow and 56 map tasks that grade a model on what GOAT's assistant does (spec §12). The agent,
+36 catalog, 26 project, 67 workflow and 63 map tasks that grade a model on what GOAT's assistant does (spec §12). The agent,
 prompt, tools and limits are the production ones; the services behind the tools are fixed (decision E16): the
 catalog app over its fixture catalog plus its named rows, and canned answers for one fixture project
 ("Radverkehr Leipzig"). Checks are deterministic (expected records, filters, numbers, named values, tools, docs pages
@@ -114,7 +114,7 @@ each turn and after the Undo, and the `style` and `map` checks (`map_graders.py`
 (edited in place, or new where the request asks for a new style or for options and then which of the styles made is drawn, its classification, paths, legend shares, its colors as goatlib's color rules read them (an `"auto"` color resolved, a label's contrast, a None color, a color's own transparency against the part's opacity), no error stored), the map state (what is drawn, the
 order, groups, basemap, filters and their areas as the filter panel reads them, layers removed or kept, nothing
 stored) and that Undo brought back the state before,
-computed stamps aside. The `view` check reads the view the answer's `map_update` calls set. The `tools` check bounds the calls of a tool in an answer (`at_most`); a key that joins tools with `+` bounds their calls together. Its `loaded` names the skill reference files a `skills_load` call must have returned (`popups.md`). A task with
+computed stamps aside. The `view` check reads the view the answer's `map_update` calls set. The `house` check (`map-57` to `map-63`) runs goatlib's house style check (`goatlib.style.house_check`) over the stored map as the assistant reads it: no code of `absent` is reported for the layers, each code of `present` is (the look the user asked for stays), and each layer of `quiet` is hidden, an outline, grey or at most half opaque. The map project starts busy on purpose (`map_backends._busy_look`: saturated colors, polygons at 0.8), whatever goatlib's defaults are. An `answer` check's `sentences` count the sentences that match a pattern (a colour blind warning said once is one sentence, never two, and none on a later turn), and the color rules `lightness_monotonic` and `classes_labelled` grade a red to green scale the user kept. The `tools` check bounds the calls of a tool in an answer (`at_most`); a key that joins tools with `+` bounds their calls together. Its `loaded` names the skill reference files a `skills_load` call must have returned (`popups.md`). A task with
 `answer_value` has the eval user pick the option of that value in the card instead of the first one. The tools get what
 the eval user typed so far and the skills the conversation loaded, as in a run, so a new style
 needs a quote of the user's words. A workflow can be

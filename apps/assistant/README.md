@@ -427,10 +427,15 @@ sent again with every later call, so a conversation loads only the one it uses. 
 exactly one file, and that its example drafts use only tools, inputs, settings and choices found in process
 descriptions captured from processes (`tests/fixtures/process_descriptions.json`). The second, `style-a-map`, is
 loaded before the model styles a layer or changes a layer's filter (the Map page's instructions name it): its
-`SKILL.md` holds the forms, palettes, classes and map operations, with a reference file each for rasters, for
-looks that could mean an analysis and for popups beyond a list of fields. Its tests (`tests/test_style_a_map_skill.py`)
+`SKILL.md` holds the compose step, the forms, palettes, classes and the core of the map operations, with a reference file each for the house
+style (`house-style.md`: compose the map, defaults by layer role, points and icons, colour blind readers, legends), for options a
+map needs less often (`options.md`), for filters, groups, the view and variants (`map.md`), for rasters, for
+looks that could mean an analysis and for popups beyond a list of fields. The house style check (`styles/house.py`, goatlib's
+`house_check`) adds its issues to `style_get` and `style_update`; the colour blind note comes once per layer and answer.
+`set_view` is sent once: a view equal to the answer's last one is skipped (`ToolEnv.views`). Hiding a layer is map state, so it works
+for a layer the user cannot read too, and a refused write never tells the user to ask the owner for edit rights. Its tests (`tests/test_style_a_map_skill.py`)
 apply every example's operations with goatlib, validate every example document, check every palette, icon and tool it
-names, and keep `SKILL.md` within 35,150 bytes, since a loaded skill is resent with every later call.
+names, and keep `SKILL.md` within 23,750 bytes (the rest is in the reference files), since a loaded skill is resent with every later call.
 
 A page can offer some of its tools only once the conversation loaded a skill (`tools/registry.SKILL_TOOLS`): every
 call sends the definitions of every tool it offers, and when a call misses the provider's cache they count in full

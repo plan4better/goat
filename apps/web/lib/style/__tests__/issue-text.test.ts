@@ -39,6 +39,8 @@ const SAMPLES: Record<string, Record<string, unknown>> = {
   unknown_category_cell: { case: "cell", values: [9], count: 1 },
   unclassified_values: { values: [2, 3, 4] },
   low_opacity: {},
+  filter_changed: {},
+  filter_unreadable: {},
   blend_not_drawn: { reason: "heatmap" },
   nothing_drawn: {},
   mixed_icon_kinds: {},

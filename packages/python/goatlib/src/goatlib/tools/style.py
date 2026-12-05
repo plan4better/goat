@@ -33,6 +33,7 @@ from goatlib.style.data import centred, compute_stats, signed_rows
 from goatlib.style.defaults import default_style
 from goatlib.style.ids import assign_ids
 from goatlib.style.models.classify import NUMERIC_METHODS
+from goatlib.style.theme import active_theme
 from goatlib.utils.column_types import column_types, type_class
 
 logger = logging.getLogger(__name__)
@@ -63,9 +64,12 @@ def styled(
     """The default style of the geometry with `symbol`'s parts merged over it
     (`False` turns a part off)."""
     doc = default_style(DataContext(kind="vector", geometry=geometry), seed=seed)
-    # A tool's polygons draw no outline unless `symbol` gives one.
+    # A tool's polygons draw no outline unless `symbol` gives one, and a result is
+    # more opaque than the light fill a new layer starts with.
     if "outline" in doc["symbol"]:
         doc["symbol"]["outline"] = False
+    if "fill" in doc["symbol"]:
+        doc["symbol"]["fill"]["opacity"] = active_theme().result_fill_opacity
     for part, value in (symbol or {}).items():
         current = doc["symbol"].get(part)
         doc["symbol"][part] = (
@@ -558,6 +562,35 @@ def bands(
     c["format"] = {"decimals": 0}
     doc["order"] = {"by": "classes"}
     return doc
+
+
+#: The house hue of accessibility results (the theme's default topic, light to
+#: dark) and the opacity they are drawn with, so the basemap shows through.
+CATCHMENT_ORANGE = active_theme().catchment_hue
+CATCHMENT_OPACITY = active_theme().catchment_opacity
+
+
+def catchment_bands(
+    field: str,
+    steps: list[int],
+    geometry: str | None,
+    title: str,
+    unit: str,
+    *,
+    symbol: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """`bands` in the house orange, the nearest step darkest, at `CATCHMENT_OPACITY`.
+
+    The palette is the orange sampled to one color per step, so the server, which
+    reads an inline list on categories as the colors themselves, gives a class
+    added later the same colors and the same direction."""
+    part = _part(geometry)
+    parts = {**(symbol or {})}
+    parts[part] = {"opacity": CATCHMENT_OPACITY, **parts.get(part, {})}
+    palette = sample_colors(CATCHMENT_ORANGE, len(steps))
+    return bands(
+        field, steps, palette, geometry, title, unit, symbol=parts, reverse=True
+    )
 
 
 #: A network's bulk: mid grey, so it reads as the backdrop it is and whatever is

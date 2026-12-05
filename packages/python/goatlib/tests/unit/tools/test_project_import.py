@@ -2279,12 +2279,12 @@ class TestImportStyleVersions:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         with (
-            _import_job(runner, _versioned_archive(where, "1.0.9")) as job,
+            _import_job(runner, _versioned_archive(where, "1.1.9")) as job,
             caplog.at_level("WARNING"),
         ):
             result = runner.run(job.params)
         [warning] = result["warnings"]
-        assert STYLE_PLACES[where] in warning and "1.0.9" in warning
+        assert STYLE_PLACES[where] in warning and "1.1.9" in warning
         assert any(warning in r.getMessage() for r in caplog.records)
         job.ducklake.assert_called_once()
         documents = _stored_styles(job.calls)

@@ -628,7 +628,7 @@ def test_a_bundle_is_styled_as_a_backdrop_with_one_part_picked_out() -> None:
     # A role with nothing to say gets the geometry's default style: the
     # override is per role, not per bundle.
     other = bundle_role_style(BundleTypeName.pt_network_gtfs, "routes", "point")
-    assert other["symbol"]["marker"]["size"] == 10
+    assert other["symbol"]["marker"]["size"] == 6
     assert other["symbol"]["marker"]["color"] not in (grey, red)
 
 

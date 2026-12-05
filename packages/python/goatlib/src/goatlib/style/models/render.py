@@ -166,7 +166,8 @@ class H3Computed(StyleModel):
 
     at: str
     data: str
-    scope: Literal["dataset"] = "dataset"
+    scope: Literal["dataset", "filter"] = "dataset"
+    filter: str | None = None
     resolutions: dict[str, H3Cells] = {}
 
 

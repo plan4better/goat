@@ -87,7 +87,7 @@ Weitere Einstellungen des Klassifizierungseditors:
 - <code>Setzt</code>: die Eigenschaft, die die Klassen setzen, etwa <code>Füllfarbe</code>, <code>Umrissbreite</code> oder <code>Symbol</code>. Eine Eigenschaft, die eine andere Klassifizierung setzt, zeigt <code>auch gesetzt von</code> diesem Feld.
 - Das Papierkorb-Symbol im Kopf des Editors (<code>Klassifizierung entfernen</code>) entfernt die Klassen; die Eigenschaft hat dann wieder einen Wert.
 
-Der Server berechnet die Klassen: Währenddessen zeigt der Editor <code>Klassen werden berechnet…</code> und danach, aus wie vielen Objekten sie berechnet wurden. Die Klassen werden neu berechnet, wenn sich die Daten ändern, außer Klassen, die Sie von Hand festgelegt haben.
+Der Server berechnet die Klassen: Währenddessen zeigt der Editor <code>Klassen werden berechnet…</code> und danach, aus wie vielen Objekten sie berechnet wurden. Die Klassen werden aus den Objekten berechnet, die der [Filter](../filter.md) des Layers behält, und auf Grenzen gerundet, die rund lesen, aus `1.957,385` wird `2.000`. Sie werden neu berechnet, wenn sich die Daten ändern, außer Klassen, die Sie von Hand festgelegt haben. Ändern Sie den Filter später, bleiben die Klassen, und das Panel weist darauf hin; ein Filter in einem Dashboard oder auf einer öffentlichen Karte ändert sie nie.
 
 ### Die Klassenliste {#the-class-list}
 

@@ -133,7 +133,7 @@ export function freshId(doc: LayerStyle, field: string): string {
 export const NO_DATA_COLOR = "#cccccc";
 
 /** A classification of `field` that sets `key`, computed by the server: the most frequent values of a text or yes/no
- * field, quantiles of a number field. Palette, range and title stay out: the spec's defaults apply (18.4). A color
+ * field, quantiles of a number field with rounded limits (`round`). Palette, range and title stay out: the spec's defaults apply (18.4). A color
  * classification draws No data in light grey. */
 export function addClassification(
   doc: LayerStyle,
@@ -147,6 +147,8 @@ export function addClassification(
     field: field.name,
     method: numeric ? "quantile" : "categories",
     count: numeric ? CLASS_COUNT : CATEGORY_COUNT,
+    // Computed limits that read round (house style): 1,957.385 becomes 2,000.
+    ...(numeric ? { round: true } : {}),
     ...(isMain(key, geometry) ? {} : { target: key }),
     ...(CAPABILITIES[key]?.kind === "color" ? { no_data: recordWith(key, NO_DATA_COLOR) } : {}),
   };

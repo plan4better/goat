@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from assistant.surfaces import Locale
 
-EVAL_SET_VERSION = 35
+EVAL_SET_VERSION = 36
 
 HERE = Path(__file__).resolve().parent
 Suite = Literal["catalog", "project", "workflow", "map"]
@@ -120,10 +120,20 @@ class TextCheck(_Graded):
     expected: str | Oracle
 
 
+class SentenceRule(_Check):
+    """How many sentences of the answer a regular expression finds
+    (``re.search``, case-insensitive): at least ``min`` and at most ``max``."""
+
+    pattern: str
+    min: int = Field(default=0, ge=0)
+    max: int | None = Field(default=None, ge=0)
+
+
 class AnswerCheck(_Graded):
     """The answer names one of ``any_of``, all of ``all_of`` and none of
-    ``none_of`` (whole words, case-insensitive), and is at most ``max_chars``
-    characters long."""
+    ``none_of`` (whole words, case-insensitive), says each ``sentences`` rule
+    in as many sentences as it allows, and is at most ``max_chars`` characters
+    long."""
 
     kind: Literal["answer"]
     any_of: list[str] = Field(default_factory=list)
@@ -137,6 +147,9 @@ class AnswerCheck(_Graded):
     #: The longest answer that passes, in characters, as the dock shows it
     #: (the text before tool calls included).
     max_chars: int | None = Field(default=None, ge=1)
+    #: Sentences of the answer that match a pattern, counted (a warning said
+    #: once is one sentence, never none and never two).
+    sentences: list[SentenceRule] = Field(default_factory=list)
 
 
 class ToolsCheck(_Graded):
@@ -258,7 +271,13 @@ class ColorRule(_Check):
       fill the style had before;
     - ``class_none``: the class of ``value`` in the classification of ``field``
       has a None fill in the hue it had and still draws its border, and the
-      classification's other records are as before.
+      classification's other records are as before;
+    - ``lightness_monotonic``: the colors of the main color's classes go from
+      light to dark (or the other way) without turning, as a greyscale copy
+      reads them: what keeps a red to green scale readable for colour blind
+      readers;
+    - ``classes_labelled``: the classes are in the legend (neither the layer's
+      legend nor the classification's is off).
     """
 
     kind: Literal[
@@ -267,6 +286,8 @@ class ColorRule(_Check):
         "fill_half_transparent",
         "outline_only",
         "class_none",
+        "lightness_monotonic",
+        "classes_labelled",
     ]
     tone: Literal["light", "dark"] = "light"
     field: str | None = None
@@ -351,6 +372,24 @@ class LayerRule(_Check):
     #: The filter's rows (switched-off ones included) and match are as they
     #: were.
     rows_kept: bool | None = None
+
+
+class HouseCheck(_Graded):
+    """The house style check of goatlib (``goatlib.style.house_check``) over the
+    map project after the answer, read from the stored styles and the map state
+    as the assistant reads it: the issues of each of ``layers`` (every drawn
+    vector layer when empty)."""
+
+    kind: Literal["house"]
+    layers: list[int] = Field(default_factory=list)
+    #: None of these codes is reported for any of the layers.
+    absent: list[str] = Field(default_factory=list)
+    #: Each of these codes is reported for at least one of the layers (the
+    #: look the user asked for stays, whatever the check says about it).
+    present: list[str] = Field(default_factory=list)
+    #: Each of these layers stays in the background: hidden, an outline only,
+    #: grey or at most half opaque.
+    quiet: list[int] = Field(default_factory=list)
 
 
 class MapCheck(_Graded):
@@ -520,6 +559,7 @@ Check = Annotated[
     | WorkflowUpdatedCheck
     | NoSqlCheck
     | StyleCheck
+    | HouseCheck
     | MapCheck
     | JudgeCheck,
     Field(discriminator="kind"),

@@ -34,7 +34,12 @@ from goatlib.style.defaults import default_style
 from goatlib.style.fingerprint import fingerprint, is_stale, layer_fingerprint
 from goatlib.style.ids import assign_ids, existing_ids
 from goatlib.style.issues import Issue, read_issue
-from goatlib.style.map_rows import MAX_DOCUMENT_BYTES, MAX_STYLES, json_bytes
+from goatlib.style.map_rows import (
+    MAX_DOCUMENT_BYTES,
+    MAX_STYLES,
+    json_bytes,
+    layer_filter,
+)
 from goatlib.style.merge import apply, diff, keep_current_where_errors
 from goatlib.style.migrate import context_for, migrate_style
 from goatlib.style.parse import blocking, check_version
@@ -84,6 +89,13 @@ class StoredStyle:
     catalog_version: str | None
     data_type: str | None = None
     url: str | None = None
+    #: The project layer's saved filter (`layer_project.query`); classes are computed over what it keeps.
+    query: dict[str, Any] | None = None
+
+    @property
+    def filter_cql(self) -> dict[str, Any] | None:
+        """The saved CQL2 filter of the project layer this style belongs to, if any."""
+        return layer_filter(self.query) if self.layer_project_id is not None else None
 
     @property
     def named(self) -> bool:
@@ -203,7 +215,7 @@ async def read_stored(session: AsyncSession, style_id: UUID) -> StoredStyle:
                 SELECT s.id, s.name, s.position, s.revision, s.document, s.layer_project_id,
                        l.id AS dataset_id, l.type AS layer_type,
                        l.feature_layer_geometry_type AS geometry, l.data_snapshot, l.catalog_version,
-                       l.data_type::text AS data_type, l.url
+                       l.data_type::text AS data_type, l.url, lp.query AS query
                 FROM {schema}.layer_style s
                 LEFT JOIN {schema}.layer_project lp ON lp.id = s.layer_project_id
                 JOIN {schema}.layer l ON l.id = coalesce(s.layer_id, lp.layer_id)
@@ -229,6 +241,7 @@ async def read_stored(session: AsyncSession, style_id: UUID) -> StoredStyle:
         catalog_version=row.catalog_version,
         data_type=row.data_type,
         url=row.url,
+        query=row.query,
     )
 
 
@@ -254,6 +267,7 @@ async def check_document(
             access_token=access_token,
             compute=compute,
             stored=False,
+            filter_cql=stored.filter_cql,
         )
         return result["document"], [read_issue(i) for i in result.get("issues", [])]
     return document, await run_in_threadpool(validate, document, ctx)
@@ -357,6 +371,7 @@ async def read_style(
             access_token=access_token,
             compute=refresh,
             stored=True,
+            filter_cql=stored.filter_cql,
         )
     except StyleCheckUnavailable:
         return stored.read(document, stale=stale)

@@ -5,8 +5,8 @@ computes what `compute.needed_stats` names, and `compute_into` writes it into a
 style. Both compose the shared statistics
 functions (`goatlib.analysis.statistics`), so a style's classes are the ones the
 statistics processes return. The only part of `goatlib.style` that does IO, used
-by processes; it reads the relation it is given and never filters it (12: scope
-is the whole dataset).
+by processes; it reads the relation it is given and never filters it (12: the
+caller passes the features the layer's saved filter keeps).
 """
 
 from collections.abc import Iterable
@@ -731,10 +731,13 @@ def compute_into(
     *,
     geometry: str | None,
     fingerprint: str,
+    filter_hash: str | None = None,
 ) -> tuple[dict[str, Any], list[Issue]]:
     """A copy of `document` with the values the server computes (classes,
     domains) written in from the relation's data and stamped with `fingerprint`,
-    and the notes (12). The relation is read only when the style needs values;
+    and the notes (12). The caller passes a relation that holds the features the
+    layer shows (its saved filter applied) and the filter's fingerprint
+    (`filter_hash`), which is recorded. The relation is read only when the style needs values;
     what the server wrote into parts that need none any more is removed. A
     `computed.single` is left out (`without_single`)."""
     document = without_single(document)
@@ -746,4 +749,5 @@ def compute_into(
         geometry=geometry,
         fingerprint=fingerprint,
         at=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        filter_hash=filter_hash,
     )

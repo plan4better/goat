@@ -32,6 +32,7 @@ from goatlib.analysis.statistics import (
     calculate_unique_values,
     search_layer_features,
 )
+from goatlib.analysis.statistics.columns import quote_identifier
 from goatlib.connections.guard import UnsafeUrlError
 from goatlib.filter.normalize import normalize
 from goatlib.filter.validate import over_request_limits
@@ -47,6 +48,13 @@ from goatlib.storage import (
 from goatlib.style.context import DataContext
 from goatlib.style.data import compute_into, describe
 from goatlib.style.data_check import referenced_fields
+from goatlib.style.filter_scope import (
+    FILTER_NONE,
+    filter_changed_issues,
+    filter_fingerprint,
+    is_legacy_scope,
+)
+from goatlib.style.issues import make_issue
 from goatlib.style.validate import validate
 from goatlib.utils.layer import (
     catalog_layer_parquet,
@@ -151,6 +159,18 @@ def _checked_filter(filter_expr: Any) -> dict[str, Any] | None:
     except Exception:
         raise HTTPException(400, "The filter is not valid CQL2 JSON.") from None
     return parsed
+
+
+@dataclasses.dataclass(frozen=True)
+class _StyleScope:
+    """The rows a style check computes over (`AnalyticsService._style_scope`):
+    the filter fingerprint to record (`None`: record none, a legacy style), the
+    WHERE clause of a saved filter that applies, and the issues about it."""
+
+    hash: str | None
+    where: str | None = None
+    params: list[Any] = dataclasses.field(default_factory=list)
+    issues: list[Any] = dataclasses.field(default_factory=list)
 
 
 class AnalyticsService:
@@ -733,6 +753,7 @@ class AnalyticsService:
         fingerprint: str | None = None,
         raster_file: RasterFile | None = None,
         issue_params: bool = False,
+        filter_cql: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """A GOAT Style document checked against its layer, with its computed
         values (classes, domains) written in when `compute` is set. The issues
@@ -740,7 +761,11 @@ class AnalyticsService:
         caller that reads issues with a strict model and does not know them
         gets them as before.
 
-        Statistics are over the whole layer, never filtered (style spec 12).
+        Statistics are over the features the layer's saved filter (`filter_cql`)
+        keeps, the whole layer without one (style spec 12); the filter's
+        fingerprint is recorded, and a style computed under another filter is
+        noted (`filter_changed`). Interactive and dashboard filters never come
+        here.
         A raster file (`raster_file`, read by the route from the layer row) is
         read through goatlib.raster; a map service is validated only.
         """
@@ -753,6 +778,10 @@ class AnalyticsService:
                 )
         else:
             table_name = self._get_table_name(collection)
+            # The saved filter is built before a connection is open: building
+            # it reads the layer's columns through a connection of its own, and
+            # the manager's lock is not reentrant.
+            scope = self._style_scope(table_name, document, filter_cql, compute)
             with self._connection(table_name) as con:
                 ctx = describe(
                     con,
@@ -761,13 +790,19 @@ class AnalyticsService:
                     fields_used=referenced_fields(document),
                 )
                 if compute:
-                    document, notes = compute_into(
+                    document, notes = self._compute_in_scope(
                         con,
                         table_name,
                         document,
                         geometry=geometry,
                         fingerprint=fingerprint or "unknown",
+                        scope=scope,
                     )
+                notes = [
+                    *notes,
+                    *scope.issues,
+                    *filter_changed_issues(document, scope.hash or FILTER_NONE),
+                ]
             if is_catalog_relation(table_name) and ctx.fields is not None:
                 # A catalog view's rowid is the feature id, not a field.
                 ctx = dataclasses.replace(
@@ -793,6 +828,109 @@ class AnalyticsService:
                 {"name": f.name, "type": f.type} for f in (ctx.fields or {}).values()
             ],
         }
+
+    def _style_scope(
+        self,
+        table_name: str,
+        document: dict[str, Any],
+        filter_cql: dict[str, Any] | None,
+        compute: bool,
+    ) -> "_StyleScope":
+        """The rows a style's statistics cover: the layer's saved filter, or the
+        whole layer.
+
+        - A style that already holds computed values without a recorded filter
+          (`computed.filter`) keeps its legacy scope, the whole dataset, and no
+          filter is recorded: it must not get other class limits when the panel
+          reads it. A new style and one that carries the key use the filter.
+        - A saved filter the layer cannot read (a field a data update removed)
+          never fails the check: the statistics cover the whole layer, no filter
+          scope is recorded and the info `filter_unreadable` says so."""
+        if is_legacy_scope(document):
+            return _StyleScope(hash=None)
+        current = filter_fingerprint(filter_cql)
+        if not compute or not filter_cql:
+            return _StyleScope(hash=current)
+        try:
+            where, params = self._build_where_clause(json.dumps(filter_cql), table_name)
+        except HTTPException as error:
+            if error.status_code != 400:
+                raise
+            logger.warning("style-check: saved filter unreadable: %s", error.detail)
+            return _StyleScope(
+                hash=FILTER_NONE,
+                issues=[
+                    make_issue(
+                        "filter_unreadable",
+                        "",
+                        "The layer's saved filter cannot be read, so the classes "
+                        "cover the whole layer.",
+                    )
+                ],
+            )
+        return _StyleScope(hash=current, where=where, params=params)
+
+    def _compute_in_scope(
+        self,
+        con: duckdb.DuckDBPyConnection,
+        table_name: str,
+        document: dict[str, Any],
+        *,
+        geometry: Literal["point", "line", "polygon"] | None,
+        fingerprint: str,
+        scope: "_StyleScope",
+    ) -> tuple[dict[str, Any], list[Any]]:
+        """`compute_into` over the features the saved filter keeps: they are
+        copied to a temporary table the statistics read (the table is dropped
+        after). The geometry column is copied with the style's fields, as H3
+        render styles take their cells from it. Without a filter the layer is
+        read as it is."""
+        if scope.where is None:
+            return compute_into(
+                con,
+                table_name,
+                document,
+                geometry=geometry,
+                fingerprint=fingerprint,
+                filter_hash=scope.hash,
+            )
+        described = con.execute(f"DESCRIBE {table_name}").fetchall()
+        have = {row[0] for row in described}
+        wanted = set(referenced_fields(document))
+        wanted.update(
+            row[0]
+            for row in described
+            if "geometry" in row[1].lower() or row[0].lower() in ("geom", "geometry")
+        )
+        columns = [c for c in sorted(wanted) if c in have]
+        if not columns:
+            # Nothing to read: no statistic is taken, so no scope is recorded.
+            return compute_into(
+                con,
+                table_name,
+                document,
+                geometry=geometry,
+                fingerprint=fingerprint,
+                filter_hash=FILTER_NONE,
+            )
+        name = "_style_scope"
+        con.execute(
+            f"CREATE OR REPLACE TEMP TABLE {name} AS SELECT "
+            f"{', '.join(quote_identifier(c) for c in columns)} "
+            f"FROM {table_name} WHERE {scope.where}",
+            scope.params,
+        )
+        try:
+            return compute_into(
+                con,
+                name,
+                document,
+                geometry=geometry,
+                fingerprint=fingerprint,
+                filter_hash=scope.hash,
+            )
+        finally:
+            con.execute(f"DROP TABLE IF EXISTS {name}")
 
     def _raster_check(
         self,

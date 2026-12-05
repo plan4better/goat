@@ -149,6 +149,37 @@ READMEs means section N of that file.
   code it shows the message. A service reads another's issues with
   `read_issue`, which leaves out keys it does not know, so a newer sender never
   fails an older reader.
+- **Defaults live in one map theme** (`style/theme.py`, `MapTheme`): the calm
+  house style (palettes `seq`, `div` and `cat` as in a Studio design kit, the
+  context and outline colours, fill opacity per layer role, the look of a layer
+  with many points, the no-data colour, one hue per accessibility topic). New
+  layers (`defaults.py`), tool results (`tools/style.py`), the house style check
+  and the assistant's skill read from it; the skill's text is kept equal to it by
+  a test. `active_theme(project_id)` is the one place that decides which theme
+  applies and always returns the built-in one today: an organisation's design
+  kit will be looked up there, nothing stores or edits kits yet. A point layer
+  with many points starts as small muted circles, and a catalog item's published
+  icon style is turned into a dot far out and the icon from zoom 15
+  (`calm.py`).
+- **Classes follow the layer's saved filter and round.** Statistics for computed
+  classes are read over the features the project layer's saved CQL2 filter keeps
+  (processes copies the style's fields of those rows to a temporary table);
+  `computed.filter` records a fingerprint of that filter (`filter_scope.py`) and
+  the check answers the info `filter_changed` when it differs later, leaving the
+  style alone. Interactive and dashboard filters never reach a style, manual
+  classes are never recomputed. A classification's `round` rounds computed
+  limits (`compute.nice_breaks`, at most two significant digits, never more than
+  a quarter of the narrowest class away); new numeric classifications from the
+  panel and the assistant carry it, stored styles do not. A value form by
+  attribute takes `unit` and `format` for its legend ends and samples.
+- **The house style check** (`style/house_check.py`) reads the stored styles of a
+  map and its basemap's tone and reports where it leaves the theme: opacity out of
+  range for the layer's role, a pale lowest class on a light basemap, unrounded
+  limits, a saturated context layer, many saturated icons, a red to green palette
+  (colour blind readers) and a result another layer covers. Its codes are not in
+  the specification's table and the style panel does not show them: the assistant
+  hands them to the model with the other issues. Roles are told apart only when
+  the map holds a classified or ramped layer, which keeps plain maps quiet.
 - **Versions are three numbers** (`style/version.py`, spec 14 and 21), one for
   layer styles and the map document. A written document gets the lowest
   version its keys need (`stamp`, which every writer calls: core's saves,

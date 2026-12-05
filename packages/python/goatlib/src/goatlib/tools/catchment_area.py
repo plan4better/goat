@@ -48,7 +48,7 @@ from goatlib.models.io import DatasetMetadata
 from goatlib.tools._routing_limits import speed_default_by_field
 from goatlib.tools.base import BaseToolRunner, drops_unrecorded_tables
 from goatlib.tools.schemas import ToolInputBase, get_default_layer_name
-from goatlib.tools.style import bands, starting_points_style, style_title
+from goatlib.tools.style import catchment_bands, starting_points_style, style_title
 from goatlib.utils.container_memory import JOB_WORK_MEMORY_SHARE, set_memory_share
 
 logger = logging.getLogger(__name__)
@@ -534,24 +534,20 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
             title, unit = style_title("travel_time", params.language), "min"
 
         if params.catchment_area_type == CatchmentAreaType.network:
-            return bands(
+            return catchment_bands(
                 color_field,
                 unique_values,
-                "colorbrewer:YlGn",
                 "line",
                 title,
                 unit,
                 symbol={"line": {"width": 3}},
-                reverse=True,
             )
-        return bands(
+        return catchment_bands(
             color_field,
             unique_values,
-            "colorbrewer:YlGn",
             "point" if geometry == "point" else "polygon",
             title,
             unit,
-            reverse=True,
         )
 
     @staticmethod

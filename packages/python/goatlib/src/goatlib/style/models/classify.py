@@ -156,6 +156,8 @@ class Classification(StyleModel):
     method: Method
     count: Annotated[int, Field(ge=1, le=MAX_COUNT)] | None = None
     fit: bool = False
+    #: Computed limits are rounded to numbers that read round (`nice_breaks`); never on `manual` classes.
+    round: bool = False
     target: TargetPath | None = None
     palette: PaletteRef | None = None
     reverse: bool = False

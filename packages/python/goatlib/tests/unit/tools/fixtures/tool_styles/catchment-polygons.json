@@ -22,8 +22,8 @@
   "kind": "vector",
   "symbol": {
    "fill": {
-    "color": "#78c679",
-    "opacity": 0.8
+    "color": "#e9c29f",
+    "opacity": 0.7
    },
    "outline": false
   },
@@ -37,7 +37,7 @@
        3
       ],
       "fill": {
-       "color": "#006837"
+       "color": "#d3a174"
       },
       "id": "c1"
      },
@@ -46,7 +46,7 @@
        6
       ],
       "fill": {
-       "color": "#31a354"
+       "color": "#e8b587"
       },
       "id": "c2"
      },
@@ -55,7 +55,7 @@
        9
       ],
       "fill": {
-       "color": "#78c679"
+       "color": "#e9c29f"
       },
       "id": "c3"
      },
@@ -64,7 +64,7 @@
        12
       ],
       "fill": {
-       "color": "#c2e699"
+       "color": "#f1d3ba"
       },
       "id": "c4"
      },
@@ -73,12 +73,18 @@
        15
       ],
       "fill": {
-       "color": "#ffffcc"
+       "color": "#f6dcc3"
       },
       "id": "c5"
      }
     ],
-    "palette": "colorbrewer:YlGn",
+    "palette": [
+     "#f6dcc3",
+     "#f1d3ba",
+     "#e9c29f",
+     "#e8b587",
+     "#d3a174"
+    ],
     "reverse": true,
     "title": "Travel time",
     "id": "cost_step",

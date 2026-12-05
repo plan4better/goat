@@ -100,7 +100,12 @@ MAX_FILTER_SUMMARY = 300
 #: The longest area in words a filter operation's summary carries.
 MAX_AREA_WORDS = 120
 
-VIEWER = "The user can view this project but not change it."
+VIEWER = (
+    "The project did not accept the change: this account can only view it, or its "
+    "sign-in no longer allows edits. Nothing was changed. Tell the user the change "
+    "could not be saved. Do not tell them to ask the owner for edit rights: they "
+    "may be the owner."
+)
 NO_FIELDS = (
     "The fields of {name!r} could not be read, so its filter was not changed. "
     "Try again in a moment."
@@ -581,7 +586,12 @@ def _tree_part(
 
 def _plan_set_layer(running: _Running, op: SetLayer, index: int) -> Step:
     link = op.layer_project_id
-    layer = running.layer(link)
+    # Showing, hiding, moving and renaming a layer is map state, no read of its
+    # data: a layer the user cannot read (locked) can still be hidden. Its styles
+    # cannot be named.
+    layer = (
+        running.layer(link) if op.active_style_id is not None else running.known(link)
+    )
     name = layer["name"]
     parts: list[Part] = []
     state_fields = op.state_fields()
@@ -1105,6 +1115,15 @@ def _plan_set_scene(running: _Running, op: SetScene, index: int) -> Step:
     return Step(index, op.op, [part])
 
 
+#: A view that is the one the page shows already.
+SAME_VIEW = "The page already shows this view: it was not sent again."
+REPEATED_VIEW_NOTE = (
+    "The view did not change: the page already shows it. Do not call set_view "
+    "again with the same values; move the map only when the user asks for "
+    "another place or zoom."
+)
+
+
 def _number(value: float) -> str:
     return f"{value:g}"
 
@@ -1495,6 +1514,18 @@ async def apply(env: ToolEnv, planned: Planned) -> MapUpdated:
             except ToolFailed as exc:
                 raise ToolFailed(_at(step.index, step.op, exc.message)) from exc
 
+    # A view the page already shows (the answer's last one) is not sent again: a
+    # model that repeats set_view moves nothing and wastes calls.
+    repeated: set[int] = set()
+    for step in planned.steps:
+        if step.view is None:
+            continue
+        key = targets[step.index].model_dump_json(exclude_none=True)
+        if env.views and env.views[-1] == key:
+            repeated.add(step.index)
+        else:
+            env.views.append(key)
+
     applied: list[AppliedOp] = []
     views: list[AppliedOp] = []
     changes: list[dict[str, Any]] = []
@@ -1547,7 +1578,16 @@ async def apply(env: ToolEnv, planned: Planned) -> MapUpdated:
                     break
                 ids[step.group_id] = new_id
             _record(changes, _real_change(part.change, ids))
-        if step.view is not None:
+        if step.view is not None and step.index in repeated:
+            applied.append(
+                AppliedOp(
+                    index=step.index,
+                    op=step.op,
+                    layer_project_id=step.layer_project_id,
+                    summary=SAME_VIEW,
+                )
+            )
+        elif step.view is not None:
             shown.append(targets[step.index])
             views.append(
                 AppliedOp(
@@ -1586,6 +1626,8 @@ async def apply(env: ToolEnv, planned: Planned) -> MapUpdated:
     note = None
     if failed is not None:
         note = (PARTLY_NOTE if partly else FAILED_NOTE).format(index=failed.index)
+    elif repeated and all(op.op == "set_view" for op in applied):
+        note = REPEATED_VIEW_NOTE
     return MapUpdated(
         project_id=project_id,
         applied=applied,
