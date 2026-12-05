@@ -623,7 +623,7 @@ async def run_task(
 ) -> Transcript:
     page = parse_context(task.context)
     maps, watched = map_states(task)
-    services, requests, saved = backends.clients(maps=maps)
+    services, requests, saved = backends.clients(maps=maps, layers=task.layers)
     events: list[RunEvent] = []
     cold = (
         ColdCacheDouble(model)

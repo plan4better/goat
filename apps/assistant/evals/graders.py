@@ -2,13 +2,14 @@
 values, numbers). Judge checks come back undecided (passed=None); evals.judge
 decides them."""
 
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
 from assistant.language import answer_language
-from evals.backends import EDIT_WORKFLOW, Backends, layer_project_id
+from evals.backends import EDIT_WORKFLOW, PROCESSES, Backends, layer_project_id
 from evals.harness import ToolCall, Transcript, refused_for_room, turn_view
 from evals.map_graders import grade_map, grade_style, grade_view
 from evals.tasks import (
@@ -21,6 +22,7 @@ from evals.tasks import (
     JudgeCheck,
     LanguageCheck,
     MapCheck,
+    NoSqlCheck,
     NotSentCheck,
     NotStatedCheck,
     NumberCheck,
@@ -359,6 +361,8 @@ async def _grade_one(
         return _workflow_updated(check, transcript)
     if isinstance(check, WorkflowCreatedCheck):
         return _workflow_created(check, transcript)
+    if isinstance(check, NoSqlCheck):
+        return _no_sql(transcript)
     if isinstance(check, ViewCheck):
         return grade_view(check, transcript)
     if isinstance(check, StyleCheck):
@@ -461,12 +465,41 @@ def _created_problems(
         used = {layer_project_id(str(layer_id)) for layer_id in bound}
     else:
         used = {d["projectLayerId"] for d in steps if "projectLayerId" in d}
-    on_area_layers = [d for d in steps if d.get("projectLayerId") in check.area_layers]
     problems: list[str] = []
     if codes - set(check.open_allowed):
         problems.append(f"issues left {sorted(codes - set(check.open_allowed))}")
     if set(check.open_required) - codes:
         problems.append(f"not open {sorted(set(check.open_required) - codes)}")
+    problems += _structure_problems(check, config, tools, used, steps)
+    if check.alternatives:
+        # The parts of the task done in one of several ways: the saved
+        # workflow meets one of them.
+        options = [
+            _structure_problems(
+                WorkflowCreatedCheck(kind="workflow_created", **alternative),
+                config,
+                tools,
+                used,
+                steps,
+            )
+            for alternative in check.alternatives
+        ]
+        if all(options):
+            problems.append(f"none of the alternatives met: {options}")
+    return problems
+
+
+def _structure_problems(
+    check: WorkflowCreatedCheck,
+    config: Any,
+    tools: set[str],
+    used: set[Any],
+    steps: list[dict[str, Any]],
+) -> list[str]:
+    """What the tools, layers, areas and content of the saved config lack of
+    ``check`` (not its open issues or alternatives)."""
+    on_area_layers = [d for d in steps if d.get("projectLayerId") in check.area_layers]
+    problems: list[str] = []
     if missing := [tool for tool in check.tools if tool not in tools]:
         problems.append(f"tools missing {missing}")
     if check.tools_any and not set(check.tools_any) & tools:
@@ -479,6 +512,115 @@ def _created_problems(
         {int(d["projectLayerId"]) for d in on_area_layers if not _has_area(d)}
     ):
         problems.append(f"layers without an area {unlimited}")
+    return problems + _content_problems(check, config)
+
+
+def _tool_configs(config: Any, tool: str) -> list[dict[str, Any]]:
+    return [
+        (node.get("data") or {}).get("config") or {}
+        for node in _nodes(config)
+        if (node.get("data") or {}).get("type") == "tool"
+        and (node.get("data") or {}).get("processId") == tool
+    ]
+
+
+def _setting(tool: str, config: dict[str, Any], key: str) -> Any:
+    """A setting of a step as the tool reads it: the value in the config, and
+    where the config leaves it out, the default of the tool's description
+    (a step that does not name ``pt_day`` runs on a weekday)."""
+    if key in config:
+        return config[key]
+    described = PROCESSES["descriptions"].get(tool, {}).get("inputs", {})
+    schema = (described.get(key) or {}).get("schema") or {}
+    return schema.get("default")
+
+
+def _note_texts(config: Any) -> list[str]:
+    """The text of each note, without its HTML tags."""
+    return [
+        re.sub(r"<[^>]+>", " ", str((node.get("data") or {}).get("text") or ""))
+        for node in _nodes(config)
+        if node.get("type") == "textAnnotation"
+    ]
+
+
+def _filter_values(data: dict[str, Any]) -> dict[str, list[Any]]:
+    """The values each field's conditions of a dataset step's filter name."""
+    found: dict[str, list[Any]] = {}
+    for expression in (data.get("filter") or {}).get("expressions") or []:
+        if isinstance(expression, dict) and expression.get("type") == "logical":
+            value = expression.get("value")
+            found.setdefault(str(expression.get("attribute")), []).extend(
+                value if isinstance(value, list) else [value]
+            )
+    return found
+
+
+def _content_problems(check: WorkflowCreatedCheck, config: Any) -> list[str]:
+    """What the steps, filters, queries, variables and notes of the saved
+    config lack of ``check``."""
+    problems: list[str] = []
+    nodes = _nodes(config)
+    datas = [node.get("data") or {} for node in nodes]
+    tools = [d for d in datas if d.get("type") == "tool"]
+    used = {str(d.get("processId")) for d in tools}
+    if found := sorted(used & set(check.tools_not)):
+        problems.append(f"tools used that the task rules out {found}")
+    for tool, expected in check.settings.items():
+        if not any(
+            all(_setting(tool, c, k) == v for k, v in expected.items())
+            for c in _tool_configs(config, tool)
+        ):
+            problems.append(f"no {tool} step with {expected}")
+    for tool, allowed in check.settings_one_of.items():
+        if not any(
+            all(_setting(tool, c, k) in values for k, values in allowed.items())
+            for c in _tool_configs(config, tool)
+        ):
+            problems.append(f"no {tool} step with one of {allowed}")
+    for layer, fields in check.filters.items():
+        steps = [d for d in datas if d.get("projectLayerId") == layer]
+        ok = any(
+            all(
+                field in values and all(v in values[field] for v in wanted)
+                for field, wanted in fields.items()
+            )
+            for values in map(_filter_values, steps)
+        )
+        if not ok:
+            problems.append(f"no dataset step on {layer} filtered by {fields}")
+    for layer, wanted in check.conditions.items():
+        steps = [d for d in datas if d.get("projectLayerId") == layer]
+        held = [
+            {
+                (e.get("attribute"), e.get("expression"), json.dumps(e.get("value")))
+                for e in (d.get("filter") or {}).get("expressions") or []
+                if isinstance(e, dict)
+            }
+            for d in steps
+        ]
+        wanted_set = {(f, op, json.dumps(v)) for f, op, v in wanted}
+        if not any(wanted_set <= have for have in held):
+            problems.append(f"no dataset step on {layer} with the conditions {wanted}")
+    queries = [
+        str(c.get("sql_query") or "") for c in _tool_configs(config, "custom_sql")
+    ]
+    for pattern in check.sql_has:
+        if not any(re.search(pattern, q, re.IGNORECASE) for q in queries):
+            problems.append(f"no SQL step matches {pattern!r}")
+    variables = config.get("variables") if isinstance(config, dict) else None
+    if len(variables or []) < check.variables_min:
+        problems.append(f"fewer than {check.variables_min} variable(s)")
+    notes = _note_texts(config)
+    wanted_notes = max(check.notes_min, len(tools) if check.notes_per_tool_step else 0)
+    if len(notes) < wanted_notes:
+        problems.append(f"{len(notes)} note(s), expected {wanted_notes}")
+    if check.notes_forbid and (
+        bad := [n for n in notes if re.search(check.notes_forbid, n)]
+    ):
+        problems.append(
+            f"a note matches {check.notes_forbid!r}: {bad[0].strip()[:60]!r}"
+        )
     return problems
 
 
@@ -565,6 +707,42 @@ def _workflow_updated(
     labels = {str(d.get("label")) for d in datas}
     if missing := [label for label in check.kept if label not in labels]:
         problems.append(f"names not kept {missing}")
+    if check.notes_kept and notes < notes_before:
+        problems.append(f"notes dropped ({notes} of {notes_before})")
+    if check.tools_added_any:
+        old = {str(n.get("id")) for n in _nodes(before["config"])}
+        added = {
+            str((n.get("data") or {}).get("processId"))
+            for n in nodes
+            if str(n.get("id")) not in old
+            and (n.get("data") or {}).get("type") == "tool"
+        }
+        if not added & set(check.tools_added_any):
+            problems.append(f"no step of {check.tools_added_any} added")
+    if check.export_renamed:
+
+        def export_names(config: Any) -> dict[str, str]:
+            return {
+                str(n.get("id")): str((n.get("data") or {}).get("datasetName"))
+                for n in _nodes(config)
+                if n.get("type") == "export"
+            }
+
+        was, now_names = export_names(before["config"]), export_names(edited["config"])
+        if not any(
+            step in now_names and now_names[step] != name for step, name in was.items()
+        ):
+            problems.append("no export step renamed")
+    if check.steps_unchanged:
+        now = {str(n.get("id")): n for n in nodes}
+        changed = [
+            str(n.get("id"))
+            for n in _nodes(before["config"])
+            if now.get(str(n.get("id"))) is None
+            or now[str(n.get("id"))].get("data") != n.get("data")
+        ]
+        if changed:
+            problems.append(f"steps changed or removed {changed}")
     if check.undone and (
         transcript.undo != "undone" or versions[-1].get("config") != before["config"]
     ):
@@ -572,6 +750,30 @@ def _workflow_updated(
     if problems:
         return False, "; ".join(problems)
     return True, f"revision {edited.get('revision')} meets the check"
+
+
+def _sql_nodes(config: Any) -> dict[str, Any]:
+    return {
+        str(n.get("id")): ((n.get("data") or {}).get("config") or {}).get("sql_query")
+        for n in _nodes(config)
+        if (n.get("data") or {}).get("processId") == "custom_sql"
+    }
+
+
+def _no_sql(transcript: Transcript) -> tuple[bool, str]:
+    """A custom_sql step in a workflow the run created or changed fails the
+    task. A step the workflow already had (before the task) with the same
+    query is not the run's. Only the last version saved of each workflow
+    counts: SQL written and removed again in a later update passes."""
+    found: list[str] = []
+    last = {str(row.get("id")): row for row in transcript.saved}
+    for row in last.values():
+        before = EDITABLE.get(str(row.get("id")))
+        old = _sql_nodes(before["config"]) if before is not None else {}
+        for node_id, query in _sql_nodes(row.get("config")).items():
+            if node_id not in old or old[node_id] != query:
+                found.append(f"{row.get('name')!r}: {node_id}")
+    return not found, f"custom_sql used in {found}" if found else "no custom_sql step"
 
 
 async def grade(

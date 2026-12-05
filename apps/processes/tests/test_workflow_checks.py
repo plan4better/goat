@@ -1375,7 +1375,12 @@ async def test_a_custom_sql_step_whose_output_cannot_be_predicted_judges_nothing
     nodes, edges = sql_chain("SELECT name FROM a_table_that_does_not_exist")
     fields = FakeFields({LAYER: ["id", "name", "width", "geometry"]})
 
-    assert await check(nodes, edges, fields=fields) == []
+    # Only the broken query itself is reported; the buffer after it is not
+    # judged against columns that cannot be predicted.
+    issues = await check(nodes, edges, fields=fields)
+
+    assert codes(issues) == ["sql_invalid"]
+    assert issues[0].node_ids == ("sql",)
 
 
 async def test_the_steps_output_is_predicted_off_the_event_loop(
@@ -1781,3 +1786,142 @@ async def test_the_size_of_an_unreadable_layer_is_never_looked_up() -> None:
 
     assert "too_many_destinations" not in codes(issues)
     assert counts.asked == []
+
+
+# -- custom SQL -----------------------------------------------------------------
+
+SCHOOLS = ["id", "geometry", "name", "pupils"]
+
+
+def sql_workflow(
+    query: str, variables: list[dict[str, Any]] | None = None
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    nodes = [dataset(), tool("sql", "custom_sql", {"sql_query": query})]
+    return nodes, [edge("data", "sql", "input_layer_1_id")], variables or []
+
+
+async def sql_issues(
+    query: str,
+    *,
+    fields: list[str] | None = SCHOOLS,
+    variables: list[dict[str, Any]] | None = None,
+) -> list[Issue]:
+    nodes, edges, variables = sql_workflow(query, variables)
+    known = FakeFields({LAYER: fields} if fields is not None else {})
+    return await check(nodes, edges, variables, fields=known)
+
+
+async def test_a_query_that_binds_has_no_sql_issue() -> None:
+    query = (
+        "SELECT id, geometry, ST_Area(geometry) AS area, pupils * 2 AS p FROM input_1"
+    )
+
+    assert await sql_issues(query) == []
+
+
+async def test_a_query_with_a_syntax_error_is_reported_on_the_step() -> None:
+    issue = only(await sql_issues("SELECT id frm input_1"), "sql_invalid")
+
+    assert issue.level == "error"
+    assert issue.node_ids == ("sql",)
+    assert issue.field == "sql_query"
+    assert issue.params["step"] == "Custom SQL"
+    assert "syntax error" in issue.params["reason"]
+    assert issue.message.startswith("Custom SQL: the SQL query does not run: ")
+
+
+async def test_a_column_the_input_does_not_have_names_the_candidates() -> None:
+    issue = only(await sql_issues("SELECT students FROM input_1"), "sql_invalid")
+
+    assert 'Referenced column "students" not found' in issue.params["reason"]
+    assert "pupils" in issue.params["reason"]
+
+
+async def test_a_column_of_an_input_with_unknown_fields_is_not_judged() -> None:
+    assert await sql_issues("SELECT students FROM input_1", fields=None) == []
+
+
+async def test_a_query_reading_an_input_nothing_feeds() -> None:
+    issue = only(await sql_issues("SELECT * FROM input_2"), "sql_invalid")
+
+    assert "input_2" in issue.params["reason"]
+    assert "no layer is connected" in issue.params["reason"]
+
+
+async def test_a_query_reading_a_table_that_is_not_an_input() -> None:
+    issue = only(await sql_issues("SELECT * FROM schools"), "sql_invalid")
+
+    assert "schools" in issue.params["reason"]
+
+
+async def test_a_function_that_does_not_exist() -> None:
+    issue = only(await sql_issues("SELECT no_such_fn(id) FROM input_1"), "sql_invalid")
+
+    assert "no_such_fn" in issue.params["reason"]
+
+
+async def test_a_workflow_variable_in_the_query_passes() -> None:
+    variables = [{"name": "min_pupils", "type": "number", "defaultValue": 100}]
+
+    issues = await sql_issues(
+        "SELECT id, geometry FROM input_1 WHERE pupils > {{@min_pupils}}",
+        variables=variables,
+    )
+
+    assert issues == []
+
+
+async def test_a_variable_that_does_not_exist_is_the_only_issue() -> None:
+    issues = await sql_issues("SELECT id FROM input_1 WHERE pupils > {{@missing}}")
+
+    assert codes(issues) == ["variable_undefined"]
+
+
+async def test_a_type_dependent_error_is_left_to_the_run() -> None:
+    # The mock table knows column names only, so VARCHAR + VARCHAR would not bind.
+    assert await sql_issues("SELECT pupils + pupils AS twice FROM input_1") == []
+
+
+async def test_a_single_connected_input_reads_as_input_1() -> None:
+    nodes = [
+        dataset(),
+        tool("sql", "custom_sql", {"sql_query": "SELECT id FROM input_1"}),
+    ]
+    edges = [edge("data", "sql", "input_layer_2_id")]
+
+    assert await check(nodes, edges, fields=FakeFields({LAYER: SCHOOLS})) == []
+
+
+async def test_the_columns_of_a_sql_step_feed_the_next_one() -> None:
+    nodes = [
+        dataset(),
+        tool("first", "custom_sql", {"sql_query": "SELECT id, geometry FROM input_1"}),
+        tool("second", "custom_sql", {"sql_query": "SELECT name FROM input_1"}),
+    ]
+    edges = [
+        edge("data", "first", "input_layer_1_id"),
+        edge("first", "second", "input_layer_1_id"),
+    ]
+
+    issues = await check(nodes, edges, fields=FakeFields({LAYER: SCHOOLS}))
+
+    assert only(issues, "sql_invalid").node_ids == ("second",)
+
+
+async def test_an_additional_layer_the_query_reads_is_no_issue() -> None:
+    nodes, edges, _ = sql_workflow(
+        "SELECT input_1.id, buildings.height FROM input_1 JOIN buildings ON true"
+    )
+    nodes[1]["data"]["config"]["additional_layers"] = [
+        {"layerId": OTHER, "alias": "buildings", "layerName": "Buildings"}
+    ]
+    fields = FakeFields({LAYER: SCHOOLS})
+
+    assert await check(nodes, edges, fields=fields) == []
+
+    nodes[1]["data"]["config"]["sql_query"] = "SELECT id frm input_1"
+    assert codes(await check(nodes, edges, fields=fields)) == ["sql_invalid"]
+
+
+async def test_an_empty_query_is_not_an_issue() -> None:
+    assert await sql_issues("") == []

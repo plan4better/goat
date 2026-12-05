@@ -413,7 +413,13 @@ it. Nothing in a skill is executed. All of them are read at import (`skills/__in
 the service at startup naming its file; the instructions list each skill in one line after the fixed prompt (in the
 cached prefix, `prompt.static_instructions`), and `skills_load` serves only what was read: a file name is looked up
 among those files, never opened as a path. A loaded skill stays whole in the conversation's history
-(`history.KEPT_TOOLS`), so it is not loaded again each turn. The first skill, `build-a-workflow`, carries GOAT's
+(`history.KEPT_TOOLS`), so it is not loaded again each turn. A model still asks again (a real run loaded
+`build-a-workflow`, about 10,000 tokens, eight times in one answer), so a `skills_load` of a skill or reference file whose
+text the model's messages hold already returns a short note, not the text. The check reads the messages the model gets
+(`ToolEnv.history`, after the history processing), not the stored rows: an answer that was cancelled or failed keeps no
+skill text in the model's history, so a load after it returns the text again. The tool's `reruns` flag keeps the
+toolset from answering a repeat with the first result; a new result changes no earlier message, so the cached prefix
+stays. The first skill, `build-a-workflow`, carries GOAT's
 common chains in one reference file per kind of question (heatmaps, catchment areas, public transport service, joins
 and distances), and its `SKILL.md` says which file a question needs: every file loaded stays in the history and is
 sent again with every later call, so a conversation loads only the one it uses. Its tests

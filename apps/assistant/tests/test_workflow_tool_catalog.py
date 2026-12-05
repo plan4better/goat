@@ -27,7 +27,11 @@ FIXTURE = Path(__file__).parent / "fixtures" / "process_descriptions.json"
 PROCESSES: dict[str, Any] = json.loads(FIXTURE.read_text(encoding="utf-8"))
 DESCRIPTIONS: dict[str, dict[str, Any]] = PROCESSES["descriptions"]
 #: A tool processes knows and describes but keeps out of the toolbox.
-HIDDEN = {"id": "custom_sql", "title": "Custom SQL", "x-ui-toolbox-hidden": True}
+HIDDEN = {
+    "id": "project_export",
+    "title": "Project Export",
+    "x-ui-toolbox-hidden": True,
+}
 PAGE = parse_context(
     {
         "surface": "project.workflows",
@@ -52,9 +56,9 @@ def _processes() -> Recorder:
 
     routes: dict[tuple[str, str], Any] = {
         ("GET", "/processes"): listing,
-        ("GET", "/processes/custom_sql"): {
-            "id": "custom_sql",
-            "title": "Custom SQL",
+        ("GET", "/processes/project_export"): {
+            "id": "project_export",
+            "title": "Project Export",
             "inputs": {},
         },
     }
@@ -402,7 +406,7 @@ async def test_workflow_tools_lists_the_toolbox_in_the_users_language() -> None:
     env = tool_env(fake_clients(processes=processes), page=PAGE, locale="de")
     result = await execute(WORKFLOW_TOOL_LIST, env, {})
     tools = {tool["id"]: tool for tool in result["tools"]}
-    assert "custom_sql" not in tools
+    assert "project_export" not in tools
     assert set(tools) == set(DESCRIPTIONS)
     assert tools["aggregate_polygon"]["title"] == "Polygone aggregieren"
     assert [i["name"] for i in tools["aggregate_polygon"]["layer_inputs"]] == [
@@ -433,15 +437,15 @@ async def test_describe_says_when_a_tool_is_not_offered() -> None:
     processes = _processes()
     env = tool_env(fake_clients(processes=processes), page=PAGE)
     result = await execute(
-        DESCRIBE_TOOL, env, {"tool_ids": ["no_such_tool", "custom_sql", "buffer"]}
+        DESCRIBE_TOOL, env, {"tool_ids": ["no_such_tool", "project_export", "buffer"]}
     )
     assert result["tools"][:2] == [
         {"id": "no_such_tool", "note": NOT_OFFERED},
-        {"id": "custom_sql", "note": NOT_OFFERED},
+        {"id": "project_export", "note": NOT_OFFERED},
     ]
     assert result["tools"][2]["title"] == "Buffer"
     assert "/processes/no_such_tool" not in processes.paths()
-    assert "/processes/custom_sql" not in processes.paths()
+    assert "/processes/project_export" not in processes.paths()
 
 
 def _failing(tool_id: str) -> Recorder:

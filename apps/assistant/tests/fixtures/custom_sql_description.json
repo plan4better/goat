@@ -1,0 +1,610 @@
+{
+ "list": {
+  "id": "custom_sql",
+  "title": "Custom SQL",
+  "description": "Write custom SQL queries to transform, join, and derive new datasets from connected inputs.",
+  "version": "1.0.0",
+  "keywords": [
+   "sql",
+   "query",
+   "custom",
+   "transform"
+  ],
+  "jobControlOptions": [
+   "async-execute"
+  ],
+  "outputTransmission": [
+   "value",
+   "reference"
+  ],
+  "links": [
+   {
+    "href": "/processes/custom_sql",
+    "rel": "self",
+    "type": "application/json",
+    "title": "Process description"
+   }
+  ],
+  "x-ui-toolbox-hidden": true,
+  "x-ui-category": "data_management",
+  "x-ui-beta": false
+ },
+ "description": {
+  "id": "custom_sql",
+  "title": "Custom SQL",
+  "description": "Write custom SQL queries to transform, join, and derive new datasets from connected inputs.",
+  "version": "1.0.0",
+  "keywords": [
+   "sql",
+   "query",
+   "custom",
+   "transform"
+  ],
+  "jobControlOptions": [
+   "async-execute"
+  ],
+  "outputTransmission": [
+   "value",
+   "reference"
+  ],
+  "links": [
+   {
+    "href": "/processes/custom_sql",
+    "rel": "self",
+    "type": "application/json",
+    "title": "Process description"
+   },
+   {
+    "href": "/processes/custom_sql/execution",
+    "rel": "http://www.opengis.net/def/rel/ogc/1.0/execute",
+    "type": "application/json",
+    "title": "Execute process"
+   },
+   {
+    "href": "/processes",
+    "rel": "up",
+    "type": "application/json",
+    "title": "Process list"
+   }
+  ],
+  "x-ui-toolbox-hidden": false,
+  "x-ui-category": "geoprocessing",
+  "x-ui-beta": false,
+  "inputs": {
+   "user_id": {
+    "title": "User Id",
+    "description": "User UUID (injected by GeoAPI)",
+    "schema": {
+     "description": "User UUID (injected by GeoAPI)",
+     "title": "User Id",
+     "type": "string",
+     "x-ui": {
+      "field_order": 99,
+      "hidden": true,
+      "section": "output"
+     },
+     "format": "uuid"
+    },
+    "minOccurs": 1,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "triggered_by_email": {
+    "title": "Triggered By Email",
+    "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+    "schema": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+     "title": "Triggered By Email",
+     "x-ui": {
+      "field_order": 100,
+      "hidden": true,
+      "section": "output"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "language": {
+    "title": "Language",
+    "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+    "schema": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+     "title": "Language",
+     "x-ui": {
+      "field_order": 101,
+      "hidden": true,
+      "section": "output"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "folder_id": {
+    "title": "Folder Id",
+    "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+    "schema": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+     "title": "Folder Id",
+     "x-ui": {
+      "field_order": 98,
+      "hidden": true,
+      "section": "output"
+     },
+     "format": "uuid"
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "project_id": {
+    "title": "Project Id",
+    "description": "If provided, add result layer to this project",
+    "schema": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "If provided, add result layer to this project",
+     "title": "Project Id",
+     "x-ui": {
+      "field_order": 97,
+      "hidden": true,
+      "section": "output"
+     },
+     "format": "uuid"
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "result_layer_name": {
+    "title": "Result layer name",
+    "description": "Custom name for the result layer",
+    "schema": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": "Custom SQL",
+     "description": "Custom name for the result layer",
+     "title": "Result layer name",
+     "x-ui": {
+      "field_order": 1,
+      "section": "result",
+      "label": "Result layer name",
+      "description": "Custom name for the result layer"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "temp_mode": {
+    "title": "Temp Mode",
+    "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+    "schema": {
+     "default": false,
+     "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+     "title": "Temp Mode",
+     "type": "boolean",
+     "x-ui": {
+      "field_order": 90,
+      "hidden": true,
+      "section": "output"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "workflow_id": {
+    "title": "Workflow Id",
+    "description": "Workflow UUID (required when temp_mode=True)",
+    "schema": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Workflow UUID (required when temp_mode=True)",
+     "title": "Workflow Id",
+     "x-ui": {
+      "field_order": 91,
+      "hidden": true,
+      "section": "output"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "node_id": {
+    "title": "Node Id",
+    "description": "Node ID in workflow (required when temp_mode=True)",
+    "schema": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Node ID in workflow (required when temp_mode=True)",
+     "title": "Node Id",
+     "x-ui": {
+      "field_order": 92,
+      "hidden": true,
+      "section": "output"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "input_layer_1_id": {
+    "title": "Input layer 1",
+    "description": "First input layer (connected from the workflow)",
+    "schema": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "First input layer (connected from workflow)",
+     "title": "Input layer 1",
+     "x-ui": {
+      "field_order": 1,
+      "section": "input",
+      "widget": "layer-selector",
+      "widget_options": {
+       "data_types": [
+        "vector",
+        "table"
+       ]
+      },
+      "label": "Input layer 1",
+      "description": "First input layer (connected from the workflow)"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": [
+     {
+      "title": "data_type",
+      "role": "constraint",
+      "value": "vector,table"
+     }
+    ]
+   },
+   "input_layer_1_filter": {
+    "title": "Input Layer 1 Filter",
+    "description": "CQL2-JSON filter for first input layer",
+    "schema": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "CQL2-JSON filter for first input layer",
+     "title": "Input Layer 1 Filter",
+     "x-ui": {
+      "field_order": 2,
+      "hidden": true,
+      "section": "input"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "input_layer_2_id": {
+    "title": "Input layer 2",
+    "description": "Second input layer (connected from the workflow)",
+    "schema": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Second input layer (connected from workflow)",
+     "title": "Input layer 2",
+     "x-ui": {
+      "field_order": 3,
+      "section": "input",
+      "widget": "layer-selector",
+      "widget_options": {
+       "data_types": [
+        "vector",
+        "table"
+       ]
+      },
+      "label": "Input layer 2",
+      "description": "Second input layer (connected from the workflow)"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": [
+     {
+      "title": "data_type",
+      "role": "constraint",
+      "value": "vector,table"
+     }
+    ]
+   },
+   "input_layer_2_filter": {
+    "title": "Input Layer 2 Filter",
+    "description": "CQL2-JSON filter for second input layer",
+    "schema": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "CQL2-JSON filter for second input layer",
+     "title": "Input Layer 2 Filter",
+     "x-ui": {
+      "field_order": 4,
+      "hidden": true,
+      "section": "input"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "input_layer_3_id": {
+    "title": "Input layer 3",
+    "description": "Third input layer (connected from the workflow)",
+    "schema": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Third input layer (connected from workflow)",
+     "title": "Input layer 3",
+     "x-ui": {
+      "field_order": 5,
+      "section": "input",
+      "widget": "layer-selector",
+      "widget_options": {
+       "data_types": [
+        "vector",
+        "table"
+       ]
+      },
+      "label": "Input layer 3",
+      "description": "Third input layer (connected from the workflow)"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": [
+     {
+      "title": "data_type",
+      "role": "constraint",
+      "value": "vector,table"
+     }
+    ]
+   },
+   "input_layer_3_filter": {
+    "title": "Input Layer 3 Filter",
+    "description": "CQL2-JSON filter for third input layer",
+    "schema": {
+     "anyOf": [
+      {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "CQL2-JSON filter for third input layer",
+     "title": "Input Layer 3 Filter",
+     "x-ui": {
+      "field_order": 6,
+      "hidden": true,
+      "section": "input"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "sql_query": {
+    "title": "SQL query",
+    "description": "SQL SELECT statement to run against the input layers",
+    "schema": {
+     "default": "",
+     "description": "SQL SELECT statement to run against the input layers",
+     "title": "SQL query",
+     "type": "string",
+     "x-ui": {
+      "field_order": 1,
+      "section": "sql",
+      "label": "SQL query",
+      "description": "SQL SELECT statement to run against the input layers"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   },
+   "additional_layers": {
+    "title": "Additional Layers",
+    "description": "Additional layers from project/catalog: [{layerId, alias, layerName}]",
+    "schema": {
+     "anyOf": [
+      {
+       "items": {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       "type": "array"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Additional layers from project/catalog: [{layerId, alias, layerName}]",
+     "title": "Additional Layers",
+     "x-ui": {
+      "field_order": 2,
+      "hidden": true,
+      "section": "sql"
+     }
+    },
+    "minOccurs": 0,
+    "maxOccurs": 1,
+    "keywords": [],
+    "metadata": []
+   }
+  },
+  "outputs": {
+   "result": {
+    "title": "Result",
+    "description": "Processing result with layer metadata",
+    "schema": {
+     "type": "object",
+     "properties": {
+      "layer_id": {
+       "type": "string",
+       "format": "uuid"
+      },
+      "name": {
+       "type": "string"
+      },
+      "feature_count": {
+       "type": "integer"
+      }
+     }
+    },
+    "metadata": [
+     {
+      "title": "data_type",
+      "role": "constraint",
+      "value": "vector"
+     }
+    ]
+   }
+  },
+  "x-ui-sections": [
+   {
+    "icon": "layers",
+    "id": "input",
+    "order": 1,
+    "label": "Input"
+   },
+   {
+    "icon": "table",
+    "id": "sql",
+    "order": 2,
+    "label": "SQL"
+   },
+   {
+    "depends_on": {
+     "input_layer_id": {
+      "$ne": null
+     }
+    },
+    "icon": "save",
+    "id": "result",
+    "order": 7,
+    "label": "Results"
+   },
+   {
+    "icon": "table",
+    "id": "output",
+    "order": 10,
+    "label": "Output"
+   }
+  ],
+  "$defs": {}
+ }
+}

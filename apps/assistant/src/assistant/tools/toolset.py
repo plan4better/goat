@@ -194,8 +194,10 @@ def _call_key(spec: ToolSpec[Any, Any], arguments: dict[str, Any]) -> str | None
     and for arguments that do not validate (``execute`` says why). A write tool
     always has one, card or not: a retry gets what the first call created
     instead of creating it again."""
-    if spec.risk == "propose" or (
-        spec.risk == "read" and spec.wire_name in SHOWN_TOOLS
+    if (
+        spec.risk == "propose"
+        or spec.reruns
+        or (spec.risk == "read" and spec.wire_name in SHOWN_TOOLS)
     ):
         return None
     try:
@@ -300,6 +302,7 @@ def _tool(spec: ToolSpec[Any, Any]) -> "Tool[RunDeps]":
         env = ctx.deps.env
         if env is None:  # filtered out below; kept as a guard
             raise ModelRetry("This tool is not available here.")
+        env.history = ctx.messages
         if spec.wire_name == ASK_TOOL and ctx.deps.asked:
             # One card per answer. Refused rather than answered with the
             # first card's result: that names the first card's id, and a card

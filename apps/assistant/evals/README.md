@@ -1,10 +1,10 @@
 # GOAT eval set
 
-36 catalog, 26 project, 13 workflow and 56 map tasks that grade a model on what GOAT's assistant does (spec §12). The agent,
+36 catalog, 26 project, 67 workflow and 56 map tasks that grade a model on what GOAT's assistant does (spec §12). The agent,
 prompt, tools and limits are the production ones; the services behind the tools are fixed (decision E16): the
 catalog app over its fixture catalog plus its named rows, and canned answers for one fixture project
 ("Radverkehr Leipzig"). Checks are deterministic (expected records, filters, numbers, named values, tools, docs pages
-read, layers never sent, values not stated, cards asked, workflows created, styles and map state stored, answer length); ten
+read, layers never sent, values not stated, cards asked, workflows created, styles and map state stored, answer length); eighteen
 free-text tasks go to an LLM judge.
 The answer graded is what the dock shows: the text of every response of the last turn, the text before a tool call or a
 card too, but not text an answer asked for again in the message's language (or the interface's) replaced; a card counts as asked for an option's `value` and for the datasets its `adds` names.
@@ -55,6 +55,50 @@ recommended one when there is one, and the turn gets the answer as the app rende
 user press Undo under the last answer, as the dock does (`assistant.undo` over the audit rows the answer's calls left,
 kept in memory by the harness), and the `workflow_updated` check grades the version the edit saved and, with `undone`,
 that the workflow is as it was afterwards.
+
+**One project per task.** A workflow task names the layers its project holds in `layers` (`layer_project_id`s of
+`WORKFLOW_LAYERS`: 31 to 35 and 51 to 77), and the core stand-in lists exactly those: `project_get_layers`, the
+fields, counts and statistics (geoapi and processes know no other fixed layer) and the dataset steps of a workflow see
+nothing else (`Backends.clients(layers=...)`; a layer a task adds from the catalog or a run saves comes on top). A
+task whose data comes from the catalog starts from an empty list (`wf-09`, `wf-30`, `wf-32`), so tasks do not
+influence each other and a crowded list cannot fail one for a reason that is not the skill's: `wf-17` once failed
+because the model asked which of two school layers to use, the second existing only for another task. `wf-01` to
+`wf-13` keep the five layers they had before the others were added (31 to 35), so their results stay comparable. Each
+of `wf-14` to `wf-63` holds the layers its question needs, read from its checks and its right answer in
+`tests/eval_workflow_answers.py` (one to four, none for the two that need none, no distractor: they all name or imply
+one layer per question). The four busy-project tasks `wf-64` to `wf-67` ask what `wf-19` (filter), `wf-46` (buffer),
+`wf-54` (count per district) and `wf-47` (clip) ask, with the same checks, in a project that holds all 32 layers, two
+school layers and two district layers among them (the buffer's question names the layer Schulen): they test that the
+assistant still picks the right layers in a realistic crowded project. Layers per task: 0 to 5 in `wf-01` to `wf-63`
+(median 2), 32 in the busy tasks. A new task needs `layers` (a test checks it, that the ids exist and that the layers
+its right answer and checks name are among them).
+
+**Custom SQL in the workflow suite.** Processes lists `custom_sql` in its toolbox as hidden
+(`x-ui-toolbox-hidden`) and describes it (`tests/fixtures/custom_sql_description.json`); the stand-ins offer it the
+same way, next to a few tools the shared captured set lacks (`tests/fixtures/process_descriptions_extra.json`:
+difference, merge, clip, centroid, dissolve, spatial clustering, geocoding, the 2SFCA heatmap, captured the same
+way). `sql_backends.py` holds the two stand-ins. The check judges the query of a SQL step with goatlib's own
+`CustomSqlToolRunner.check_query` against the columns the steps before it give (a dataset's fields with `id` and
+`geometry`, a join of two datasets, another SQL step; any other tool's result has no predicted columns, as in
+processes) and returns `sql_invalid`. A run executes a SQL step in DuckDB with the spatial extension over the fixture
+layers' features (a dataset step's filter applied, variables resolved), so the numbers of its result can be graded:
+the export after it saves the query's rows, and a query that fails at run time fails the job with DuckDB's error. A
+step that reads a tool's result (a catchment) is not computed; the run then saves the fixed result as for any other
+tool. Areas and lengths in the tasks are graded on the spheroid in metres (`sql_has` on `ST_Area_Spheroid` or
+`ST_Length_Spheroid` with `ST_FlipCoordinates`, as the skill's custom-sql.md writes them).
+
+**The SQL rule.** SQL is the last resort, so a workflow task fails when the assistant puts a custom_sql step into a
+workflow it creates or changes, unless the task sets `"sql": true`. The rule is not written in the task files:
+`EvalTask` adds a `no_sql` check to every workflow task without `sql` when it loads (it reads the workflows core
+saved; a SQL node the workflow already had with the same query is not the run's), and a task with `sql` must have a
+`workflow_created` check with `custom_sql` in `tools`. Tasks that need SQL (scoring with CASE, ranking, ratios,
+areas and lengths, points from columns) say so; the traps where a standard tool fits (the dataset filter for "only
+primary schools", merge, join, aggregate) carry the rule. The workflow checks also read settings (`settings`,
+`settings_one_of`; a setting a step leaves out counts as the tool's default from its description), dataset filters (`filters`, and `conditions` for a condition's operator and value), SQL text (`sql_has`), variables, notes (`notes_min`,
+`notes_per_tool_step`, `notes_forbid`), tools ruled out (`tools_not`) and ways to do one part of a task
+(`alternatives`); `workflow_updated` also reads added steps, unchanged steps, kept notes and a renamed export.
+`tests/eval_workflow_answers.py` holds a right answer for every task from wf-14 on, played by
+`tests/test_eval_workflow_tasks.py` (each task passes with it and none passes with an answer that does nothing).
 
 The map suite (`map_tasks.jsonl`, `map-NN`) styles layers and changes the map of one more fixture project ("Stadtplan
 Beispiel", `map_fixture.py`) on the map page, and of the same project for a user who may only view it. Its tables are

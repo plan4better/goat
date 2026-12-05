@@ -75,6 +75,11 @@ from assistant.workflows.issues import (
     split_issues,
     starting_point_issues,
 )
+from assistant.workflows.sql_steps import (
+    sql_advice,
+    sql_note_issues,
+    sql_settings_problem,
+)
 
 #: The description of each workflow the assistant creates, in the interface
 #: language (``ToolEnv.locale``): the workflow list and the runner show it.
@@ -363,6 +368,15 @@ def _refuse_layer_settings(draft: Draft, descriptions: Descriptions) -> None:
             )
 
 
+def _refuse_sql_settings(draft: Draft) -> None:
+    """A SQL step reads its connected inputs only (``sql_steps``)."""
+    for step in draft.steps:
+        if isinstance(step, ToolStep):
+            problem = sql_settings_problem(step.tool, step.settings)
+            if problem:
+                raise InputInvalid(f"step {step.id!r}: {problem}.")
+
+
 @dataclass(frozen=True)
 class Prepared:
     draft: Draft
@@ -399,6 +413,7 @@ async def prepare(env: ToolEnv, project_id: UUID, draft: Draft) -> Prepared:
                 "user has no access to its data. Choose another layer or leave the "
                 "step open (layer null)."
             )
+    _refuse_sql_settings(draft)
     if descriptions is not None:
         _refuse_layer_settings(draft, descriptions)
     try:
@@ -602,6 +617,7 @@ async def check(
         + filter_field_issues(prepared.draft, names, labels)
         + starting_point_issues(prepared.draft, counts, labels)
         + matrix_pair_issues(prepared.draft, counts, labels)
+        + sql_note_issues(prepared.draft, labels)
     )
 
 
@@ -768,6 +784,7 @@ def _advice(prepared: Prepared) -> list[DraftIssue]:
     return [
         *band_issues(draft),
         *note_issues(draft),
+        *sql_advice(draft, prepared.converted.labels),
         *area_issues(draft, prepared.converted, prepared.layers, prepared.regions),
     ]
 
