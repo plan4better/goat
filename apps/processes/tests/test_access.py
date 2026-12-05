@@ -911,3 +911,52 @@ def test_an_area_node_hidden_in_a_spatial_rows_json_text_is_refused() -> None:
         }
     ]
     _refused(lambda: workflow_references(nodes, PROJECT, FOLDER))
+
+
+def test_a_workflow_run_child_may_carry_the_runners_areas() -> None:
+    """The workflow runner passes `area_filters` (None when no step has an
+    area) and plain area references to every tool job it starts."""
+    other = "55555555-5555-5555-5555-555555555555"
+    ref = {
+        "op": "s_intersects",
+        "args": [{"property": "geom"}, {"type": "AreaLayers", "ref": "area1"}],
+    }
+    areas = {
+        "area1": {"geometry": None, "layers": [{"layer_id": other, "filter": None}]}
+    }
+    for value in (None, areas):
+        refs = tool_references(
+            "buffer",
+            {"input_layer_id": LAYER, "input_layer_filter": ref, "area_filters": value},
+            None,
+            from_runner=True,
+        )
+        ids = {entry["id"] for entry in refs.entries}
+        assert LAYER in ids
+        assert (other in ids) is (value is not None)
+
+
+def test_a_child_still_refuses_a_forged_area_and_a_nested_area_filters() -> None:
+    forged = {
+        "op": "s_intersects",
+        "args": [
+            {"property": "geom"},
+            {"type": "AreaLayers", "ref": "a", "layers": []},
+        ],
+    }
+    _refused(
+        lambda: tool_references(
+            "buffer",
+            {"input_layer_id": LAYER, "input_layer_filter": forged},
+            None,
+            from_runner=True,
+        )
+    )
+    _refused(
+        lambda: tool_references(
+            "buffer",
+            {"input_layer_id": LAYER, "config": {"area_filters": {}}},
+            None,
+            from_runner=True,
+        )
+    )

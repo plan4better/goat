@@ -191,7 +191,9 @@ async def start_child_job(
         "user_id": str(user_id),
     }
     try:
-        await ensure_allowed(user_id, tool_references(tool, args, user_id))
+        await ensure_allowed(
+            user_id, tool_references(tool, args, user_id, from_runner=True)
+        )
         empty_copy = empty_copy_of_template(tool, args)
         if empty_copy:
             await ensure_empty_copy_of_template(*empty_copy)

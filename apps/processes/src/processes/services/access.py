@@ -234,18 +234,22 @@ def _refuse(detail: str) -> HTTPException:
     )
 
 
-def refuse_reserved_content(data: Any) -> None:
+def refuse_reserved_content(data: Any, *, from_runner: bool = False) -> None:
     """422 for what only the workflow runner writes: an area node in a filter
     (it would name layers the access check never sees) and the `area_filters`
     input that carries the runner's areas to a job."""
-    if contains_area_node(data):
+    # The runner's own child jobs carry plain references to its areas.
+    if contains_area_node(data, only_forged=from_runner):
         raise _refuse("An area node cannot be written into a filter")
     if holds_key(data, RESERVED_INPUT):
         raise _refuse(f"{RESERVED_INPUT} is set by the server, not the caller")
 
 
 def _check_locations(
-    process_id: str, inputs: dict[str, Any], user_id: UUID | None
+    process_id: str,
+    inputs: dict[str, Any],
+    user_id: UUID | None,
+    from_runner: bool = False,
 ) -> None:
     ensure_safe_workflow_ids(
         inputs.get("workflow_id") or None,
@@ -255,7 +259,7 @@ def _check_locations(
             if inputs.get(name) not in (None, "")
         ],
     )
-    refuse_reserved_content(inputs)
+    refuse_reserved_content(inputs, from_runner=from_runner)
     layer_names = {p.split(".")[0].removesuffix("[]") for p in layer_fields(process_id)}
     for name, value in inputs.items():
         if value in (None, "", []) or name in layer_names:
@@ -332,10 +336,26 @@ def empty_copy_of_template(
 
 
 def tool_references(
-    process_id: str, inputs: dict[str, Any], user_id: UUID | None = None
+    process_id: str,
+    inputs: dict[str, Any],
+    user_id: UUID | None = None,
+    *,
+    from_runner: bool = False,
 ) -> References:
-    _check_locations(process_id, inputs, user_id)
+    """What a tool job names. `from_runner`: the inputs are those of a child job
+    a running workflow starts, which carry the runner's `area_filters` (the
+    layers of the areas, checked here as reads) and plain area references."""
+    areas = None
+    if from_runner:
+        inputs = dict(inputs)
+        areas = inputs.pop(RESERVED_INPUT, None)
+    _check_locations(process_id, inputs, user_id, from_runner)
     refs = References()
+    if isinstance(areas, dict):
+        for spec in areas.values():
+            for ref in (spec or {}).get("layers") or []:
+                if isinstance(ref, dict) and ref.get("layer_id"):
+                    refs.add_layer(ref["layer_id"])
     layer_action = "write" if process_id in LAYER_WRITE_TOOLS else "read"
     empty_copy = empty_copy_of_template(process_id, inputs)
     # An empty copy reads the template instead of its dataset (see above).
