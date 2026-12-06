@@ -20,9 +20,19 @@ from assistant.tools.project import _recorded_feature_count
 from assistant.tools.runtime import ToolEnv
 
 #: Notes given once per layer and answer, whatever the model reads: the colour-blind
-#: note and the ones about the rest of the map, the measure and the legend heading.
+#: note and the ones about the rest of the map, the measure, the legend heading,
+#: ordered or standard classes and the unlabelled rest.
 ONCE = frozenset(
-    {"red_to_green", "several_results", "busy_points", "count_on_areas", "legend_title"}
+    {
+        "red_to_green",
+        "several_results",
+        "busy_points",
+        "count_on_areas",
+        "legend_title",
+        "ordered_categories",
+        "standard_colors",
+        "unlabelled_rest",
+    }
 )
 
 

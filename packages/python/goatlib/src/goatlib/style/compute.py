@@ -40,6 +40,7 @@ from goatlib.style.models.values import (
     ByAttributeColor,
     ByAttributeNumber,
 )
+from goatlib.style.order import ranked_order
 from goatlib.style.pointer import item_key, to_pointer
 
 #: Classes a numeric method makes when the classification gives no `count` (18.4).
@@ -884,7 +885,12 @@ def _categories(
         and any(as_text(v) in wanted for v in as_list(k.get("values")))
     ]
     held = {as_text(v) for k in kept for v in as_list(k.get("values"))}
-    new = [{"values": [v]} for v in values if as_text(v) not in held]
+    fresh = [v for v in values if as_text(v) not in held]
+    if not kept:
+        # Ordered classes (A to F, I to VII) are listed in their order, not by
+        # frequency; an author's own classes keep the order they were given.
+        fresh = ranked_order(fresh) or fresh
+    new = [{"values": [v]} for v in fresh]
     classes = kept + new
     _with_ids(classes, ids, counters)
     c["classes"] = classes

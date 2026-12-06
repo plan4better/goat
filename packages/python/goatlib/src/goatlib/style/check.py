@@ -14,6 +14,7 @@ from goatlib.style.issues import Fix, Issue, make_issue
 from goatlib.style.models.classify import NUMERIC_METHODS
 from goatlib.style.models.parts import LABEL_PLACEMENTS, PARTS, PER_LAYER_KEYS
 from goatlib.style.models.values import Blend
+from goatlib.style.order import is_ranked
 from goatlib.style.pointer import item_key, to_pointer
 from goatlib.style.template import liquid_to_label, problems
 
@@ -588,7 +589,12 @@ def _palette_kind(issues: list[Issue], cpath: list[str], c: dict[str, Any]) -> N
     palette = palettes().get(ref) if isinstance(ref, str) else None
     if palette is None:
         return
-    if c.get("method") == "categories" and palette.kind != "qualitative":
+    if (
+        c.get("method") == "categories"
+        and palette.kind != "qualitative"
+        and not is_ranked(c)
+    ):
+        # Ordered classes (A to F, I to VII) take an ordered palette.
         issues.append(
             make_issue(
                 "palette_kind_mismatch",

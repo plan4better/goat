@@ -24,10 +24,10 @@ sensible zoom), in place and in one call. Say in at most three short sentences
 what changed and why (step 9), with at most one further idea. Never offer
 options unless the user asks for them.
 
-1. **Find the layer.** project_get_layers lists each layer's
-   `layer_project_id`, `type`, `geometry_type` and `style` (its `id`,
-   `summary` and `others`), and under `map` the basemap's `tone` and
-   `imagery`. A table has no style. For a raster, load rasters.md. A request
+1. **Find the layer.** project_get_layers with with_fields true lists each
+   layer's `layer_project_id`, `type`, `geometry_type`, `style` (its `id`,
+   `summary` and `others`) and fields, and under `map` the basemap's `tone`
+   and `imagery`. A table has no style. For a raster, load rasters.md. A request
    that only changes the map goes on in Changing the map.
 2. **Compose the map first** when it has several layers (house-style.md): the
    focus layer is the result (per area: the areas); context layers become an
@@ -35,10 +35,11 @@ options unless the user asks for them.
    hidden, start points stay small; one palette family per map; one language;
    the result stays clearly visible against the basemap and the layers above
    it. Do this in the same call as the first edit.
-3. **Read the fields** of the focus layer with project_get_fields. Never guess
-   a field name. Do not read the data of context layers.
+3. **The fields** of the focus layer are in that list (else
+   project_get_fields). Never guess a field name. Do not read the data of
+   context layers.
 4. **Read every field you consider** with project_field_statistics, once per
-   field. A number field answers `min`, `max`, `mean` and the `breaks` of the
+   field, in one request with style_get (step 5). A number field answers `min`, `max`, `mean` and the `breaks` of the
    `method` you pass (a style's method name); any other field its
    `distinct_count` and its most frequent `values`. Both answer `count` and
    `empty`, the features with and without a value: no other count is needed.
@@ -142,8 +143,6 @@ Only the user's words change that (A new style or variants):
   `incomplete` says which later step did not happen: do not send the call
   again; read the style with style_get, send only what is missing, and tell
   the user what stayed open.
-- A refused call saved nothing: change exactly what it names and send it once
-  more.
 
 <!-- layer: polygon -->
 ```json
@@ -195,15 +194,15 @@ diverging ramp around 0 has a symmetric `domain`: values from -12 to 9 get
 ## Palettes
 
 - **Kind by meaning.** Sequential for low to high, diverging for two
-  directions around a midpoint, qualitative for categories without an order.
-  Another kind warns (`palette_kind_mismatch`).
+  directions around a midpoint, qualitative for categories without an order
+  (A to F is an order). Another kind warns (`palette_kind_mismatch`).
 - **Sequential:** `colorbrewer:Blues` (the house default), `YlOrRd`, `YlGnBu`,
   `Greens`, `Purples`, `d3:cividis` (colour blind safe), `d3:viridis`.
   **Diverging:** `colorbrewer:PuOr`, `BrBG`, `RdBu`, `PiYG`; red to green
   (`RdYlGn`) when the user asks: house-style.md says how. **Qualitative:**
   `colorbrewer:Dark2` (points and lines, at most 5 categories), `Set2` (soft,
   for areas), `carto:Bold` (dark basemaps and imagery), `Paired` (up to 12).
-  Not `colorbrewer:Set1`: it holds a pure red and a pure green.
+  Not `colorbrewer:Set1` (pure red and green).
 - Only the five `d3:` ramps are rated colorblind safe.
 - **One family per map**: the focus layer takes one hue and its lightness
   carries the magnitude; context layers are grey or an outline.

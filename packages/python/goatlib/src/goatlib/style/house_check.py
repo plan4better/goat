@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from goatlib.style.catalog import palette_colors
+from goatlib.style.catalog import palette_colors, palettes
 from goatlib.style.colors import (
     alpha,
     contrast_ratio,
@@ -30,7 +30,9 @@ from goatlib.style.colors import (
     sample_colors,
 )
 from goatlib.style.compute import is_nice
+from goatlib.style.cql import as_text
 from goatlib.style.issues import CODES, Issue, Level, make_issue
+from goatlib.style.order import class_ranks, class_values, standard_colors
 from goatlib.style.theme import MapTheme, active_theme
 
 #: The house codes and their levels. They are not in the specification's
@@ -48,6 +50,9 @@ HOUSE_CODES: dict[str, Level] = {
     "single_class": "info",
     "count_on_areas": "info",
     "legend_title": "info",
+    "ordered_categories": "info",
+    "standard_colors": "info",
+    "unlabelled_rest": "info",
 }
 assert not set(HOUSE_CODES) & set(CODES)
 
@@ -336,6 +341,126 @@ def _legend_title(doc: dict[str, Any]) -> str | None:
     return title.strip() if isinstance(title, str) and title.strip() else None
 
 
+def _drawn_classes(c: dict[str, Any], geometry: str) -> dict[str, str]:
+    """Each class's first value (as text) and the colour it draws."""
+    key = MAIN_PART[geometry]
+    drawn: dict[str, str] = {}
+    for k in c.get("classes") or []:
+        if not _is_obj(k):
+            continue
+        values = k.get("values")
+        part = k.get(key)
+        color = part.get("color") if _is_obj(part) else None
+        if isinstance(values, list) and values and isinstance(color, str):
+            drawn[as_text(values[0])] = color
+    return drawn
+
+
+def _category_issues(
+    layer: MapLayer, c: dict[str, Any], geometry: str, cpath: str
+) -> list[Issue]:
+    """Categories that are ordered classes (A to F, I to VII, 1 to 5) drawn so
+    their order does not show, or a GOAT tool's classes in other colours than
+    its own."""
+    field = str(c.get("field"))
+    values = class_values(c)
+    ranks = class_ranks(values)
+    out_of_order = ranks is not None and ranks != sorted(ranks)
+    standard = standard_colors(field)
+    if standard is not None:
+        tool, wanted = standard
+        drawn = _drawn_classes(c, geometry)
+        differs = any(
+            v in wanted and color.lower() != wanted[v].lower()
+            for v, color in drawn.items()
+        )
+        if not (differs or out_of_order):
+            return []
+        listed = ", ".join(f"{v} {color}" for v, color in wanted.items())
+        return [
+            make_issue(
+                "standard_colors",
+                cpath,
+                f"{field!r} in {layer.name!r} holds the classes of GOAT's {tool}, "
+                f"which have standard colours: {listed}. List the classes in this "
+                f"order, each in its colour, so the map reads like other {tool} "
+                "maps.",
+                level="info",
+                codes=HOUSE_CODES,
+                params={"layer": layer.name, "field": field, "tool": tool},
+            )
+        ]
+    if ranks is None:
+        return []
+    ref = c.get("palette")
+    palette = palettes().get(ref) if isinstance(ref, str) else None
+    unordered = palette is not None and palette.kind == "qualitative"
+    if not (out_of_order or unordered):
+        return []
+    wrong = []
+    if out_of_order:
+        wrong.append("its classes are not listed in their order")
+    if unordered and palette is not None:
+        wrong.append(f"{palette.name} gives them unrelated colours")
+    shown = ", ".join(as_text(v) for v in values[:7])
+    return [
+        make_issue(
+            "ordered_categories",
+            cpath,
+            f"The categories of {layer.name!r} ({shown}) are ordered classes, but "
+            + " and ".join(wrong)
+            + ", so the order does not show. List the classes in their order "
+            "and use a sequential palette whose lightness follows it (reverse "
+            "it when the first class is the best).",
+            level="info",
+            codes=HOUSE_CODES,
+            params={"layer": layer.name, "field": field},
+        )
+    ]
+
+
+def _unlabelled_rest(
+    layer: MapLayer, doc: dict[str, Any], c: dict[str, Any], geometry: str, cpath: str
+) -> list[Issue]:
+    """Features outside every class (no value, or a value no category
+    lists) drawn in the layer's base colour, which the legend does not name.
+    Known from what the server found in the data (``computed``)."""
+    computed = c.get("computed")
+    if not _is_obj(computed):
+        return []
+    base = _fixed_color(doc, geometry)
+    if base is None or (geometry == "polygon" and not _fill_shows(doc)):
+        return []
+    field = str(c.get("field"))
+    rests = []
+    if computed.get("no_data") is True and not _is_obj(c.get("no_data")):
+        rests.append(("no_data", f"have no value in {field!r}"))
+    if (
+        c.get("method") == "categories"
+        and computed.get("other") is True
+        and not _is_obj(c.get("other"))
+    ):
+        rests.append(("other", f"hold a value of {field!r} that no class lists"))
+    if not rests:
+        return []
+    said = " or ".join(text for _, text in rests)
+    keys = " and ".join(f"{cpath}/{key}" for key, _ in rests)
+    return [
+        make_issue(
+            "unlabelled_rest",
+            cpath,
+            f"Some features of {layer.name!r} {said}: they are drawn in the "
+            f"layer's base colour {base}, which the legend does not name. Give "
+            f"them a record of their own ({keys}) with a name and a colour: a "
+            "quiet grey for a rest, a strong colour when the question is about "
+            "them.",
+            level="info",
+            codes=HOUSE_CODES,
+            params={"layer": layer.name, "field": field},
+        )
+    ]
+
+
 def _check_result(
     layer: MapLayer, tone: str | None, imagery: bool, theme: MapTheme
 ) -> list[Issue]:
@@ -462,6 +587,11 @@ def _check_result(
                     params={"layer": layer.name, "field": field},
                 )
             )
+
+    if c is not None and c.get("method") == "categories":
+        issues.extend(_category_issues(layer, c, geometry, cpath))
+    if c is not None:
+        issues.extend(_unlabelled_rest(layer, doc, c, geometry, cpath))
 
     # The legend heading: words in the user's language, said once.
     if c is not None:
