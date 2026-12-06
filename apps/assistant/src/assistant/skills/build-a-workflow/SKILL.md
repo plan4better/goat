@@ -284,7 +284,12 @@ workflow for it.
   also when it shows issues or settings that look wrong: never offer a correction,
   change it or build another in its place unless the user asked for that in their
   own words. A refused run is answered as `refused` says, below.
-- Its summary has a `note`: do what it says.
+- Its summary has a `note`: do what it says. Its `checks` are the server's
+  plausibility findings on the saved layers (empty, no values, a share
+  outside 0 to 100 %, every row equal): each goes into the answer in one
+  sentence, and a number it doubts is not reported as fact. Without
+  findings, still compare with what you know (residents adding up to the
+  place's total, minutes within the limit asked) and say when one looks off.
 - `succeeded`: read each saved layer by its `layer_project_id` before you answer.
   Shares and totals come from project_group_statistics: per group (per district
   and band: group_by the district's name field, then_by the band field), without
@@ -445,6 +450,11 @@ workflow for it.
   (a list) or `contains` (text), on fields from project_get_fields, which
   you read only for the layers the workflow uses. A layer's own filter on
   the map is not part of the workflow: restate it in `where` when it matters.
+  Data can be incomplete, unevenly from place to place, and its attributes
+  more so (crowd-sourced data such as OpenStreetMap in particular): a missing
+  value does not mean the feature lacks it. Do not narrow a selection by
+  attributes as if they were complete, and say in the answer when a result
+  depends on them.
 - tool: `tool` is an id from workflow_tools; `settings` by name, as
   workflow_describe_tool lists them; leave out settings whose default fits. A
   layer reaches a tool only through a connection: never name one of the tool's

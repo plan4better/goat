@@ -28,11 +28,14 @@ from assistant.tools.workflow_tools import WORKFLOW_SURFACES, description
 from assistant.tools.workflows import open_project, unchosen_steps
 from assistant.workflows.draft import TOOL_ID_PATTERN
 from assistant.workflows.edits import step_name
+from assistant.workflows.result_checks import FieldRange, check_run
 from assistant.workflows.runs import (
+    CHECKED,
     RUN_PART,
     RUN_VALUE,
     RunSummary,
     SavedField,
+    SavedLayer,
     first_added,
     is_active,
     latest_job,
@@ -48,6 +51,10 @@ from assistant.workflows.runs import (
 )
 
 logger = logging.getLogger(__name__)
+
+#: The numeric fields per saved layer whose range the result check reads: one
+#: request each, after the run.
+CHECKED_FIELDS = 6
 
 #: Seconds between two reads of a running job's status.
 POLL_SECONDS = 3.0
@@ -221,6 +228,58 @@ async def _fields(
     ]
 
 
+async def _range(env: ToolEnv, layer_id: str, field: str) -> FieldRange | None:
+    """A numeric field's rows, missing values and range, from one histogram
+    bin; None when the service does not answer (best effort, after the run)."""
+    try:
+        doc = await env.call(
+            "processes",
+            "POST",
+            "/processes/histogram/execution",
+            json_body={
+                "inputs": {"collection": layer_id, "column": field, "num_bins": 1}
+            },
+        )
+    except ToolFailed:
+        return None
+    if not isinstance(doc, dict):
+        return None
+    rows, missing = doc.get("total_rows"), doc.get("missing_count")
+    if not isinstance(rows, int) or not isinstance(missing, int):
+        return None
+    raw_bins = doc.get("bins")
+    bins: list[Any] = raw_bins if isinstance(raw_bins, list) else []
+    edges = [
+        edge
+        for b in bins
+        if isinstance(b, dict) and isinstance(b.get("range"), list)
+        for edge in b["range"]
+        if isinstance(edge, (int, float)) and not isinstance(edge, bool)
+    ]
+    return FieldRange(
+        rows=rows,
+        missing=missing,
+        low=min(edges) if edges else None,
+        high=max(edges) if edges else None,
+    )
+
+
+async def _ranges(
+    env: ToolEnv, saved: SavedLayer, layer_id: str | None, added: Collection[str]
+) -> dict[str, FieldRange]:
+    """The ranges of the numeric fields the run added to a saved layer, at
+    most ``CHECKED_FIELDS`` of them."""
+    if layer_id is None or not saved.fields:
+        return {}
+    names = [
+        f.name
+        for f in saved.fields
+        if f.type in ("integer", "number") and f.name in added
+    ][:CHECKED_FIELDS]
+    found = await asyncio.gather(*(_range(env, layer_id, name) for name in names))
+    return {name: r for name, r in zip(names, found, strict=True) if r is not None}
+
+
 async def _with_fields(
     env: ToolEnv, summary: RunSummary, layer_ids: Mapping[int, str]
 ) -> RunSummary:
@@ -232,14 +291,26 @@ async def _with_fields(
             for saved in summary.saved
         )
     )
-    return summary.model_copy(
-        update={
-            "saved": [
-                saved.model_copy(update={"fields": fields})
-                for saved, fields in zip(summary.saved, found, strict=True)
-            ]
-        }
+    saved = [
+        layer.model_copy(update={"fields": fields})
+        for layer, fields in zip(summary.saved, found, strict=True)
+    ]
+    ranges = await asyncio.gather(
+        *(
+            _ranges(env, layer, layer_ids.get(layer.layer_project_id), summary.added)
+            for layer in saved
+        )
     )
+    checks = check_run(
+        [(step.name, step.rows, step.status) for step in summary.steps],
+        [(layer.name, layer.rows) for layer in saved],
+        {layer.name: r for layer, r in zip(saved, ranges, strict=True) if r},
+    )
+    update: dict[str, Any] = {"saved": saved}
+    if checks:
+        update["checks"] = checks
+        update["note"] = summary.note + CHECKED
+    return summary.model_copy(update=update)
 
 
 def _time_left(env: ToolEnv) -> bool:

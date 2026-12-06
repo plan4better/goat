@@ -176,7 +176,11 @@ it in the next answer. Once the run has started, a read does not fail the call, 
 again and that would start the workflow again: a status read that fails because processes is briefly unavailable is read
 again while the answer has time, any other failed read ends the wait with the run as still going, and a saved layer's
 fields are read best effort. They list the fields the run added first (joined fields and the steps' result names), since
-a join adds its fields last and the list stops at `MAX_SAVED_FIELDS`. The permission and the wait for a run already
+a join adds its fields last and the list stops at `MAX_SAVED_FIELDS`. A succeeded run is also checked for plausibility
+(`workflows/result_checks.py`): from the rows of its steps and saved layers and one histogram bin per numeric field the
+run added (rows, missing values, range; at most `CHECKED_FIELDS` per layer), an empty result or step, a field without
+values, a share outside 0 to 100 %, a negative count or every row at one value goes back as `checks`, and the note asks
+the answer to name each instead of reporting the doubted number as fact. The permission and the wait for a run already
 going read processes' job list, which holds the user's jobs of the last three days, at most 100 of them: the permission
 does not see a run of the user's older than that, and an active run whose workflow the list does not name (processes
 leaves out the inputs of a job it could not read) stops a start, since it may be this workflow's. The summary of a

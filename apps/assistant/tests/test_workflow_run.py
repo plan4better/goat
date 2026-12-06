@@ -35,7 +35,7 @@ from assistant.tools.workflow_runs import (
     UNNAMED_RUNNING,
 )
 from assistant.tools.workflow_tools import clear_description_cache
-from assistant.workflows.runs import ConversationRuns
+from assistant.workflows.runs import CHECKED, ConversationRuns
 
 PROJECT = "00000000-0000-0000-0000-0000000005e4"
 PAGE = parse_context({"surface": "project.workflows", "project_id": PROJECT})
@@ -288,6 +288,49 @@ async def test_the_fields_the_run_added_lead_a_cut_field_list() -> None:
     assert names[:2] == ["bewohner", "join_oev_guete_mittel"]
     assert names[2:] == [f"feld_{n:02d}" for n in range(28)]
     assert "added" not in out
+
+
+async def test_a_share_above_100_reaches_the_model_as_a_finding() -> None:
+    """After a run the numeric fields it added are read once each (one
+    histogram bin: rows, missing values, range), and what looks wrong goes back
+    with the run as ``checks``, named in the note."""
+    properties = dict(QUERYABLES["properties"])
+    properties["anteil_pct"] = {"type": "number"}
+    config = copy.deepcopy(CONFIG)
+    config["nodes"][1]["data"]["config"] = {
+        "column_statistics": [
+            {"operation": "sum", "field": "einwohner", "result_name": "anteil_pct"}
+        ]
+    }
+    services = _services(queryables={"properties": properties})
+    services[0].routes[("GET", f"/api/v2/project/{PROJECT}/workflow/{WF}")] = {
+        "id": WF,
+        "project_id": PROJECT,
+        "config": config,
+    }
+    services[1].routes[("POST", "/processes/histogram/execution")] = {
+        "bins": [{"range": [12.0, 140.5], "count": 25}],
+        "missing_count": 0,
+        "total_rows": 25,
+    }
+    out = await execute(
+        RUN, _env(services, runs=ConversationRuns(created={WF})), {"workflow_id": WF}
+    )
+    assert [c["code"] for c in out["checks"]] == ["share_out_of_range"]
+    assert out["checks"][0]["field"] == "anteil_pct"
+    assert out["note"].endswith(CHECKED)
+    # Only the field the run added is read, not the layer's own einwohner.
+    reads = [m for m in _methods(services[1]) if "histogram" in m]
+    assert len(reads) == 1
+
+
+async def test_a_run_without_findings_carries_no_checks() -> None:
+    services = _services()
+    out = await execute(
+        RUN, _env(services, runs=ConversationRuns(created={WF})), {"workflow_id": WF}
+    )
+    assert "checks" not in out or out["checks"] is None
+    assert not out["note"].endswith(CHECKED)
 
 
 async def test_a_workflow_from_elsewhere_asks_first_and_starts_nothing() -> None:

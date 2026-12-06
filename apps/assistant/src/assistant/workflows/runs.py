@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 from assistant.asks import AskHistory, chosen_cards
 from assistant.workflows import tool_info
+from assistant.workflows.result_checks import RunCheck
 from assistant.workflows.tool_info import JOINED_PREFIX
 
 #: The data part a run's progress travels in, one part id per job.
@@ -67,6 +68,11 @@ SUCCEEDED = (
     "The run finished. Read each saved layer with the project tools "
     "(project_group_statistics for results per group, such as per district and "
     "band) before you answer: every number in your answer comes from those results."
+)
+CHECKED = (
+    " The result check found something (checks): put each finding in your "
+    "answer in one plain sentence, what looks wrong and what it means, and do "
+    "not present a number a finding doubts as fact."
 )
 SUCCEEDED_UNSAVED = (
     "The run finished but saved no layer, so its results are only on the "
@@ -128,6 +134,9 @@ class RunSummary(BaseModel):
     finished: str | None = None
     steps: list[RunStep]
     saved: list[SavedLayer]
+    #: What looks wrong in the saved layers (``result_checks``); left out when
+    #: nothing does.
+    checks: list[RunCheck] | None = None
     #: Why a refused run did not start.
     issues: list[str] | None = None
     note: str
