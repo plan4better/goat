@@ -1,5 +1,6 @@
 """The house style check as the assistant hands it to the model."""
 
+from types import SimpleNamespace
 from typing import Any
 
 from assistant.maps.state import MapRead
@@ -205,3 +206,40 @@ def test_the_notes_about_the_rest_of_the_map_are_given_once_per_layer_and_answer
     assert {v.code for v in first} >= {"legend_title", "count_on_areas"}
     again = {v.code for v in house_views(env, read, 1, doc)}
     assert not again & {"legend_title", "count_on_areas"}
+
+
+async def test_loud_point_layers_without_a_recorded_count_are_counted_once() -> None:
+    """A workflow's result or an upload has no count in core; the check counts
+    a visible, loud point layer beside a result once per answer, so
+    busy_points can name it."""
+    from assistant.styles.house import counted_points
+
+    loud = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {"marker": {"color": "#e8590c", "icon": "goat:shop"}},
+    }
+    rows = {1: _row(1, "Result"), 2: _row(2, "Shops")}
+    rows[1]["feature_layer_geometry_type"] = "polygon"
+    rows[2]["feature_layer_geometry_type"] = "point"
+    rows[2]["layer_id"] = "l-shops"
+    read = _read(
+        rows,
+        [{"type": "layer", "id": 2}, {"type": "layer", "id": 1}],
+        {2: {"active": {"id": "s", "document": loud}}},
+    )
+    calls: list[str] = []
+
+    async def call(service: str, method: str, path: str, **kw: Any) -> Any:
+        calls.append(path)
+        return {"count": 600}
+
+    env = SimpleNamespace(feature_counts={}, call=call)
+    doc = _result([10, 20, 30, 40])
+    assert await counted_points(env, read, 1, doc) == {2: 600}  # type: ignore[arg-type]
+    assert await counted_points(env, read, 1, doc) == {2: 600}  # type: ignore[arg-type]
+    assert calls == ["/processes/feature-count/execution"]
+    # No result edited: nothing is counted.
+    none = SimpleNamespace(feature_counts={}, call=call)
+    plain = {"version": "1.0.0", "kind": "vector"}
+    assert await counted_points(none, read, 1, plain) == {}  # type: ignore[arg-type]

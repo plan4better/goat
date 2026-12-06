@@ -7,9 +7,11 @@ draws (the one being written replaces the stored one). Only what the stored
 styles and the basemap decide is checked; the check never blocks a write.
 """
 
+import asyncio
 from typing import Any
 
-from goatlib.style.house_check import MapLayer, house_issues
+from goatlib.style.house_check import MapLayer, house_issues, is_quiet, is_result
+from pydantic_ai.exceptions import ToolFailed
 
 from assistant.context import ProjectMapContext, advised_tone
 from assistant.maps.state import MapRead
@@ -38,10 +40,67 @@ def _visible(read: MapRead, item_id: int, parent: int | None) -> bool:
     return True
 
 
+async def counted_points(
+    env: ToolEnv, read: MapRead, link: int, document: dict[str, Any] | None
+) -> dict[int, int]:
+    """Feature counts of the map's visible, loud point layers that core keeps
+    none for (a workflow's result, an upload), by layer_project_id: without
+    one the check cannot tell hundreds of loud points beside the result
+    (`busy_points`). Only when `document`, the style of `link`, draws a
+    result; one count request per layer and answer, best effort."""
+    geometry = (read.rows.get(link) or {}).get("feature_layer_geometry_type")
+    if not isinstance(document, dict) or not is_result(document, geometry):
+        return {}
+    others = {layer.id: layer for layer in map_layers(read, link, document)}
+    wanted: list[tuple[int, str]] = []
+    for item in read.tree():
+        if item["type"] != "layer" or item["id"] == link or item["id"] not in read.rows:
+            continue
+        row = read.rows[item["id"]]
+        layer_id = row.get("layer_id")
+        if (
+            row.get("type") != "feature"
+            or row.get("feature_layer_geometry_type") != "point"
+            or _recorded_feature_count(row) is not None
+            or not isinstance(layer_id, str)
+            or not _visible(read, item["id"], item["parent_id"])
+            or (item["id"] in others and is_quiet(others[item["id"]]))
+        ):
+            continue
+        wanted.append((item["id"], layer_id))
+
+    async def count(layer_id: str) -> None:
+        if layer_id in env.feature_counts:
+            return
+        try:
+            reply = await env.call(
+                "processes",
+                "POST",
+                "/processes/feature-count/execution",
+                json_body={"inputs": {"collection": layer_id}},
+            )
+        except ToolFailed:
+            return
+        value = reply.get("count") if isinstance(reply, dict) else None
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            env.feature_counts[layer_id] = value
+
+    await asyncio.gather(*(count(layer_id) for _, layer_id in wanted))
+    return {
+        link_id: env.feature_counts[layer_id]
+        for link_id, layer_id in wanted
+        if layer_id in env.feature_counts
+    }
+
+
 def map_layers(
-    read: MapRead, link: int, document: dict[str, Any] | None
+    read: MapRead,
+    link: int,
+    document: dict[str, Any] | None,
+    counts: dict[int, int] | None = None,
 ) -> list[MapLayer]:
-    """The map's layers, top first; `document` stands for the style of `link`."""
+    """The map's layers, top first; `document` stands for the style of `link`,
+    `counts` for the feature counts core keeps none for (``counted_points``)."""
     layers: list[MapLayer] = []
     for item in read.tree():
         if item["type"] != "layer" or item["id"] not in read.rows:
@@ -61,7 +120,7 @@ def map_layers(
                 geometry=row.get("feature_layer_geometry_type"),
                 visible=_visible(read, item["id"], item["parent_id"]),
                 document=doc if isinstance(doc, dict) else None,
-                features=_recorded_feature_count(row),
+                features=_recorded_feature_count(row) or (counts or {}).get(item["id"]),
             )
         )
     return layers
@@ -85,7 +144,11 @@ def with_house_issues(
 
 
 def house_views(
-    env: ToolEnv, read: MapRead, link: int, document: dict[str, Any] | None
+    env: ToolEnv,
+    read: MapRead,
+    link: int,
+    document: dict[str, Any] | None,
+    counts: dict[int, int] | None = None,
 ) -> list[IssueView]:
     """The house style issues of the layer `link` drawing `document`. A once-only
     note already given is left out; `with_house_issues` records the ones shown."""
@@ -95,7 +158,7 @@ def house_views(
     basemap = page.basemap if isinstance(page, ProjectMapContext) else None
     issues = house_issues(
         link,
-        map_layers(read, link, document),
+        map_layers(read, link, document, counts),
         basemap_tone=advised_tone(basemap) if basemap is not None else None,
         imagery=bool(basemap.imagery) if basemap is not None else False,
     )

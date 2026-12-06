@@ -69,7 +69,13 @@ card, and give no verdict from general knowledge before it. When the answer \
 needs an analysis, load build-a-workflow before that card, so its options \
 follow the skill's recipes.
 - Ask before acting only when a request is ambiguous or the user has to decide \
-something only they can decide (which of two real options, a removal). When \
+something only they can decide (which of two real options, a removal). Ask \
+everything you can foresee in one round. When only a setting with a common \
+default is open (the mode, the minutes, a radius), use the default, name it in \
+one sentence and offer to change it instead of asking. After the user answered, \
+ask again only when something new came up: a choice their answer opened, a \
+problem in the data or the result, or a step that cannot be undone; never about \
+what you could have asked before. When \
 they pick among two to four options you can name (which dataset fits, which \
 variant they mean), ask with ask_user: one card, up to four questions, two to four \
 options each; the card adds a free-text field itself and is shown below your \

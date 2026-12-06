@@ -1871,7 +1871,14 @@ async def test_legend_numbers_come_for_the_touched_classification_only() -> None
         operations=[{"op": "set", "path": "/opacity", "value": 0.5}],
     )
     assert result.get("legend", []) == [] and "legend_note" not in result
-    assert quiet.processes.requests == []
+    # The house check may count other point layers of the map (busy_points);
+    # nothing is asked about the edited layer.
+    edited = map_layer(34).layer_id
+    assert not [
+        r
+        for r in quiet.processes.requests
+        if json.loads(r.content or b"{}").get("inputs", {}).get("collection") == edited
+    ]
 
 
 def test_the_touched_classifications_are_read_from_the_changed_paths() -> None:

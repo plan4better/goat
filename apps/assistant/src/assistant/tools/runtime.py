@@ -177,6 +177,10 @@ class ToolEnv:
     skills_loaded_now: set[tuple[str, str | None]] = field(default_factory=set)
     #: The notes given once per answer that this answer gave already.
     notes_given: set[str] = field(default_factory=set)
+    #: Feature counts of layers core keeps none for (a workflow's result, an
+    #: upload), by layer id, counted once per answer for the house check
+    #: (``assistant.styles.house.counted_points``).
+    feature_counts: dict[str, int] = field(default_factory=dict)
     #: The views this answer handed to the page (``set_view``), as text, the
     #: last one at the end: the same view is not sent twice in a row.
     views: list[str] = field(default_factory=list)

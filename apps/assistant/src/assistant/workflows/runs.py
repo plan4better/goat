@@ -74,6 +74,14 @@ CHECKED = (
     "answer in one plain sentence, what looks wrong and what it means, and do "
     "not present a number a finding doubts as fact."
 )
+COMPOSE = (
+    " You are on the Map page and the saved layers came with default styles: "
+    "before you answer, load style-a-map and compose the map as its house style "
+    "says: the layer that answers the question as the focus, styled by the "
+    "measure asked, the inputs hidden, the other saved layers in the "
+    "intermediate group, the start points as small dots, the view framed on "
+    "the result."
+)
 SUCCEEDED_UNSAVED = (
     "The run finished but saved no layer, so its results are only on the "
     "Workflows canvas. Say so; each step's rows tell what it produced."

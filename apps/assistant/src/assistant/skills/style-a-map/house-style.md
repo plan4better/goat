@@ -28,6 +28,10 @@ Before the first edit on a map with several layers, decide:
    with its unit in the legend title. The detailed result it was counted from
    (catchments, heatmap, buffers) stays in the project, hidden, and is never
    cut at the area borders; say in one clause that it can be switched on.
+   **A question about gaps** (who is not reached, where it is missing, where
+   supply falls short): the gaps are the focus, in a warm hue that is
+   strongest where most people are affected; what is served stays a light,
+   neutral grey or is hidden. Never put the weight on the well-served areas.
 4. **One palette family per map**: one hue for the result, lightness carries
    the magnitude. Never a different saturated colour per layer.
 5. **Visible against everything**: the result is not covered by another layer

@@ -33,7 +33,7 @@ from assistant.maps.state import NO_PROJECT, MapRead, read_map
 from assistant.styles import edits
 from assistant.styles.catalog import CatalogInput, CatalogResult, search
 from assistant.styles.edits import Mode, StyleUpdated, StyleUpdateInput
-from assistant.styles.house import house_views, with_house_issues
+from assistant.styles.house import counted_points, house_views, with_house_issues
 from assistant.styles.legend import LegendNumbers, legend_numbers
 from assistant.styles.view import (
     MAX_ISSUES,
@@ -277,8 +277,9 @@ async def _get_style(env: ToolEnv, args: StyleGetInput) -> StyleView:
     shown, cuts = compact(document, args.part)
     raw_issues = [i for i in reply.get("issues") or [] if isinstance(i, dict)]
     issues = issue_views(raw_issues)
+    counts = await counted_points(env, read, link, document)
     issues = with_house_issues(
-        env, link, issues, house_views(env, read, link, document)
+        env, link, issues, house_views(env, read, link, document, counts)
     )
     query = row.get("query")
     query_cql = query.get("cql") if isinstance(query, dict) else None
@@ -859,7 +860,13 @@ async def _update_style(env: ToolEnv, args: StyleUpdateInput) -> StyleUpdated:
     not_saved = edits.kept_paths(written.issues, known, own)
     issues = edits.views(written.issues, known, own)
     checked_count = len(issues)
-    house = house_views(env, read, link, written.stored)
+    house = house_views(
+        env,
+        read,
+        link,
+        written.stored,
+        await counted_points(env, read, link, written.stored),
+    )
     issues = with_house_issues(env, link, issues, house)
     shown_checked = sum(1 for i in issues if not any(i is h for h in house))
     moved = written.revision_after != written.revision_before

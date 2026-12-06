@@ -291,6 +291,11 @@ workflow for it.
   findings, still compare with what you know (residents adding up to the
   place's total, minutes within the limit asked) and say when one looks off.
 - `succeeded`: read each saved layer by its `layer_project_id` before you answer.
+  On the Map page, when the run saved layers, compose the map in the same
+  answer before you write it: load style-a-map with its house style, make
+  the layer that answers the question the focus, hide the inputs, put the
+  other saved layers into the intermediate group, keep the start points as
+  small dots and frame the result. The user should not see raw defaults.
   Shares and totals come from project_group_statistics: per group (per district
   and band: group_by the district's name field, then_by the band field), without
   group_by for one total, and `share_of` with its own filter for the denominator

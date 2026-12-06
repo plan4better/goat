@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai.exceptions import ToolFailed
 
+from assistant.context import ProjectMapContext
 from assistant.tools.filters import field_kind
 from assistant.tools.http import (
     SIGN_IN_EXPIRED,
@@ -31,6 +32,7 @@ from assistant.workflows.edits import step_name
 from assistant.workflows.result_checks import FieldRange, check_run
 from assistant.workflows.runs import (
     CHECKED,
+    COMPOSE,
     RUN_PART,
     RUN_VALUE,
     RunSummary,
@@ -307,9 +309,13 @@ async def _with_fields(
         {layer.name: r for layer, r in zip(saved, ranges, strict=True) if r},
     )
     update: dict[str, Any] = {"saved": saved}
+    note = summary.note
     if checks:
         update["checks"] = checks
-        update["note"] = summary.note + CHECKED
+        note += CHECKED
+    if isinstance(env.page, ProjectMapContext):
+        note += COMPOSE
+    update["note"] = note
     return summary.model_copy(update=update)
 
 
