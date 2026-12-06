@@ -425,7 +425,8 @@ loaded before the model styles a layer or changes a layer's filter (the Map page
 style (`house-style.md`: compose the map, defaults by layer role, points and icons, colour blind readers, legends), for options a
 map needs less often (`options.md`), for filters, groups, the view and variants (`map.md`), for rasters, for
 looks that could mean an analysis and for popups beyond a list of fields. The house style check (`styles/house.py`, goatlib's
-`house_check`) adds its issues to `style_get` and `style_update`; the colour blind note comes once per layer and answer.
+`house_check`) adds its issues to `style_get` and `style_update`; the colour blind note and the notes about the rest of the map, the measure
+and the legend heading come once per layer and answer (`styles/house.ONCE`).
 `set_view` is sent once: a view equal to the answer's last one is skipped (`ToolEnv.views`). Hiding a layer is map state, so it works
 for a layer the user cannot read too, and a refused write never tells the user to ask the owner for edit rights. Its tests (`tests/test_style_a_map_skill.py`)
 apply every example's operations with goatlib, validate every example document, check every palette, icon and tool it

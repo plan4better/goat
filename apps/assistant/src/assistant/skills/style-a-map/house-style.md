@@ -43,6 +43,15 @@ Before the first edit on a map with several layers, decide:
    layer names on the map are in another language, offer once, in one
    sentence, to rename them in the project (`set_layer` `name`, the dataset
    keeps its name), and rename only after a yes.
+8. **Frame the result** once, in the compose call: `set_view`
+   `fit_layer_project_id` on the focus layer (per area: the areas), unless the
+   user set the view or named a place. A result of two districts in a view of
+   the whole region reads as a speck.
+9. **Intermediate layers** (a workflow's step results the question does not
+   need): one group in the user's language ("Zwischenergebnisse",
+   "Intermediate results"), hidden and collapsed: `add_group`, `move` each
+   layer into `new:<index>`, then `set_group` `visible` false and `expanded`
+   false. The layer list then shows the answer first.
 
 A context layer as an outline, and a POI layer out of the way, in the call that
 styles the result:

@@ -27,6 +27,7 @@ def _result(limits: list[float]) -> dict[str, Any]:
             {
                 "id": "d",
                 "field": "d",
+                "title": "Density",
                 "method": "quantile",
                 "count": 5,
                 "classes": classes,
@@ -134,6 +135,7 @@ def test_the_colour_blind_note_is_given_once_per_layer_and_answer() -> None:
             {
                 "id": "d",
                 "field": "d",
+                "title": "Density",
                 "method": "quantile",
                 "count": 5,
                 "palette": "colorbrewer:RdYlGn",
@@ -189,3 +191,17 @@ def test_a_once_note_that_did_not_survive_the_cap_is_not_marked_given() -> None:
 
 def test_nothing_for_a_missing_document() -> None:
     assert house_views(_env(), _read({}, [], {}), 1, None) == []
+
+
+def test_the_notes_about_the_rest_of_the_map_are_given_once_per_layer_and_answer() -> (
+    None
+):
+    doc = _result([10, 20, 30, 40])
+    del doc["classify"][0]["title"]
+    doc["classify"][0]["field"] = "residents_total"
+    read = _read({1: _row(1, "Result")}, [{"type": "layer", "id": 1}], {})
+    env = _env()
+    first = with_house_issues(env, 1, [], house_views(env, read, 1, doc))
+    assert {v.code for v in first} >= {"legend_title", "count_on_areas"}
+    again = {v.code for v in house_views(env, read, 1, doc)}
+    assert not again & {"legend_title", "count_on_areas"}

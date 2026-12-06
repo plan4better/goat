@@ -28,6 +28,7 @@ def classes(
     c: dict = {
         "id": "d",
         "field": "d",
+        "title": "Density (residents per km²)",
         "method": method,
         "count": len(colors),
         "classes": ks,
@@ -410,3 +411,92 @@ def test_a_choropleth_uses_the_choropleth_opacity_range() -> None:
     assert "opacity_out_of_range" not in codes(
         check(1, [layer(1, result(BLUES, opacity=0.8))])
     )
+
+
+# The map around the result, the measure and the legend heading (review of the
+# styling test, December 2026).
+
+
+def test_a_second_result_on_the_map_is_named_once_as_several_results() -> None:
+    layers = [
+        layer(1, result(BLUES, round_=True), name="Share reached"),
+        layer(2, result(BLUES, round_=True), "point", name="Census"),
+    ]
+    issue = next(i for i in check(1, layers) if i.code == "several_results")
+    assert issue.params["others"] == ["Census"]
+    hidden = [layers[0], layer(2, result(BLUES), "point", visible=False)]
+    assert "several_results" not in codes(check(1, hidden))
+
+
+def test_hundreds_of_loud_points_beside_the_result_are_busy() -> None:
+    loud = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {"marker": {"color": "#e8590c", "icon": "goat:shop"}},
+    }
+    grey = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {"marker": {"color": "#4a4a4a"}},
+    }
+    base = layer(1, result(BLUES, round_=True))
+    assert "busy_points" in codes(
+        check(1, [base, layer(2, loud, "point", features=600)])
+    )
+    # Small grey dots, a few points or hidden points are fine.
+    assert "busy_points" not in codes(
+        check(1, [base, layer(2, grey, "point", features=600)])
+    )
+    assert "busy_points" not in codes(
+        check(1, [base, layer(2, loud, "point", features=50)])
+    )
+    assert "busy_points" not in codes(
+        check(1, [base, layer(2, loud, "point", features=600, visible=False)])
+    )
+
+
+def test_one_class_tells_nothing() -> None:
+    assert "single_class" in codes(
+        check(1, [layer(1, result(["#5396c1"], round_=True))])
+    )
+    assert "single_class" not in codes(check(1, [layer(1, result(BLUES, round_=True))]))
+
+
+@pytest.mark.parametrize(
+    ("field", "flagged"),
+    [
+        ("einwohner", True),
+        ("residents_total", True),
+        ("anzahl_kitas", True),
+        ("stop_count", True),
+        ("anteil_erreicht", False),
+        ("share_reached_pct", False),
+        ("einwohnerdichte", False),
+        ("stops_per_10000", False),
+        ("minutes", False),
+    ],
+)
+def test_areas_coloured_by_a_count_are_named(field: str, flagged: bool) -> None:
+    doc = result(BLUES, round_=True)
+    doc["classify"][0]["field"] = field
+    assert ("count_on_areas" in codes(check(1, [layer(1, doc)]))) is flagged
+    # Points sized or coloured by a count are fine.
+    assert "count_on_areas" not in codes(check(1, [layer(1, doc, "point")]))
+
+
+def test_the_legend_heading_is_words_said_once() -> None:
+    raw = result(BLUES, round_=True)
+    del raw["classify"][0]["title"]
+    raw["classify"][0]["field"] = "residents_total"
+    issue = next(i for i in check(1, [layer(1, raw)]) if i.code == "legend_title")
+    assert "'residents_total'" in issue.message
+    repeated = result(BLUES, round_=True)
+    repeated["classify"][0]["title"] = "Share reached"
+    assert "legend_title" in codes(check(1, [layer(1, repeated, name="Share reached")]))
+    heading = result(BLUES, round_=True)
+    heading["legend"] = {"title": "Share reached"}
+    assert "legend_title" in codes(check(1, [layer(1, heading, name="Share reached")]))
+    named = result(BLUES, round_=True)
+    named["classify"][0]["field"] = "Einwohner"
+    del named["classify"][0]["title"]
+    assert "legend_title" not in codes(check(1, [layer(1, named)]))

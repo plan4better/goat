@@ -17,8 +17,11 @@ from assistant.styles.view import LEVEL_ORDER, MAX_ISSUES, IssueView
 from assistant.tools.project import _recorded_feature_count
 from assistant.tools.runtime import ToolEnv
 
-#: The colour-blind note is given once per layer and answer, whatever the model reads.
-ONCE = frozenset({"red_to_green"})
+#: Notes given once per layer and answer, whatever the model reads: the colour-blind
+#: note and the ones about the rest of the map, the measure and the legend heading.
+ONCE = frozenset(
+    {"red_to_green", "several_results", "busy_points", "count_on_areas", "legend_title"}
+)
 
 
 def _visible(read: MapRead, item_id: int, parent: int | None) -> bool:
