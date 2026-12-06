@@ -17,9 +17,17 @@ Before the first edit on a map with several layers, decide:
    dashed for the study area, a thin `#9aa0a6` for neighbours), or grey
    (`#9aa0a6` to `#c8c8c8`) at opacity 0.5 or lower, or hidden. A boundary is
    an outline, never a filled area. Land use as context: opacity 0.35 to 0.5.
-3. **Inputs the result does not need** (start points, input layers, a POI
-   layer with hundreds of icons): hide them with map_update `set_layer`
-   `visible` false. Hide, do not remove.
+3. **Inputs the result does not need** (census points, networks, a POI layer
+   with hundreds of icons the question is not about): hide them with
+   map_update `set_layer` `visible` false. Hide, do not remove. The start
+   points or destinations the result is about (the supermarkets of "how far to
+   the next supermarket") stay visible as small, calm markers above the result
+   (Points and icons).
+   **A result per area** (per district, per municipality): the areas with the
+   measure are the focus layer, a choropleth of the share or density asked
+   with its unit in the legend title. The detailed result it was counted from
+   (catchments, heatmap, buffers) stays in the project, hidden, and is never
+   cut at the area borders; say in one clause that it can be switched on.
 4. **One palette family per map**: one hue for the result, lightness carries
    the magnitude. Never a different saturated colour per layer.
 5. **Visible against everything**: the result is not covered by another layer
@@ -30,6 +38,20 @@ Before the first edit on a map with several layers, decide:
 6. **The basemap**: light grey unless the user asks for dark, or the story is
    live monitoring, a density glow or the night. Imagery only for parcels and
    site context, with strong colours.
+7. **One language on the map**: every text you write (legend titles, class
+   labels, a style's or a layer's new name) is in the user's language. When
+   layer names on the map are in another language, offer once, in one
+   sentence, to rename them in the project (`set_layer` `name`, the dataset
+   keeps its name), and rename only after a yes.
+8. **Frame the result** once, in the compose call: `set_view`
+   `fit_layer_project_id` on the focus layer (per area: the areas), unless the
+   user set the view or named a place. A result of two districts in a view of
+   the whole region reads as a speck.
+9. **Intermediate layers** (a workflow's step results the question does not
+   need): one group in the user's language ("Zwischenergebnisse",
+   "Intermediate results"), hidden and collapsed: `add_group`, `move` each
+   layer into `new:<index>`, then `set_group` `visible` false and `expanded`
+   false. The layer list then shows the answer first.
 
 A context layer as an outline, and a POI layer out of the way, in the call that
 styles the result:
@@ -75,6 +97,10 @@ in grey. A categorical rainbow is never the default.
   magnitude or the type. Beyond 4 colours vary the shape too.
 - A POI catalog layer (shops, amenities) is context: hide it, or draw small
   grey dots, unless it is what the user asked about. Never set `fit`.
+- Start points and destinations of a result: small dark dots
+  (`/symbol/marker` `color` `#4a4a4a`, `size` 6 to 8) above the result. When their layer
+  holds more than the workflow used (all shops for the supermarkets), filter
+  it on the map to what was used (map.md).
 
 ## Colour blind readers
 

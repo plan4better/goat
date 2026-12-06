@@ -30,11 +30,11 @@ options unless the user asks for them.
    `imagery`. A table has no style. For a raster, load rasters.md. A request
    that only changes the map goes on in Changing the map.
 2. **Compose the map first** when it has several layers (house-style.md): the
-   focus layer is the result; context layers become an outline, grey at 0.5
-   opacity or less, or hidden; inputs the result does not need are hidden; one
-   palette family per map; the result stays clearly visible against the
-   basemap and the layers above it. Do this in the same call as the first
-   edit, not as a separate round.
+   focus layer is the result (per area: the areas); context layers become an
+   outline, grey at 0.5 opacity or less, or hidden; unneeded inputs are
+   hidden, start points stay small; one palette family per map; one language;
+   the result stays clearly visible against the basemap and the layers above
+   it. Do this in the same call as the first edit.
 3. **Read the fields** of the focus layer with project_get_fields. Never guess
    a field name. Do not read the data of context layers.
 4. **Read every field you consider** with project_field_statistics, once per

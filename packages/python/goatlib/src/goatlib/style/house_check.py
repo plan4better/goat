@@ -4,7 +4,9 @@
 says where the map leaves the house style (`MapTheme`): a result that is too
 faint or too opaque, a context layer in loud colours, a pale lowest class that
 disappears into a light basemap, class limits that do not read round, a palette
-colour-blind readers cannot tell apart, a layer another layer covers. Every
+colour-blind readers cannot tell apart, a layer another layer covers, more than
+one result or hundreds of loud points beside it, one class only, areas coloured
+by a count, a legend headed by a field name or by a repeated title. Every
 finding is an issue of level `info` (`warning` for a covered result) that goes
 back to the assistant like any check issue; the style panel does not show them.
 Defaults, not limits: a user's choice stays, the issue only tells the model what
@@ -12,6 +14,7 @@ to keep legible. Pure; the caller reads the map.
 """
 
 import colorsys
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -40,6 +43,11 @@ HOUSE_CODES: dict[str, Level] = {
     "many_saturated_icons": "info",
     "red_to_green": "info",
     "result_covered": "warning",
+    "several_results": "info",
+    "busy_points": "info",
+    "single_class": "info",
+    "count_on_areas": "info",
+    "legend_title": "info",
 }
 assert not set(HOUSE_CODES) & set(CODES)
 
@@ -52,6 +60,43 @@ MIN_VISIBLE_CONTRAST = 1.1
 COVERING_OPACITY = 0.5
 #: Features from which a layer of icons counts as many.
 MANY_ICONS = 200
+#: Parts of a field name that say it holds a share, a density or a mean, not a
+#: count (German compounds included: "einwohnerdichte").
+RELATIVE_PARTS = (
+    "anteil",
+    "share",
+    "percent",
+    "prozent",
+    "pct",
+    "quote",
+    "rate",
+    "ratio",
+    "dichte",
+    "density",
+    "mean",
+    "avg",
+    "average",
+    "median",
+    "per_",
+    "_per",
+    "je_",
+    "_je",
+    "pro_",
+    "_pro",
+)
+#: Parts of a field name that say it counts people or things.
+COUNT_PARTS = (
+    "einwohner",
+    "bevoelkerung",
+    "bevölkerung",
+    "resident",
+    "population",
+    "anzahl",
+    "summe",
+)
+COUNT_WORDS = frozenset({"count", "sum", "total", "people", "persons", "n"})
+#: A field name as stored, not words: lower case, digits and underscores.
+RAW_NAME = re.compile(r"[a-z0-9_]+")
 
 
 @dataclass(frozen=True)
@@ -267,6 +312,30 @@ def _decimals(value: float) -> int:
     return len(text.split(".")[1]) if "." in text else 0
 
 
+def looks_like_count(field: str) -> bool:
+    """Whether a field's name says it counts people or things, not a share,
+    a density or a mean."""
+    name = field.lower()
+    if any(part in name for part in RELATIVE_PARTS):
+        return False
+    words = set(re.split(r"[^a-z0-9äöüß]+", name))
+    return bool(words & COUNT_WORDS) or any(part in name for part in COUNT_PARTS)
+
+
+def _class_count(c: dict[str, Any]) -> int | None:
+    ks = c.get("classes")
+    if isinstance(ks, list) and ks:
+        return len(ks)
+    count = c.get("count")
+    return count if isinstance(count, int) else None
+
+
+def _legend_title(doc: dict[str, Any]) -> str | None:
+    legend = doc.get("legend")
+    title = legend.get("title") if _is_obj(legend) else None
+    return title.strip() if isinstance(title, str) and title.strip() else None
+
+
 def _check_result(
     layer: MapLayer, tone: str | None, imagery: bool, theme: MapTheme
 ) -> list[Issue]:
@@ -362,6 +431,73 @@ def _check_result(
                 codes=HOUSE_CODES,
             )
         )
+
+    if c is not None and c.get("method") != "categories":
+        field = str(c.get("field"))
+        # One class: the legend tells nothing.
+        if _class_count(c) == 1:
+            issues.append(
+                make_issue(
+                    "single_class",
+                    cpath,
+                    f"{layer.name!r} is classified into one class only, so its legend tells "
+                    "nothing. Use 3 to 5 classes, or one colour without a classification.",
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={"layer": layer.name},
+                )
+            )
+        # A count on areas of different size reads as their size.
+        if geometry == "polygon" and looks_like_count(field):
+            issues.append(
+                make_issue(
+                    "count_on_areas",
+                    cpath,
+                    f"{layer.name!r} colours its areas by {field!r}, which looks like a count. "
+                    "On areas of different size a count reads as their size: a share or a "
+                    "density usually answers better. Keep the count only if the user asked "
+                    "for it.",
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={"layer": layer.name, "field": field},
+                )
+            )
+
+    # The legend heading: words in the user's language, said once.
+    if c is not None:
+        field = str(c.get("field"))
+        raw_title = c.get("title")
+        title = raw_title.strip() if isinstance(raw_title, str) else ""
+        heading = _legend_title(doc)
+        if not title and RAW_NAME.fullmatch(field):
+            text = (
+                f"The legend of {layer.name!r} is headed by the field name {field!r}. Give "
+                f"the classification a title ({cpath}/title): what it shows and its unit, "
+                "in the user's language."
+            )
+        elif title and title in {heading, layer.name}:
+            text = (
+                f"The legend of {layer.name!r} repeats {title!r}. Say it once: leave out the "
+                "heading that repeats the layer name, or name the measure and its unit."
+            )
+        elif heading and heading == layer.name:
+            text = (
+                f"The legend heading of {layer.name!r} repeats the layer name. Leave it out "
+                "(/legend/title) or name the measure and its unit."
+            )
+        else:
+            text = ""
+        if text:
+            issues.append(
+                make_issue(
+                    "legend_title",
+                    f"{cpath}/title",
+                    text,
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={"layer": layer.name},
+                )
+            )
     return issues
 
 
@@ -501,8 +637,10 @@ def house_issues(
         return []
     if layer in results:
         issues = _check_result(layer, basemap_tone, imagery, theme)
+        covering = None
         for other in visible[: visible.index(layer)]:
             if other.id != layer.id and _covers(other, layer.geometry or ""):
+                covering = other
                 issues.append(
                     make_issue(
                         "result_covered",
@@ -516,5 +654,48 @@ def house_issues(
                     )
                 )
                 break
+        others = [lyr for lyr in results if lyr.id != layer.id]
+        if others:
+            names = ", ".join(repr(lyr.name) for lyr in others[:3])
+            issues.append(
+                make_issue(
+                    "several_results",
+                    "/symbol",
+                    f"Besides {layer.name!r} the map shows {len(others)} more layer(s) coloured "
+                    f"by data ({names}). One result per map reads best: hide the others, or "
+                    "draw start points and destinations as small grey dots, unless the user "
+                    "wants them compared.",
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={
+                        "layer": layer.name,
+                        "others": [lyr.name for lyr in others],
+                    },
+                )
+            )
+        busy = [
+            lyr
+            for lyr in visible
+            if lyr.id != layer.id
+            and lyr is not covering
+            and lyr not in results
+            and lyr.geometry == "point"
+            and lyr.features is not None
+            and lyr.features > MANY_ICONS
+            and not is_quiet(lyr, theme)
+        ]
+        for other in busy[:2]:
+            issues.append(
+                make_issue(
+                    "busy_points",
+                    "/symbol",
+                    f"{other.name!r} draws {other.features} points that are not small and grey: "
+                    f"they compete with the result {layer.name!r}. Hide it, or draw small grey "
+                    "dots filtered to the ones the result used.",
+                    level="info",
+                    codes=HOUSE_CODES,
+                    params={"layer": other.name, "features": other.features},
+                )
+            )
         return issues
     return _check_context(layer, theme)
