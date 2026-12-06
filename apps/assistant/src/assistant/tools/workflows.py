@@ -38,7 +38,7 @@ from assistant.tools.ask import in_catalog, users_dataset
 from assistant.tools.core import ShownItem, ShownItemGroup
 from assistant.tools.filters import FeatureFilter, field_kind, to_cql2
 from assistant.tools.http import SIGN_IN_EXPIRED, ServiceError, sign_in_expired
-from assistant.tools.project import layer_extent
+from assistant.tools.project import LayerField, layer_extent, layer_fields_and_count
 from assistant.tools.runtime import InputInvalid, ToolEnv, ToolSpec
 from assistant.tools.workflow_tools import (
     WORKFLOW_SURFACES,
@@ -107,8 +107,9 @@ NO_CONSENT = (
 )
 ADDED_NOTE = (
     "Added to the project. Its data is copied in the background: until it is "
-    "ready, the check does not judge the fields of steps that read it. Read its "
-    "fields with project_get_fields before you create a workflow that reads it."
+    "ready, the check does not judge the fields of steps that read it. Its "
+    "fields, feature count and extent are listed with the layer when they could "
+    "be read already; read them with project_get_fields only when they are not."
 )
 NOT_PICKED_DATASET = (
     "Not added: the user has not picked this dataset in a card. Ask with ask_user, "
@@ -117,7 +118,10 @@ NOT_PICKED_DATASET = (
 )
 CANNOT_READ_DATASET = "Not added: the user cannot read this dataset."
 #: The note on an added dataset of the user's: its data is in GOAT already.
-ADDED_DATASET_NOTE = "Added to the project."
+ADDED_DATASET_NOTE = (
+    "Added to the project, with its fields, feature count and extent: no "
+    "further read of them is needed."
+)
 NO_TEMPLATE = "There is no such template; find one with workflow_find_templates."
 MAX_TEMPLATES = 10
 #: Core finds a template whose name or description holds the search text as
@@ -1738,6 +1742,14 @@ class AddedLayer(BaseModel):
     name: str
     type: str | None = None
     geometry_type: str | None = None
+    #: Read right after the add, so the model needs no project_get_fields or
+    #: project_count_features for them; left out when they could not be read
+    #: yet (a catalog copy still in progress).
+    fields: list[LayerField] | None = None
+    #: How many fields it has beyond those listed: none of them is missing.
+    more_fields: int | None = None
+    feature_count: int | None = None
+    extent: list[float] | None = None
 
 
 class AddedLayers(BaseModel):
@@ -1753,23 +1765,41 @@ class AddedLayers(BaseModel):
         }
 
 
-def _added_layers(project_id: UUID, rows: Any, note: str) -> AddedLayers:
-    """The project layers core's add answered with: its rows that have a
-    layer_project_id."""
-    return AddedLayers(
-        project_id=str(project_id),
-        layers=[
-            AddedLayer(
-                layer_project_id=row["id"],
-                name=str(row.get("name") or ""),
-                type=row.get("type"),
-                geometry_type=row.get("feature_layer_geometry_type"),
-            )
-            for row in rows or []
-            if isinstance(row, dict) and isinstance(row.get("id"), int)
-        ],
-        note=note,
+async def _described(env: ToolEnv, row: Mapping[str, Any]) -> AddedLayer:
+    """An added layer with its fields and feature count, read best effort
+    right after the add: they are what the model asked for next."""
+    layer = AddedLayer(
+        layer_project_id=row["id"],
+        name=str(row.get("name") or ""),
+        type=row.get("type"),
+        geometry_type=row.get("feature_layer_geometry_type"),
+        extent=layer_extent(row),
     )
+    layer_id = row.get("layer_id")
+    if (
+        row.get("locked")
+        or row.get("type") not in ("feature", "table")
+        or not isinstance(layer_id, str)
+    ):
+        return layer
+    fields, counted, more = await layer_fields_and_count(env, layer_id)
+    return layer.model_copy(
+        update={"fields": fields, "more_fields": more, "feature_count": counted}
+    )
+
+
+async def _added_layers(
+    env: ToolEnv, project_id: UUID, rows: Any, note: str
+) -> AddedLayers:
+    """The project layers core's add answered with (its rows that have a
+    layer_project_id), each with its fields and feature count."""
+    kept = [
+        row
+        for row in rows or []
+        if isinstance(row, dict) and isinstance(row.get("id"), int)
+    ]
+    layers = await asyncio.gather(*(_described(env, row) for row in kept))
+    return AddedLayers(project_id=str(project_id), layers=list(layers), note=note)
 
 
 async def catalog_picked(
@@ -1817,22 +1847,26 @@ async def _add_catalog_layer(env: ToolEnv, args: AddCatalogLayerInput) -> AddedL
         # trashed project; only the first is the model's to fix.
         if exc.status == 404 and exc.detail.startswith("Catalog item not found"):
             if await users_dataset(env, args.catalog_id):
-                raise InputInvalid(own_dataset(args.catalog_id)) from exc
+                # One of the user's own: added as such, under the same pick
+                # rule, instead of a refusal the model has to answer.
+                return await _add_dataset(
+                    env, AddDatasetInput(dataset_id=UUID(args.catalog_id))
+                )
             raise InputInvalid(
                 f"The catalog has no dataset {args.catalog_id!r}."
             ) from exc
         if exc.status == 404:
             raise ToolFailed(NOT_READABLE) from exc
         raise
-    return _added_layers(project_id, rows, ADDED_NOTE)
+    return await _added_layers(env, project_id, rows, ADDED_NOTE)
 
 
 ADD_CATALOG_LAYER: ToolSpec[AddCatalogLayerInput, AddedLayers] = ToolSpec(
     name="project.add_catalog_layer",
     description=(
-        "Add a catalog dataset to the open project, only one the user picked in "
-        "your ask_user card (its option's value or adds, or a bundle it belongs "
-        "to). Answers with the new layers and their layer_project_ids."
+        "Add a dataset the user picked in your ask_user card (an option's "
+        "value or adds, or their bundle) to the open project, catalog or the "
+        "user's own. Answers with the new layers, fields and counts."
     ),
     input_model=AddCatalogLayerInput,
     output_model=AddedLayers,
@@ -1852,23 +1886,6 @@ def _is_uuid(item: str) -> bool:
     except ValueError:
         return False
     return True
-
-
-def catalog_dataset(item: str) -> str:
-    """The failure of ``project_add_dataset`` for an id the catalog has."""
-    return (
-        f"Not added: {item!r} is a catalog dataset or bundle, not one of the "
-        "user's own: project_add_catalog_layer adds it, or a bundle's datasets."
-    )
-
-
-def own_dataset(item: str) -> str:
-    """The failure of ``project_add_catalog_layer`` for a dataset of the
-    user's own."""
-    return (
-        f"The catalog has no dataset {item!r}: it is one of the user's own, and "
-        "project_add_dataset adds it."
-    )
 
 
 def _bundle_members(env: ToolEnv) -> Callable[[str], Awaitable[set[str]]]:
@@ -1925,7 +1942,10 @@ async def _add_dataset(env: ToolEnv, args: AddDatasetInput) -> AddedLayers:
             # A catalog id in the card's adds looks like the user's: only
             # the catalog can tell, asked on this failure alone.
             if await in_catalog(env, dataset_id):
-                raise ToolFailed(catalog_dataset(dataset_id)) from exc
+                # A catalog dataset: added as such, under the same pick rule.
+                return await _add_catalog_layer(
+                    env, AddCatalogLayerInput(catalog_id=dataset_id)
+                )
             raise ToolFailed(CANNOT_READ_DATASET) from exc
         raise
     try:
@@ -1943,15 +1963,15 @@ async def _add_dataset(env: ToolEnv, args: AddDatasetInput) -> AddedLayers:
         if exc.status == 404:
             raise ToolFailed(NOT_READABLE) from exc
         raise
-    return _added_layers(project_id, rows, ADDED_DATASET_NOTE)
+    return await _added_layers(env, project_id, rows, ADDED_DATASET_NOTE)
 
 
 ADD_DATASET: ToolSpec[AddDatasetInput, AddedLayers] = ToolSpec(
     name="project.add_dataset",
     description=(
-        "Add one of the user's own datasets (from core_find) to the open project, "
-        "only one the user picked in your ask_user card. Answers with the new layer "
-        "and its layer_project_id. Catalog datasets: project_add_catalog_layer."
+        "Add one of the user's own datasets (from core_find) picked in your "
+        "ask_user card to the open project; a catalog one too. Answers with the "
+        "new layer and its fields."
     ),
     input_model=AddDatasetInput,
     output_model=AddedLayers,

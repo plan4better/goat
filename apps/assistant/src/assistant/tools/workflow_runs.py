@@ -32,16 +32,17 @@ from assistant.workflows.edits import step_name
 from assistant.workflows.result_checks import FieldRange, check_run
 from assistant.workflows.runs import (
     CHECKED,
-    COMPOSE,
     RUN_PART,
     RUN_VALUE,
     RunSummary,
     SavedField,
     SavedLayer,
+    compose_note,
     first_added,
     is_active,
     latest_job,
     overwrites,
+    place_layers,
     refused_part,
     refused_summary,
     run_part,
@@ -283,7 +284,10 @@ async def _ranges(
 
 
 async def _with_fields(
-    env: ToolEnv, summary: RunSummary, layer_ids: Mapping[int, str]
+    env: ToolEnv,
+    summary: RunSummary,
+    layer_ids: Mapping[int, str],
+    config: Mapping[str, Any] | None = None,
 ) -> RunSummary:
     if summary.status != "succeeded" or not summary.saved:
         return summary
@@ -314,7 +318,7 @@ async def _with_fields(
         update["checks"] = checks
         note += CHECKED
     if isinstance(env.page, ProjectMapContext):
-        note += COMPOSE
+        note += compose_note(place_layers(config or {}))
     update["note"] = note
     return summary.model_copy(update=update)
 
@@ -408,7 +412,7 @@ async def _wait(
             workflow_id=workflow_id,
             descriptions=descriptions,
         )
-    return await _with_fields(env, summary, layer_ids)
+    return await _with_fields(env, summary, layer_ids, config)
 
 
 def _why_ask(
@@ -553,7 +557,7 @@ async def _last_run(env: ToolEnv, args: RunInput) -> RunSummary:
         workflow_id=workflow_id,
         descriptions=await _descriptions(env, config),
     )
-    return await _with_fields(env, summary, layer_ids)
+    return await _with_fields(env, summary, layer_ids, config)
 
 
 def _finished(result: dict[str, Any]) -> bool:

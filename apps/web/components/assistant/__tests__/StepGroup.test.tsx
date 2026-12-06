@@ -97,26 +97,26 @@ describe("StepGroup", () => {
     await expect(summary).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("keeps writes and failures visible next to the summary, and marks the failures", () => {
+  it("keeps writes and failures visible next to the summary, and marks a recovered failure as adjusted", () => {
     const broken = call("core_find", { query: "rad" }, "output-error");
     const created = call("workflow_create", { draft: {} }, "output-available", {
       workflow: { name: "Schulen" },
     });
     render(<StepGroup steps={[search("a"), broken, search("b"), created]} open={false} running={false} />);
     const summary = summaryButton();
-    expect(summary.textContent).toBe("Searched the catalog 2 times · 1 failed");
+    expect(summary.textContent).toBe("Searched the catalog 2 times");
     const lines = () => screen.getAllByRole("button").map((button) => button.textContent);
     expect(lines()).toEqual([
-      "Searched the catalog 2 times · 1 failed",
-      "Searched your content for “rad” · Failed",
+      "Searched the catalog 2 times",
+      "Searched your content for “rad” · Adjusted",
       "Created the workflow “Schulen”",
     ]);
     // Open, the group lists every step in the order the answer took them, each once.
     fireEvent.click(summary);
     expect(lines()).toEqual([
-      "Searched the catalog 2 times · 1 failed",
+      "Searched the catalog 2 times",
       "Searched the catalog for “a” · 3 datasets",
-      "Searched your content for “rad” · Failed",
+      "Searched your content for “rad” · Adjusted",
       "Searched the catalog for “b” · 3 datasets",
       "Created the workflow “Schulen”",
     ]);
@@ -238,6 +238,7 @@ describe("repeated writes in a group", () => {
     const { unmount } = render(
       <StepGroup steps={[styleChange(), styleChange(), broken, styleChange()]} open={false} running={false} />
     );
+    // The map change was never retried: it stays a failure.
     expect(lines()).toEqual(["Changed the style · 3 times", "Changed the map · Failed"]);
     unmount();
     const busy = call("style_update", { layer_project_id: 1, operations: [] }, "input-available");
@@ -295,7 +296,7 @@ describe("repeated writes in a group", () => {
     expect(summary).toMatch(/^Read a style, counted features 6 times/);
     expect(rest).toHaveLength(2);
     expect(rest[0]).toBe("Changed the style · 5 times");
-    expect(rest[1]).toMatch(/ · Failed$/);
+    expect(rest[1]).toMatch(/ · Adjusted$/);
   });
 
   it("shows the reads between writes one by one while the group is open, and folds the writes when it closes", () => {
@@ -434,7 +435,7 @@ describe("corrected attempts in a group", () => {
     ]);
   });
 
-  it("shows a failed attempt as failed while the answer runs, until a success of its tool takes it in", () => {
+  it("shows a failed write as failed while the answer runs, until a success of its tool takes it in", () => {
     const refused = mapRefused();
     const read = layers();
     const retrying = call("map_update", { operations: [] }, "input-available");

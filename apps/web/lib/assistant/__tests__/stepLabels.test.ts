@@ -9,6 +9,7 @@ import {
   clip,
   foldRepeatedWrites,
   groupSummary,
+  recoveredSteps,
   staysVisible,
   stepFailed,
   stepLabel,
@@ -1131,5 +1132,46 @@ describe("typed undo steps", () => {
     }
     const done = undo({ ...base, status: "undone", run_id: "r1" });
     expect(shape([first, done])).toEqual([[done.toolCallId, [first.toolCallId]]]);
+  });
+});
+
+describe("recoveredSteps", () => {
+  const step = (id: string, state: "output-available" | "output-error", toolName = "core_find") =>
+    ({ type: "dynamic-tool", toolName, toolCallId: id, state, input: {} }) as unknown as DynamicToolUIPart;
+
+  it("takes a failed read that a later step of any tool followed with a success", () => {
+    const answer = [step("a", "output-error"), step("b", "output-available", "catalog_search")];
+    expect([...recoveredSteps(answer)]).toEqual(["a"]);
+  });
+
+  it("takes a failed write only once a later call of its tool succeeded", () => {
+    const answer = [
+      step("a", "output-error", "map_update"),
+      step("b", "output-available", "project_get_layers"),
+      step("c", "output-available", "map_update"),
+    ];
+    expect([...recoveredSteps(answer)]).toEqual(["a"]);
+  });
+
+  it("leaves a failed write that only other tools followed", () => {
+    const answer = [step("a", "output-error", "workflow_run"), step("b", "output-available", "project_get_layers")];
+    expect(recoveredSteps(answer).size).toBe(0);
+  });
+
+  it("leaves a failure with no success after it", () => {
+    expect(recoveredSteps([step("a", "output-available"), step("b", "output-error")]).size).toBe(0);
+  });
+
+  it("leaves all failures of an answer that ends on one", () => {
+    const answer = [step("a", "output-error"), step("b", "output-available"), step("c", "output-error")];
+    expect(recoveredSteps(answer).size).toBe(0);
+  });
+
+  it("counts a step still running as no success", () => {
+    const running = {
+      ...step("b", "output-available"),
+      state: "input-available",
+    } as unknown as DynamicToolUIPart;
+    expect(recoveredSteps([step("a", "output-error"), running]).size).toBe(0);
   });
 });

@@ -1478,3 +1478,22 @@ async def test_a_filtered_count_is_one_call() -> None:
     )
     assert result["count"] == 1
     assert [body["inputs"].get("attribute") for body in processes.bodies()] == [None]
+
+
+async def test_get_layers_with_fields_lists_each_layers_fields_and_count_at_once() -> (
+    None
+):
+    """with_fields reads every readable layer's fields and feature count in the
+    same call, instead of one project_get_fields per layer."""
+    geoapi = _geoapi()
+    plain = await execute(GET_LAYERS, _env(_core(), geoapi, _processes()), {})
+    assert all("fields" not in layer for layer in plain["layers"])
+    asked = len(geoapi.requests)
+    result = await execute(
+        GET_LAYERS, _env(_core(), geoapi, _processes(count=240)), {"with_fields": True}
+    )
+    lines = next(layer for layer in result["layers"] if layer["layer_project_id"] == 11)
+    assert {f["name"] for f in lines["fields"]} >= {"art", "laenge"}
+    assert lines["feature_count"] == 240
+    # Fields came from the queryables, read once per readable layer.
+    assert len(geoapi.requests) > asked

@@ -35,6 +35,8 @@ you use them.
   parts.
 - `transit-service.md`: how well a place is served by public transport: the
   ÖV-Güteklassen per class and district, and the other measures its card offers.
+- `find-data.md`: how to search for the data a question needs, all of it in
+  one round; load it before the first search for data.
 - `joins-and-distances.md`: fields of one layer joined to another, by location
   or by a shared field; what lies within a straight-line distance of places
   (buffer).
@@ -83,7 +85,9 @@ you use them.
    template. An input with needs_binding that you leave
    unbound stays open for the user and comes back in `open_issues`. Then answer
    (step 7).
-3. **Find the data.** project_get_layers lists the project's layers. For a
+3. **Find the data.** Load find-data.md first: it searches all roles in one
+   round, with about eight look-ups at most. project_get_layers lists the
+   project's layers. For a
    dataset no project layer holds, look in the user's own datasets with core_find
    (kind dataset) and search the catalog for it once: find the place with
    catalog_find_region, then one catalog_search with its nuts and the topic's
@@ -121,12 +125,12 @@ you use them.
    checked.
    An option you have not checked, or that does not answer the question, is
    never the recommended option. Never say that a dataset lacks a field (an
-   income, a car count, a capacity) before you have read its field list:
-   project_get_fields for a project layer, and for a catalog dataset once it is
-   added. A catalog record lists at most 60 columns of a layer, so a field
-   missing from a list of 60 may still exist: until project_get_fields has read
-   the layer, say that the field is still to be checked, never that it is
-   missing. For one of the user's own result layers, check
+   income, a car count, a capacity) before you have read its full field list:
+   the `fields` an add or project_get_layers lists with a layer (`more_fields`
+   says how many it left out) or project_get_fields. A catalog record lists at
+   most 60 columns of a layer, so a field missing from a cut list may still
+   exist: until the full list is read, say that the field is still to be
+   checked, never that it is missing. For one of the user's own result layers, check
    how it was made before you reuse it. Its area comes from its `extent` and
    `feature_count` (project_get_layers, project_count_features) and from the
    datasets its workflow starts from (`inputs` in project_get_workflows); the
@@ -224,14 +228,15 @@ you use them.
    check does not judge the fields of steps that read it. Write the draft from
    the columns catalog_get_record lists for that dataset (for a bundle, the
    `columns` of the member you use; it lists at most 60 columns of a layer).
-   Wait for the copy before you create the workflow: read the layer's fields
-   with project_get_fields; while it says the layer is still being copied,
-   read them again. When the field you need is not among the fields read, the
-   dataset has no such field: tell the user, or offer another dataset. Only
-   when the copy failed, leave that dataset step open, labelled with the
-   dataset's name, and say in the answer that the workflow needs the user's
-   choice of that layer before it can run. The copy failed when
-   project_get_fields cannot read the layer for another reason.
+   The add lists each layer's fields once its copy can be read. Without
+   `fields`, wait for the copy before you create the workflow: read them with
+   project_get_fields, again while it says the layer is still being copied.
+   When the field you need is not in the full list, the dataset has no such
+   field: tell the user, or offer another dataset. Only when the copy failed,
+   leave that dataset step open, labelled with the dataset's name, and say in
+   the answer that the workflow needs the user's choice of that layer before
+   it can run. The copy failed when project_get_fields cannot read the layer
+   for another reason.
 5. **Pick the tools.** workflow_tools lists the tools and their layer inputs. Read
    the settings of the ones you use with one workflow_describe_tool call. Use only
    the tools, inputs and settings these list. A custom SQL step (`custom_sql`) is

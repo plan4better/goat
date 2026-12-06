@@ -13,6 +13,7 @@ import {
   type StepRow,
   foldRepeatedWrites,
   groupSummary,
+  recoveredSteps,
   staysVisible,
   stepFailed,
   stepNames,
@@ -68,10 +69,11 @@ export default function StepGroup({
     foldRepeatedWrites(lines, names ?? stepNames(steps), plainTranslate(t), !inOrder);
   if (!rows.length) return null;
   if (open || rows.length - visible.length < 2) {
-    return <StepList steps={steps} rows={shown(rows, open)} running={running} names={names} />;
+    return <StepList steps={steps} rows={shown(rows, open)} running={running} names={names} answerSteps={answerSteps} />;
   }
 
-  const failed = rows.filter((row) => stepFailed(row.step)).length;
+  const recovered = recoveredSteps(answerSteps ?? steps);
+  const failed = rows.filter((row) => stepFailed(row.step) && !recovered.has(row.step.toolCallId)).length;
   // One shimmer at a time: a line of its own shows its step under way, and so
   // does the open list.
   const underWay =
@@ -110,10 +112,10 @@ export default function StepGroup({
         id={listId}
         hidden={!expanded}
         sx={{ ml: "10px", pl: "6px", borderLeft: 1, borderColor: "divider" }}>
-        {expanded && <StepList steps={steps} rows={shown(rows, true)} running={running} names={names} />}
+        {expanded && <StepList steps={steps} rows={shown(rows, true)} running={running} names={names} answerSteps={answerSteps} />}
       </Box>
       {!expanded && visible.length > 0 && (
-        <StepList steps={steps} rows={shown(visible, false)} running={running} names={names} />
+        <StepList steps={steps} rows={shown(visible, false)} running={running} names={names} answerSteps={answerSteps} />
       )}
     </Stack>
   );

@@ -81,3 +81,38 @@ def test_every_row_at_one_value_says_a_ranking_says_nothing() -> None:
 def test_the_findings_are_capped() -> None:
     ranges = {"L": {f"f{i}_pct": FieldRange(5, 5, None, None) for i in range(10)}}
     assert len(check_run([], [("L", 5)], ranges)) == MAX_CHECKS
+
+
+def test_the_places_a_question_is_about_are_named_for_the_map() -> None:
+    """The layers feeding a tool as destinations or start points stay on the
+    map as small dots: named from the workflow, not guessed from the question."""
+    from assistant.workflows.runs import compose_note, place_layers
+
+    config = {
+        "nodes": [
+            {
+                "id": "d1",
+                "type": "dataset",
+                "data": {"type": "dataset", "projectLayerId": 7, "label": "Stations"},
+            },
+            {
+                "id": "d2",
+                "type": "dataset",
+                "data": {"type": "dataset", "projectLayerId": 8, "label": "Residents"},
+            },
+            {
+                "id": "t1",
+                "type": "tool",
+                "data": {"type": "tool", "processId": "heatmap_closest_average"},
+            },
+        ],
+        "edges": [
+            {"source": "d1", "target": "t1", "targetHandle": "opportunity_layer_1_id"},
+            {"source": "d2", "target": "t1", "targetHandle": "reference_area_layer_id"},
+        ],
+    }
+    assert place_layers(config) == [(7, "Stations")]
+    note = compose_note(place_layers(config))
+    assert "'Stations' (layer_project_id 7)" in note
+    assert "the gaps are the focus" in note
+    assert "small dots" not in compose_note([])

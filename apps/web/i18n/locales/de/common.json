@@ -4760,6 +4760,7 @@
   "assistant_step_input": "Eingabe",
   "assistant_step_output": "Ergebnis",
   "assistant_step_failed": "Fehlgeschlagen",
+  "assistant_step_adjusted": "Angepasst",
   "assistant_step_stopped": "Gestoppt",
   "assistant_step_undone": "rückgängig gemacht",
   "assistant_step_rejected": "Abgelehnter Versuch",

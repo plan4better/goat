@@ -56,6 +56,7 @@ RECIPE_SECTIONS = {
         "SQL step examples",
     ],
     "transit-service.md": ["Public transport service of a place"],
+    "find-data.md": ["How to search"],
 }
 #: The drafts the recipes hold, in all files but SKILL.md.
 RECIPE_DRAFTS = 10
@@ -1489,9 +1490,9 @@ def test_a_catalog_copy_is_waited_for_before_the_workflow_is_created() -> None:
     copy that fails leaves the step open, and the answer then says the
     workflow needs the user's choice before it can run."""
     for phrase in (
-        "Wait for the copy before you create the workflow",
-        "read the layer's fields with project_get_fields; while it says the "
-        "layer is still being copied, read them again",
+        "The add lists each layer's fields once its copy can be read",
+        "wait for the copy before you create the workflow: read them with "
+        "project_get_fields, again while it says the layer is still being copied",
         "Only when the copy failed, leave that dataset step open, labelled with "
         "the dataset's name",
         "say in the answer that the workflow needs the user's choice of that "
@@ -1611,10 +1612,10 @@ PASS_8_RULES = {
     "find": [
         # 6.6: a field said to be missing from a record cut at 60 columns
         "Never say that a dataset lacks a field (an income, a car count, a "
-        "capacity) before you have read its field list: project_get_fields for "
-        "a project layer, and for a catalog dataset once it is added",
+        "capacity) before you have read its full field list",
+        "more_fields says how many it left out",
         "A catalog record lists at most 60 columns of a layer, so a field "
-        "missing from a list of 60 may still exist",
+        "missing from a cut list may still exist",
         "say that the field is still to be checked, never that it is missing",
     ],
     "running": [

@@ -4760,6 +4760,7 @@
   "assistant_step_input": "Input",
   "assistant_step_output": "Result",
   "assistant_step_failed": "Failed",
+  "assistant_step_adjusted": "Adjusted",
   "assistant_step_stopped": "Stopped",
   "assistant_step_undone": "undone",
   "assistant_step_rejected": "Rejected attempt",

@@ -74,14 +74,68 @@ CHECKED = (
     "answer in one plain sentence, what looks wrong and what it means, and do "
     "not present a number a finding doubts as fact."
 )
-COMPOSE = (
-    " You are on the Map page and the saved layers came with default styles: "
-    "before you answer, load style-a-map and compose the map as its house style "
-    "says: the layer that answers the question as the focus, styled by the "
-    "measure asked, the inputs hidden, the other saved layers in the "
-    "intermediate group, the start points as small dots, the view framed on "
-    "the result."
+#: The tool inputs that take the places a question is about: destinations or
+#: start points (heatmaps, catchments, the travel time matrix).
+PLACE_INPUTS = re.compile(
+    r"^(opportunity_layer(_\d+)?|starting_points_layer|origin_layer|destination_layer)_id$"
 )
+
+
+def place_layers(config: Mapping[str, Any]) -> list[tuple[int, str]]:
+    """The project layers (layer_project_id, step label) that feed a tool of
+    ``config`` as its destinations or start points."""
+    nodes = {
+        node.get("id"): node
+        for node in config.get("nodes") or []
+        if isinstance(node, dict)
+    }
+    found: list[tuple[int, str]] = []
+    for edge in config.get("edges") or []:
+        if not isinstance(edge, dict):
+            continue
+        if not PLACE_INPUTS.match(str(edge.get("targetHandle") or "")):
+            continue
+        source = nodes.get(edge.get("source")) or {}
+        raw = source.get("data")
+        data: Mapping[str, Any] = raw if isinstance(raw, dict) else {}
+        layer = data.get("projectLayerId")
+        if data.get("type") == "dataset" and isinstance(layer, int):
+            if layer not in [known for known, _ in found]:
+                found.append((layer, _label(data.get("label")) or f"layer {layer}"))
+    return found
+
+
+#: A step label in the note is the user's text: one line, this long at most.
+MAX_LABEL_CHARS = 60
+
+
+def _label(raw: Any) -> str:
+    """A step label as the note quotes it: one line, cut to MAX_LABEL_CHARS."""
+    text = " ".join(str(raw or "").split())
+    return text[:MAX_LABEL_CHARS]
+
+
+def compose_note(places: Sequence[tuple[int, str]]) -> str:
+    """What the note of a succeeded run on the Map page asks: compose the map
+    in the same answer, the places the question is about kept as small dots."""
+    note = (
+        " You are on the Map page and the saved layers came with default styles: "
+        "before you answer, load style-a-map and compose the map as its house "
+        "style says: the layer that answers the question as the focus, styled by "
+        "the measure asked (when the question asks who or where is not reached "
+        "or not served, the gaps are the focus), the inputs hidden, the other "
+        "saved layers in the intermediate group, the view framed on the result."
+    )
+    if places:
+        named = ", ".join(
+            f"{label!r} (layer_project_id {layer})" for layer, label in places
+        )
+        note += (
+            f" Keep the places the question is about visible as small dots: {named}."
+        )
+    return note
+
+
 SUCCEEDED_UNSAVED = (
     "The run finished but saved no layer, so its results are only on the "
     "Workflows canvas. Say so; each step's rows tell what it produced."

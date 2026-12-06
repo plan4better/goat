@@ -64,7 +64,6 @@ from assistant.tools.workflows import (
     TEMPLATES_SEARCHED,
     VIEWER_LAYERS,
     WorkflowCreated,
-    own_dataset,
 )
 
 USER = UUID(int=1)
@@ -1663,23 +1662,28 @@ async def test_an_unknown_catalog_dataset_goes_back_to_the_model() -> None:
 OWN_DATASET = "bd000000-0000-0000-0000-0000000000d1"
 
 
-async def test_a_dataset_of_the_users_own_is_sent_to_its_add_tool() -> None:
-    """A dataset id from core_find given to the catalog's add tool: the
-    error names the tool that adds it."""
+async def test_a_dataset_of_the_users_own_is_added_as_such() -> None:
+    """A dataset id from core_find given to the catalog's add tool is added as
+    the user's own, under the same pick rule, instead of a refusal."""
     core = _core(
         **{
             f"POST /api/v2/project/{PROJECT}/layer-catalog": httpx.Response(
                 404, json={"detail": f"Catalog item not found: {OWN_DATASET}"}
             ),
             f"GET /api/v2/layer/{OWN_DATASET}": {"id": OWN_DATASET, "name": "Classes"},
+            f"POST /api/v2/project/{PROJECT}/layer": [
+                {"id": 52, "name": "Classes", "type": "table"}
+            ],
         }
     )
     env = tool_env(fake_clients(core=core), page=PAGE)
     env.asks = _picked({"label": "Classes", "value": "classes", "adds": [OWN_DATASET]})
-    with pytest.raises(InputInvalid) as caught:
-        await execute(ADD_CATALOG_LAYER, env, {"catalog_id": OWN_DATASET})
-    assert caught.value.message == own_dataset(OWN_DATASET)
-    assert "project_add_dataset adds it" in caught.value.message
+    out = await execute(ADD_CATALOG_LAYER, env, {"catalog_id": OWN_DATASET})
+    assert [layer["layer_project_id"] for layer in out["layers"]] == [52]
+    linked = [
+        r for r in core.requests if r.url.path == f"/api/v2/project/{PROJECT}/layer"
+    ]
+    assert linked and linked[0].url.params.get_list("layer_ids") == [OWN_DATASET]
 
 
 @pytest.mark.parametrize("status", [403, 404])

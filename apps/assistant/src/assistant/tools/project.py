@@ -388,6 +388,23 @@ class StyleBrief(BaseModel):
     others: list[NamedStyle] = []
 
 
+class LayerField(BaseModel):
+    name: str
+    type: str
+
+
+class LayersInput(ProjectInput):
+    with_fields: bool = Field(
+        default=False,
+        description="true adds every readable layer's fields and count.",
+    )
+
+
+#: The layers whose fields one with_fields call reads, and the fields listed each.
+MAX_FIELD_LAYERS = 15
+MAX_LAYER_FIELDS = 40
+
+
 class LayerInfo(BaseModel):
     layer_project_id: int
     name: str
@@ -415,6 +432,10 @@ class LayerInfo(BaseModel):
     style: StyleBrief | None = None
     #: The layer's filter in this project, row by row, when it has one.
     filter: FilterBrief | None = None
+    #: Its fields, with ``with_fields`` (a readable feature layer or table).
+    fields: list[LayerField] | None = None
+    #: How many fields it has beyond those listed: none of them is missing.
+    more_fields: int | None = None
 
 
 class GroupInfo(BaseModel):
@@ -636,7 +657,45 @@ def _map_brief(page: ProjectMapContext, read: MapRead) -> MapBrief:
     )
 
 
-async def _get_layers(env: ToolEnv, args: ProjectInput) -> ProjectLayers:
+async def layer_fields_and_count(
+    env: ToolEnv, layer_id: str
+) -> tuple[list[LayerField] | None, int | None, int | None]:
+    """One layer's fields (the first MAX_LAYER_FIELDS), its feature count and
+    how many more fields it has than are listed, best effort. No field read
+    is None, not an empty list: a catalog copy still in progress answers so,
+    and an empty list would read as a layer without the field asked for."""
+
+    async def fields() -> tuple[list[LayerField] | None, int | None]:
+        try:
+            doc = await env.call("geoapi", "GET", f"/collections/{layer_id}/queryables")
+        except ToolFailed:
+            return None, None
+        properties = doc.get("properties") if isinstance(doc, dict) else None
+        if not isinstance(properties, dict):
+            return None, None
+        found = [
+            LayerField(name=name, type=field_kind(schema))
+            for name, schema in properties.items()
+            if isinstance(schema, dict) and "$ref" not in schema
+        ]
+        if not found:
+            return None, None
+        more = len(found) - MAX_LAYER_FIELDS
+        return found[:MAX_LAYER_FIELDS], more if more > 0 else None
+
+    async def count() -> int | None:
+        try:
+            reply = await _analytics(env, "feature-count", {"collection": layer_id})
+        except ToolFailed:
+            return None
+        value = reply.get("count") if isinstance(reply, dict) else None
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    (found, more), counted = await asyncio.gather(fields(), count())
+    return found, counted, more
+
+
+async def _get_layers(env: ToolEnv, args: LayersInput) -> ProjectLayers:
     project_id = _project_id(env, args.project_id)
     read = await read_map(env, project_id)
     group_names = {group["id"]: group["name"] for group in read.groups}
@@ -692,6 +751,27 @@ async def _get_layers(env: ToolEnv, args: ProjectInput) -> ProjectLayers:
                 filter=filters.get(link),
             )
         )
+    if args.with_fields:
+        readable = [
+            (index, read.rows[layer.layer_project_id]["layer_id"])
+            for index, layer in enumerate(layers)
+            if not layer.locked
+            and layer.type in ("feature", "table")
+            and isinstance(read.rows[layer.layer_project_id].get("layer_id"), str)
+        ][:MAX_FIELD_LAYERS]
+        found = await asyncio.gather(
+            *(layer_fields_and_count(env, layer_id) for _, layer_id in readable)
+        )
+        for (index, _), (fields, counted, more) in zip(readable, found, strict=True):
+            layers[index] = layers[index].model_copy(
+                update={
+                    "fields": fields,
+                    "more_fields": more,
+                    "feature_count": layers[index].feature_count
+                    if layers[index].feature_count is not None
+                    else counted,
+                }
+            )
     return ProjectLayers(
         project_id=project_id,
         name=read.project.get("name") or str(project_id),
@@ -714,7 +794,7 @@ async def _get_layers(env: ToolEnv, args: ProjectInput) -> ProjectLayers:
     )
 
 
-GET_LAYERS: ToolSpec[ProjectInput, ProjectLayers] = ToolSpec(
+GET_LAYERS: ToolSpec[LayersInput, ProjectLayers] = ToolSpec(
     name="project.get_layers",
     description=(
         "List a project's layers and groups in the layer tree's order: names, "
@@ -729,7 +809,7 @@ GET_LAYERS: ToolSpec[ProjectInput, ProjectLayers] = ToolSpec(
         "the 3D scene. Call this first; other project tools take the "
         "layer_project_id it returns."
     ),
-    input_model=ProjectInput,
+    input_model=LayersInput,
     output_model=ProjectLayers,
     run=_get_layers,
     surfaces=PROJECT_SURFACES,
