@@ -630,7 +630,7 @@ def test_only_a_dissolve_gives_one_row() -> None:
     separate area."""
     bands = _plain(CATCHMENT_AREAS).split("- Bands per district:")[1]
     assert "one row per band, district and separate area" in bands
-    assert "then_by the band" in bands
+    assert "with the band field in place of total_accessibility" in bands
     assert "or a combined catchment" not in SKILL_TEXT
 
 
@@ -1105,6 +1105,7 @@ def test_the_recipe_counts_census_points_per_district_for_both() -> None:
     assert sorted(tools.values()) == [
         "aggregate_points",
         "aggregate_points",
+        "custom_sql",
         "heatmap_closest_average",
         "intersection",
     ]
@@ -1128,6 +1129,19 @@ def test_the_recipe_counts_census_points_per_district_for_both() -> None:
         steps[reached]["settings"]["column_statistics"]
         == steps[every]["settings"]["column_statistics"]
     )
+    # One row per district with the share is the map's layer; the heatmap is
+    # saved whole as the detail, the cut pieces are not saved.
+    [share] = [key for key, tool in tools.items() if tool == "custom_sql"]
+    assert (every, share, "input_layer_1_id") in links
+    assert (reached, share, "input_layer_2_id") in links
+    saved = {
+        link["from"]
+        for link in draft["connections"]
+        if steps[link["to"]]["kind"] == "export"
+    }
+    assert saved == {heat, share}
+    query = steps[share]["settings"]["sql_query"]
+    assert "GROUP BY district_id" in query and "NULLIF(d.residents, 0)" in query
     # The destinations get the region one level up, the residents the place.
     [shops] = [
         key
@@ -1140,11 +1154,10 @@ def test_the_recipe_counts_census_points_per_district_for_both() -> None:
     for phrase in (
         "counts the census points by the district they lie in, for both: all of "
         "them, and those in the reached cells or areas",
-        "group_by the district's name field as the intersection writes it, "
-        "intersection_<field>",
-        "share_of the second saved layer",
-        "group_by the name field itself",
-        "filter total_accessibility <= each limit on the first",
+        "the intersection writes them as intersection_<field>",
+        "Group by the number, not the name",
+        "one reached_<limit> column per limit",
+        "the heatmap is saved whole, as the detail, never the cut pieces",
         "the catchment in place of the heatmap",
         "Never take the reached residents from cells or areas spread over the "
         "districts by area share",
@@ -1186,11 +1199,11 @@ def test_the_recipe_keeps_the_minutes_beside_the_residents() -> None:
 
 def test_residents_per_district_never_go_through_cells() -> None:
     bands = _plain(CATCHMENT_AREAS).split("- Bands per district:")[1]
-    assert "intersection_<field>" in bands
     assert (
-        "share_of the residents per district: all census points summed per "
-        "district (heatmap.md, Shares per district)" in bands
+        "All census points summed per district come from a second aggregate_points"
+        in bands
     )
+    assert "(heatmap.md, Shares per district)" in bands
     areas = RECIPES_TEXT.split("- Areas counted or summed per district")[1]
     areas = areas.split("## ")[0]
     assert (

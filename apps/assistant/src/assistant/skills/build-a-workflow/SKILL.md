@@ -289,7 +289,8 @@ workflow for it.
   Shares and totals come from project_group_statistics: per group (per district
   and band: group_by the district's name field, then_by the band field), without
   group_by for one total, and `share_of` with its own filter for the denominator
-  (the residents in reach over all residents). The server computes them. Never
+  (the residents in reach over all residents); a share per area saved as a layer
+  (heatmap.md, Shares per district) is read from that layer. The server computes them. Never
   divide yourself, and never add up rows yourself. Read what an output means from
   the tool's description (rings or cumulative areas, cut pieces, upper
   estimates). A mean over pieces is the mean of the pieces:

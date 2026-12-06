@@ -29,6 +29,7 @@ Look in workflow_tools first, then pick the tool. Never write SQL for these:
   aggregate_polygon.
 - Buffers, centroids, clip, erase, intersection, dissolve: the tool of that name.
 - Shares and totals over groups, from the result of a run: project_group_statistics.
+  A share per area that the map shows is a SQL step (heatmap.md, Shares per district).
 
 workflow_check_draft warns (`sql_replaceable`) about a query that only does one
 of the first four; replace the step with the tool it names.

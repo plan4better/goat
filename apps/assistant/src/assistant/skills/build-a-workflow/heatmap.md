@@ -89,7 +89,10 @@ The share of residents in reach per district (or other named areas) counts the
 census points by the district they lie in, for both: all of them, and those in
 the reached cells or areas. The districts are the heatmap's reference area,
 its cells are cut by the districts (intersection) and the residents summed per
-piece; all residents are summed per district:
+piece; all residents are summed per district. A SQL step joins the two sums
+into one row per district with the share, the layer the map shows (the
+styling skill draws it as the main layer); the heatmap is saved whole, as the
+detail, never the cut pieces:
 
 ```json
 {
@@ -107,8 +110,10 @@ piece; all residents are summed per district:
     {"id": "all", "kind": "tool", "tool": "aggregate_points", "label": "Residents per district",
      "settings": {"area_type": "polygon",
                   "column_statistics": [{"operation": "sum", "field": "einwohner"}]}},
-    {"id": "save_reached", "kind": "export", "name": "Residents per district and walking time"},
-    {"id": "save_all", "kind": "export", "name": "Residents per district"}
+    {"id": "share", "kind": "tool", "tool": "custom_sql", "label": "Share per district",
+     "settings": {"sql_query": "WITH d AS (SELECT district_id, ANY_VALUE(name) AS name, ST_Union_Agg(geometry) AS geometry, SUM(einwohner_sum) AS residents FROM input_1 GROUP BY district_id), r AS (SELECT intersection_district_id AS district_id, SUM(einwohner_sum) FILTER (WHERE total_accessibility <= 5) AS reached_5, SUM(einwohner_sum) FILTER (WHERE total_accessibility <= 10) AS reached_10 FROM input_2 GROUP BY 1) SELECT d.*, COALESCE(r.reached_5, 0) AS reached_5, COALESCE(r.reached_10, 0) AS reached_10, ROUND(100.0 * COALESCE(r.reached_10, 0) / NULLIF(d.residents, 0), 1) AS share_10_pct FROM d LEFT JOIN r USING (district_id)"}},
+    {"id": "save_heat", "kind": "export", "name": "Walking time to the nearest supermarket"},
+    {"id": "save_share", "kind": "export", "name": "Residents within 10 minutes of a supermarket, per district"}
   ],
   "connections": [
     {"from": "shops", "to": "heat", "input": "opportunity_layer_1_id"},
@@ -119,20 +124,34 @@ piece; all residents are summed per district:
     {"from": "people", "to": "reached", "input": "source_layer_id"},
     {"from": "districts", "to": "all", "input": "area_layer_id"},
     {"from": "people", "to": "all", "input": "source_layer_id"},
-    {"from": "reached", "to": "save_reached"},
-    {"from": "all", "to": "save_all"}
+    {"from": "all", "to": "share", "input": "input_layer_1_id"},
+    {"from": "reached", "to": "share", "input": "input_layer_2_id"},
+    {"from": "heat", "to": "save_heat"},
+    {"from": "share", "to": "save_share"}
+  ],
+  "notes": [
+    {"id": "why", "near": ["share"],
+     "text": "One row per district: residents, reached within 5 and 10 minutes, and the share within 10 minutes.\n\nNo standard tool divides one sum by another, so this step is SQL."}
   ]
 }
 ```
 
-- Read it with project_group_statistics on the first saved layer: the sum of
-  `einwohner_sum`, group_by the district's name field as the intersection
-  writes it, `intersection_<field>`, and `share_of` the second saved layer, the
-  sum of `einwohner_sum`, group_by the name field itself. One run answers
-  every limit: filter `total_accessibility` `<=` each limit on the first, as in
-  the heatmap recipe.
+- `district_id` and `name` stand for the districts' own number and name
+  fields (project_get_fields); the intersection writes them as
+  `intersection_<field>`. Group by the number, not the name: a district in
+  several parts has several rows, and `ST_Union_Agg` makes them one.
+- One run answers every limit asked: one `reached_<limit>` column per limit
+  (`FILTER (WHERE total_accessibility <= <limit>)`), the share for the limit
+  the question names. Catchment areas: the band field in place of
+  `total_accessibility` (`cost_step = 15`); a buffer or a single band: no
+  FILTER. A rate the same way: stops per 10,000 residents is
+  `10000.0 * stops / NULLIF(residents, 0)`, green space per resident
+  `area_m2 / NULLIF(residents, 0)`.
+- Read the saved share layer: one row per district (project_sample_features,
+  or project_group_statistics group_by the name). Shares between 0 and 100 %,
+  `residents` adding up to the place's census total.
 - Catchment areas: the catchment in place of the heatmap, without the reference
-  area, then_by the band (catchments.md, Bands per district).
+  area, and the band field in the SQL step (catchments.md, Bands per district).
 - Never take the reached residents from cells or areas spread over the
   districts by area share (aggregate_polygon with
   `weighted_by_intersecting_area`) against census points per district: the two
