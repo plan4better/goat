@@ -989,6 +989,14 @@ assistant:
     # Pages where the assistant is off, comma-separated: catalog, project.map,
     # project.workflows, project.layouts, project.dashboard, none.
     # ASSISTANT_DISABLED_SURFACES: ""
+    # The lookup script: GOAT AI runs short read-only Python scripts that
+    # chain look-ups, in nsjail without network. Off while
+    # ASSISTANT_SANDBOX_NSJAIL is unset. The assistant image has no nsjail and
+    # the pod needs user namespaces (a security context the chart does not
+    # set): provide both before enabling, see the chart README.
+    # ASSISTANT_SANDBOX_NSJAIL: "/usr/local/lib/nsjail-goat/nsjail"
+    # ASSISTANT_SANDBOX_LIBRARY_PATH: ""
+    # ASSISTANT_SANDBOX_PYTHON: "/usr/bin/python3"
     ASSISTANT_ENABLE_MCP: "true"
     # Host header the /mcp transport accepts (DNS-rebinding protection). The
     # chart derives it from the ingress hosts, each bare and with any port

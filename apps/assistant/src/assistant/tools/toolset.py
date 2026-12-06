@@ -1080,6 +1080,8 @@ async def _surface_tools(
         # search only where a geocoder is set up.
         and (env.documents or not spec.only_with_documents)
         and (env.services.geocoder is not None or not spec.only_with_geocoder)
+        # The lookup script only where nsjail is set up.
+        and (env.services.sandbox is not None or not spec.only_with_sandbox)
     ]
 
 

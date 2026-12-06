@@ -554,6 +554,24 @@ It is not one for code someone else wrote, which runs what it likes on every cal
 service: that needs a kernel of its own (gVisor as the pod's runtime, or a micro VM) in pods without secrets and
 without network.
 
+**Lookup script.** A chain of reads costs a model round per step (search, read the record, check the fields), and each
+result passes through the conversation. `lookup_script` lets the model write one Python script that runs the chain and
+returns only what it prints (`tools/lookup_script.py`; the functions of its `goat` module and the tools they call are
+the `FUNCTIONS` table there). It can read and nothing else: writes stay normal tool calls, because they need cards for
+consent, undo records, dock steps and a permission check per call. The script is code the model wrote, possibly after
+reading text a user or a dataset supplied, so it runs in nsjail (`lookup_sandbox.py`) with no network, a read-only file
+system with a small tmpfs `/tmp`, no environment, no `/proc`, one CPU and limits on memory, CPU, file size and open
+files. Its only way out is newline-delimited JSON on stdin and stdout: a bootstrap (`python -I -c`) reads the code,
+keeps the real stdout for the protocol, collects `print` output in a buffer and sends each `goat` call as a line; the
+service answers with the result or the refusal. Each call goes through `execute` like a direct one, so it carries the
+user's sign-in, the page's permission check and its own `assistant.tool_call` row. Limits (module constants): 30
+calls, 25 s wall clock (the jail is killed), capped output and line sizes; protocol garbage ends the run. The script
+never runs without nsjail: the tool is offered only where `ASSISTANT_SANDBOX_NSJAIL` names an executable
+(`ASSISTANT_SANDBOX_LIBRARY_PATH` for the binary's `LD_LIBRARY_PATH`, `ASSISTANT_SANDBOX_PYTHON` for the interpreter
+inside the jail; `config.py`). nsjail separates by namespaces on the service's own kernel, so like the file sandbox
+above it is not one for hostile code that has a kernel bug in hand; what the script can reach is what a signed-in
+tool call already could.
+
 **Address search.** `map.find_address` turns an address or place into coordinates through a geocoder: Pelias, the one
 the geocoding step of workflows already uses, read from the same two settings (`GEOCODING_URL`,
 `GEOCODING_AUTHORIZATION`), else Mapbox with the web app's place search token (`NEXT_PUBLIC_MAPBOX_TOKEN`;

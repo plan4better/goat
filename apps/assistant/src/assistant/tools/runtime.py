@@ -328,6 +328,9 @@ class ToolSpec(Generic[In, Out]):
     only_with_documents: bool = False
     #: Offered only where a geocoder is set up (``ServiceClients.geocoder``).
     only_with_geocoder: bool = False
+    #: Offered only where the lookup sandbox is set up
+    #: (``ServiceClients.sandbox``).
+    only_with_sandbox: bool = False
     #: Set on a read tool that decides for itself whether a repeated call needs
     #: its whole result again (``skills_load``): the toolset runs every call
     #: and never answers a repeat with the first call's result.

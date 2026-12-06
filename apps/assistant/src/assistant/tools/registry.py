@@ -20,6 +20,7 @@ from assistant.tools.core import CORE_TOOLS
 from assistant.tools.docs import DOCS_READ
 from assistant.tools.documents import DOCUMENT_READ
 from assistant.tools.layers import CREATE_LAYER
+from assistant.tools.lookup_script import LOOKUP_SCRIPT
 from assistant.tools.map_edits import MAP_TOOLS
 from assistant.tools.project import PROJECT_TOOLS
 from assistant.tools.runtime import ToolSpec
@@ -47,6 +48,7 @@ ALL_TOOLS: tuple[ToolSpec[Any, Any], ...] = tuple(
             DOCUMENT_READ,
             FIND_ADDRESS,
             CREATE_LAYER,
+            LOOKUP_SCRIPT,
             *CATALOG_TOOLS,
             *PROJECT_TOOLS,
             *STYLE_TOOLS,

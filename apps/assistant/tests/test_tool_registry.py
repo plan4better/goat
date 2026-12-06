@@ -40,7 +40,7 @@ def test_names_are_unique_namespaced_and_sorted() -> None:
     assert names == sorted(names) and len(set(names)) == len(names)
     for spec in ALL_TOOLS:
         assert re.fullmatch(
-            r"(core|catalog|project|map|style|ask|skills|docs|document|workflow|undo)\.[a-z_]+",
+            r"(core|catalog|project|map|style|ask|skills|docs|document|workflow|undo|lookup)\.[a-z_]+",
             spec.name,
         )
         assert re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", spec.wire_name)
@@ -114,9 +114,11 @@ def test_packs_per_surface_follow_the_spec() -> None:
     # and creates layers from rows. The address search (where a geocoder is set
     # up) is on Home and the project pages.
     address = {"map_find_address"}
+    # The lookup script (where the sandbox is set up) is on every page.
+    lookup = {"lookup_script"}
     expected = {
-        "catalog": core | catalog,
-        "none": core | catalog | project_read | address,
+        "catalog": core | catalog | lookup,
+        "none": core | catalog | project_read | address | lookup,
         "project.map": core
         | catalog
         | project_read
@@ -124,10 +126,17 @@ def test_packs_per_surface_follow_the_spec() -> None:
         | {"project_create_layer"}
         | workflows
         | undo
-        | address,
-        "project.workflows": core | catalog | project_read | workflows | undo | address,
-        "project.layouts": core | catalog | project_read | address,
-        "project.dashboard": core | catalog | project_read | address,
+        | address
+        | lookup,
+        "project.workflows": core
+        | catalog
+        | project_read
+        | workflows
+        | undo
+        | address
+        | lookup,
+        "project.layouts": core | catalog | project_read | address | lookup,
+        "project.dashboard": core | catalog | project_read | address | lookup,
     }
     assert set(expected) == set(SURFACES)
     for surface, wire_names in expected.items():
@@ -142,7 +151,12 @@ def test_packs_per_surface_follow_the_spec() -> None:
         # by Elias, 19.11.2026). Raising this again is a decision, not a fix.
         # A tool offered only in a conversation with attached files
         # (document_read) costs the others nothing.
-        offered = [s for s in tools_for(surface) if not s.only_with_documents]
+        # Nor the lookup script, offered only where nsjail is set up.
+        offered = [
+            s
+            for s in tools_for(surface)
+            if not s.only_with_documents and not s.only_with_sandbox
+        ]
         assert len(offered) <= (43 if surface == "project.map" else 40)
         assert [s.wire_name for s in tools_for(surface)] == sorted(
             s.wire_name for s in tools_for(surface)
@@ -299,7 +313,9 @@ async def test_the_model_sees_fixed_instructions_the_tools_in_order_and_the_note
     names = [tool.name for tool in first.function_tools]
     # Without attached files, document_read is not offered (only_with_documents).
     assert names == [
-        spec.wire_name for spec in tools_for("catalog") if not spec.only_with_documents
+        spec.wire_name
+        for spec in tools_for("catalog")
+        if not spec.only_with_documents and not spec.only_with_sandbox
     ]
     assert names == [tool.name for tool in second.function_tools]
     # Only the fixed instructions, identical in every request: the cached prefix.

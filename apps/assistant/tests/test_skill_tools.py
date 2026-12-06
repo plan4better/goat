@@ -48,8 +48,8 @@ DEFERRED = {
 #: is loaded, in characters of name, description and JSON schema: 78,000,
 #: and 500 more for creating a layer from rows (asked for by Elias,
 #: 19.11.2026). The tools offered only with attached files or a geocoder
-#: (``ToolSpec.only_with_documents``, ``only_with_geocoder``) are not counted:
-#: the test pages have neither.
+#: (``ToolSpec.only_with_documents``, ``only_with_geocoder``,
+#: ``only_with_sandbox``) are not counted: the test pages have none of them.
 REDUCED_CHARS = 78_500
 
 
@@ -76,7 +76,9 @@ def _unconditional(specs: Any) -> list[str]:
     return [
         spec.wire_name
         for spec in specs
-        if not spec.only_with_documents and not spec.only_with_geocoder
+        if not spec.only_with_documents
+        and not spec.only_with_geocoder
+        and not spec.only_with_sandbox
     ]
 
 
@@ -241,7 +243,16 @@ def test_the_step_that_answers_offers_only_the_changes_the_page_offers() -> None
 def test_the_map_page_offers_at_most_forty_three_tools_in_all() -> None:
     # 41, and the address search and creating a layer (asked for by Elias,
     # 19.11.2026); document_read only in a conversation with attached files.
-    assert len([s for s in tools_for("project.map") if not s.only_with_documents]) <= 43
+    assert (
+        len(
+            [
+                s
+                for s in tools_for("project.map")
+                if not s.only_with_documents and not s.only_with_sandbox
+            ]
+        )
+        <= 43
+    )
     assert len(offered_tools("project.map", {SKILL})) == len(tools_for("project.map"))
 
 

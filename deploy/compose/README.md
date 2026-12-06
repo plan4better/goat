@@ -140,6 +140,12 @@ time limits, and a warning in the assistant's log names what is missing, once,
 when the first file is attached. The assistant's memory limit of 2 GB leaves
 room for two such readers.
 
+The assistant's lookup script (short read-only Python scripts that chain
+look-ups, run without network) is off: it needs the nsjail binary in the
+assistant's container and a container allowed to create user namespaces.
+`ASSISTANT_SANDBOX_NSJAIL` (path of the binary), `ASSISTANT_SANDBOX_LIBRARY_PATH`
+and `ASSISTANT_SANDBOX_PYTHON` turn it on (see `.env.example`).
+
 More in the docs: [External services → AI assistant](https://goat.plan4better.de/docs/self_hosting/docker_compose/external_services#assistant)
 
 **Saved connections.** Connections to WMS, WMTS, XYZ and WFS services may carry

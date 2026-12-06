@@ -504,3 +504,20 @@ tests:
       - notExists:
           path: data.KEYCLOAK_CLIENT_ID
         template: assistant/configmap.yaml
+  - it: leaves the lookup script's sandbox unset by default
+    template: assistant/configmap.yaml
+    asserts:
+      - notExists:
+          path: data.ASSISTANT_SANDBOX_NSJAIL
+  - it: renders the lookup script's sandbox settings from assistant.config
+    template: assistant/configmap.yaml
+    set:
+      assistant.config.ASSISTANT_SANDBOX_NSJAIL: /opt/nsjail/nsjail
+      assistant.config.ASSISTANT_SANDBOX_LIBRARY_PATH: /opt/nsjail/lib
+    asserts:
+      - equal:
+          path: data.ASSISTANT_SANDBOX_NSJAIL
+          value: /opt/nsjail/nsjail
+      - equal:
+          path: data.ASSISTANT_SANDBOX_LIBRARY_PATH
+          value: /opt/nsjail/lib

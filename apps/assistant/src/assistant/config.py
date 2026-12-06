@@ -210,6 +210,12 @@ class AssistantSettings(BaseSettings):
             "ASSISTANT_MAPBOX_TOKEN", "NEXT_PUBLIC_MAPBOX_TOKEN"
         ),
     )
+    #: The sandbox of the lookup script (``lookup_script``): the path of the
+    #: nsjail binary, its LD_LIBRARY_PATH, and the interpreter inside the
+    #: jail. Without a path the tool is not offered.
+    sandbox_nsjail: str | None = None
+    sandbox_library_path: str = ""
+    sandbox_python: str = "/usr/bin/python3"
     #: Per request a tool makes to one of the services.
     tool_timeout_seconds: float = 30.0
 
@@ -334,6 +340,12 @@ class AssistantSettings(BaseSettings):
         # ``ASSISTANT_MCP_ALLOWED_HOSTS=""`` would otherwise enable the check
         # with no host allowed, and every request would be refused with 421.
         return value or ["*"]
+
+    @field_validator("sandbox_nsjail")
+    @classmethod
+    def _blank_nsjail_is_unset(cls, value: str | None) -> str | None:
+        # Deployments pass the variable empty.
+        return value.strip() or None if value is not None else None
 
     @field_validator("geocoding_url")
     @classmethod
