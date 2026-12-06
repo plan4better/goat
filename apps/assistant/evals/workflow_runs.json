@@ -429,7 +429,7 @@
                     "type": "spatial",
                     "attribute": "geom",
                     "expression": "s_intersects",
-                    "value": "{\"type\":\"Polygon\",\"coordinates\":[[[12.25,51.25],[12.55,51.25],[12.55,51.45],[12.25,51.45],[12.25,51.25]]],\"properties\":{\"type\":\"boundary\",\"label\":\"Leipzig, Kreisfreie Stadt\"}}"
+                    "value": "{\"type\":\"Polygon\",\"coordinates\":[[[12.25,51.25],[12.55,51.25],[12.55,51.45],[12.25,51.45],[12.25,51.25]]],\"properties\":{\"type\":\"boundary\",\"label\":\"Leipzig, Kreisfreie Stadt\",\"nuts_id\":\"DED51\"}}"
                   },
                   {
                     "id": "be3e3834-227e-5122-905d-c5d45c1f1a1d",

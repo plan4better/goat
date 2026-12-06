@@ -346,7 +346,11 @@ def test_an_area_is_a_spatial_expression_with_the_regions_boundary() -> None:
     )
     assert json.loads(expression["value"]) == {
         **MUNICH.geometry,
-        "properties": {"type": "boundary", "label": "München, Kreisfreie Stadt"},
+        "properties": {
+            "type": "boundary",
+            "label": "München, Kreisfreie Stadt",
+            "nuts_id": "DE212",
+        },
     }
     with pytest.raises(DraftError, match="no boundary for region 'DE212'"):
         _convert(_draft([step]))

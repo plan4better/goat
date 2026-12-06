@@ -12,16 +12,19 @@ the ones it created and the runs it started, read from its stored parts the
 way ``assistant.asks.AskHistory`` reads its cards.
 """
 
+import json
 import re
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
+from goatlib.filter.area_layers import is_area_row, row_geometry, row_layers
 from goatlib.workflows.visibility import is_shown
 from pydantic import BaseModel, Field
 
 from assistant.asks import AskHistory, chosen_cards
 from assistant.workflows import tool_info
+from assistant.workflows.draft import EXPRESSIONS
 from assistant.workflows.result_checks import RunCheck
 from assistant.workflows.tool_info import JOINED_PREFIX
 
@@ -81,15 +84,137 @@ PLACE_INPUTS = re.compile(
 )
 
 
-def place_layers(config: Mapping[str, Any]) -> list[tuple[int, str]]:
-    """The project layers (layer_project_id, step label) that feed a tool of
-    ``config`` as its destinations or start points."""
+@dataclass(frozen=True)
+class Place:
+    """A project layer that feeds a tool as its destinations or start points:
+    its step label and the step's filter as a map_update filter operation's
+    rows and area (``filter_change``), None without one; ``filtered`` says
+    the step had a filter at all, also one the map cannot copy."""
+
+    layer_project_id: int
+    label: str
+    filter_change: dict[str, Any] | None = None
+    filtered: bool = False
+
+
+#: The dataset step's row comparisons (the web's filter panel) as the map
+#: filter's operators; another comparison makes the filter one the map cannot
+#: copy. A date's day comparisons (is_on) are left out: the runner reads them
+#: as a day's range, the map's "=" as one moment.
+ROW_OPS: dict[str, str] = {
+    **{expression: op for op, expression in EXPRESSIONS.items()},
+    "is_before": "<",
+    "is_after": ">",
+    "is_blank": "is_null",
+    "is_not_blank": "is_not_null",
+}
+#: The conditions one filter row operation and one area layer's filter take.
+MAX_PLACE_CONDITIONS = 10
+
+
+def _conditions(rows: Any) -> list[dict[str, Any]] | None:
+    """Logical rows as the map filter's conditions; None for a row it has no
+    operator for, an unfinished row (no value) or more rows than it takes."""
+    found: list[dict[str, Any]] = []
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            return None
+        op = ROW_OPS.get(str(row.get("expression")))
+        field = row.get("attribute")
+        if op is None or not isinstance(field, str):
+            return None
+        condition: dict[str, Any] = {"field": field, "op": op}
+        if op not in ("is_null", "is_not_null"):
+            value = row.get("value")
+            if value is None or value == "" or value == []:
+                return None
+            if (op == "in") != isinstance(value, list):
+                return None
+            condition["value"] = value
+        found.append(condition)
+    return found if len(found) <= MAX_PLACE_CONDITIONS else None
+
+
+def _area(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A spatial row as the map filter's area: the features of one project
+    layer, or a region the draft recorded; None for any other area (several
+    layers, a layer and a shape together, a drawn shape, a bounding box)."""
+    refs = row_layers(dict(row))
+    try:
+        geometry = row_geometry(dict(row))
+    except ValueError:
+        return None
+    if refs:
+        if geometry is not None or len(refs) != 1:
+            return None
+        layer = refs[0].get("projectLayerId")
+        if not isinstance(layer, int):
+            return None
+        features: dict[str, Any] = {"layer_project_id": layer}
+        ref_filter = refs[0].get("filter")
+        if isinstance(ref_filter, dict) and ref_filter.get("expressions"):
+            conditions = _conditions(ref_filter.get("expressions"))
+            if not conditions:
+                return None
+            features["filter"] = {
+                "match": "any" if ref_filter.get("op") == "or" else "all",
+                "conditions": conditions,
+            }
+        return {"features_of": features}
+    properties = (geometry or {}).get("properties")
+    nuts_id = properties.get("nuts_id") if isinstance(properties, dict) else None
+    return {"regions": [nuts_id]} if isinstance(nuts_id, str) else None
+
+
+def filter_change(step_filter: Any) -> dict[str, Any] | None:
+    """A dataset step's filter as a map_update filter operation's ``rows``
+    and ``area`` that make the layer's filter the step's, its own rows and
+    area replaced; None when it has a part the map filter cannot hold
+    (another comparison, an area of several layers or of a drawn shape, a
+    region matched with "or" beside other rows)."""
+    if not isinstance(step_filter, dict):
+        return None
+    expressions = step_filter.get("expressions")
+    if not isinstance(expressions, list) or not expressions:
+        return None
+    matched_any = step_filter.get("op") == "or"
+    spatial = [
+        row
+        for row in expressions
+        if is_area_row(row) or (isinstance(row, dict) and row.get("type") == "spatial")
+    ]
+    logical = [row for row in expressions if row not in spatial]
+    if len(spatial) > 1:
+        return None
+    # The area row holds for every other row together; any other spatial row
+    # is matched like a row, which the map's area cannot be.
+    if spatial and not is_area_row(spatial[0]) and matched_any and logical:
+        return None
+    conditions = _conditions(logical) if logical else []
+    if conditions is None or (logical and not conditions):
+        return None
+    rows: list[dict[str, Any]] = [{"do": "clear"}]
+    if conditions:
+        rows.append({"do": "add", "conditions": conditions})
+    rows.append({"do": "set_match", "match": "any" if matched_any else "all"})
+    area: dict[str, Any] | str = "clear"
+    if spatial:
+        found = _area(spatial[0])
+        if found is None:
+            return None
+        area = found
+    return {"rows": rows, "area": area}
+
+
+def place_layers(config: Mapping[str, Any]) -> list[Place]:
+    """The project layers that feed a tool of ``config`` as its destinations
+    or start points, each with its step's filter."""
     nodes = {
         node.get("id"): node
         for node in config.get("nodes") or []
         if isinstance(node, dict)
     }
-    found: list[tuple[int, str]] = []
+    found: list[Place] = []
     for edge in config.get("edges") or []:
         if not isinstance(edge, dict):
             continue
@@ -99,9 +224,29 @@ def place_layers(config: Mapping[str, Any]) -> list[tuple[int, str]]:
         raw = source.get("data")
         data: Mapping[str, Any] = raw if isinstance(raw, dict) else {}
         layer = data.get("projectLayerId")
-        if data.get("type") == "dataset" and isinstance(layer, int):
-            if layer not in [known for known, _ in found]:
-                found.append((layer, _label(data.get("label")) or f"layer {layer}"))
+        if data.get("type") != "dataset" or not isinstance(layer, int):
+            continue
+        step_filter = data.get("filter")
+        place = Place(
+            layer_project_id=layer,
+            label=_label(data.get("label")) or f"layer {layer}",
+            filter_change=filter_change(step_filter),
+            filtered=bool(
+                isinstance(step_filter, dict) and step_filter.get("expressions")
+            ),
+        )
+        known = next(
+            (n for n, seen in enumerate(found) if seen.layer_project_id == layer),
+            None,
+        )
+        if known is None:
+            found.append(place)
+        elif found[known].filter_change != place.filter_change or (
+            found[known].filtered != place.filtered
+        ):
+            # Two steps read the layer with different filters: one map
+            # filter cannot show both.
+            found[known] = replace(found[known], filter_change=None, filtered=True)
     return found
 
 
@@ -115,21 +260,41 @@ def _label(raw: Any) -> str:
     return text[:MAX_LABEL_CHARS]
 
 
-def compose_note(places: Sequence[tuple[int, str]]) -> str:
+def _place_text(place: Place) -> str:
+    text = f"{place.label!r} (layer_project_id {place.layer_project_id})"
+    if place.filter_change is not None:
+        operation = {
+            "op": "filter",
+            "layer_project_id": place.layer_project_id,
+            **place.filter_change,
+        }
+        text += (
+            ", filtered to what the run used (its own filter replaced) with map_update "
+            + json.dumps(operation, ensure_ascii=False, separators=(",", ":"))
+        )
+    elif place.filtered:
+        text += (
+            ", whose step had a filter the map cannot copy: say that the layer "
+            "shows more than the run used"
+        )
+    return text
+
+
+def compose_note(places: Sequence[Place]) -> str:
     """What the note of a succeeded run on the Map page asks: compose the map
-    in the same answer, the places the question is about kept as small dots."""
+    in the same answer, the places the question is about kept as small dots,
+    filtered as the run's steps filtered them."""
     note = (
         " You are on the Map page and the saved layers came with default styles: "
         "before you answer, load style-a-map and compose the map as its house "
         "style says: the layer that answers the question as the focus, styled by "
         "the measure asked (when the question asks who or where is not reached "
         "or not served, the gaps are the focus), the inputs hidden, the other "
-        "saved layers in the intermediate group, the view framed on the result."
+        "saved layers in the intermediate group, the view framed on the result. "
+        "Of results that cover the same areas, one is visible at a time."
     )
     if places:
-        named = ", ".join(
-            f"{label!r} (layer_project_id {layer})" for layer, label in places
-        )
+        named = "; ".join(_place_text(place) for place in places)
         note += (
             f" Keep the places the question is about visible as small dots: {named}."
         )

@@ -137,7 +137,7 @@
                     "type": "spatial",
                     "attribute": "geom",
                     "expression": "s_intersects",
-                    "value": "{\"type\":\"Polygon\",\"coordinates\":[[[11.36,48.06],[11.72,48.06],[11.72,48.25],[11.36,48.25],[11.36,48.06]]],\"properties\":{\"type\":\"boundary\",\"label\":\"München, Kreisfreie Stadt\"}}"
+                    "value": "{\"type\":\"Polygon\",\"coordinates\":[[[11.36,48.06],[11.72,48.06],[11.72,48.25],[11.36,48.25],[11.36,48.06]]],\"properties\":{\"type\":\"boundary\",\"label\":\"München, Kreisfreie Stadt\",\"nuts_id\":\"DE212\"}}"
                   },
                   {
                     "id": "be3e3834-227e-5122-905d-c5d45c1f1a1d",

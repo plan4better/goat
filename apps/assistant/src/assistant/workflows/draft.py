@@ -820,16 +820,19 @@ def dataset_filter(
         region = regions.get(step.filter.area)
         if region is None:
             raise DraftError(f"no boundary for region {step.filter.area!r}")
+        properties: dict[str, Any] = {
+            "type": "boundary",
+            "label": f"{region.name} (bounding box)" if region.as_box else region.name,
+        }
+        if not region.as_box:
+            # The region again, so the map can filter a layer by it after the
+            # run (``workflows.runs.place_layers``); a box is not the region.
+            properties["nuts_id"] = region.nuts_id
         geometry = {
             **region.geometry,
             # Always a boundary: the editor shows its label (a bounding box
             # type would read as the map extent there).
-            "properties": {
-                "type": "boundary",
-                "label": f"{region.name} (bounding box)"
-                if region.as_box
-                else region.name,
-            },
+            "properties": properties,
         }
         expressions.append(
             {
