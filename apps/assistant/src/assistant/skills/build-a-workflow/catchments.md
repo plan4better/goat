@@ -58,12 +58,11 @@ Catchment areas around the places, then the residents inside them:
   (`[5, 10, 15]`), not the width of each band, and come from `steps`.
 - Bands per district: connect the catchment to an intersection with the districts
   and the intersection to the aggregation as its area layer: one row per band,
-  district and separate area; group_by the district (its name field under
-  its own name, `<field>_2` when the catchment carries one of that name),
-  then_by the band, to read them, and share_of the
-  residents per district: all census points summed per district (heatmap.md,
-  Shares per district) with a second aggregate_points, the districts as its
-  area layer.
+  district and separate area. All census points summed per district come from
+  a second aggregate_points, the districts as its area layer. A SQL step joins
+  the two into one row per district with the share, the layer the map shows,
+  with the band field in place of `total_accessibility` (heatmap.md, Shares
+  per district). Save the catchment whole as the detail, never the cut pieces.
 
 ## Start points over the limit
 
