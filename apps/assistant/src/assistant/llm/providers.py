@@ -53,7 +53,7 @@ from openai import AsyncOpenAI
 from pydantic_ai.models import Model
 from pydantic_ai.models.anthropic import AnthropicModel, AnthropicModelSettings
 from pydantic_ai.models.mistral import MistralModel
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.models.openrouter import OpenRouterModel, OpenRouterModelSettings
 from pydantic_ai.providers.anthropic import AnthropicProvider
 from pydantic_ai.providers.azure import AzureProvider
@@ -177,6 +177,9 @@ class Target:
     #: As in ``ConnectionFields``.
     provider_order: tuple[str, ...] = ()
     allow_fallbacks: bool = True
+    #: ``reasoning_effort`` for an OpenAI or OpenAI-compatible model; None
+    #: keeps the model's default (``ASSISTANT_DEFAULT_REASONING_EFFORT``).
+    reasoning_effort: str | None = None
 
     @property
     def own(self) -> bool:
@@ -353,6 +356,7 @@ def default_target(settings: AssistantSettings) -> Target | None:
         base_url=settings.default_base_url or None,
         region=settings.default_region or None,
         credentials=credentials,
+        reasoning_effort=settings.default_reasoning_effort or None,
     )
 
 
@@ -434,7 +438,7 @@ def _openai(target: Target, model: str, client: httpx2.AsyncClient) -> Model:
         settings = OPENROUTER_CACHE
         if target.provider_order:
             settings = OpenRouterModelSettings(
-                **OPENROUTER_CACHE,
+                **settings,
                 openrouter_provider={
                     "order": list(target.provider_order),
                     "allow_fallbacks": target.allow_fallbacks,
@@ -443,7 +447,16 @@ def _openai(target: Target, model: str, client: httpx2.AsyncClient) -> Model:
         return OpenRouterModel(
             model, provider=OpenRouterProvider(openai_client=sdk), settings=settings
         )
-    return OpenAIChatModel(model, provider=OpenAIProvider(openai_client=sdk))
+    # Through OpenAI's field: an OpenAI-compatible endpoint's model is one
+    # Pydantic AI does not know (its general ``thinking`` is dropped there).
+    effort = (
+        OpenAIChatModelSettings(openai_reasoning_effort=target.reasoning_effort)  # type: ignore[typeddict-item]
+        if target.reasoning_effort
+        else None
+    )
+    return OpenAIChatModel(
+        model, provider=OpenAIProvider(openai_client=sdk), settings=effort
+    )
 
 
 def _azure(target: Target, model: str, client: httpx2.AsyncClient) -> Model:

@@ -1167,3 +1167,31 @@ async def test_a_run_reads_each_tools_description_once_and_at_once() -> None:
         processes.paths().index(path) < first_status
         for path in _description_reads(processes)
     )
+
+
+async def test_a_small_saved_layer_comes_back_with_every_row() -> None:
+    """A table per district was sampled ten rows at a time, and the answer's
+    table missed the rest: a saved layer of a few rows lists all of them."""
+    core, processes, _ = _services()
+    rows = {
+        "features": [
+            {"id": 1, "properties": {"name": "Nord", "einwohner": 1200, "x": 1}},
+            {"id": 2, "properties": {"name": "Süd", "einwohner": 0.123456}},
+        ]
+    }
+    geoapi = Recorder(
+        {
+            ("GET", f"/collections/{RESULT_LAYER}/queryables"): QUERYABLES,
+            ("GET", f"/collections/{RESULT_LAYER}/items"): rows,
+        }
+    )
+    out = await execute(
+        RUN,
+        _env((core, processes, geoapi), runs=ConversationRuns(created={WF})),
+        {"workflow_id": WF},
+    )
+    assert out["saved"][0]["features"] == [
+        {"name": "Nord", "einwohner": 1200},
+        {"name": "Süd", "einwohner": 0.1235},
+    ]
+    assert "lists every row in features" in out["note"]

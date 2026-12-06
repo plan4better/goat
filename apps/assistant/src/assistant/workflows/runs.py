@@ -350,6 +350,9 @@ class SavedLayer(BaseModel):
     rows: int | None = None
     #: Left out when the layer's fields could not be read (it was removed).
     fields: list[SavedField] | None = None
+    #: Every row's values, without geometry, for a layer of a few rows (a
+    #: table per district): read here, not sampled ten at a time.
+    features: list[dict[str, Any]] | None = None
 
 
 class RunSummary(BaseModel):

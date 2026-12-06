@@ -24,6 +24,7 @@ from assistant.tools.http import (
     service_failed,
     sign_in_expired,
 )
+from assistant.tools.project import _short
 from assistant.tools.runtime import ToolEnv, ToolSpec
 from assistant.tools.workflow_tools import WORKFLOW_SURFACES, description
 from assistant.tools.workflows import open_project, unchosen_steps
@@ -283,6 +284,58 @@ async def _ranges(
     return {name: r for name, r in zip(names, found, strict=True) if r is not None}
 
 
+#: A saved layer of at most this many rows comes back with all of them, with
+#: at most ``LISTED_FIELDS`` of its fields (the ones the run added first).
+LISTED_ROWS = 30
+LISTED_FIELDS = 10
+#: Decimals a listed number keeps.
+LISTED_DECIMALS = 4
+LISTED_NOTE = (
+    " A saved layer of at most {n} rows lists every row in features: read its "
+    "values there; no sample or statistics call is needed for them."
+)
+
+
+def _listed(value: Any) -> Any:
+    if isinstance(value, float):
+        return round(value, LISTED_DECIMALS)
+    return _short(value)
+
+
+async def _rows(
+    env: ToolEnv, saved: SavedLayer, layer_id: str | None
+) -> list[dict[str, Any]] | None:
+    """Every row of a saved layer of at most ``LISTED_ROWS`` rows, best effort."""
+    if layer_id is None or not saved.fields or saved.rows is None:
+        return None
+    if not 0 < saved.rows <= LISTED_ROWS:
+        return None
+    names = [f.name for f in saved.fields if f.type != "geometry"][:LISTED_FIELDS]
+    if not names:
+        return None
+    try:
+        body = await env.call(
+            "geoapi",
+            "GET",
+            f"/collections/{layer_id}/items",
+            params={"limit": LISTED_ROWS, "properties": names},
+        )
+    except ToolFailed:
+        return None
+    features = body.get("features") if isinstance(body, dict) else None
+    if not isinstance(features, list):
+        return None
+    return [
+        {
+            key: _listed(value)
+            for key, value in (feature.get("properties") or {}).items()
+            if key in names
+        }
+        for feature in features
+        if isinstance(feature, dict)
+    ]
+
+
 async def _with_fields(
     env: ToolEnv,
     summary: RunSummary,
@@ -307,6 +360,13 @@ async def _with_fields(
             for layer in saved
         )
     )
+    rows = await asyncio.gather(
+        *(_rows(env, layer, layer_ids.get(layer.layer_project_id)) for layer in saved)
+    )
+    saved = [
+        layer.model_copy(update={"features": found}) if found else layer
+        for layer, found in zip(saved, rows, strict=True)
+    ]
     checks = check_run(
         [(step.name, step.rows, step.status) for step in summary.steps],
         [(layer.name, layer.rows) for layer in saved],
@@ -317,6 +377,8 @@ async def _with_fields(
     if checks:
         update["checks"] = checks
         note += CHECKED
+    if any(layer.features for layer in saved):
+        note += LISTED_NOTE.format(n=LISTED_ROWS)
     if isinstance(env.page, ProjectMapContext):
         note += compose_note(place_layers(config or {}))
     update["note"] = note

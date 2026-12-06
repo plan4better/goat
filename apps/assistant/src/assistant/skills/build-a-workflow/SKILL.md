@@ -94,7 +94,8 @@ you use them.
    German and English words in q, separated by commas (`toilette,wc,toilet`).
    These searches decide: do not search for that dataset again with other words.
    For each dataset the workflow needs:
-   - exactly one layer fits: use it;
+   - exactly one project layer fits: use it (a dataset not in the project is
+     added only once the user picked it in the card, even when it alone fits);
    - several fit, or none fits but the searches found fitting datasets of the
      user's own or in the catalog: it is unclear;
    - nothing fits anywhere: the input is missing (Missing inputs, below).

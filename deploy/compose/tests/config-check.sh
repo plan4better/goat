@@ -62,6 +62,7 @@ check_common() {
   jq -e '.services.assistant.environment.ASSISTANT_DEFAULT_PROVIDER == "none"' <<<"$json" >/dev/null || fail "GOAT AI must be off by default"
   # GOAT AI's hosting place reaches the assistant, empty until it is set.
   jq -e '.services.assistant.environment.ASSISTANT_DEFAULT_HOSTED_IN == ""' <<<"$json" >/dev/null || fail "GOAT AI hosting place"
+  jq -e '.services.assistant.environment.ASSISTANT_DEFAULT_REASONING_EFFORT == ""' <<<"$json" >/dev/null || fail "GOAT AI reasoning effort left to the model"
   jq -e '.services.assistant.environment.ASSISTANT_ALLOWED_PROVIDERS | split(",") | length == 7' <<<"$json" >/dev/null || fail "allowed providers"
   # The lookup script's sandbox is off until nsjail is set up.
   jq -e '.services.assistant.environment | .ASSISTANT_SANDBOX_NSJAIL == "" and .ASSISTANT_SANDBOX_LIBRARY_PATH == "" and .ASSISTANT_SANDBOX_PYTHON == "/usr/bin/python3"' <<<"$json" >/dev/null || fail "lookup script sandbox off by default"

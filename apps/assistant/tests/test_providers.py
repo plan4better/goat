@@ -576,6 +576,35 @@ async def test_goat_ai_target_from_the_settings(settings: AssistantSettings) -> 
     assert configured is not None and configured.credentials == {"api_key": "sk-goat"}
 
 
+async def test_goat_ai_reasoning_effort_reaches_an_openai_compatible_model(
+    settings: AssistantSettings,
+) -> None:
+    """Reasoning is most of what DeepSeek writes; GOAT AI's setting lowers it
+    on the model, and an unset one leaves the model's default."""
+    base = {
+        "default_provider": "openai_compatible",
+        "default_model": "deepseek",
+        "default_base_url": "https://router.example.com/v1",
+        "default_api_key": SecretStr("sk-goat"),
+    }
+    low = default_target(
+        settings.model_copy(update={**base, "default_reasoning_effort": "low"})
+    )
+    assert low is not None and low.reasoning_effort == "low"
+    models = open_models(low, STRICT)
+    try:
+        assert models.main.settings == {"openai_reasoning_effort": "low"}
+    finally:
+        await models.aclose()
+    plain = default_target(settings.model_copy(update=base))
+    assert plain is not None and plain.reasoning_effort is None
+    models = open_models(plain, STRICT)
+    try:
+        assert not models.main.settings
+    finally:
+        await models.aclose()
+
+
 def test_target_repr_never_shows_credentials() -> None:
     target = _target(
         "openai", model="gpt-4.1", credentials={"api_key": "sk-secret-1234"}

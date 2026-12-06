@@ -1,6 +1,6 @@
 import json
 import ssl
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, MultiFernet
@@ -144,6 +144,14 @@ class AssistantSettings(BaseSettings):
     #: Saved with each GOAT AI answer, so a later change never rewrites older
     #: answers. Empty names no place.
     default_hosted_in: str = ""
+    #: How much GOAT AI's model reasons before each step, on an OpenAI or
+    #: OpenAI-compatible endpoint (``reasoning_effort``): ``none``,
+    #: ``minimal``, ``low``, ``medium`` or ``high``. Empty keeps the model's
+    #: own default. Reasoning is most of what a model like DeepSeek writes, so
+    #: a lower effort answers sooner.
+    default_reasoning_effort: Literal[
+        "", "none", "minimal", "low", "medium", "high"
+    ] = ""
     #: Whether organizations may add their own connections (§4.1). Needs
     #: ``secrets_key``; without it own connections are unavailable.
     allow_org_connections: bool = True

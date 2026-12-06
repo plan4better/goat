@@ -965,6 +965,10 @@ assistant:
     # Where GOAT AI's model is hosted, a region such as EU: its answers say
     # "Runs on a model hosted in the EU." and admins see it on the AI page.
     # ASSISTANT_DEFAULT_HOSTED_IN: ""
+    # How much GOAT AI's model reasons before each step (OpenAI or
+    # OpenAI-compatible endpoints): none, minimal, low, medium or high; unset
+    # keeps the model's own default.
+    # ASSISTANT_DEFAULT_REASONING_EFFORT: ""
     # What organizations may configure.
     ASSISTANT_ALLOW_ORG_CONNECTIONS: "true"
     ASSISTANT_ALLOWED_PROVIDERS: "anthropic,bedrock,vertex,azure_openai,openai,mistral,openai_compatible"
