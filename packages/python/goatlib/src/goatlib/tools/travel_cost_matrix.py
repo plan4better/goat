@@ -1146,6 +1146,7 @@ class TravelCostMatrixToolRunner(BaseToolRunner[TravelCostMatrixWindmillParams])
                     output_parquet=matrix_parquet,
                     output_name=output_name_matrix,
                     output_layer_id=output_layer_id_matrix,
+                    metadata=matrix_metadata,
                 )
                 asyncio.get_event_loop().run_until_complete(self._close_db_service())
                 return result
