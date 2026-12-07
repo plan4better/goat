@@ -431,3 +431,66 @@ def test_places_merged_before_the_tool_are_followed_upstream() -> None:
         {"field": "category", "op": "=", "value": "rail"},
     ]
     assert place.filter_change["rows"][2] == {"do": "set_match", "match": "any"}
+
+
+def _stations(steps: dict[str, str | None], through: str = "merge") -> dict:
+    """Station dataset steps (each with a category filter, or none) merged,
+    or passed through another tool, into a heatmap's destinations."""
+    nodes: list[dict] = []
+    edges: list[dict] = []
+    for n, (node_id, value) in enumerate(steps.items(), start=1):
+        data: dict = {"type": "dataset", "projectLayerId": 9, "label": "Stations"}
+        if value is not None:
+            data["filter"] = {
+                "op": "and",
+                "expressions": [
+                    {
+                        "id": "r",
+                        "type": "logical",
+                        "attribute": "category",
+                        "expression": "is",
+                        "value": value,
+                    }
+                ],
+            }
+        nodes.append({"id": node_id, "type": "dataset", "data": data})
+        edges.append(
+            {"source": node_id, "target": "mid", "targetHandle": f"input_path_{n}"}
+        )
+    nodes.append(
+        {"id": "mid", "type": "tool", "data": {"type": "tool", "processId": through}}
+    )
+    nodes.append({"id": "heat", "type": "tool", "data": {"type": "tool"}})
+    edges.append(
+        {"source": "mid", "target": "heat", "targetHandle": "opportunity_layer_1_id"}
+    )
+    return {"nodes": nodes, "edges": edges}
+
+
+def test_three_station_types_merged_keep_one_filter_of_all_three() -> None:
+    """Review: a third step lost the combined filter."""
+    from assistant.workflows.runs import place_layers
+
+    [place] = place_layers(_stations({"a": "metro", "b": "rail", "c": "tram"}))
+    assert place.filter_change is not None
+    assert [c["value"] for c in place.filter_change["rows"][1]["conditions"]] == [
+        "metro",
+        "rail",
+        "tram",
+    ]
+
+
+def test_a_layer_read_whole_by_one_step_needs_no_filter() -> None:
+    from assistant.workflows.runs import place_layers
+
+    [place] = place_layers(_stations({"a": None, "b": "rail"}))
+    assert place.filter_change is None and not place.filtered
+
+
+def test_places_are_not_followed_through_a_step_that_cuts_them() -> None:
+    """A clip or custom SQL step changes which features come out: its
+    inputs are not the places the run used."""
+    from assistant.workflows.runs import place_layers
+
+    assert place_layers(_stations({"a": "metro"}, through="clip")) == []
+    assert place_layers(_stations({"a": "metro"}, through="custom_sql")) == []

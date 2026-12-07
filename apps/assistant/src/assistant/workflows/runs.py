@@ -207,44 +207,58 @@ def filter_change(step_filter: Any) -> dict[str, Any] | None:
 
 
 #: The inputs a tool passes its features on through (a merge's paths, a
-#: buffer's or filter's input): the places before such a step are the
-#: places after it.
-PASS_THROUGH_INPUTS = re.compile(r"^(input_path(_\d+)?|input_layer(_\d+)?_id|input)$")
+#: buffer's input): the places before such a step are the places after it.
+PASS_THROUGH_INPUTS = re.compile(r"^(input_path(_\d+)?|input_layer_id|input)$")
+#: Tools that cut or rewrite the features of their input: what comes out
+#: is not the input's places, so nothing is followed through them.
+NOT_PASSED_ON = frozenset({"clip", "intersection", "difference", "custom_sql"})
 #: Steps followed upstream from a place input, at most.
 MAX_PLACE_DEPTH = 4
 
 
+def _any_of(change: dict[str, Any] | None) -> list[dict[str, Any]] | None:
+    """The conditions of a filter that keeps a feature matching any of them
+    (one condition, or several matched with "any"), without an area of its
+    own beyond the shared one; None for any other filter."""
+    if change is None or len(change["rows"]) != 3:
+        return None
+    conditions = change["rows"][1].get("conditions") or []
+    match = change["rows"][2].get("match")
+    if len(conditions) == 1 or (conditions and match == "any"):
+        return list(conditions)
+    return None
+
+
 def _either(first: Place, second: Place) -> Place:
-    """One layer read by two steps: a map filter that keeps what either kept
-    when each step kept one condition's features of the same area, else none
-    (the note then says the layer shows more than the run used)."""
-    a, b = first.filter_change, second.filter_change
-    if a == b and first.filtered == second.filtered:
+    """One layer read by several steps: unfiltered when one step read it
+    whole; a map filter that keeps what any step kept when each kept the
+    features of some conditions in the same area (metro, rail and tram
+    stations); else none (the note then says the layer shows more than the
+    run used)."""
+    if not first.filtered:
         return first
-    single = [
-        change
-        for change in (a, b)
-        if change is not None
-        and len(change["rows"]) == 3
-        and len(change["rows"][1].get("conditions", [])) == 1
-    ]
-    if len(single) == 2 and a is not None and b is not None and a["area"] == b["area"]:
-        merged = {
-            "rows": [
-                {"do": "clear"},
-                {
-                    "do": "add",
-                    "conditions": [
-                        *a["rows"][1]["conditions"],
-                        *b["rows"][1]["conditions"],
-                    ],
-                },
-                {"do": "set_match", "match": "any"},
-            ],
-            "area": a["area"],
-        }
-        return replace(first, filter_change=merged, filtered=True)
-    return replace(first, filter_change=None, filtered=True)
+    if not second.filtered:
+        return second
+    a, b = first.filter_change, second.filter_change
+    if a == b:
+        return first
+    ours, theirs = _any_of(a), _any_of(b)
+    if ours is None or theirs is None or a is None or b is None:
+        return replace(first, filter_change=None)
+    if a["area"] != b["area"]:
+        return replace(first, filter_change=None)
+    conditions = [*ours, *(c for c in theirs if c not in ours)]
+    if len(conditions) > MAX_PLACE_CONDITIONS:
+        return replace(first, filter_change=None)
+    merged = {
+        "rows": [
+            {"do": "clear"},
+            {"do": "add", "conditions": conditions},
+            {"do": "set_match", "match": "any"},
+        ],
+        "area": a["area"],
+    }
+    return replace(first, filter_change=merged)
 
 
 def place_layers(config: Mapping[str, Any]) -> list[Place]:
@@ -266,7 +280,7 @@ def place_layers(config: Mapping[str, Any]) -> list[Place]:
         data: Mapping[str, Any] = raw if isinstance(raw, dict) else {}
         if data.get("type") == "dataset":
             return [data]
-        if depth >= MAX_PLACE_DEPTH:
+        if depth >= MAX_PLACE_DEPTH or data.get("processId") in NOT_PASSED_ON:
             return []
         return [
             found

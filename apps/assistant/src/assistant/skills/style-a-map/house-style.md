@@ -33,9 +33,9 @@ Before the first edit on a map with several layers, decide:
    strongest where most people are affected; what is served stays a light,
    neutral grey or is hidden. Never put the weight on the well-served areas.
    **A limit the question names** (10 minutes, 500 m) is a class limit
-   (`manual` classes): within it one calm class, beyond it the classes that
-   carry the colour, so the map shows the answer and not a quantile break at
-   7 or 13 minutes.
+   (`manual` classes, a colour on every class): within it one calm class,
+   beyond it the classes that carry the colour, so the map shows the answer
+   and not a quantile break at 7 or 13 minutes.
 4. **One palette family per map**: one hue for the result, lightness carries
    the magnitude. Never a different saturated colour per layer.
 5. **Visible against everything**: the result is not covered by another layer
