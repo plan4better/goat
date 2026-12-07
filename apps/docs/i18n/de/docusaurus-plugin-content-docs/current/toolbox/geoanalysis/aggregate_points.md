@@ -130,5 +130,5 @@ Sobald der Berechnungsprozess abgeschlossen ist, wird der resultierende Polygon-
 
 
 :::tip Tipp
-Möchten Sie Ihren Ergebnis-Layer stylen und schön aussehende Karten erstellen? Siehe [Styling](../../map/layer_style/style/styling).
+Möchten Sie Ihren Ergebnis-Layer stylen und schön aussehende Karten erstellen? Siehe [Styling](../../map/layer_style/style.md).
 :::

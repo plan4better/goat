@@ -24,5 +24,5 @@ Now let's customize the appearance of both layers to create a clear map.
 4. **Choose Black as the `Color`** and set the **`Width` to 1**
 
 :::info Additional Resources
-If you want to dive deeper into layer styling, read [Basic styling](/map/layer_style/style/styling) and [Attribute-based styling](/map/layer_style/style/attribute_based_styling) in the documentation.
+If you want to dive deeper into layer styling, read [Style](/map/layer_style/style) in the documentation, including [Style by data](/map/layer_style/style#style-by-data).
 :::

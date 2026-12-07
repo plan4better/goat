@@ -127,6 +127,6 @@ Der Ergebnis-Layer enthält die Spalte <code>buffer_distance</code>. Bei der Abs
 
 :::tip Tipp
 
-Möchten Sie Ihre Puffer stylen und schön aussehende Karten erstellen? Siehe [Styling](../../map/layer_style/style/styling).
+Möchten Sie Ihre Puffer stylen und schön aussehende Karten erstellen? Siehe [Styling](../../map/layer_style/style.md).
 
 :::

@@ -181,7 +181,7 @@ The formula for average travel cost (time or distance) is:
 For each cell (i), the tool adds up the travel costs (tij) to all reachable opportunities (j), up to n of them, and divides by n to get the average travel cost.
 
 ### Classification
-In order to classify the accessibility levels that were computed for each grid cell, a classification based on [quantiles](https://www.plan4better.de/en/glossary/quantile-classification) is used by default. However, various other classification methods may be used instead. Read more in the **[Data Classification Methods](../../map/layer_style/style/attribute_based_styling#data-classification-methods)** section of the *Attribute-based Styling* page.
+In order to classify the accessibility levels that were computed for each grid cell, a classification based on [quantiles](https://www.plan4better.de/en/glossary/quantile-classification) is used by default. However, various other classification methods may be used instead. Read more in the **[Classification methods](../../map/layer_style/style.md#data-classification-methods)** section of the *Style* page.
 
 ### Visualization 
 

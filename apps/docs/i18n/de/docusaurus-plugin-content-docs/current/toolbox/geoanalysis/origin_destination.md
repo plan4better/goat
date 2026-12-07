@@ -91,5 +91,5 @@ Wenn Sie auf ein "Q-Z Relation"-Element auf der Karte klicken, können Sie die A
 <img src={require('/img/toolbox/geoanalysis/origin_destination/result.webp').default} alt="Quelle-Ziel Ergebnis in GOAT" style={{ maxHeight: "auto", maxWidth: "80%", objectFit: "cover"}}/>
 
 :::tip Tipp
-Möchten Sie Ihren Ergebnis-Layer stylen und schön aussehende Karten erstellen? Siehe [Styling](../../map/layer_style/style/styling).
+Möchten Sie Ihren Ergebnis-Layer stylen und schön aussehende Karten erstellen? Siehe [Styling](../../map/layer_style/style.md).
 :::

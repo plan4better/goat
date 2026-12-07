@@ -96,5 +96,5 @@ Solange die Karte geneigt oder gedreht ist, erscheint über der Schaltfläche <c
 
 Was Bearbeitende hier wählen, wird mit dem Projekt gespeichert, sodass öffentliche Karten und Dashboards in derselben Ansicht öffnen. Betrachter können die Ansicht für sich ändern; ihre Änderungen werden nicht gespeichert.
 
-Auch Ihre eigenen Polygon-Layer und H3-Sechsecke können in 3D stehen: siehe [Höhe](./layer_style/style/styling.md#height). Das Kartenelement eines Layouts druckt die geneigte Ansicht als Bild; siehe [Geneigte Karten](../layouts/layouts.md#tilted-maps).
+Auch Ihre eigenen Polygon-Layer und H3-Sechsecke können in 3D stehen: siehe [Höhe](./layer_style/style.md#height). Das Kartenelement eines Layouts druckt die geneigte Ansicht als Bild; siehe [Geneigte Karten](../layouts/layouts.md#tilted-maps).
 

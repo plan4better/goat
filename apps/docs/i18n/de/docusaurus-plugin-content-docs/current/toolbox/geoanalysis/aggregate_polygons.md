@@ -134,5 +134,5 @@ Sobald der Berechnungsprozess abgeschlossen ist, wird der resultierende Polygon-
 <img src={require('/img/toolbox/geoanalysis/aggregate_polygons/aggregate_polygons_result.webp').default} alt="Polygon-Aggregation Ergebnis in GOAT" style={{ maxHeight: "auto", maxWidth: "auto"}}/>
 
 :::tip Tipp
-Möchten Sie Ihren Ergebnis-Layer stylen und schön aussehende Karten erstellen? Siehe [Styling](../../map/layer_style/style/styling).
+Möchten Sie Ihren Ergebnis-Layer stylen und schön aussehende Karten erstellen? Siehe [Styling](../../map/layer_style/style.md).
 :::

@@ -62,7 +62,7 @@ Once you have added the layers to your map and computed the analysis, you can cu
 
 <div class="step">
   <div class="step-number">8</div>
-  <div class="content">Click <code>Label</code> and choose a field under <code>Text</code>. In the sections below, set <code>Show on</code> in <code>Popup</code> and set up its <code>Content</code>, and in <code>Legend</code> choose whether the legend shows and add a <code>Caption</code> under <code>Contents</code>. For more detail, see [Layer Styling](../map/layer_style/style/styling).</div>
+  <div class="content">Click <code>Label</code> and choose a field under <code>Text</code>. In the sections below, set <code>Show on</code> in <code>Popup</code> and set up its <code>Content</code>, and in <code>Legend</code> choose whether the legend shows and add a <code>Caption</code> under <code>Contents</code>. For more detail, see [Layer Styling](../map/layer_style/style.md).</div>
 </div>
 
 ## Ready to share your work

@@ -132,5 +132,5 @@ As soon as the calculation process is finished, the resulting polygon layer is a
 <p></p>
 
 :::tip Tip
-Want to style your result layer and create nice-looking maps? See [Styling](../../map/layer_style/style/styling).
+Want to style your result layer and create nice-looking maps? See [Styling](../../map/layer_style/style.md).
 :::
