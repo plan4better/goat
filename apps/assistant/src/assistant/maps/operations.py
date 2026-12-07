@@ -8,6 +8,7 @@ that an earlier operation of the same call adds has no id yet and is named by
 that operation's index (``new_group_index``).
 """
 
+import json
 import re
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -540,5 +541,35 @@ class MapUpdateInput(BaseModel):
         """The list, or an operation, sent as JSON text is read as the object."""
         value = _decoded(value)
         if isinstance(value, list):
-            return [_decoded(item) for item in value]
+            return _without_repeated_views([_decoded(item) for item in value])
         return value
+
+
+def _without_repeated_views(items: list[Any]) -> list[Any]:
+    """A model's output sometimes repeats set_view dozens of times, half of
+    them empty, and the whole call was refused. An empty set_view becomes the
+    camera change before it (a repeat the plan reports as already made), and
+    repeated camera changes past ``MAX_OPERATIONS`` are cut from the end;
+    every operation kept keeps its index."""
+    out = list(items)
+    last: Any = None
+    for index, item in enumerate(out):
+        if not (isinstance(item, dict) and item.get("op") == "set_view"):
+            continue
+        if all(v is None for k, v in item.items() if k != "op"):
+            if last is not None:
+                out[index] = dict(last)
+        else:
+            last = item
+    seen: set[str] = set()
+    repeats: list[int] = []
+    for index, item in enumerate(out):
+        if isinstance(item, dict) and item.get("op") == "set_view":
+            key = json.dumps(item, sort_keys=True, default=str)
+            if key in seen:
+                repeats.append(index)
+            seen.add(key)
+    while len(out) > MAX_OPERATIONS and repeats and repeats[-1] == len(out) - 1:
+        out.pop()
+        repeats.pop()
+    return out

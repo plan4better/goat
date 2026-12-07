@@ -1495,7 +1495,8 @@ class ShareOf(BaseModel):
         default="sum", description="Its statistic, as operation."
     )
     field: str | None = Field(
-        default=None, description="Its field the statistic is of; left out for count."
+        default=None,
+        description="Its field; none for count (same layer: the first one).",
     )
     group_by: str | None = Field(
         default=None,
@@ -1561,6 +1562,17 @@ class GroupStatisticsInput(FilteredLayerInput):
 
     @model_validator(mode="after")
     def _groups_need_group_by(self) -> "GroupStatisticsInput":
+        share = self.share_of
+        if (
+            share is not None
+            and share.field is None
+            and share.operation != "count"
+            and share.layer_project_id == self.layer_project_id
+            and self.field is not None
+        ):
+            # The share of the same layer's own total: the same field (the
+            # model leaves it out as often as it writes it).
+            self.share_of = share.model_copy(update={"field": self.field})
         if self.order_by == "share" and self.share_of is None:
             raise ValueError("order_by share needs share_of: the shares it ranks by")
         if self.group_by is None:

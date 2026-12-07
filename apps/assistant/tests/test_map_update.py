@@ -3431,3 +3431,22 @@ async def test_a_layer_the_user_cannot_read_can_still_be_hidden() -> None:
     )
     assert result.failed is None and [op.op for op in result.applied] == ["set_layer"]
     assert [w[0] for w in services.writes()] == ["PATCH"]
+
+
+def test_empty_and_repeated_camera_changes_are_dropped_not_refused() -> None:
+    """A model's output repeated set_view dozens of times, half of them
+    empty, and the whole call was refused: the empty ones repeat the one
+    before, the repeats past the limit are cut, and every index stays."""
+    from assistant.maps.operations import MAX_OPERATIONS
+
+    repeated = [{"op": "set_view", "zoom": 10.5}, {"op": "set_view", "zoom": None}] * 40
+    parsed = _parse(
+        {"op": "set_layer", "layer_project_id": 31, "visible": False}, *repeated
+    )
+    ops = [op.model_dump(exclude_none=True) for op in parsed.operations]
+    assert len(ops) == MAX_OPERATIONS
+    assert ops[0]["op"] == "set_layer"
+    assert all(op == {"op": "set_view", "zoom": 10.5} for op in ops[1:])
+    # Only an empty camera change: still refused with what set_view takes.
+    with pytest.raises(ValidationError, match="set_view takes at least one"):
+        _parse({"op": "set_view"})

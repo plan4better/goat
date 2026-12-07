@@ -1071,3 +1071,28 @@ async def test_order_by_share_needs_share_of() -> None:
                 "order_by": "share",
             },
         )
+
+
+def test_a_share_of_the_same_layer_takes_the_first_statistics_field() -> None:
+    """The model left share_of.field out 14 times in five days ("sum needs
+    field"): on the same layer it is the first statistic's field."""
+    from assistant.tools.project import GroupStatisticsInput
+
+    same = GroupStatisticsInput.model_validate(
+        {
+            "layer_project_id": 7,
+            "operation": "sum",
+            "field": "einwohner_sum",
+            "share_of": {"layer_project_id": 7},
+        }
+    )
+    assert same.share_of is not None and same.share_of.field == "einwohner_sum"
+    other = GroupStatisticsInput.model_validate(
+        {
+            "layer_project_id": 7,
+            "operation": "sum",
+            "field": "einwohner_sum",
+            "share_of": {"layer_project_id": 8},
+        }
+    )
+    assert other.share_of is not None and other.share_of.field is None
