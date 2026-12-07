@@ -389,16 +389,18 @@ A part switched off for the whole layer stays off in every class. To let classes
 
 ### Color palettes {#color-palettes}
 
-The palette picker groups GOAT's palettes by kind, and also lists the palettes in use in this style and your own. <code>Reverse</code> turns the colors around.
+Click <code>Palette</code> in an editor to open the palette picker. Its tabs show the kinds of palette that fit the setting: <code>Sequential</code> and <code>Diverging</code> always, <code>Categories</code> only for a classification with the method <code>Categories</code>. <code>All</code> lists every kind together, with the <code>Science and terrain</code> group: Viridis, Elevation, Magma, Cividis, Inferno, Plasma, Terrain, Hypsometric tints and NDVI.
 
 | Kind | Example | Use it for |
 | :--: | ------- | ---------- |
-| <code>Sequential</code> | <img src={require('/img/map/styling/sequential_palette.png').default} alt="Sequential palettes"/> | **Values in an order**, such as rising or falling numbers. |
-| <code>Diverging</code> | <img src={require('/img/map/styling/diverging_palette.png').default} alt="Diverging palettes"/> | **Values around a midpoint**, such as positive and negative values. |
-| <code>Categories</code> | <img src={require('/img/map/styling/qualitative_palette.png').default} alt="Palettes for categories"/> | **Distinct categories** without an order. |
+| <code>Sequential</code> | <img src={require('/img/map/layer_style/palettes_sequential.webp').default} alt="Sequential palettes" style={{ maxWidth: "296px" }}/> | **Values in an order**, such as rising or falling numbers. |
+| <code>Diverging</code> | <img src={require('/img/map/layer_style/palettes_diverging.webp').default} alt="Diverging palettes" style={{ maxWidth: "296px" }}/> | **Values around a midpoint**, such as positive and negative values. |
+| <code>Categories</code> | <img src={require('/img/map/layer_style/palettes_qualitative.webp').default} alt="Palettes for categories" style={{ maxWidth: "296px" }}/> | **Distinct categories** without an order. |
 
-Ordered categories, such as travel times, can also take a sequential palette. To change single colors of a ramp, edit them in the list at the bottom of its editor; the palette then becomes your own colors.
+The line above the strips names the palette under the pointer and its kind; <code>In use</code> marks the palette chosen now. The arrows button (<code>Reverse</code>) turns the colors around. Ordered categories, such as travel times, can also take a sequential palette.
+
+To change single colors of a palette, edit them in the list under the <code>Palette</code> row of the editor. The palette then becomes <code>My colors</code> (<code>Your own colors</code>) and shows in the picker under <code>Yours</code>.
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/palette_picker.webp').default} alt="The palette picker open, with sequential, diverging and qualitative palettes" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+  <img src={require('/img/map/layer_style/palette_picker.webp').default} alt="The palette picker of a classification by categories, under All" style={{ maxWidth: "316px" }}/>
 </div>

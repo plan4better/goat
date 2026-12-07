@@ -389,16 +389,18 @@ Ein Teil, der für den ganzen Layer ausgeschaltet ist, bleibt in jeder Klasse au
 
 ### Farbpaletten {#color-palettes}
 
-Die Palettenauswahl gruppiert die Paletten von GOAT nach Art und listet außerdem die Paletten, die dieser Stil verwendet, und Ihre eigenen. <code>Umkehren</code> dreht die Farben um.
+Klicken Sie in einem Editor auf <code>Palette</code>, um die Palettenauswahl zu öffnen. Ihre Tabs zeigen die Arten von Paletten, die zur Einstellung passen: <code>Sequenziell</code> und <code>Divergierend</code> immer, <code>Kategorien</code> nur bei einer Klassifizierung mit der Methode <code>Kategorien</code>. <code>Alle</code> listet alle Arten zusammen, mit der Gruppe <code>Wissenschaft und Gelände</code>: Viridis, Elevation, Magma, Cividis, Inferno, Plasma, Terrain, Hypsometric tints und NDVI.
 
 | Art | Beispiel | Geeignet für |
 | :-: | -------- | ------------ |
-| <code>Sequenziell</code> | <img src={require('/img/map/styling/sequential_palette.png').default} alt="Sequenzielle Paletten"/> | **Werte in einer Reihenfolge**, etwa steigende oder fallende Zahlen. |
-| <code>Divergierend</code> | <img src={require('/img/map/styling/diverging_palette.png').default} alt="Divergierende Paletten"/> | **Werte um einen Mittelpunkt**, etwa positive und negative Werte. |
-| <code>Kategorien</code> | <img src={require('/img/map/styling/qualitative_palette.png').default} alt="Paletten für Kategorien"/> | **Unterschiedliche Kategorien** ohne Reihenfolge. |
+| <code>Sequenziell</code> | <img src={require('/img/map/layer_style/palettes_sequential.webp').default} alt="Sequenzielle Paletten" style={{ maxWidth: "296px" }}/> | **Werte in einer Reihenfolge**, etwa steigende oder fallende Zahlen. |
+| <code>Divergierend</code> | <img src={require('/img/map/layer_style/palettes_diverging.webp').default} alt="Divergierende Paletten" style={{ maxWidth: "296px" }}/> | **Werte um einen Mittelpunkt**, etwa positive und negative Werte. |
+| <code>Kategorien</code> | <img src={require('/img/map/layer_style/palettes_qualitative.webp').default} alt="Paletten für Kategorien" style={{ maxWidth: "296px" }}/> | **Unterschiedliche Kategorien** ohne Reihenfolge. |
 
-Geordnete Kategorien, etwa Reisezeiten, können auch eine sequenzielle Palette erhalten. Um einzelne Farben eines Verlaufs zu ändern, bearbeiten Sie sie in der Liste unten in seinem Editor; die Palette wird dann zu eigenen Farben.
+Die Zeile über den Streifen nennt die Palette unter dem Mauszeiger und ihre Art; <code>Verwendet</code> markiert die gerade gewählte Palette. Die Pfeil-Schaltfläche (<code>Umkehren</code>) dreht die Farben um. Geordnete Kategorien, etwa Reisezeiten, können auch eine sequenzielle Palette erhalten.
+
+Um einzelne Farben einer Palette zu ändern, bearbeiten Sie sie in der Liste unter der Zeile <code>Palette</code> im Editor. Die Palette wird dann zu <code>Meine Farben</code> (<code>Eigene Farben</code>) und erscheint in der Auswahl unter <code>Eigene</code>.
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/palette_picker_de.webp').default} alt="Die geöffnete Palettenauswahl mit sequenziellen, divergierenden und qualitativen Paletten" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+  <img src={require('/img/map/layer_style/palette_picker_de.webp').default} alt="Die Palettenauswahl einer Klassifizierung nach Kategorien, unter Alle" style={{ maxWidth: "316px" }}/>
 </div>
