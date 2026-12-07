@@ -260,6 +260,48 @@ Fast jede Farbe, Größe, Breite und jedes Symbol kann einem Feld folgen, sich m
 Das Menü zeigt nur die Optionen, die die Eigenschaft erlaubt. Um Objekte zu ändern, die eine Bedingung auf mehreren Feldern erfüllen, verwenden Sie [Regeln](./rules.md).
 
 <Tabs queryString="mode">
+  <TabItem value="by-zoom" label="Nach Zoom" className="tabItemBox">
+
+<a id="by-zoom"></a>
+
+
+Wählen Sie neben einer Eigenschaft <code>Nach Zoom</code>. Klicken Sie im Diagramm, um eine Stufe hinzuzufügen, ziehen Sie sie, um sie zu verschieben, und legen Sie ihren <code>Wert</code> fest. <code>Übergang</code> legt fest, ob sich der Wert zwischen den Stufen allmählich ändert oder an jeder Stufe springt (<code>Gestuft</code>).
+
+Um beides zu verbinden, legen Sie eine Größe zuerst <code>Nach Attribut</code> und dann <code>Nach Zoom</code> fest: Jede Stufe behält das Feld, mit eigenem kleinstem und größtem Wert, etwa für größere Kreise beim Hineinzoomen.
+
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/width_by_zoom_de.webp').default} alt="Eine Linienbreite Nach Zoom mit den Zoomstufen" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
+
+  </TabItem>
+  <TabItem value="by-attribute" label="Nach Attribut" className="tabItemBox">
+
+<a id="by-attribute"></a>
+
+
+<div class="step">
+  <div class="step-number">1</div>
+  <div class="content">Klicken Sie auf die Schaltfläche neben einer Eigenschaft, zum Beispiel <code>Farbe</code> im Editor <code>Füllung</code>, und wählen Sie <code>Nach Attribut</code>.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">2</div>
+  <div class="content">Wählen Sie unter <code>Feld</code> ein <strong>Zahlenfeld</strong>.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">3</div>
+  <div class="content">Wählen Sie bei einer Farbe eine <code>Palette</code> (siehe <a href="#color-palettes">Farbpaletten</a>), bei einer Größe oder Breite <code>Kleinster Wert</code> und <code>Größter Wert</code>.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">4</div>
+  <div class="content">Wählen Sie unter <code>Skala</code> <code>Linear</code>, <code>Quadratwurzel</code> (die übliche Wahl für Kreise, die dann mit der Fläche wachsen) oder <code>Logarithmisch</code> (für Werte über mehrere Größenordnungen).</div>
+</div>
+
+Der Bereich folgt den Daten, wenn sie sich ändern. Um ihn festzuhalten, schalten Sie <code>Fester Bereich</code> ein und geben ihn ein; Werte außerhalb erhalten die Endwerte. <code>Keine Daten</code> legt das Aussehen von Objekten ohne Wert fest.
+
+  </TabItem>
   <TabItem value="by-classes" label="Nach Klassen" default className="tabItemBox">
 
 <a id="by-classes"></a>
@@ -316,51 +358,6 @@ Bei <code>Manuelle Grenzen</code> bleibt die Zahl der Klassen, wie sie ist: Um s
 
 Ein Layer kann mehrere Klassifizierungen haben, zum Beispiel die Füllfarbe nach Flächennutzung und die Umrissbreite nach Fläche. Wo zwei dieselbe Eigenschaft setzen, gewinnt die spätere; ihre Reihenfolge ändern Sie in der [Legende](./legend.md) unter <code>Reihenfolge</code>.
 
-  </TabItem>
-  <TabItem value="by-attribute" label="Nach Attribut" className="tabItemBox">
-
-<a id="by-attribute"></a>
-
-
-<div class="step">
-  <div class="step-number">1</div>
-  <div class="content">Klicken Sie auf die Schaltfläche neben einer Eigenschaft, zum Beispiel <code>Farbe</code> im Editor <code>Füllung</code>, und wählen Sie <code>Nach Attribut</code>.</div>
-</div>
-
-<div class="step">
-  <div class="step-number">2</div>
-  <div class="content">Wählen Sie unter <code>Feld</code> ein <strong>Zahlenfeld</strong>.</div>
-</div>
-
-<div class="step">
-  <div class="step-number">3</div>
-  <div class="content">Wählen Sie bei einer Farbe eine <code>Palette</code> (siehe <a href="#color-palettes">Farbpaletten</a>), bei einer Größe oder Breite <code>Kleinster Wert</code> und <code>Größter Wert</code>.</div>
-</div>
-
-<div class="step">
-  <div class="step-number">4</div>
-  <div class="content">Wählen Sie unter <code>Skala</code> <code>Linear</code>, <code>Quadratwurzel</code> (die übliche Wahl für Kreise, die dann mit der Fläche wachsen) oder <code>Logarithmisch</code> (für Werte über mehrere Größenordnungen).</div>
-</div>
-
-Der Bereich folgt den Daten, wenn sie sich ändern. Um ihn festzuhalten, schalten Sie <code>Fester Bereich</code> ein und geben ihn ein; Werte außerhalb erhalten die Endwerte. <code>Keine Daten</code> legt das Aussehen von Objekten ohne Wert fest.
-
-  </TabItem>
-  <TabItem value="by-zoom" label="Nach Zoom" className="tabItemBox">
-
-<a id="by-zoom"></a>
-
-
-Wählen Sie neben einer Eigenschaft <code>Nach Zoom</code>. Klicken Sie im Diagramm, um eine Stufe hinzuzufügen, ziehen Sie sie, um sie zu verschieben, und legen Sie ihren <code>Wert</code> fest. <code>Übergang</code> legt fest, ob sich der Wert zwischen den Stufen allmählich ändert oder an jeder Stufe springt (<code>Gestuft</code>).
-
-Um beides zu verbinden, legen Sie eine Größe zuerst <code>Nach Attribut</code> und dann <code>Nach Zoom</code> fest: Jede Stufe behält das Feld, mit eigenem kleinstem und größtem Wert, etwa für größere Kreise beim Hineinzoomen.
-
-<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/width_by_zoom_de.webp').default} alt="Eine Linienbreite Nach Zoom mit den Zoomstufen" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
-</div>
-
-  </TabItem>
-</Tabs>
-
 ### Eine Klasse gestalten {#style-one-class}
 
 Eine Klasse kann eine eigene Füllung, einen Umriss, ein Symbol, eine Beschriftung oder einen Zoombereich erhalten.
@@ -385,6 +382,9 @@ Ein Teil, der für den ganzen Layer ausgeschaltet ist, bleibt in jeder Klasse au
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
   <img src={require('/img/map/layer_style/class_open_de.webp').default} alt="Eine im Symbol-Abschnitt geöffnete Klasse mit eigenem Umriss und der Skala Sichtbar der Klasse" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
 </div>
+
+  </TabItem>
+</Tabs>
 
 ### Farbpaletten {#color-palettes}
 

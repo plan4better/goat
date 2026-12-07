@@ -260,6 +260,48 @@ Almost every color, size, width and icon can follow a field, change with the zoo
 The menu lists only the options the property allows. To change features that match a condition on several fields, use [Rules](./rules.md).
 
 <Tabs queryString="mode">
+  <TabItem value="by-zoom" label="By zoom" className="tabItemBox">
+
+<a id="by-zoom"></a>
+
+
+Choose <code>By zoom</code> next to a property. In the chart, click to add a stop, drag it to move it, and set its <code>Value</code>. <code>Transition</code> sets whether the value changes gradually between stops or jumps at each one (<code>Steps</code>).
+
+To combine both, set a size <code>By attribute</code> first and then <code>By zoom</code>: each stop keeps the field, with its own smallest and largest value, for example larger circles when zoomed in.
+
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/width_by_zoom.webp').default} alt="A line width set By zoom, with the zoom stops" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
+
+  </TabItem>
+  <TabItem value="by-attribute" label="By attribute" className="tabItemBox">
+
+<a id="by-attribute"></a>
+
+
+<div class="step">
+  <div class="step-number">1</div>
+  <div class="content">Click the button next to a property, for example <code>Color</code> in the <code>Fill</code> editor, and choose <code>By attribute</code>.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">2</div>
+  <div class="content">Under <code>Field</code>, choose a <strong>number field</strong>.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">3</div>
+  <div class="content">For a color, choose a <code>Palette</code> (see <a href="#color-palettes">Color palettes</a>); for a size or width, the <code>Smallest</code> and <code>Largest</code> value.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">4</div>
+  <div class="content">Under <code>Scale</code>, choose <code>Linear</code>, <code>Square root</code> (the usual choice for circles, which then grow by area) or <code>Logarithmic</code> (for values that span orders of magnitude).</div>
+</div>
+
+The range follows the data when it changes. To keep it, switch on <code>Fixed range</code> and type it; values outside it take the end values. <code>No data</code> sets the look of features without a value.
+
+  </TabItem>
   <TabItem value="by-classes" label="By classes" default className="tabItemBox">
 
 <a id="by-classes"></a>
@@ -316,51 +358,6 @@ With <code>Manual breaks</code>, the number of classes stays as it is: to change
 
 A layer can have several classifications, for example the fill color by land use and the outline width by area. Where two set the same property, the later one wins; change their order in the [legend](./legend.md) under <code>Order</code>.
 
-  </TabItem>
-  <TabItem value="by-attribute" label="By attribute" className="tabItemBox">
-
-<a id="by-attribute"></a>
-
-
-<div class="step">
-  <div class="step-number">1</div>
-  <div class="content">Click the button next to a property, for example <code>Color</code> in the <code>Fill</code> editor, and choose <code>By attribute</code>.</div>
-</div>
-
-<div class="step">
-  <div class="step-number">2</div>
-  <div class="content">Under <code>Field</code>, choose a <strong>number field</strong>.</div>
-</div>
-
-<div class="step">
-  <div class="step-number">3</div>
-  <div class="content">For a color, choose a <code>Palette</code> (see <a href="#color-palettes">Color palettes</a>); for a size or width, the <code>Smallest</code> and <code>Largest</code> value.</div>
-</div>
-
-<div class="step">
-  <div class="step-number">4</div>
-  <div class="content">Under <code>Scale</code>, choose <code>Linear</code>, <code>Square root</code> (the usual choice for circles, which then grow by area) or <code>Logarithmic</code> (for values that span orders of magnitude).</div>
-</div>
-
-The range follows the data when it changes. To keep it, switch on <code>Fixed range</code> and type it; values outside it take the end values. <code>No data</code> sets the look of features without a value.
-
-  </TabItem>
-  <TabItem value="by-zoom" label="By zoom" className="tabItemBox">
-
-<a id="by-zoom"></a>
-
-
-Choose <code>By zoom</code> next to a property. In the chart, click to add a stop, drag it to move it, and set its <code>Value</code>. <code>Transition</code> sets whether the value changes gradually between stops or jumps at each one (<code>Steps</code>).
-
-To combine both, set a size <code>By attribute</code> first and then <code>By zoom</code>: each stop keeps the field, with its own smallest and largest value, for example larger circles when zoomed in.
-
-<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/width_by_zoom.webp').default} alt="A line width set By zoom, with the zoom stops" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
-</div>
-
-  </TabItem>
-</Tabs>
-
 ### Style one class {#style-one-class}
 
 A class can get its own fill, outline, icon, label or zoom range.
@@ -385,6 +382,9 @@ A part switched off for the whole layer stays off in every class. To let classes
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
   <img src={require('/img/map/layer_style/class_open.webp').default} alt="One class open in the symbol section, with its own outline and the class's Visible scale" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
 </div>
+
+  </TabItem>
+</Tabs>
 
 ### Color palettes {#color-palettes}
 
