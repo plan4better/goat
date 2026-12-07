@@ -53,6 +53,7 @@ HOUSE_CODES: dict[str, Level] = {
     "ordered_categories": "info",
     "standard_colors": "info",
     "unlabelled_rest": "info",
+    "hidden_under_result": "warning",
 }
 assert not set(HOUSE_CODES) & set(CODES)
 
@@ -717,6 +718,44 @@ def _covers(layer: MapLayer, geometry: str) -> bool:
     return False
 
 
+def _hides(result: MapLayer) -> bool:
+    """A polygon result whose fill hides the points and lines drawn under it."""
+    return _covers(result, "polygon")
+
+
+def _hidden_under(
+    layer: MapLayer, visible: Sequence[MapLayer], results: Sequence[MapLayer]
+) -> list[Issue]:
+    """Points or lines drawn under a result whose fill hides them: the
+    stations the question is about, moved below the result by mistake."""
+    if layer in results and layer.geometry == "polygon" and _hides(layer):
+        below = visible[visible.index(layer) + 1 :]
+        hidden = [
+            lyr
+            for lyr in below
+            if lyr.geometry in ("point", "line") and lyr not in results
+        ]
+        pairs = [(lyr, layer) for lyr in hidden[:2]]
+    elif layer not in results and layer.geometry in ("point", "line"):
+        above = visible[: visible.index(layer)]
+        cover = next((r for r in above if r in results and _hides(r)), None)
+        pairs = [(layer, cover)] if cover is not None else []
+    else:
+        pairs = []
+    return [
+        make_issue(
+            "hidden_under_result",
+            "/symbol",
+            f"{lyr.name!r} lies under the result {result.name!r}, whose fill hides "
+            f"it. Move {lyr.name!r} on top (map_update move without after) or hide it.",
+            level="warning",
+            codes=HOUSE_CODES,
+            params={"layer": lyr.name, "result": result.name},
+        )
+        for lyr, result in pairs
+    ]
+
+
 def is_quiet(layer: MapLayer, theme: MapTheme | None = None) -> bool:
     """Whether a layer stays in the background: hidden, an outline only, a fill at
     the context opacity or less, or a grey (low saturation) symbol."""
@@ -827,5 +866,5 @@ def house_issues(
                     params={"layer": other.name, "features": other.features},
                 )
             )
-        return issues
-    return _check_context(layer, theme)
+        return [*_hidden_under(layer, visible, results), *issues]
+    return [*_hidden_under(layer, visible, results), *_check_context(layer, theme)]

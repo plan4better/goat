@@ -500,3 +500,31 @@ def test_the_legend_heading_is_words_said_once() -> None:
     named["classify"][0]["field"] = "Einwohner"
     del named["classify"][0]["title"]
     assert "legend_title" not in codes(check(1, [layer(1, named)]))
+
+
+def test_points_under_an_opaque_result_are_named_from_both_sides() -> None:
+    """Berlin: the stations were moved below the result (filled at 0.9), so
+    they could not be seen."""
+    stations = MapLayer(
+        2,
+        "Stations",
+        "point",
+        True,
+        {
+            "version": "1.0.0",
+            "kind": "vector",
+            "symbol": {"marker": {"color": "#1a1a1a", "size": 6}},
+        },
+    )
+    hexes = MapLayer(1, "Walk time", "polygon", True, result(BLUES, opacity=0.9))
+    under = [hexes, stations]
+    assert "hidden_under_result" in codes(house_issues(1, under))
+    assert "hidden_under_result" in codes(house_issues(2, under))
+    on_top = [stations, hexes]
+    assert "hidden_under_result" not in codes(house_issues(1, on_top))
+    assert "hidden_under_result" not in codes(house_issues(2, on_top))
+    faint = [
+        MapLayer(1, "Walk time", "polygon", True, result(BLUES, opacity=0.4)),
+        stations,
+    ]
+    assert "hidden_under_result" not in codes(house_issues(2, faint))

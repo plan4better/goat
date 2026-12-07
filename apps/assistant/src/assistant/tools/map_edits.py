@@ -34,6 +34,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from goatlib.style.edit import Edit, EditError, apply_edits
+from goatlib.style.house_check import house_issues
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ToolFailed
 
@@ -74,6 +75,7 @@ from assistant.maps.view import (
     merged_view,
     view_target,
 )
+from assistant.styles.house import map_layers
 from assistant.surfaces import Surface
 from assistant.tools.http import SIGN_IN_EXPIRED, ServiceError, sign_in_expired
 from assistant.tools.project import (
@@ -882,7 +884,7 @@ def _plan_move(running: _Running, op: Move, index: int) -> Step:
         for group_id in (source, target):
             if group_id is not None and running.groups[group_id]["bundle"]:
                 raise _bundle(running, group_id)
-    position, said = 0, "first"
+    position, said = 0, "first (on top)"
     after = running.item(op.after) if op.after is not None else None
     if after is not None:
         if after == key:
@@ -892,7 +894,7 @@ def _plan_move(running: _Running, op: Move, index: int) -> Step:
                 f"after names {running.name(after)!r}, which is not "
                 f"{running.where(target)}."
             )
-        said = f"after {running.name(after)!r}"
+        said = f"right below {running.name(after)!r} (drawn under it)"
     before = running.items()
     running.children[source].remove(key)
     place = running.children.setdefault(target, [])
@@ -1728,7 +1730,31 @@ async def _update_map(env: ToolEnv, args: MapUpdateInput) -> MapUpdated:
     # The card that asks for these values is no repeat of an earlier card
     # whose answer the tool cannot take (``ToolEnv.confirm_values``).
     env.confirm_values.update(item.value for item in updated.confirm)
+    if updated.failed is None and any(op.op == "move" for op in updated.applied):
+        hidden = await _hidden_places(env, project_id)
+        if hidden:
+            updated.note = " ".join(part for part in (updated.note, hidden) if part)
     return updated
+
+
+async def _hidden_places(env: ToolEnv, project_id: UUID) -> str | None:
+    """After a layer was moved: the points and lines that now lie
+    under a result whose fill hides them (``hidden_under_result``), best
+    effort. The stations of a question were moved below the result by
+    mistake, and no style call came after to say so."""
+    try:
+        read = await read_map(env, project_id)
+    except ToolFailed:
+        return None
+    layers = map_layers(read, 0, None)
+    found: list[str] = []
+    for layer in layers:
+        if not layer.visible or layer.geometry not in ("point", "line"):
+            continue
+        for issue in house_issues(layer.id, layers):
+            if issue.code == "hidden_under_result" and issue.message not in found:
+                found.append(issue.message)
+    return " ".join(found[:2]) or None
 
 
 #: The tools whose results in the answer a map change can make stale.

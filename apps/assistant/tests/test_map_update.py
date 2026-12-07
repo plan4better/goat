@@ -1428,7 +1428,9 @@ async def test_move_sends_the_whole_tree_with_orders_from_zero() -> None:
         31,
         None,
     )
-    assert applied.summary == "'Districts' is now first in the group 'Transport'."
+    assert (
+        applied.summary == "'Districts' is now first (on top) in the group 'Transport'."
+    )
     assert result.undo() == {
         "kind": "map",
         "project_id": MAP_PROJECT_ID,
@@ -1462,9 +1464,9 @@ async def test_a_move_places_an_item_after_another_or_at_the_top_level() -> None
     assert top == [32, 1, 35, 2, 39, 37, 38]
     assert [i["id"] for i in _tree(state) if i["parent_id"] == 2] == [40, 41, 33]
     assert [op.summary for op in result.applied] == [
-        "'Old boundaries' is now after 'Transport' at the top level.",
-        "'Base data' is now after 'Points of interest' at the top level.",
-        "'Cycling network' is now after 'Stations' in the group 'Transport'.",
+        "'Old boundaries' is now right below 'Transport' (drawn under it) at the top level.",
+        "'Base data' is now right below 'Points of interest' (drawn under it) at the top level.",
+        "'Cycling network' is now right below 'Stations' (drawn under it) in the group 'Transport'.",
     ]
     assert [(op.layer_project_id, op.group_id) for op in result.applied] == [
         (39, None),
@@ -1542,7 +1544,7 @@ async def test_a_group_can_be_added_and_a_layer_moved_into_it_in_the_same_call()
     assert [op.group_id for op in result.applied] == [3, None, 3]
     assert result.applied[0].summary == "Added the group 'Elections' at the top level."
     assert result.applied[1].summary == (
-        "'Polling stations' is now first in the group 'Elections'."
+        "'Polling stations' is now first (on top) in the group 'Elections'."
     )
     undo = result.undo()
     assert undo is not None
@@ -2547,10 +2549,11 @@ async def test_a_write_that_landed_without_an_answer_is_read_back() -> None:
     # The group core added is found by its name and parent.
     assert [op.group_id for op in result.applied if op.op == "add_group"] == [6]
     assert state.layers[35]["layer_project_group_id"] == 6
-    # Each write without an answer is followed by one read of the map.
+    # Each write without an answer is followed by one read of the map, and
+    # the move one more read at the end (places hidden under a result).
     writes = len(services.writes())
     assert writes == 11
-    assert len(services.reads()) == 4 + 4 * writes + 2
+    assert len(services.reads()) == 4 + 4 * writes + 2 + 4
 
 
 @pytest.mark.parametrize("status", [502, 503, 504])
@@ -2751,7 +2754,9 @@ async def test_plan_decides_everything_and_apply_only_sends() -> None:
         ("POST", "/group"),
         ("PUT", "/layer-tree"),
     ]
-    assert result.applied[2].summary == "'Buses' is now first in the group 'New'."
+    assert (
+        result.applied[2].summary == "'Buses' is now first (on top) in the group 'New'."
+    )
     assert result.view == ViewTarget(camera={"zoom": 11.0})
 
 

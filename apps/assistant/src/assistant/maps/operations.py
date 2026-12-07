@@ -232,8 +232,9 @@ class Move(_Operation):
     op: Literal["move"] = Field(
         description=(
             "Put a layer or a group at another place in the layer list: into "
-            "a group or to the top level, first there or after another item. "
-            "The list's order is the drawing order, the first item on top."
+            "a group or to the top level, first there (on top) or right below "
+            "another item. The list's order is the drawing order, the first "
+            "item on top."
         )
     )
     item: ItemRef = Field(description="The layer or group to move.")
@@ -247,8 +248,8 @@ class Move(_Operation):
     after: ItemRef | None = Field(
         default=None,
         description=(
-            "The item in the same group (or at the top level) that the moved "
-            "item follows; leave it out or null to put it first."
+            "The item (same group or top level) it goes right below, drawn "
+            "under it; null puts it first, on top."
         ),
     )
 
