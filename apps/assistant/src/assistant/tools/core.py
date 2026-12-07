@@ -342,6 +342,9 @@ class FoundLayer(BaseModel):
     #: The underlying dataset's name, when the layer is named differently in
     #: the project. Never for a locked layer: core withholds it.
     dataset_name: str | None = None
+    #: The underlying dataset's id, to add it to the open project with
+    #: project_add_dataset after the user picked it. Never for a locked layer.
+    dataset_id: str | None = None
     type: str | None = None
     geometry_type: str | None = None
     project_updated_at: str | None = None
@@ -365,6 +368,7 @@ def _found_layer(row: dict[str, Any]) -> FoundLayer:
         layer_project_id=int(row["layer_project_id"]),
         name=name,
         dataset_name=dataset if dataset and dataset != name else None,
+        dataset_id=str(row["dataset_id"]) if row.get("dataset_id") else None,
         type=row.get("layer_type"),
         geometry_type=row.get("geometry_type"),
         project_updated_at=row.get("project_updated_at"),
@@ -382,8 +386,17 @@ async def _find_layers(env: ToolEnv, args: FindLayersInput) -> FindLayersResult:
         params={"search": args.query, "size": args.limit, "page": 1},
     )
     items: list[dict[str, Any]] = page.get("items", [])
+    layers = [_found_layer(row) for row in items]
+    open_id = str(getattr(env.page, "project_id", "") or "")
+    for layer in layers:
+        if layer.project_id != open_id:
+            env.other_layers[layer.layer_project_id] = (
+                layer.project_name,
+                layer.dataset_id,
+                layer.name,
+            )
     return FindLayersResult(
-        layers=[_found_layer(row) for row in items],
+        layers=layers,
         total=int(page.get("total") or len(items)),
     )
 

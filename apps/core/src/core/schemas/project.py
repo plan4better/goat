@@ -327,6 +327,13 @@ class ProjectLayerSearchHit(BaseModel):
         None,
         description="Name of the underlying dataset; withheld for a locked layer",
     )
+    dataset_id: UUID | None = Field(
+        None,
+        description=(
+            "ID of the underlying dataset, to add it to another project; "
+            "withheld for a locked layer"
+        ),
+    )
     layer_type: str = Field(..., description="feature, table or raster")
     geometry_type: str | None = Field(
         None, description="Geometry type of a feature layer"

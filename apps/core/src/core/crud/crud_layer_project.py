@@ -195,6 +195,7 @@ matched AS MATERIALIZED (
     SELECT c.project_id, r.name AS project_name, r.updated_at AS project_updated_at,
            c.layer_project_id, c.layer_name,
            CASE WHEN c.locked THEN NULL ELSE c.dataset_name END AS dataset_name,
+           CASE WHEN c.locked THEN NULL ELSE c.layer_id END AS dataset_id,
            c.layer_type, c.geometry_type, c.locked
       FROM checked c
       JOIN reach r ON r.id = c.project_id

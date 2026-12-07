@@ -2874,3 +2874,29 @@ async def test_a_read_in_the_response_that_ran_the_workflow_takes_none_of_its_re
         False
     ]
     assert reads[0].content == LOOK_UPS_USED_UP
+
+
+def test_a_layer_of_another_project_is_offered_as_its_dataset() -> None:
+    """Landsberg: the card offered a layer of the demo project by its
+    layer_project_id; no tool could use it, and a second card asked for the
+    dataset. The card names the dataset to put in adds instead."""
+    from assistant.tools.ask import _layer_of_another_project
+
+    card = AskUserInput.model_validate(
+        {
+            "questions": [
+                _question(
+                    options=[
+                        {"label": "POI ÖPNV Stationen - GTFS", "value": "84393"},
+                        {"label": "Zensus layer"},
+                    ]
+                )
+            ]
+        }
+    )
+    found = {84393: ("Landsberg Demo", "5d2e1afb-c078-4e01-a00d-b1a98e9f5b9d", "POI")}
+    refusal = _layer_of_another_project(card, found)
+    assert refusal is not None and '"adds": ["5d2e1afb' in refusal
+    locked = {84393: ("Landsberg Demo", None, "POI")}
+    assert "cannot read" in (_layer_of_another_project(card, locked) or "")
+    assert _layer_of_another_project(card, {}) is None

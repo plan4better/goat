@@ -298,6 +298,35 @@ def _named_adds(card: AskUserInput, titles: dict[str, str | None]) -> list[Optio
     ]
 
 
+def _layer_of_another_project(
+    card: AskUserInput, other_layers: dict[int, tuple[str, str | None, str]]
+) -> str | None:
+    """Why ``card`` cannot be shown: an option's value is a layer another
+    project holds (core_find_layers found it), which no tool can use in the
+    open project; a pick of it led to a second card asking for the dataset.
+    The option offers the layer's dataset in its adds instead."""
+    for question in card.questions:
+        for option in question.options:
+            value = (option.value or "").strip()
+            if not value.isdigit() or int(value) not in other_layers:
+                continue
+            project, dataset, name = other_layers[int(value)]
+            if dataset is None:
+                return (
+                    f'The option "{option.label}" picks {name!r}, a layer of the '
+                    f"project {project!r} whose data the user cannot read: it "
+                    "cannot be used in the open project. Offer another dataset."
+                )
+            return (
+                f'The option "{option.label}" picks {name!r} by its '
+                f"layer_project_id {value}, a layer of the project {project!r}: "
+                "no tool uses another project's layer in the open project. Offer "
+                f'its dataset instead: "adds": ["{dataset}"] (added with '
+                "project_add_dataset once picked)."
+            )
+    return None
+
+
 async def _ask(env: ToolEnv, args: AskUserInput) -> AskShown:
     if env.emit_data is None:
         raise ToolFailed(
@@ -313,6 +342,9 @@ async def _ask(env: ToolEnv, args: AskUserInput) -> AskShown:
     unadded = unadded_dataset(args, env.catalog_titles)
     if unadded is not None:
         raise InputInvalid(unadded)
+    elsewhere = _layer_of_another_project(args, env.other_layers)
+    if elsewhere is not None:
+        raise InputInvalid(elsewhere)
     adds = _named_adds(args, await _check_adds(env, args))
     card_id = CARD_PREFIX + uuid4().hex
     await env.emit_data("ask", card_data(card_id, args), part_id=card_id)
