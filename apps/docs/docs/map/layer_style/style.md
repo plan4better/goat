@@ -25,9 +25,9 @@ Below the header, the styles row shows the name of the active style (see [Named 
 There is no save button. A check mark in the styles row means <code>Saved</code>; while a change is on its way it says <code>Saving…</code>. Without a connection the panel says <code>Offline, changes are kept while this page is open</code> and saves once the connection is back.
 :::
 
-:::note[Screenshot placeholder]
-Screenshot: The <code>Style</code> tab of a polygon layer, with the symbol section, <code>Rules</code>, <code>Layer</code>, <code>Legend</code> and <code>Popup</code> visible.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/style_tab.webp').default} alt="The Style tab of a polygon layer, with the symbol section, Rules, Layer, Legend and Popup visible" style={{ maxHeight: "auto", maxWidth: "300px", objectFit: "cover"}}/>
+</div>
 
 ## Sections per layer type {#how-the-panel-works}
 
@@ -53,7 +53,7 @@ A layer can keep up to 10 named styles, for example one by population and one by
 
 <div class="step">
   <div class="step-number">2</div>
-  <div class="content">Click a style to make it active, or <code>New style</code> to add one. A style's menu (the three dots) has <code>Rename</code>, <code>Duplicate</code>, <code>Set as dataset default</code>, <code>Reset to the dataset's style</code> and <code>Delete</code>.</div>
+  <div class="content">Click a style to make it active, or <code>New style</code> to add one. A style's menu (the three dots) has <code>Rename</code>, <code>Duplicate</code>, <code>Move up</code>, <code>Move down</code>, <code>Set as dataset default</code>, <code>Reset to the dataset's style</code> and <code>Delete</code>. <code>Delete</code> is greyed out for the last style.</div>
 </div>
 
 :::warning
@@ -64,9 +64,9 @@ A layer can keep up to 10 named styles, for example one by population and one by
 - **Copy a style to another layer.** Click <code>Copy style</code> at the bottom of the styles list, then <code>Paste style</code> on another layer of the same geometry. The pasted style replaces that layer's active style.
 - **Published maps.** Viewers of a published project can switch between a layer's styles; their choice is not saved.
 
-:::note[Screenshot placeholder]
-Screenshot: The named styles menu at the top of the panel, open, with a few styles and the Duplicate, Rename and Delete actions.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/named_styles.webp').default} alt="The named styles menu at the top of the panel, open, with a few styles and the Duplicate, Rename and Delete actions" style={{ maxHeight: "auto", maxWidth: "680px", objectFit: "cover"}}/>
+</div>
 
 ## How the editors work
 
@@ -87,9 +87,9 @@ Screenshot: The named styles menu at the top of the panel, open, with a few styl
 | <code>Marker</code> | An icon or circle inside each polygon, see [Markers on polygons and lines](#markers-on-polygons-and-lines). |
 | <code>Label</code> | Text on each polygon, see [Labels](#labels). |
 
-:::note[Screenshot placeholder]
-Screenshot: The <code>Fill</code> and <code>Outline</code> editors of a polygon layer, next to the map.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/fill_editor.webp').default} alt="The Fill and Outline editors of a polygon layer, next to the map" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Lines
 
@@ -105,9 +105,9 @@ Screenshot: The <code>Fill</code> and <code>Outline</code> editors of a polygon 
 
 <code>Icon</code> picks the symbol: GOAT's arrow or any icon, such as a railway symbol. <code>Turn with the line</code> on makes the symbol point along the line; off keeps it upright, as a tree or a bus symbol should. <code>Placement</code> repeats it along the line or puts it at the middle, start or end.
 
-:::note[Screenshot placeholder]
-Screenshot: A line layer with arrows along the lines, and the arrow settings.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/line_arrows.webp').default} alt="A line layer with arrows along the lines, and the arrow settings" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ### Markers on polygons and lines {#markers-on-polygons-and-lines}
 
@@ -141,9 +141,9 @@ To use your own icon, drop an image on the <code>Custom</code> tab (SVG, PNG, JP
 To give each category its own icon, set the icon [by classes](#by-classes) of a field.
 :::
 
-:::note[Screenshot placeholder]
-Screenshot: The icon picker of a point layer, with a marker shape and an icon chosen.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/icon_picker.webp').default} alt="The icon picker of a point layer, with a marker shape and an icon chosen" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ### How points are drawn {#how-points-are-drawn}
 
@@ -156,31 +156,34 @@ In the <code>General</code> section of a point layer, <code>Draw as</code> sets 
 | <code>Clusters</code> | Nearby points merge into one symbol with their count. |
 | <code>H3 hexagons</code> | The points counted or summed per hexagon. |
 
-The heatmap, clusters and hexagons each add a section with their settings. Their <code>Points</code> row sets from which zoom on the single points show as well; while they never show, the <code>Points</code>, <code>Rules</code> and <code>Popup</code> sections are hidden.
+The heatmap, clusters and hexagons each add a section with their settings. The heatmap's and the hexagons' <code>Points</code> row sets from which zoom on the single points show instead, and the clusters' <code>Until</code> sets up to which zoom points merge; while they never show, the <code>Points</code>, <code>Rules</code> and <code>Popup</code> sections are hidden.
 
 #### Heatmap
 
 <code>Weight</code> counts each point once or weights it by a number field. <code>Radius</code> and <code>Intensity</code> set how far each point spreads and how strong the surface gets.
 
-:::note[Screenshot placeholder]
-Screenshot: The same point layer drawn as a heatmap.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/heatmap.webp').default} alt="The same point layer drawn as a heatmap" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 #### Clusters
 
 <code>Value</code> is the number of points or the sum, mean, minimum or maximum of a number field: it is the number shown and what the circles grow with. <code>Merge distance</code> sets how close points must be to merge, and <code>Until</code> the zoom up to which they do. With <code>Look</code> at <code>Like the points</code>, each cluster shows the points' own marker, taken from the category most of its points have. Clusters work for layers with up to 100,000 features; for larger layers, use a heatmap or H3 hexagons.
 
-:::note[Screenshot placeholder]
-Screenshot: The same point layer drawn as clusters with counts.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/clusters.webp').default} alt="The same point layer drawn as clusters with counts" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 #### H3 hexagons
 
 <code>Value</code> is the number of points or the sum or mean of a number field, colored with a palette, continuous or in classes. <code>Size</code> at <code>Automatic</code> makes the hexagons smaller as you zoom in. <code>Height</code> raises them as columns, see [Height](#height).
 
-:::note[Screenshot placeholder]
-Screenshot: The same point layer drawn as H3 hexagons, flat and with a height.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/h3.webp').default} alt="The same point layer drawn as H3 hexagons, flat and with a height" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/h3_3d.webp').default} alt="The same point layer drawn as H3 hexagons, flat and with a height" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Labels {#labels}
 
@@ -210,13 +213,13 @@ Points, lines and polygons each have a <code>Label</code> row: text on each feat
 
 **Text of your own.** Under <code>Template</code>, put fields in braces, for example <code>{"{name}"}, {"{population}"} inhabitants</code>. A line break starts a new line in the label, and <code>Line styles</code> sets the size, color and font of each line.
 
-:::note[Screenshot placeholder]
-Screenshot: The <code>Label</code> editor with a field chosen, a halo, and the labels on the map.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/label_editor.webp').default} alt="The Label editor with a field chosen, a halo, and the labels on the map" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ### Label position {#label-position}
 
-- <code>Placement</code>: <code>Automatic</code> picks a free side for each label. A fixed side, such as <code>Above</code>, keeps every label there and drops a label that would collide. Lines also offer <code>Along the line</code>; polygons with a [height](#height) put their labels on the roofs.
+- <code>Placement</code>: <code>Automatic</code> picks a free side for each label. A fixed side, such as <code>Above</code>, keeps every label there and drops a label that would collide. Lines also offer <code>Along the line</code>, and start with it; polygons with a [height](#height) put their labels on the roofs.
 - <code>Overlap</code>: off drops labels that would collide, which keeps the map clean; on draws every label.
 - <code>Priority</code>: which labels are kept first when they collide, for example the cities with the most inhabitants.
 
@@ -235,9 +238,9 @@ For H3 hexagons, <code>Height</code> in their section makes the hexagons columns
 - A raised layer draws no fill pattern; its outline stays on the ground and its labels sit on the roofs.
 - Setting a height while the map is in 2D switches it to 3D.
 
-:::note[Screenshot placeholder]
-Screenshot: Polygons extruded by a height field in 3D, with the <code>Height</code> editor open.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/height_3d.webp').default} alt="Polygons extruded by a height field in 3D, with the Height editor open" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Style by data {#style-by-data}
 
@@ -253,9 +256,7 @@ Almost every color, size, width and icon can follow a field, change with the zoo
 
 The menu lists only the options the property allows. To change features that match a condition on several fields, use [Rules](./rules.md).
 
-:::note[Screenshot placeholder]
-Recording (MP4): switching a fill color from <code>Fixed</code> to <code>By classes</code> on a field.
-:::
+<Video src={require('/img/map/layer_style/classes.mp4').default} alt="switching a fill color from Fixed to By classes on a field" />
 
 ### By attribute
 
@@ -308,9 +309,9 @@ Each class has a row with its value, its name, the number of features in it, an 
 
 With <code>Categories</code>, click a class's name to pick its values, and drag classes to reorder them; the legend follows. Classes you change by hand stay when the data changes.
 
-:::note[Screenshot placeholder]
-Screenshot: The class list of a classification by quantiles, with the counts and the edit actions.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/class_list.webp').default} alt="The class list of a classification by quantiles, with the counts and the edit actions" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 #### Classification methods {#data-classification-methods}
 
@@ -352,9 +353,9 @@ A class can get its own fill, outline, icon, label or zoom range.
 
 A part switched off for the whole layer stays off in every class. To let classes turn it on, use <code>Allow per class</code> in the class's editor.
 
-:::note[Screenshot placeholder]
-Screenshot: One class open in the symbol section, with its own outline and the class's <code>Visible</code> scale.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/class_open.webp').default} alt="One class open in the symbol section, with its own outline and the class's Visible scale" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ### By zoom
 
@@ -362,9 +363,9 @@ Choose <code>By zoom</code> next to a property. In the chart, click to add a sto
 
 To combine both, set a size <code>By attribute</code> first and then <code>By zoom</code>: each stop keeps the field, with its own smallest and largest value, for example larger circles when zoomed in.
 
-:::note[Screenshot placeholder]
-Screenshot: A line width set <code>By zoom</code>, with the zoom stops.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/width_by_zoom.webp').default} alt="A line width set By zoom, with the zoom stops" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ### Color palettes {#color-palettes}
 
@@ -378,6 +379,6 @@ The palette picker groups GOAT's palettes by kind, and also lists the palettes i
 
 Ordered categories, such as travel times, can also take a sequential palette. To change single colors of a ramp, edit them in the list at the bottom of its editor; the palette then becomes your own colors.
 
-:::note[Screenshot placeholder]
-Screenshot: The palette picker open, with sequential, diverging and qualitative palettes.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/palette_picker.webp').default} alt="The palette picker open, with sequential, diverging and qualitative palettes" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>

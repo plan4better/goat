@@ -25,9 +25,9 @@ Unter dem Kopf zeigt die Stilzeile den Namen des aktiven Stils (siehe [Benannte 
 Es gibt keine Speichern-Schaltfläche. Ein Häkchen in der Stilzeile bedeutet <code>Gespeichert</code>; solange eine Änderung unterwegs ist, steht dort <code>Wird gespeichert…</code>. Ohne Verbindung meldet das Panel <code>Offline, Änderungen bleiben erhalten, solange diese Seite offen ist</code> und speichert, sobald die Verbindung zurück ist.
 :::
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Der Tab <code>Stil</code> eines Polygon-Layers mit dem Symbol-Abschnitt, <code>Regeln</code>, <code>Layer</code>, <code>Legende</code> und <code>Popup</code>.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/style_tab_de.webp').default} alt="Der Tab Stil eines Polygon-Layers mit dem Symbol-Abschnitt, Regeln, Layer, Legende und Popup" style={{ maxHeight: "auto", maxWidth: "300px", objectFit: "cover"}}/>
+</div>
 
 ## Abschnitte je Layer-Typ {#how-the-panel-works}
 
@@ -53,7 +53,7 @@ Ein Layer kann bis zu 10 benannte Stile haben, zum Beispiel einen nach Bevölker
 
 <div class="step">
   <div class="step-number">2</div>
-  <div class="content">Klicken Sie auf einen Stil, um ihn zu aktivieren, oder auf <code>Neuer Stil</code>, um einen hinzuzufügen. Das Menü eines Stils (die drei Punkte) bietet <code>Umbenennen</code>, <code>Duplizieren</code>, <code>Als Standard des Datensatzes festlegen</code>, <code>Auf den Stil des Datensatzes zurücksetzen</code> und <code>Löschen</code>.</div>
+  <div class="content">Klicken Sie auf einen Stil, um ihn zu aktivieren, oder auf <code>Neuer Stil</code>, um einen hinzuzufügen. Das Menü eines Stils (die drei Punkte) bietet <code>Umbenennen</code>, <code>Duplizieren</code>, <code>Nach oben</code>, <code>Nach unten</code>, <code>Als Standard des Datensatzes festlegen</code>, <code>Auf den Stil des Datensatzes zurücksetzen</code> und <code>Löschen</code>. Beim letzten Stil ist <code>Löschen</code> ausgegraut.</div>
 </div>
 
 :::warning
@@ -64,9 +64,9 @@ Ein Layer kann bis zu 10 benannte Stile haben, zum Beispiel einen nach Bevölker
 - **Einen Stil auf einen anderen Layer übertragen.** Klicken Sie unten in der Liste der Stile auf <code>Stil kopieren</code> und dann bei einem anderen Layer derselben Geometrie auf <code>Stil einfügen</code>. Der eingefügte Stil ersetzt den aktiven Stil dieses Layers.
 - **Veröffentlichte Karten.** Betrachter eines veröffentlichten Projekts können zwischen den Stilen eines Layers wechseln; ihre Wahl wird nicht gespeichert.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Das geöffnete Menü der benannten Stile oben im Panel, mit einigen Stilen und den Aktionen Duplizieren, Umbenennen und Löschen.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/named_styles_de.webp').default} alt="Das geöffnete Menü der benannten Stile oben im Panel, mit einigen Stilen und den Aktionen Duplizieren, Umbenennen und Löschen" style={{ maxHeight: "auto", maxWidth: "680px", objectFit: "cover"}}/>
+</div>
 
 ## So funktionieren die Editoren {#how-the-editors-work}
 
@@ -87,9 +87,9 @@ Screenshot: Das geöffnete Menü der benannten Stile oben im Panel, mit einigen 
 | <code>Marker</code> | Ein Symbol oder Kreis im Inneren jedes Polygons, siehe [Marker auf Polygonen und Linien](#markers-on-polygons-and-lines). |
 | <code>Beschriftung</code> | Text auf jedem Polygon, siehe [Beschriftungen](#labels). |
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Die Editoren <code>Füllung</code> und <code>Umriss</code> eines Polygon-Layers neben der Karte.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/fill_editor_de.webp').default} alt="Die Editoren Füllung und Umriss eines Polygon-Layers neben der Karte" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Linien {#lines}
 
@@ -105,9 +105,9 @@ Screenshot: Die Editoren <code>Füllung</code> und <code>Umriss</code> eines Pol
 
 <code>Symbol</code> wählt das Symbol: den Pfeil von GOAT oder ein beliebiges Symbol, etwa ein Bahnsymbol. Ist <code>Mit der Linie drehen</code> eingeschaltet, zeigt das Symbol entlang der Linie; ausgeschaltet bleibt es aufrecht, so wie ein Baum oder ein Bussymbol stehen soll. <code>Position</code> wiederholt es entlang der Linie oder setzt es in die Mitte, an den Anfang oder an das Ende.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Ein Linien-Layer mit Pfeilen entlang der Linien und den Einstellungen der Pfeile.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/line_arrows_de.webp').default} alt="Ein Linien-Layer mit Pfeilen entlang der Linien und den Einstellungen der Pfeile" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ### Marker auf Polygonen und Linien {#markers-on-polygons-and-lines}
 
@@ -141,9 +141,9 @@ Für ein eigenes Symbol ziehen Sie ein Bild auf den Tab <code>Eigene</code> (SVG
 Um jeder Kategorie ein eigenes Symbol zu geben, legen Sie das Symbol [nach Klassen](#by-classes) eines Feldes fest.
 :::
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Die Symbolauswahl eines Punkt-Layers mit einer gewählten Markerform und einem gewählten Symbol.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/icon_picker_de.webp').default} alt="Die Symbolauswahl eines Punkt-Layers mit einer gewählten Markerform und einem gewählten Symbol" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ### Wie Punkte gezeichnet werden {#how-points-are-drawn}
 
@@ -156,31 +156,34 @@ Im Abschnitt <code>Allgemein</code> eines Punkt-Layers legt <code>Darstellen als
 | <code>Cluster</code> | Nahe Punkte werden zu einem Symbol mit ihrer Anzahl zusammengefasst. |
 | <code>H3-Sechsecke</code> | Die Punkte je Sechseck gezählt oder summiert. |
 
-Heatmap, Cluster und Sechsecke fügen jeweils einen Abschnitt mit ihren Einstellungen hinzu. Ihre Zeile <code>Punkte</code> legt fest, ab welcher Zoomstufe auch die einzelnen Punkte erscheinen; solange sie nie erscheinen, sind die Abschnitte <code>Punkte</code>, <code>Regeln</code> und <code>Popup</code> ausgeblendet.
+Heatmap, Cluster und Sechsecke fügen jeweils einen Abschnitt mit ihren Einstellungen hinzu. Bei Heatmap und Sechsecken legt die Zeile <code>Punkte</code> fest, ab welcher Zoomstufe stattdessen die einzelnen Punkte erscheinen, bei Clustern die Zeile <code>Bis</code>, bis zu welcher Zoomstufe Punkte zusammengefasst werden; solange sie nie erscheinen, sind die Abschnitte <code>Punkte</code>, <code>Regeln</code> und <code>Popup</code> ausgeblendet.
 
 #### Heatmap {#heatmap}
 
 <code>Gewichtung</code> zählt jeden Punkt einmal oder gewichtet ihn nach einem Zahlenfeld. <code>Radius</code> und <code>Intensität</code> legen fest, wie weit sich jeder Punkt ausbreitet und wie stark die Fläche wird.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Derselbe Punkt-Layer als Heatmap gezeichnet.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/heatmap_de.webp').default} alt="Derselbe Punkt-Layer als Heatmap gezeichnet" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 #### Cluster {#clusters}
 
 <code>Wert</code> ist die Anzahl der Punkte oder Summe, Mittelwert, Minimum oder Maximum eines Zahlenfeldes: die gezeigte Zahl und wonach die Kreise wachsen. <code>Abstand für Cluster</code> legt fest, wie nah Punkte beieinanderliegen müssen, um zusammengefasst zu werden, und <code>Bis</code> die Zoomstufe, bis zu der das geschieht. Steht <code>Aussehen</code> auf <code>Wie die Punkte</code>, zeigt jeder Cluster den Marker der Punkte, und zwar den der Kategorie, die die meisten seiner Punkte haben. Cluster funktionieren für Layer bis 100.000 Objekte; für größere Layer verwenden Sie eine Heatmap oder H3-Sechsecke.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Derselbe Punkt-Layer als Cluster mit Anzahlen gezeichnet.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/clusters_de.webp').default} alt="Derselbe Punkt-Layer als Cluster mit Anzahlen gezeichnet" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 #### H3-Sechsecke {#h3-hexagons}
 
 <code>Wert</code> ist die Anzahl der Punkte oder Summe oder Mittelwert eines Zahlenfeldes, gefärbt mit einer Palette, stufenlos oder in Klassen. Steht <code>Größe</code> auf <code>Automatisch</code>, werden die Sechsecke beim Hineinzoomen kleiner. <code>Höhe</code> hebt sie als Säulen an, siehe [Höhe](#height).
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Derselbe Punkt-Layer als H3-Sechsecke gezeichnet, flach und mit einer Höhe.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/h3_de.webp').default} alt="Derselbe Punkt-Layer als H3-Sechsecke gezeichnet, flach und mit einer Höhe" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/h3_3d_de.webp').default} alt="Derselbe Punkt-Layer als H3-Sechsecke gezeichnet, flach und mit einer Höhe" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Beschriftungen {#labels}
 
@@ -210,14 +213,14 @@ Punkte, Linien und Polygone haben jeweils eine Zeile <code>Beschriftung</code>: 
 
 **Eigener Text.** Setzen Sie unter <code>Vorlage</code> Felder in geschweifte Klammern, zum Beispiel <code>{"{name}"}, {"{population}"} Einwohner</code>. Ein Zeilenumbruch beginnt eine neue Zeile in der Beschriftung, und <code>Zeilenstile</code> legt Größe, Farbe und Schrift jeder Zeile fest.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Der Editor <code>Beschriftung</code> mit einem gewählten Feld und einem Halo, und die Beschriftungen auf der Karte.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/label_editor_de.webp').default} alt="Der Editor Beschriftung mit einem gewählten Feld und einem Halo, und die Beschriftungen auf der Karte" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ### Platzierung der Beschriftung {#label-position}
 
-- <code>Position</code>: <code>Automatisch</code> wählt für jede Beschriftung eine freie Seite. Eine feste Seite, etwa <code>Oben</code>, hält jede Beschriftung dort und lässt eine Beschriftung weg, die sich überschneiden würde. Linien bieten außerdem <code>Entlang der Linie</code>; Polygone mit einer [Höhe](#height) setzen ihre Beschriftungen auf die Dächer.
-- <code>Überlappen</code>: Aus werden Beschriftungen weggelassen, die sich überschneiden würden; das hält die Karte übersichtlich. An wird jede Beschriftung gezeichnet.
+- <code>Position</code>: <code>Automatisch</code> wählt für jede Beschriftung eine freie Seite. Eine feste Seite, etwa <code>Oben</code>, hält jede Beschriftung dort und lässt eine Beschriftung weg, die sich überschneiden würde. Linien bieten außerdem <code>Entlang der Linie</code> und beginnen damit; Polygone mit einer [Höhe](#height) setzen ihre Beschriftungen auf die Dächer.
+- <code>Überlappen</code>: Ausgeschaltet werden Beschriftungen weggelassen, die sich überschneiden würden; das hält die Karte übersichtlich. Eingeschaltet wird jede Beschriftung gezeichnet.
 - <code>Priorität</code>: welche Beschriftungen bei Überschneidungen zuerst bleiben, etwa die Städte mit den meisten Einwohnern.
 
 :::tip
@@ -235,9 +238,9 @@ Bei H3-Sechsecken macht <code>Höhe</code> in ihrem Abschnitt die Sechsecke zu S
 - Ein angehobener Layer zeichnet kein Füllmuster; sein Umriss bleibt am Boden, und seine Beschriftungen stehen auf den Dächern.
 - Wird eine Höhe gesetzt, während die Karte in 2D ist, wechselt sie zu 3D.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Polygone, nach einem Höhenfeld in 3D extrudiert, mit geöffnetem Editor <code>Höhe</code>.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/height_3d_de.webp').default} alt="Polygone, nach einem Höhenfeld in 3D extrudiert, mit geöffnetem Editor Höhe" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Nach Daten gestalten {#style-by-data}
 
@@ -253,9 +256,7 @@ Fast jede Farbe, Größe, Breite und jedes Symbol kann einem Feld folgen, sich m
 
 Das Menü zeigt nur die Optionen, die die Eigenschaft erlaubt. Um Objekte zu ändern, die eine Bedingung auf mehreren Feldern erfüllen, verwenden Sie [Regeln](./rules.md).
 
-:::note[Screenshot-Platzhalter]
-Aufnahme (MP4): Eine Füllfarbe wird von <code>Fest</code> auf <code>Nach Klassen</code> nach einem Feld umgestellt.
-:::
+<Video src={require('/img/map/layer_style/classes_de.mp4').default} alt="Eine Füllfarbe wird von Fest auf Nach Klassen nach einem Feld umgestellt" />
 
 ### Nach Attribut {#by-attribute}
 
@@ -308,9 +309,9 @@ Jede Klasse hat eine Zeile mit ihrem Wert, ihrem Namen, der Zahl der Objekte dar
 
 Bei <code>Kategorien</code> klicken Sie auf den Namen einer Klasse, um ihre Werte zu wählen, und ziehen Klassen, um sie neu anzuordnen; die Legende folgt. Klassen, die Sie von Hand ändern, bleiben, wenn sich die Daten ändern.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Die Klassenliste einer Klassifizierung nach Quantilen, mit den Anzahlen und den Aktionen zum Bearbeiten.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/class_list_de.webp').default} alt="Die Klassenliste einer Klassifizierung nach Quantilen, mit den Anzahlen und den Aktionen zum Bearbeiten" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 #### Klassifizierungsmethoden {#data-classification-methods}
 
@@ -352,9 +353,9 @@ Eine Klasse kann eine eigene Füllung, einen Umriss, ein Symbol, eine Beschriftu
 
 Ein Teil, der für den ganzen Layer ausgeschaltet ist, bleibt in jeder Klasse aus. Damit Klassen ihn einschalten können, verwenden Sie <code>Pro Klasse erlauben</code> im Editor der Klasse.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Eine im Symbol-Abschnitt geöffnete Klasse mit eigenem Umriss und der Skala <code>Sichtbar</code> der Klasse.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/class_open_de.webp').default} alt="Eine im Symbol-Abschnitt geöffnete Klasse mit eigenem Umriss und der Skala Sichtbar der Klasse" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ### Nach Zoom {#by-zoom}
 
@@ -362,9 +363,9 @@ Wählen Sie neben einer Eigenschaft <code>Nach Zoom</code>. Klicken Sie im Diagr
 
 Um beides zu verbinden, legen Sie eine Größe zuerst <code>Nach Attribut</code> und dann <code>Nach Zoom</code> fest: Jede Stufe behält das Feld, mit eigenem kleinstem und größtem Wert, etwa für größere Kreise beim Hineinzoomen.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Eine Linienbreite <code>Nach Zoom</code> mit den Zoomstufen.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/width_by_zoom_de.webp').default} alt="Eine Linienbreite Nach Zoom mit den Zoomstufen" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ### Farbpaletten {#color-palettes}
 
@@ -378,6 +379,6 @@ Die Palettenauswahl gruppiert die Paletten von GOAT nach Art und listet außerde
 
 Geordnete Kategorien, etwa Reisezeiten, können auch eine sequenzielle Palette erhalten. Um einzelne Farben eines Verlaufs zu ändern, bearbeiten Sie sie in der Liste unten in seinem Editor; die Palette wird dann zu eigenen Farben.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Die geöffnete Palettenauswahl mit sequenziellen, divergierenden und qualitativen Paletten.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/palette_picker_de.webp').default} alt="Die geöffnete Palettenauswahl mit sequenziellen, divergierenden und qualitativen Paletten" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>

@@ -9,9 +9,9 @@ sidebar_position: 3
 
 To open it, click your layer in the <code>Layers</code> panel; the <code>Layer</code> section is in the <code>Style</code> tab, under the symbol and <code>Rules</code>.
 
-:::note[Screenshot placeholder]
-Screenshot: The <code>Layer</code> section of a polygon layer.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/layer_section.webp').default} alt="The Layer section of a polygon layer" style={{ maxHeight: "auto", maxWidth: "300px", objectFit: "cover"}}/>
+</div>
 
 ## Opacity
 
@@ -31,9 +31,9 @@ The opacity of the whole layer.
 
 The menu describes the other modes in a line each. Points drawn as points, a heatmap or clusters have no <code>Blend</code> row, and heights always draw without blending.
 
-:::note[Screenshot placeholder]
-Screenshot: The same layer over an aerial basemap in <code>Normal</code> and in <code>Multiply</code>, side by side.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/blend.webp').default} alt="The same layer over an aerial basemap in Normal and in Multiply, side by side" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Visible {#visible}
 
@@ -47,9 +47,9 @@ Parts of the symbol (such as the label), [classes](./style.md#style-one-class) a
 Show detailed features such as buildings or [POIs](https://www.plan4better.de/en/glossary/point-of-interest) from zoom 14 on, regional data such as boundaries at zoom 8 to 16, and summaries such as heatmaps up to zoom 14.
 :::
 
-:::note[Screenshot placeholder]
-Screenshot: The <code>Visible</code> scale with both handles set and the triangle at the current zoom.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/visible_scale.webp').default} alt="The Visible scale with both handles set and the triangle at the current zoom" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Draw order
 
@@ -63,6 +63,6 @@ Where the layer is drawn among the basemap's layers: <code>On top</code>, <code>
 
 <code>Time</code> adds a time slider under the layer in the <code>Layers</code> panel, stepping through a year field or a date field by year, month or day. The slider shows one step at a time and starts at the latest.
 
-:::note[Screenshot placeholder]
-Screenshot: The time slider under a layer's row in the <code>Layers</code> panel.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/time_slider.webp').default} alt="The time slider under a layer's row in the Layers panel" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>

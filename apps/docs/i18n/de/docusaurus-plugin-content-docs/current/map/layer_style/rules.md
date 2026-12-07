@@ -23,17 +23,15 @@ Regeln gelten nach den Klassifizierungen, in der Reihenfolge der Liste: Wo zwei 
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Klicken Sie auf <code>Regel hinzufügen</code>, geben Sie ihr einen <code>Name</code> und wählen Sie unter <code>Dann</code>, was sie bewirkt.</div>
+  <div class="content">Klicken Sie auf <code>Regel hinzufügen</code>, geben Sie unter <code>Name</code> einen Namen ein und wählen Sie unter <code>Dann</code>, was sie bewirkt.</div>
 </div>
 
-:::note[Screenshot-Platzhalter]
-Aufnahme (MP4): Eine Regel mit einer Bedingung wird hinzugefügt und erhält dann einen eigenen Umriss.
-:::
+<Video src={require('/img/map/layer_style/rules_de.mp4').default} alt="Eine Regel mit einer Bedingung wird hinzugefügt und erhält dann einen eigenen Umriss" />
 
 ## Was eine Regel bewirken kann {#what-a-rule-can-do}
 
 - <code>Anzeigen</code>: aus blendet die passenden Objekte aus.
-- <code>Zoomstufen</code>: zeigt die passenden Objekte bei weniger Zoomstufen als den Layer.
+- <code>Zoomstufen</code>: zeigt die passenden Objekte bei weniger Zoomstufen als den Layer selbst.
 - <code>In der Legende</code>: aus lässt die Regel in der [Legende](./legend.md) weg.
 - <code>Passende Objekte gestalten</code>: gibt ihnen eine eigene Füllung, einen Umriss, ein Symbol oder eine Beschriftung, wie bei [einer Klasse](./style.md#style-one-class).
 
@@ -43,6 +41,6 @@ Aufnahme (MP4): Eine Regel mit einer Bedingung wird hinzugefügt und erhält dan
 - Mit den Pfeilen neben einer Zeile verschieben Sie die Regel nach oben oder unten. Spätere Regeln gewinnen, daher legt die Reihenfolge fest, welche Regel gilt.
 - Eine Bedingung, die die Zeilen nicht darstellen können, öffnet sich als CQL2-Text (<code>Als CQL2 bearbeiten</code>).
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Der Abschnitt <code>Regeln</code> mit drei Regeln, die zeigen, was jede ändert, und den Pfeilen zum Verschieben.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/rules_three_de.webp').default} alt="Der Abschnitt Regeln mit drei Regeln, die zeigen, was jede ändert, und den Pfeilen zum Verschieben" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>

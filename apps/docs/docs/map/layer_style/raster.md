@@ -27,17 +27,17 @@ In <code>General</code>, <code>Draw as</code> sets how the cells are drawn:
 
 For the options other than <code>Image</code>, <code>Band</code> chooses the band to draw. For a color range or a hillshade it also offers the indices <code>NDVI</code> (vegetation), <code>NDMI</code> (moisture) and <code>NDWI</code> (water), and <code>Formula</code> for your own calculation from the bands, such as <code>(b1 - b2) / (b1 + b2)</code>.
 
-:::note[Screenshot placeholder]
-Screenshot: A raster layer with the <code>Draw as</code> menu open.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/raster_draw_as.webp').default} alt="A raster layer with the Draw as menu open" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 - **Color range.** <code>From the data</code> sets the range to the band's 2nd to 98th percentile. Drag the ends or class breaks on the histogram to adjust them. <code>Outside</code> draws cells beyond the range in the end colors or leaves them out. The palettes are those of [vector layers](./style.md#color-palettes).
 - **Categories.** Each value gets its own class; a file with a color table keeps its colors. Rename, recolor, hide or reorder the classes; the legend follows.
 - **Hillshade.** Set where the light comes from, how high it stands and the <code>Strength</code> of the shading, and optionally colors under it.
 
-:::note[Screenshot placeholder]
-Screenshot: An elevation raster drawn with a color range, and its color range editor.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/raster_color_range.webp').default} alt="An elevation raster drawn with a color range, and its color range editor" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Map services {#map-services}
 
@@ -45,13 +45,13 @@ A map service sends finished pictures, drawn in the service's own style. If a WM
 
 ## Layer settings {#layer-settings}
 
-The <code>Layer</code> section has <code>Opacity</code>, <code>Blend</code>, <code>Visible</code> and <code>Position</code> as for [vector layers](./layer_settings.md), and also:
+The <code>Layer</code> section has <code>Opacity</code>, <code>Blend</code>, <code>Visible</code> and <code>Position</code> as for [vector layers](./layer_settings.md). <code>Blend</code> is greyed out while a color range, categories or a hillshade draws the colors. The section also has:
 
 - <code>Resampling</code>: <code>Smooth</code> or <code>Nearest</code>. Categories always stay sharp.
-- <code>Adjustments</code>: <code>Brightness</code>, <code>Contrast</code>, <code>Saturation</code> and <code>Hue</code>.
+- <code>Adjustments</code> (only with <code>Draw as</code> set to <code>Image</code>): <code>Brightness</code>, <code>Contrast</code>, <code>Saturation</code> and <code>Hue</code>. Switching to another <code>Draw as</code> clears them.
 - <code>No data</code> (raster files): cell values drawn transparent. Pick one on the map or type it; empty uses the file's own no-data value.
 
-A raster drawn with a color range, categories or a hillshade starts <code>Below the basemap's labels</code>, so place names stay readable on top.
+A newly added raster drawn with a color range, categories or a hillshade starts <code>Below the basemap's labels</code>, so place names stay readable on top.
 
 ## Legend {#legend}
 

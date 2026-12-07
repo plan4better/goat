@@ -30,7 +30,7 @@ Die Legende führt auf, was die Karte zeichnet: ein Feld für einen Layer ohne K
 
 Unter <code>Inhalt</code> hat jede Klassifizierung:
 
-- <code>In Legende</code>: aus lässt sie weg.
+- <code>In der Legende</code>: ausgeschaltet lässt sie weg.
 - <code>Überschrift</code>: der Titel ihres Abschnitts, standardmäßig der Name des Feldes.
 - <code>Einheit</code> und <code>Zahlen</code>: eine Einheit wie km² und das Zahlenformat der Klassengrenzen.
 - <code>Reihenfolge</code>: die Reihenfolge der Abschnitte, zugleich die Reihenfolge, in der die Klassifizierungen gelten.
@@ -45,6 +45,6 @@ Für Raster-Layer siehe [Raster-Layer](./raster.md#legend).
 - <code>Vom Filter behaltene</code> (Standard): nur die Klassen, die unter dem [Filter](../filter.md) des Layers noch Objekte haben.
 - <code>Im Kartenausschnitt</code>: nur die Klassen, die im aktuellen Kartenausschnitt gezeichnet sind. In einem Drucklayout zählt der Ausschnitt der verbundenen Karte.
 
-## Namen statt Werte {#names-instead-of-values}
+## Namen statt Werten {#names-instead-of-values}
 
 Eine Klasse wird mit ihren Werten oder ihrem Bereich aufgeführt, zum Beispiel <code>2.800 bis 3.600</code>. Um stattdessen <code>Niedrig</code> oder <code>Hoch</code> zu zeigen, geben Sie den Namen in der Klassenliste der Klassifizierung ein (siehe [Die Klassenliste](./style.md#the-class-list)). Eine Regel zeigt ihren Namen (<code>Name</code>).

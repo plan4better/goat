@@ -26,9 +26,7 @@ Rules apply after the classifications, in list order: where two rules change the
   <div class="content">Click <code>Add rule</code>, give it a <code>Name</code> and choose under <code>Then</code> what it does.</div>
 </div>
 
-:::note[Screenshot placeholder]
-Recording (MP4): adding a rule with a condition, then giving it its own outline.
-:::
+<Video src={require('/img/map/layer_style/rules.mp4').default} alt="adding a rule with a condition, then giving it its own outline" />
 
 ## What a rule can do
 
@@ -43,6 +41,6 @@ Recording (MP4): adding a rule with a condition, then giving it its own outline.
 - The arrows beside a row move the rule up or down. Later rules win, so the order sets which rule applies.
 - A condition the rows cannot show opens as CQL2 text (<code>Edit as CQL2</code>).
 
-:::note[Screenshot placeholder]
-Screenshot: The <code>Rules</code> section with three rules, showing what each changes and the move arrows.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/rules_three.webp').default} alt="The Rules section with three rules, showing what each changes and the move arrows" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>

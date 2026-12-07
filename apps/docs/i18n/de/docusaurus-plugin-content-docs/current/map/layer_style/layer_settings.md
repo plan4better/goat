@@ -9,9 +9,9 @@ sidebar_position: 3
 
 Um ihn zu öffnen, klicken Sie im <code>Layer</code>-Panel auf Ihren Layer; der Abschnitt <code>Layer</code> steht im Tab <code>Stil</code> unter dem Symbol und <code>Regeln</code>.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Der Abschnitt <code>Layer</code> eines Polygon-Layers.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/layer_section_de.webp').default} alt="Der Abschnitt Layer eines Polygon-Layers" style={{ maxHeight: "auto", maxWidth: "300px", objectFit: "cover"}}/>
+</div>
 
 ## Deckkraft {#opacity}
 
@@ -31,9 +31,9 @@ Die Deckkraft des ganzen Layers.
 
 Das Menü beschreibt die weiteren Modi mit jeweils einer Zeile. Für Punkte, die als Punkte, Heatmap oder Cluster dargestellt werden, gibt es die Zeile <code>Mischmodus</code> nicht, und Höhen werden immer ohne Mischmodus gezeichnet.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Derselbe Layer über einer Luftbild-Grundkarte in <code>Normal</code> und in <code>Multiply</code>, nebeneinander.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/blend_de.webp').default} alt="Derselbe Layer über einer Luftbild-Grundkarte in Normal und in Multiply, nebeneinander" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Sichtbar {#visible}
 
@@ -47,9 +47,9 @@ Teile des Symbols (etwa die Beschriftung), [Klassen](./style.md#style-one-class)
 Zeigen Sie detaillierte Objekte wie Gebäude oder [POIs](https://www.plan4better.de/de/glossar/point-of-interest) ab Zoom 14, regionale Daten wie Grenzen bei Zoom 8 bis 16 und Zusammenfassungen wie Heatmaps bis Zoom 14.
 :::
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Die Skala <code>Sichtbar</code> mit beiden gesetzten Griffen und dem Dreieck beim aktuellen Zoom.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/visible_scale_de.webp').default} alt="Die Skala Sichtbar mit beiden gesetzten Griffen und dem Dreieck beim aktuellen Zoom" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
 
 ## Zeichenreihenfolge {#draw-order}
 
@@ -63,6 +63,6 @@ Wo der Layer zwischen den Layern der Grundkarte gezeichnet wird: <code>Oben</cod
 
 <code>Zeit</code> fügt unter dem Layer im <code>Layer</code>-Panel einen Zeitschieberegler hinzu, der ein Jahresfeld oder ein Datumsfeld nach Jahr, Monat oder Tag durchgeht. Der Regler zeigt jeweils einen Schritt und beginnt beim neuesten.
 
-:::note[Screenshot-Platzhalter]
-Screenshot: Der Zeitschieberegler unter der Zeile eines Layers im <code>Layer</code>-Panel.
-:::
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/time_slider_de.webp').default} alt="Der Zeitschieberegler unter der Zeile eines Layers im Layer-Panel" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
