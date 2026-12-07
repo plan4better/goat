@@ -1499,3 +1499,15 @@ async def test_a_call_the_service_failed_twice_is_not_run_again(
     assert refusals.count(SERVICE_FAILED_TWICE) == 4 - requests
     # Refused or not, each call counts toward the tool-call limit.
     assert deps.admitted_calls == {"r1": 4}
+
+
+def test_a_map_left_to_compose_ends_the_look_ups_earlier() -> None:
+    """Landsberg: a heavy answer reached the map after its run with no room,
+    and the map kept every saved layer in its default style. With a map to
+    compose, the look-ups keep room for its two writes."""
+    budget = RunBudget(max_tokens=200_000, max_tool_calls=30)
+    usage = _spent_so_far(140_000)
+    assert budget.spent(usage, LONG) is False
+    assert budget.spent(usage, LONG, compose=True) is True
+    roomy = _spent_so_far(60_000)
+    assert budget.spent(roomy, LONG, compose=True) is False

@@ -928,6 +928,14 @@ async def _update_style(env: ToolEnv, args: StyleUpdateInput) -> StyleUpdated:
     )
 
 
+async def _update_style_counted(env: ToolEnv, args: StyleUpdateInput) -> StyleUpdated:
+    """A style write, counted as a step of composing the map after a run
+    (``ToolEnv.compose_left``)."""
+    updated = await _update_style(env, args)
+    env.compose_left = max(0, env.compose_left - 1)
+    return updated
+
+
 UPDATE_STYLE: ToolSpec[StyleUpdateInput, StyleUpdated] = ToolSpec(
     name="style.update",
     description=(
@@ -976,7 +984,7 @@ UPDATE_STYLE: ToolSpec[StyleUpdateInput, StyleUpdated] = ToolSpec(
     ),
     input_model=StyleUpdateInput,
     output_model=StyleUpdated,
-    run=_update_style,
+    run=_update_style_counted,
     surfaces=STYLE_SURFACES,
     risk="write",
     scope="goat:write",

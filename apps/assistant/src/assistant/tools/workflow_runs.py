@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai.exceptions import ToolFailed
 
+from assistant.budget import COMPOSE_CALLS
 from assistant.context import ProjectMapContext
 from assistant.tools.filters import field_kind
 from assistant.tools.http import (
@@ -382,6 +383,7 @@ async def _with_fields(
         note += LISTED_NOTE.format(n=LISTED_ROWS)
     if isinstance(env.page, ProjectMapContext):
         note += compose_note(place_layers(config or {}))
+        env.compose_left = COMPOSE_CALLS
     update["note"] = note
     return summary.model_copy(update=update)
 

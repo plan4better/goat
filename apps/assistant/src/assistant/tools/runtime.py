@@ -197,6 +197,15 @@ class ToolEnv:
     #: titles by id (``assistant.tools.catalog``): a card option that names
     #: one adds it (``assistant.asks.unadded_dataset``).
     catalog_titles: dict[str, str] = field(default_factory=dict)
+    #: Layers of other projects this answer's core_find_layers found:
+    #: (project name, dataset id or None when locked, layer name) by
+    #: layer_project_id. A card cannot offer one as a layer of the open
+    #: project (``assistant.tools.ask``).
+    other_layers: dict[int, tuple[str, str | None, str]] = field(default_factory=dict)
+    #: The writes left of composing the map after a run of this answer saved
+    #: layers on the Map page: the budget keeps room for them
+    #: (``budget.COMPOSE_CALLS``); each style or map write takes one.
+    compose_left: int = 0
     #: The catalog datasets this answer found picked in a card
     #: (``assistant.tools.workflows.catalog_picked``): a later check of the
     #: same dataset does not look its bundles up again.

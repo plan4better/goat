@@ -1727,6 +1727,8 @@ async def _update_map(env: ToolEnv, args: MapUpdateInput) -> MapUpdated:
     else:
         planned = plan(args.operations, state, page, facts=facts)
     updated = await apply(env, planned)
+    if updated.applied:
+        env.compose_left = max(0, env.compose_left - 1)
     # The card that asks for these values is no repeat of an earlier card
     # whose answer the tool cannot take (``ToolEnv.confirm_values``).
     env.confirm_values.update(item.value for item in updated.confirm)

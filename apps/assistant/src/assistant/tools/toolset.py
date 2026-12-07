@@ -1021,13 +1021,24 @@ def _stage(ctx: "RunContext[RunDeps]", budget: RunBudget, *, looked_up: bool) ->
         looked_up
         and not ended
         and ctx.run_id not in ctx.deps.result_reads
-        and not budget.spent(ctx.usage, call, tool_calls)
+        and not budget.spent(
+            ctx.usage,
+            call,
+            tool_calls,
+            compose=env_compose_pending(ctx),
+        )
     ):
         return "look up"
     ask = budget.can_ask(ctx.usage, call, tool_calls)
     if reading:
         return "read or ask" if ask else "read"
     return "answer or ask" if ask else "answer"
+
+
+def env_compose_pending(ctx: "RunContext[RunDeps]") -> bool:
+    """Whether a run of this answer left a map to compose (``ToolEnv``)."""
+    env = ctx.deps.env
+    return env is not None and env.compose_left > 0
 
 
 def _ended(ctx: "RunContext[RunDeps]") -> bool:
