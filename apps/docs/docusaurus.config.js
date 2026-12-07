@@ -38,7 +38,7 @@ const config = {
       },
     },
   },
-  clientModules: [require.resolve("./src/matomo.js")],
+  clientModules: [require.resolve("./src/matomo.js"), require.resolve("./src/tabAnchors.js")],
   presets: [
     [
       "classic",

@@ -565,6 +565,11 @@ body {
   padding-left: 1.625rem;
 }
 
+/* A third level, on pages that list h4 headings (toc_max_heading_level: 4). */
+.theme-doc-toc-desktop .table-of-contents ul ul .table-of-contents__link {
+  padding-left: 2.375rem;
+}
+
 .theme-doc-toc-desktop .table-of-contents__link:hover {
   color: var(--goat-color-ink);
   text-decoration: none;

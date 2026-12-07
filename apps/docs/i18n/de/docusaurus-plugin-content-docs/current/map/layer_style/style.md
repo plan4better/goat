@@ -1,6 +1,7 @@
 ---
 description: "Öffnen Sie das Stil-Panel eines Layers, legen Sie mehrere benannte Stile je Layer an, stellen Sie Füllung, Umriss, Linie, Symbol, Beschriftung und Höhe von Punkten, Linien und Polygonen ein, gestalten Sie jede davon nach einem Datenfeld, nach Klassen oder nach Zoom, zeigen Sie Punkte als Heatmap, Cluster oder H3-Sechsecke."
 sidebar_position: 1
+toc_max_heading_level: 4
 ---
 
 import Tabs from '@theme/Tabs';
@@ -262,7 +263,7 @@ Das Menü zeigt nur die Optionen, die die Eigenschaft erlaubt. Um Objekte zu än
 <Tabs queryString="mode">
   <TabItem value="by-zoom" label="Nach Zoom" className="tabItemBox">
 
-<a id="by-zoom"></a>
+### Nach Zoom {#by-zoom}
 
 
 Wählen Sie neben einer Eigenschaft <code>Nach Zoom</code>. Klicken Sie im Diagramm, um eine Stufe hinzuzufügen, ziehen Sie sie, um sie zu verschieben, und legen Sie ihren <code>Wert</code> fest. <code>Übergang</code> legt fest, ob sich der Wert zwischen den Stufen allmählich ändert oder an jeder Stufe springt (<code>Gestuft</code>).
@@ -276,7 +277,7 @@ Um beides zu verbinden, legen Sie eine Größe zuerst <code>Nach Attribut</code>
   </TabItem>
   <TabItem value="by-attribute" label="Nach Attribut" className="tabItemBox">
 
-<a id="by-attribute"></a>
+### Nach Attribut {#by-attribute}
 
 
 <div class="step">
@@ -304,7 +305,7 @@ Der Bereich folgt den Daten, wenn sie sich ändern. Um ihn festzuhalten, schalte
   </TabItem>
   <TabItem value="by-classes" label="Nach Klassen" default className="tabItemBox">
 
-<a id="by-classes"></a>
+### Nach Klassen {#by-classes}
 
 
 <Video src={require('/img/map/layer_style/classes_de.mp4').default} alt="Eine Füllfarbe wird von Fest auf Nach Klassen nach einem Feld umgestellt" />
@@ -329,17 +330,17 @@ Nach Klassen teilt die Werte eines Feldes in Klassen und gibt jeder Klasse eine 
 
 Bei einem Zahlenfeld zeigt ein Histogramm die Klassengrenzen: Ziehen Sie eine Grenze, um sie zu verschieben, und die Klassen werden zu <code>Manuelle Grenzen</code>.
 
-### Die Klassenliste {#the-class-list}
+#### Die Klassenliste {#the-class-list}
 
 Jede Klasse hat eine Zeile mit ihrem Wert, ihrem Namen, der Zahl der Objekte darin, einem Auge zum Ausblenden und einem Stift, um [die Klasse zu gestalten](#style-one-class). Klicken Sie auf den Wert, um ihn zu ändern, und geben Sie einen Namen ein, der statt des Bereichs in der Legende erscheint, etwa <code>Hoch</code>. <code>Andere</code> umfasst Werte in keiner Klasse, <code>Keine Daten</code> Objekte ohne Wert.
 
 Bei <code>Kategorien</code> klicken Sie auf den Namen einer Klasse, um ihre Werte zu wählen, und ziehen Klassen, um sie neu anzuordnen; die Legende folgt. Klassen, die Sie von Hand ändern, bleiben, wenn sich die Daten ändern.
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/class_list_de.webp').default} alt="Die Klassenliste einer Klassifizierung nach Quantilen, mit den Anzahlen und den Aktionen zum Bearbeiten" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+  <img src={require('/img/map/layer_style/class_list_de.webp').default} alt="Die Klassenliste einer Klassifizierung nach Quantilen, mit den Anzahlen und den Aktionen zum Bearbeiten" style={{ maxHeight: "auto", maxWidth: "316px", objectFit: "cover"}}/>
 </div>
 
-### Klassifizierungsmethoden {#data-classification-methods}
+#### Klassifizierungsmethoden {#data-classification-methods}
 
 | Methode | Wie sie die Klassen bildet | Geeignet für |
 | ------- | -------------------------- | ------------ |
@@ -354,11 +355,11 @@ Bei <code>Kategorien</code> klicken Sie auf den Namen einer Klasse, um ihre Wert
 
 Bei <code>Manuelle Grenzen</code> bleibt die Zahl der Klassen, wie sie ist: Um sie zu ändern, wählen Sie eine andere Methode, legen die Anzahl fest und geben die Grenzen erneut ein. Teilen viele Objekte denselben Wert, bildet eine Methode unter Umständen weniger Klassen als gewählt; ein Hinweis nennt den Grund.
 
-### Mehrere Klassifizierungen {#several-classifications}
+#### Mehrere Klassifizierungen {#several-classifications}
 
 Ein Layer kann mehrere Klassifizierungen haben, zum Beispiel die Füllfarbe nach Flächennutzung und die Umrissbreite nach Fläche. Wo zwei dieselbe Eigenschaft setzen, gewinnt die spätere; ihre Reihenfolge ändern Sie in der [Legende](./legend.md) unter <code>Reihenfolge</code>.
 
-### Eine Klasse gestalten {#style-one-class}
+#### Eine Klasse gestalten {#style-one-class}
 
 Eine Klasse kann eine eigene Füllung, einen Umriss, ein Symbol, eine Beschriftung oder einen Zoombereich erhalten.
 

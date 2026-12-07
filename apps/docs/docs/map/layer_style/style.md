@@ -1,6 +1,7 @@
 ---
 description: "Open a layer's style panel, keep several named styles per layer, set the fill, outline, line, icon, label and height of points, lines and polygons, base any of them on a data field, by classes or by zoom, draw points as a heatmap, clusters or H3 hexagons."
 sidebar_position: 1
+toc_max_heading_level: 4
 ---
 
 import Tabs from '@theme/Tabs';
@@ -262,7 +263,7 @@ The menu lists only the options the property allows. To change features that mat
 <Tabs queryString="mode">
   <TabItem value="by-zoom" label="By zoom" className="tabItemBox">
 
-<a id="by-zoom"></a>
+### By zoom {#by-zoom}
 
 
 Choose <code>By zoom</code> next to a property. In the chart, click to add a stop, drag it to move it, and set its <code>Value</code>. <code>Transition</code> sets whether the value changes gradually between stops or jumps at each one (<code>Steps</code>).
@@ -276,7 +277,7 @@ To combine both, set a size <code>By attribute</code> first and then <code>By zo
   </TabItem>
   <TabItem value="by-attribute" label="By attribute" className="tabItemBox">
 
-<a id="by-attribute"></a>
+### By attribute {#by-attribute}
 
 
 <div class="step">
@@ -304,7 +305,7 @@ The range follows the data when it changes. To keep it, switch on <code>Fixed ra
   </TabItem>
   <TabItem value="by-classes" label="By classes" default className="tabItemBox">
 
-<a id="by-classes"></a>
+### By classes {#by-classes}
 
 
 <Video src={require('/img/map/layer_style/classes.mp4').default} alt="switching a fill color from Fixed to By classes on a field" />
@@ -329,17 +330,17 @@ By classes splits the values of one field into classes and gives each class its 
 
 For a number field, a histogram shows the class breaks: drag a break to move it, and the classes become <code>Manual breaks</code>.
 
-### The class list
+#### The class list
 
 Each class has a row with its value, its name, the number of features in it, an eye to hide it, and a pencil to [style the class](#style-one-class). Click the value to change it, and type a name to show it in the legend instead of the range, such as <code>High</code>. <code>Other</code> covers values in no class, <code>No data</code> features without a value.
 
 With <code>Categories</code>, click a class's name to pick its values, and drag classes to reorder them; the legend follows. Classes you change by hand stay when the data changes.
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/class_list.webp').default} alt="The class list of a classification by quantiles, with the counts and the edit actions" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+  <img src={require('/img/map/layer_style/class_list.webp').default} alt="The class list of a classification by quantiles, with the counts and the edit actions" style={{ maxHeight: "auto", maxWidth: "316px", objectFit: "cover"}}/>
 </div>
 
-### Classification methods {#data-classification-methods}
+#### Classification methods {#data-classification-methods}
 
 | Method | How it forms the classes | Use it for |
 | ------ | ------------------------ | ---------- |
@@ -354,11 +355,11 @@ With <code>Categories</code>, click a class's name to pick its values, and drag 
 
 With <code>Manual breaks</code>, the number of classes stays as it is: to change it, pick another method, set the count, and type the breaks again. When many features share one value, a method can make fewer classes than asked for; a note says why.
 
-### Several classifications
+#### Several classifications
 
 A layer can have several classifications, for example the fill color by land use and the outline width by area. Where two set the same property, the later one wins; change their order in the [legend](./legend.md) under <code>Order</code>.
 
-### Style one class {#style-one-class}
+#### Style one class {#style-one-class}
 
 A class can get its own fill, outline, icon, label or zoom range.
 
