@@ -215,7 +215,7 @@ Punkte, Linien und Polygone haben jeweils eine Zeile <code>Beschriftung</code>: 
 | <code>Zahlen</code> | Bei einem Zahlenfeld: Dezimalstellen, Tausendertrennzeichen, Abkürzungen wie 12,3k sowie ein Präfix oder Suffix wie € oder km². |
 | <code>Platzierung</code> | Wo die Beschriftungen stehen, siehe [Platzierung der Beschriftung](#label-position). |
 
-**Eigener Text.** Setzen Sie unter <code>Vorlage</code> Felder in geschweifte Klammern, zum Beispiel <code>{"{name}"}, {"{population}"} Einwohner</code>. Ein Zeilenumbruch beginnt eine neue Zeile in der Beschriftung, und <code>Zeilenstile</code> legt Größe, Farbe und Schrift jeder Zeile fest.
+**Eigener Text.** Setzen Sie unter <code>Vorlage</code> Felder in geschweifte Klammern, zum Beispiel <code>{"{name}"}, {"{population}"} Einwohner</code>. Die Karte zeigt den neuen Text, sobald Sie das Feld verlassen oder <code>Strg</code> + <code>Enter</code> drücken (<code>Cmd</code> + <code>Enter</code> auf dem Mac); <code>Enter</code> allein beginnt eine neue Zeile in der Beschriftung, und <code>Zeilenstile</code> legt Größe, Farbe und Schrift jeder Zeile fest.
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
   <img src={require('/img/map/layer_style/label_editor_de.webp').default} alt="Der Editor Beschriftung mit einem gewählten Feld und einem Halo, und die Beschriftungen auf der Karte" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>

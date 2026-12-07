@@ -215,7 +215,7 @@ Points, lines and polygons each have a <code>Label</code> row: text on each feat
 | <code>Numbers</code> | For a number field: decimals, thousands separator, abbreviations such as 12.3k, and a prefix or suffix such as € or km². |
 | <code>Position</code> | Where the labels sit, see [Label position](#label-position). |
 
-**Text of your own.** Under <code>Template</code>, put fields in braces, for example <code>{"{name}"}, {"{population}"} inhabitants</code>. A line break starts a new line in the label, and <code>Line styles</code> sets the size, color and font of each line.
+**Text of your own.** Under <code>Template</code>, put fields in braces, for example <code>{"{name}"}, {"{population}"} inhabitants</code>. The map shows the new text once you leave the box or press <code>Ctrl</code> + <code>Enter</code> (<code>Cmd</code> + <code>Enter</code> on a Mac); <code>Enter</code> alone starts a new line in the label, and <code>Line styles</code> sets the size, color and font of each line.
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
   <img src={require('/img/map/layer_style/label_editor.webp').default} alt="The Label editor with a field chosen, a halo, and the labels on the map" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
