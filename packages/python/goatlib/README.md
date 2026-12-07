@@ -631,6 +631,15 @@ import, as the default network's build writes them, are converted by calling
 the same function before they are indexed. A bundle imported before the
 conversion is not converted, and is uploaded again to be.
 
+Many feeds leave stops without a parent station: DELFI almost every German
+stop, and most feeds in the Netherlands, Austria, Denmark and Hungary, so one
+place counts as several (ÖV-Güteklassen groups by station). The default
+network's build gives them one before indexing its tables
+(`bundles/importers/pt_network/parent_stations.py`): by the place in a German
+or Austrian stop id, from a named station nearby, or for same-named stops of
+a feed chained within 200 m. Never by name alone, as one name is many places.
+The import does not: an uploaded feed keeps its stations as published.
+
 The uploaded zip is not kept, so the member layers are the only copy of the
 feed, and the GTFS download writes it from them: the bundle as it is saved now,
 edits included, with what the import added (geometry, `bbox` columns,
