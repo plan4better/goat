@@ -5,7 +5,7 @@ sidebar_position: 2
 
 # Regeln
 
-**Eine Regel ändert die Objekte, die eine Bedingung erfüllen.** Verwenden Sie sie für das, was eine [Klassifizierung](./style.md#by-classes) nicht ausdrücken kann: mehrere Felder auf einmal, ein Schwellenwert neben Kategorien oder leere Werte. Blenden Sie zum Beispiel geplante Objekte unter Zoom 13 aus, oder zeichnen Sie Straßen im Bau gestrichelt.
+**Eine Regel ändert die Objekte, die eine Bedingung erfüllen.** Verwenden Sie sie für das, was eine [Klassifizierung](./style.md#style-by-data) nicht ausdrücken kann: mehrere Felder auf einmal, ein Schwellenwert neben Kategorien oder leere Werte. Blenden Sie zum Beispiel geplante Objekte unter Zoom 13 aus, oder zeichnen Sie Straßen im Bau gestrichelt.
 
 Regeln gelten nach den Klassifizierungen, in der Reihenfolge der Liste: Wo zwei Regeln dieselbe Eigenschaft ändern, gewinnt die weiter unten in der Liste.
 

@@ -3,6 +3,9 @@ description: "Open a layer's style panel, keep several named styles per layer, s
 sidebar_position: 1
 ---
 
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
 # Style
 
 **The style panel sets how a layer looks on the map.** GOAT gives every new layer a style that fits its data (points, lines, polygons or a raster). In the panel you change colors, widths, symbols and labels, base them on your data, keep several styles per layer and switch between them. Every change shows on the map at once and is saved automatically. Raster files and map services are described in [Raster layers](./raster.md).
@@ -26,7 +29,7 @@ There is no save button. A check mark in the styles row means <code>Saved</code>
 :::
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/style_tab.webp').default} alt="The Style tab of a polygon layer, with the symbol section, Rules, Layer, Legend and Popup visible" style={{ maxHeight: "auto", maxWidth: "300px", objectFit: "cover"}}/>
+  <img src={require('/img/map/layer_style/style_tab.webp').default} alt="The Style tab of a polygon layer, with the symbol section, Rules, Layer, Legend and Popup visible" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
 </div>
 
 ## Sections per layer type {#how-the-panel-works}
@@ -138,7 +141,7 @@ Turn on <code>Marker</code> with the switch in its editor to put one marker on e
 To use your own icon, drop an image on the <code>Custom</code> tab (SVG, PNG, JPEG, WebP, BMP or ICO, square, with a transparent background, up to 4 MB). Uploaded icons and emoji keep their own colors.
 
 :::tip
-To give each category its own icon, set the icon [by classes](#by-classes) of a field.
+To give each category its own icon, set the icon [by classes](#style-by-data) of a field.
 :::
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -224,7 +227,7 @@ Points, lines and polygons each have a <code>Label</code> row: text on each feat
 - <code>Priority</code>: which labels are kept first when they collide, for example the cities with the most inhabitants.
 
 :::tip
-A label can differ per class, for example larger for main roads: [style the class](#style-one-class) and give it its own label. Its size and color can also change [by zoom](#by-zoom).
+A label can differ per class, for example larger for main roads: [style the class](#style-one-class) and give it its own label. Its size and color can also change [by zoom](?mode=by-zoom#style-by-data).
 :::
 
 ## Height (3D) {#height}
@@ -249,16 +252,75 @@ Almost every color, size, width and icon can follow a field, change with the zoo
 | Option | What it does |
 | ------ | ------------ |
 | <code>Fixed</code> | One value for all features. |
-| <code>By zoom</code> | The value changes with the zoom. See [By zoom](#by-zoom). |
-| <code>By attribute</code> | A color ramp over a number field, or a size in proportion to it. See [By attribute](#by-attribute). |
+| <code>By zoom</code> | The value changes with the zoom. See [By zoom](?mode=by-zoom#style-by-data). |
+| <code>By attribute</code> | A color ramp over a number field, or a size in proportion to it. See [By attribute](?mode=by-attribute#style-by-data). |
 | <code>Field values</code> | The field's value as it is, such as a text field that holds colors like `#2166ac`, or a number field for an icon's rotation. |
-| <code>By classes</code> | One value per category or range of a field. See [By classes](#by-classes). |
+| <code>By classes</code> | One value per category or range of a field. See [By classes](#style-by-data). |
 
 The menu lists only the options the property allows. To change features that match a condition on several fields, use [Rules](./rules.md).
 
+<Tabs queryString="mode">
+  <TabItem value="by-classes" label="By classes" default className="tabItemBox">
+
+<a id="by-classes"></a>
+
+
 <Video src={require('/img/map/layer_style/classes.mp4').default} alt="switching a fill color from Fixed to By classes on a field" />
 
-### By attribute
+
+By classes splits the values of one field into classes and gives each class its own color, size, width, pattern or icon.
+
+<div class="step">
+  <div class="step-number">1</div>
+  <div class="content">Click the button next to a property and choose <code>By classes</code>.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">2</div>
+  <div class="content">Choose a text, number or true/false field. Date fields cannot be classed.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">3</div>
+  <div class="content">Choose the <code>Method</code> (see <a href="#data-classification-methods">Classification methods</a>), the number of <code>Classes</code>, and a <code>Palette</code> or a <code>Range</code>. A number field starts with <code>Quantiles</code> and 5 classes, a text field with <code>Categories</code> and its 8 most frequent values (<code>Top 8</code>).</div>
+</div>
+
+For a number field, a histogram shows the class breaks: drag a break to move it, and the classes become <code>Manual breaks</code>.
+
+### The class list
+
+Each class has a row with its value, its name, the number of features in it, an eye to hide it, and a pencil to [style the class](#style-one-class). Click the value to change it, and type a name to show it in the legend instead of the range, such as <code>High</code>. <code>Other</code> covers values in no class, <code>No data</code> features without a value.
+
+With <code>Categories</code>, click a class's name to pick its values, and drag classes to reorder them; the legend follows. Classes you change by hand stay when the data changes.
+
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/class_list.webp').default} alt="The class list of a classification by quantiles, with the counts and the edit actions" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
+
+### Classification methods {#data-classification-methods}
+
+| Method | How it forms the classes | Use it for |
+| ------ | ------------------------ | ---------- |
+| <code>Categories</code> | One class per value. | Text and true/false fields, or numbers that are codes. The only method for text and true/false fields. |
+| <code>Quantiles</code> | About the same number of features in each class ([Quantile](https://www.plan4better.de/en/glossary/quantile-classification)). | Ranking features; creates uneven value ranges. |
+| <code>Equal intervals</code> | Classes of the same width ([Equal Interval](https://www.plan4better.de/en/glossary/equal-interval-classification)). | Evenly spread values; with skewed data some classes may be empty. |
+| <code>Natural breaks</code> | Breaks where the values jump (Jenks). | Values that form groups. |
+| <code>Standard deviation</code> | Classes around the mean ([Standard Deviation](https://www.plan4better.de/en/glossary/standard-deviation-classification)). | Showing how far features lie from the average; works best with normally distributed data. |
+| <code>Head/tail breaks</code> | For values where a few are very large. | Skewed data where the extremes matter. |
+| <code>Geometric intervals</code> | Classes that grow wider by the same factor. Only for fields whose values all lie above 0. | Values that grow by orders of magnitude, such as population or prices. |
+| <code>Manual breaks</code> | You type the lower bound of each class. | Thresholds of your own, the same across maps. |
+
+With <code>Manual breaks</code>, the number of classes stays as it is: to change it, pick another method, set the count, and type the breaks again. When many features share one value, a method can make fewer classes than asked for; a note says why.
+
+### Several classifications
+
+A layer can have several classifications, for example the fill color by land use and the outline width by area. Where two set the same property, the later one wins; change their order in the [legend](./legend.md) under <code>Order</code>.
+
+  </TabItem>
+  <TabItem value="by-attribute" label="By attribute" className="tabItemBox">
+
+<a id="by-attribute"></a>
+
 
 <div class="step">
   <div class="step-number">1</div>
@@ -282,55 +344,22 @@ The menu lists only the options the property allows. To change features that mat
 
 The range follows the data when it changes. To keep it, switch on <code>Fixed range</code> and type it; values outside it take the end values. <code>No data</code> sets the look of features without a value.
 
-### By classes
+  </TabItem>
+  <TabItem value="by-zoom" label="By zoom" className="tabItemBox">
 
-By classes splits the values of one field into classes and gives each class its own color, size, width, pattern or icon.
+<a id="by-zoom"></a>
 
-<div class="step">
-  <div class="step-number">1</div>
-  <div class="content">Click the button next to a property and choose <code>By classes</code>.</div>
-</div>
 
-<div class="step">
-  <div class="step-number">2</div>
-  <div class="content">Choose a text, number or true/false field. Date fields cannot be classed.</div>
-</div>
+Choose <code>By zoom</code> next to a property. In the chart, click to add a stop, drag it to move it, and set its <code>Value</code>. <code>Transition</code> sets whether the value changes gradually between stops or jumps at each one (<code>Steps</code>).
 
-<div class="step">
-  <div class="step-number">3</div>
-  <div class="content">Choose the <code>Method</code> (see <a href="#data-classification-methods">Classification methods</a>), the number of <code>Classes</code>, and a <code>Palette</code> or a <code>Range</code>. A number field starts with <code>Quantiles</code> and 5 classes, a text field with <code>Categories</code> and its 8 most frequent values (<code>Top 8</code>).</div>
-</div>
-
-For a number field, a histogram shows the class breaks: drag a break to move it, and the classes become <code>Manual breaks</code>.
-
-#### The class list
-
-Each class has a row with its value, its name, the number of features in it, an eye to hide it, and a pencil to [style the class](#style-one-class). Click the value to change it, and type a name to show it in the legend instead of the range, such as <code>High</code>. <code>Other</code> covers values in no class, <code>No data</code> features without a value.
-
-With <code>Categories</code>, click a class's name to pick its values, and drag classes to reorder them; the legend follows. Classes you change by hand stay when the data changes.
+To combine both, set a size <code>By attribute</code> first and then <code>By zoom</code>: each stop keeps the field, with its own smallest and largest value, for example larger circles when zoomed in.
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/class_list.webp').default} alt="The class list of a classification by quantiles, with the counts and the edit actions" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+  <img src={require('/img/map/layer_style/width_by_zoom.webp').default} alt="A line width set By zoom, with the zoom stops" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
 </div>
 
-#### Classification methods {#data-classification-methods}
-
-| Method | How it forms the classes | Use it for |
-| ------ | ------------------------ | ---------- |
-| <code>Categories</code> | One class per value. | Text and true/false fields, or numbers that are codes. The only method for text and true/false fields. |
-| <code>Quantiles</code> | About the same number of features in each class ([Quantile](https://www.plan4better.de/en/glossary/quantile-classification)). | Ranking features; creates uneven value ranges. |
-| <code>Equal intervals</code> | Classes of the same width ([Equal Interval](https://www.plan4better.de/en/glossary/equal-interval-classification)). | Evenly spread values; with skewed data some classes may be empty. |
-| <code>Natural breaks</code> | Breaks where the values jump (Jenks). | Values that form groups. |
-| <code>Standard deviation</code> | Classes around the mean ([Standard Deviation](https://www.plan4better.de/en/glossary/standard-deviation-classification)). | Showing how far features lie from the average; works best with normally distributed data. |
-| <code>Head/tail breaks</code> | For values where a few are very large. | Skewed data where the extremes matter. |
-| <code>Geometric intervals</code> | Classes that grow wider by the same factor. Only for fields whose values all lie above 0. | Values that grow by orders of magnitude, such as population or prices. |
-| <code>Manual breaks</code> | You type the lower bound of each class. | Thresholds of your own, the same across maps. |
-
-With <code>Manual breaks</code>, the number of classes stays as it is: to change it, pick another method, set the count, and type the breaks again. When many features share one value, a method can make fewer classes than asked for; a note says why.
-
-#### Several classifications
-
-A layer can have several classifications, for example the fill color by land use and the outline width by area. Where two set the same property, the later one wins; change their order in the [legend](./legend.md) under <code>Order</code>.
+  </TabItem>
+</Tabs>
 
 ### Style one class {#style-one-class}
 
@@ -355,16 +384,6 @@ A part switched off for the whole layer stays off in every class. To let classes
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
   <img src={require('/img/map/layer_style/class_open.webp').default} alt="One class open in the symbol section, with its own outline and the class's Visible scale" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
-</div>
-
-### By zoom
-
-Choose <code>By zoom</code> next to a property. In the chart, click to add a stop, drag it to move it, and set its <code>Value</code>. <code>Transition</code> sets whether the value changes gradually between stops or jumps at each one (<code>Steps</code>).
-
-To combine both, set a size <code>By attribute</code> first and then <code>By zoom</code>: each stop keeps the field, with its own smallest and largest value, for example larger circles when zoomed in.
-
-<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/width_by_zoom.webp').default} alt="A line width set By zoom, with the zoom stops" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
 </div>
 
 ### Color palettes {#color-palettes}

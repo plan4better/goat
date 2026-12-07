@@ -5,7 +5,7 @@ sidebar_position: 2
 
 # Rules
 
-**A rule changes the features that match a condition.** Use it for what a [classification](./style.md#by-classes) cannot say: several fields at once, a threshold next to categories, or empty values. For example, hide planned features below zoom 13, or draw roads under construction dashed.
+**A rule changes the features that match a condition.** Use it for what a [classification](./style.md#style-by-data) cannot say: several fields at once, a threshold next to categories, or empty values. For example, hide planned features below zoom 13, or draw roads under construction dashed.
 
 Rules apply after the classifications, in list order: where two rules change the same property, the lower one in the list wins.
 

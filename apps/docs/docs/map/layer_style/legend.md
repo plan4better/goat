@@ -26,7 +26,7 @@ sidebar_position: 4
 
 ## What the legend contains
 
-The legend lists what the map draws: one swatch for a layer without classes, one entry per class for each [classification](./style.md#by-classes), a ramp for a color [by attribute](./style.md#by-attribute), and one entry per [rule](./rules.md). Hidden classes and rules that hide features have no entry.
+The legend lists what the map draws: one swatch for a layer without classes, one entry per class for each [classification](./style.md#style-by-data), a ramp for a color [by attribute](./style.md?mode=by-attribute#style-by-data), and one entry per [rule](./rules.md). Hidden classes and rules that hide features have no entry.
 
 In <code>Contents</code>, each classification has:
 

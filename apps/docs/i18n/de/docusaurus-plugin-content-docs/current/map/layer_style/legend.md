@@ -26,7 +26,7 @@ sidebar_position: 4
 
 ## Was die Legende enthält {#what-the-legend-contains}
 
-Die Legende führt auf, was die Karte zeichnet: ein Feld für einen Layer ohne Klassen, einen Eintrag je Klasse für jede [Klassifizierung](./style.md#by-classes), einen Farbverlauf für eine Farbe [nach Attribut](./style.md#by-attribute) und einen Eintrag je [Regel](./rules.md). Ausgeblendete Klassen und Regeln, die Objekte ausblenden, haben keinen Eintrag.
+Die Legende führt auf, was die Karte zeichnet: ein Feld für einen Layer ohne Klassen, einen Eintrag je Klasse für jede [Klassifizierung](./style.md#style-by-data), einen Farbverlauf für eine Farbe [nach Attribut](./style.md?mode=by-attribute#style-by-data) und einen Eintrag je [Regel](./rules.md). Ausgeblendete Klassen und Regeln, die Objekte ausblenden, haben keinen Eintrag.
 
 Unter <code>Inhalt</code> hat jede Klassifizierung:
 

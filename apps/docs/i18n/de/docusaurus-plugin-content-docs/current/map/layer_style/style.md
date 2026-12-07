@@ -3,6 +3,9 @@ description: "Öffnen Sie das Stil-Panel eines Layers, legen Sie mehrere benannt
 sidebar_position: 1
 ---
 
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
 # Stil
 
 **Das Stil-Panel legt fest, wie ein Layer auf der Karte aussieht.** GOAT gibt jedem neuen Layer einen Stil, der zu seinen Daten passt (Punkte, Linien, Polygone oder ein Raster). Im Panel ändern Sie Farben, Breiten, Symbole und Beschriftungen, gestalten sie nach Ihren Daten, legen mehrere Stile je Layer an und wechseln zwischen ihnen. Jede Änderung erscheint sofort auf der Karte und wird automatisch gespeichert. Rasterdateien und Kartendienste beschreibt [Raster-Layer](./raster.md).
@@ -26,7 +29,7 @@ Es gibt keine Speichern-Schaltfläche. Ein Häkchen in der Stilzeile bedeutet <c
 :::
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/style_tab_de.webp').default} alt="Der Tab Stil eines Polygon-Layers mit dem Symbol-Abschnitt, Regeln, Layer, Legende und Popup" style={{ maxHeight: "auto", maxWidth: "300px", objectFit: "cover"}}/>
+  <img src={require('/img/map/layer_style/style_tab_de.webp').default} alt="Der Tab Stil eines Polygon-Layers mit dem Symbol-Abschnitt, Regeln, Layer, Legende und Popup" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
 </div>
 
 ## Abschnitte je Layer-Typ {#how-the-panel-works}
@@ -138,7 +141,7 @@ Schalten Sie <code>Marker</code> mit dem Schalter in seinem Editor ein, um einen
 Für ein eigenes Symbol ziehen Sie ein Bild auf den Tab <code>Eigene</code> (SVG, PNG, JPEG, WebP, BMP oder ICO, quadratisch, mit transparentem Hintergrund, bis 4 MB). Hochgeladene Symbole und Emoji behalten ihre eigenen Farben.
 
 :::tip
-Um jeder Kategorie ein eigenes Symbol zu geben, legen Sie das Symbol [nach Klassen](#by-classes) eines Feldes fest.
+Um jeder Kategorie ein eigenes Symbol zu geben, legen Sie das Symbol [nach Klassen](#style-by-data) eines Feldes fest.
 :::
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
@@ -224,7 +227,7 @@ Punkte, Linien und Polygone haben jeweils eine Zeile <code>Beschriftung</code>: 
 - <code>Priorität</code>: welche Beschriftungen bei Überschneidungen zuerst bleiben, etwa die Städte mit den meisten Einwohnern.
 
 :::tip
-Eine Beschriftung kann je Klasse verschieden sein, etwa größer für Hauptstraßen: [Gestalten Sie die Klasse](#style-one-class) und geben Sie ihr eine eigene Beschriftung. Größe und Farbe können sich auch [nach Zoom](#by-zoom) ändern.
+Eine Beschriftung kann je Klasse verschieden sein, etwa größer für Hauptstraßen: [Gestalten Sie die Klasse](#style-one-class) und geben Sie ihr eine eigene Beschriftung. Größe und Farbe können sich auch [nach Zoom](?mode=by-zoom#style-by-data) ändern.
 :::
 
 ## Höhe (3D) {#height}
@@ -249,16 +252,75 @@ Fast jede Farbe, Größe, Breite und jedes Symbol kann einem Feld folgen, sich m
 | Option | Was sie bewirkt |
 | ------ | --------------- |
 | <code>Fest</code> | Ein Wert für alle Objekte. |
-| <code>Nach Zoom</code> | Der Wert ändert sich mit dem Zoom. Siehe [Nach Zoom](#by-zoom). |
-| <code>Nach Attribut</code> | Ein Farbverlauf über ein Zahlenfeld oder eine Größe im Verhältnis zu einem Zahlenfeld. Siehe [Nach Attribut](#by-attribute). |
+| <code>Nach Zoom</code> | Der Wert ändert sich mit dem Zoom. Siehe [Nach Zoom](?mode=by-zoom#style-by-data). |
+| <code>Nach Attribut</code> | Ein Farbverlauf über ein Zahlenfeld oder eine Größe im Verhältnis zu einem Zahlenfeld. Siehe [Nach Attribut](?mode=by-attribute#style-by-data). |
 | <code>Feldwerte</code> | Der Wert des Feldes, wie er ist, etwa ein Textfeld mit Farben wie `#2166ac` oder ein Zahlenfeld für die Drehung eines Symbols. |
-| <code>Nach Klassen</code> | Ein Wert je Kategorie oder Bereich eines Feldes. Siehe [Nach Klassen](#by-classes). |
+| <code>Nach Klassen</code> | Ein Wert je Kategorie oder Bereich eines Feldes. Siehe [Nach Klassen](#style-by-data). |
 
 Das Menü zeigt nur die Optionen, die die Eigenschaft erlaubt. Um Objekte zu ändern, die eine Bedingung auf mehreren Feldern erfüllen, verwenden Sie [Regeln](./rules.md).
 
+<Tabs queryString="mode">
+  <TabItem value="by-classes" label="Nach Klassen" default className="tabItemBox">
+
+<a id="by-classes"></a>
+
+
 <Video src={require('/img/map/layer_style/classes_de.mp4').default} alt="Eine Füllfarbe wird von Fest auf Nach Klassen nach einem Feld umgestellt" />
 
-### Nach Attribut {#by-attribute}
+
+Nach Klassen teilt die Werte eines Feldes in Klassen und gibt jeder Klasse eine eigene Farbe, Größe, Breite, ein Muster oder Symbol.
+
+<div class="step">
+  <div class="step-number">1</div>
+  <div class="content">Klicken Sie auf die Schaltfläche neben einer Eigenschaft und wählen Sie <code>Nach Klassen</code>.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">2</div>
+  <div class="content">Wählen Sie ein Text-, Zahlen- oder Wahr/Falsch-Feld. Datumsfelder lassen sich nicht klassifizieren.</div>
+</div>
+
+<div class="step">
+  <div class="step-number">3</div>
+  <div class="content">Wählen Sie die <code>Methode</code> (siehe <a href="#data-classification-methods">Klassifizierungsmethoden</a>), die Anzahl der <code>Klassen</code> und eine <code>Palette</code> oder einen <code>Bereich</code>. Ein Zahlenfeld beginnt mit <code>Quantile</code> und 5 Klassen, ein Textfeld mit <code>Kategorien</code> und seinen 8 häufigsten Werten (<code>Top 8</code>).</div>
+</div>
+
+Bei einem Zahlenfeld zeigt ein Histogramm die Klassengrenzen: Ziehen Sie eine Grenze, um sie zu verschieben, und die Klassen werden zu <code>Manuelle Grenzen</code>.
+
+### Die Klassenliste {#the-class-list}
+
+Jede Klasse hat eine Zeile mit ihrem Wert, ihrem Namen, der Zahl der Objekte darin, einem Auge zum Ausblenden und einem Stift, um [die Klasse zu gestalten](#style-one-class). Klicken Sie auf den Wert, um ihn zu ändern, und geben Sie einen Namen ein, der statt des Bereichs in der Legende erscheint, etwa <code>Hoch</code>. <code>Andere</code> umfasst Werte in keiner Klasse, <code>Keine Daten</code> Objekte ohne Wert.
+
+Bei <code>Kategorien</code> klicken Sie auf den Namen einer Klasse, um ihre Werte zu wählen, und ziehen Klassen, um sie neu anzuordnen; die Legende folgt. Klassen, die Sie von Hand ändern, bleiben, wenn sich die Daten ändern.
+
+<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+  <img src={require('/img/map/layer_style/class_list_de.webp').default} alt="Die Klassenliste einer Klassifizierung nach Quantilen, mit den Anzahlen und den Aktionen zum Bearbeiten" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+</div>
+
+### Klassifizierungsmethoden {#data-classification-methods}
+
+| Methode | Wie sie die Klassen bildet | Geeignet für |
+| ------- | -------------------------- | ------------ |
+| <code>Kategorien</code> | Eine Klasse pro Wert. | Text- und Wahr/Falsch-Felder oder Zahlen, die Codes sind. Die einzige Methode für Text- und Wahr/Falsch-Felder. |
+| <code>Quantile</code> | Etwa gleich viele Objekte in jeder Klasse ([Quantil](https://www.plan4better.de/de/glossar/quantilklassifizierung)). | Rangfolgen; ergibt ungleiche Wertebereiche. |
+| <code>Gleiche Intervalle</code> | Klassen gleicher Breite ([Gleiche Intervalle](https://www.plan4better.de/de/glossar/gleiche-intervalle)). | Gleichmäßig verteilte Werte; bei schiefen Daten bleiben manche Klassen leer. |
+| <code>Natürliche Unterbrechungen</code> | Grenzen dort, wo die Werte springen (Jenks). | Werte, die Gruppen bilden. |
+| <code>Standardabweichung</code> | Klassen um den Mittelwert ([Standardabweichung](https://www.plan4better.de/de/glossar/standardabweichung-klassifizierung)). | Zeigen, wie weit Objekte vom Durchschnitt entfernt liegen; am besten bei normalverteilten Daten. |
+| <code>Head/Tail-Breaks</code> | Für Werte, bei denen wenige sehr groß sind. | Schiefe Daten, bei denen die Extreme zählen. |
+| <code>Geometrische Intervalle</code> | Klassen, die um denselben Faktor breiter werden. Nur für Felder, deren Werte alle über 0 liegen. | Werte, die über Größenordnungen wachsen, etwa Einwohnerzahlen oder Preise. |
+| <code>Manuelle Grenzen</code> | Sie geben die Untergrenze jeder Klasse ein. | Eigene Schwellenwerte, gleich über mehrere Karten. |
+
+Bei <code>Manuelle Grenzen</code> bleibt die Zahl der Klassen, wie sie ist: Um sie zu ändern, wählen Sie eine andere Methode, legen die Anzahl fest und geben die Grenzen erneut ein. Teilen viele Objekte denselben Wert, bildet eine Methode unter Umständen weniger Klassen als gewählt; ein Hinweis nennt den Grund.
+
+### Mehrere Klassifizierungen {#several-classifications}
+
+Ein Layer kann mehrere Klassifizierungen haben, zum Beispiel die Füllfarbe nach Flächennutzung und die Umrissbreite nach Fläche. Wo zwei dieselbe Eigenschaft setzen, gewinnt die spätere; ihre Reihenfolge ändern Sie in der [Legende](./legend.md) unter <code>Reihenfolge</code>.
+
+  </TabItem>
+  <TabItem value="by-attribute" label="Nach Attribut" className="tabItemBox">
+
+<a id="by-attribute"></a>
+
 
 <div class="step">
   <div class="step-number">1</div>
@@ -282,55 +344,22 @@ Das Menü zeigt nur die Optionen, die die Eigenschaft erlaubt. Um Objekte zu än
 
 Der Bereich folgt den Daten, wenn sie sich ändern. Um ihn festzuhalten, schalten Sie <code>Fester Bereich</code> ein und geben ihn ein; Werte außerhalb erhalten die Endwerte. <code>Keine Daten</code> legt das Aussehen von Objekten ohne Wert fest.
 
-### Nach Klassen {#by-classes}
+  </TabItem>
+  <TabItem value="by-zoom" label="Nach Zoom" className="tabItemBox">
 
-Nach Klassen teilt die Werte eines Feldes in Klassen und gibt jeder Klasse eine eigene Farbe, Größe, Breite, ein Muster oder Symbol.
+<a id="by-zoom"></a>
 
-<div class="step">
-  <div class="step-number">1</div>
-  <div class="content">Klicken Sie auf die Schaltfläche neben einer Eigenschaft und wählen Sie <code>Nach Klassen</code>.</div>
-</div>
 
-<div class="step">
-  <div class="step-number">2</div>
-  <div class="content">Wählen Sie ein Text-, Zahlen- oder Wahr/Falsch-Feld. Datumsfelder lassen sich nicht klassifizieren.</div>
-</div>
+Wählen Sie neben einer Eigenschaft <code>Nach Zoom</code>. Klicken Sie im Diagramm, um eine Stufe hinzuzufügen, ziehen Sie sie, um sie zu verschieben, und legen Sie ihren <code>Wert</code> fest. <code>Übergang</code> legt fest, ob sich der Wert zwischen den Stufen allmählich ändert oder an jeder Stufe springt (<code>Gestuft</code>).
 
-<div class="step">
-  <div class="step-number">3</div>
-  <div class="content">Wählen Sie die <code>Methode</code> (siehe <a href="#data-classification-methods">Klassifizierungsmethoden</a>), die Anzahl der <code>Klassen</code> und eine <code>Palette</code> oder einen <code>Bereich</code>. Ein Zahlenfeld beginnt mit <code>Quantile</code> und 5 Klassen, ein Textfeld mit <code>Kategorien</code> und seinen 8 häufigsten Werten (<code>Top 8</code>).</div>
-</div>
-
-Bei einem Zahlenfeld zeigt ein Histogramm die Klassengrenzen: Ziehen Sie eine Grenze, um sie zu verschieben, und die Klassen werden zu <code>Manuelle Grenzen</code>.
-
-#### Die Klassenliste {#the-class-list}
-
-Jede Klasse hat eine Zeile mit ihrem Wert, ihrem Namen, der Zahl der Objekte darin, einem Auge zum Ausblenden und einem Stift, um [die Klasse zu gestalten](#style-one-class). Klicken Sie auf den Wert, um ihn zu ändern, und geben Sie einen Namen ein, der statt des Bereichs in der Legende erscheint, etwa <code>Hoch</code>. <code>Andere</code> umfasst Werte in keiner Klasse, <code>Keine Daten</code> Objekte ohne Wert.
-
-Bei <code>Kategorien</code> klicken Sie auf den Namen einer Klasse, um ihre Werte zu wählen, und ziehen Klassen, um sie neu anzuordnen; die Legende folgt. Klassen, die Sie von Hand ändern, bleiben, wenn sich die Daten ändern.
+Um beides zu verbinden, legen Sie eine Größe zuerst <code>Nach Attribut</code> und dann <code>Nach Zoom</code> fest: Jede Stufe behält das Feld, mit eigenem kleinstem und größtem Wert, etwa für größere Kreise beim Hineinzoomen.
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/class_list_de.webp').default} alt="Die Klassenliste einer Klassifizierung nach Quantilen, mit den Anzahlen und den Aktionen zum Bearbeiten" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
+  <img src={require('/img/map/layer_style/width_by_zoom_de.webp').default} alt="Eine Linienbreite Nach Zoom mit den Zoomstufen" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
 </div>
 
-#### Klassifizierungsmethoden {#data-classification-methods}
-
-| Methode | Wie sie die Klassen bildet | Geeignet für |
-| ------- | -------------------------- | ------------ |
-| <code>Kategorien</code> | Eine Klasse pro Wert. | Text- und Wahr/Falsch-Felder oder Zahlen, die Codes sind. Die einzige Methode für Text- und Wahr/Falsch-Felder. |
-| <code>Quantile</code> | Etwa gleich viele Objekte in jeder Klasse ([Quantil](https://www.plan4better.de/de/glossar/quantilklassifizierung)). | Rangfolgen; ergibt ungleiche Wertebereiche. |
-| <code>Gleiche Intervalle</code> | Klassen gleicher Breite ([Gleiche Intervalle](https://www.plan4better.de/de/glossar/gleiche-intervalle)). | Gleichmäßig verteilte Werte; bei schiefen Daten bleiben manche Klassen leer. |
-| <code>Natürliche Unterbrechungen</code> | Grenzen dort, wo die Werte springen (Jenks). | Werte, die Gruppen bilden. |
-| <code>Standardabweichung</code> | Klassen um den Mittelwert ([Standardabweichung](https://www.plan4better.de/de/glossar/standardabweichung-klassifizierung)). | Zeigen, wie weit Objekte vom Durchschnitt entfernt liegen; am besten bei normalverteilten Daten. |
-| <code>Head/Tail-Breaks</code> | Für Werte, bei denen wenige sehr groß sind. | Schiefe Daten, bei denen die Extreme zählen. |
-| <code>Geometrische Intervalle</code> | Klassen, die um denselben Faktor breiter werden. Nur für Felder, deren Werte alle über 0 liegen. | Werte, die über Größenordnungen wachsen, etwa Einwohnerzahlen oder Preise. |
-| <code>Manuelle Grenzen</code> | Sie geben die Untergrenze jeder Klasse ein. | Eigene Schwellenwerte, gleich über mehrere Karten. |
-
-Bei <code>Manuelle Grenzen</code> bleibt die Zahl der Klassen, wie sie ist: Um sie zu ändern, wählen Sie eine andere Methode, legen die Anzahl fest und geben die Grenzen erneut ein. Teilen viele Objekte denselben Wert, bildet eine Methode unter Umständen weniger Klassen als gewählt; ein Hinweis nennt den Grund.
-
-#### Mehrere Klassifizierungen {#several-classifications}
-
-Ein Layer kann mehrere Klassifizierungen haben, zum Beispiel die Füllfarbe nach Flächennutzung und die Umrissbreite nach Fläche. Wo zwei dieselbe Eigenschaft setzen, gewinnt die spätere; ihre Reihenfolge ändern Sie in der [Legende](./legend.md) unter <code>Reihenfolge</code>.
+  </TabItem>
+</Tabs>
 
 ### Eine Klasse gestalten {#style-one-class}
 
@@ -355,16 +384,6 @@ Ein Teil, der für den ganzen Layer ausgeschaltet ist, bleibt in jeder Klasse au
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
   <img src={require('/img/map/layer_style/class_open_de.webp').default} alt="Eine im Symbol-Abschnitt geöffnete Klasse mit eigenem Umriss und der Skala Sichtbar der Klasse" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
-</div>
-
-### Nach Zoom {#by-zoom}
-
-Wählen Sie neben einer Eigenschaft <code>Nach Zoom</code>. Klicken Sie im Diagramm, um eine Stufe hinzuzufügen, ziehen Sie sie, um sie zu verschieben, und legen Sie ihren <code>Wert</code> fest. <code>Übergang</code> legt fest, ob sich der Wert zwischen den Stufen allmählich ändert oder an jeder Stufe springt (<code>Gestuft</code>).
-
-Um beides zu verbinden, legen Sie eine Größe zuerst <code>Nach Attribut</code> und dann <code>Nach Zoom</code> fest: Jede Stufe behält das Feld, mit eigenem kleinstem und größtem Wert, etwa für größere Kreise beim Hineinzoomen.
-
-<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <img src={require('/img/map/layer_style/width_by_zoom_de.webp').default} alt="Eine Linienbreite Nach Zoom mit den Zoomstufen" style={{ maxHeight: "auto", maxWidth: "100%", objectFit: "cover"}}/>
 </div>
 
 ### Farbpaletten {#color-palettes}
