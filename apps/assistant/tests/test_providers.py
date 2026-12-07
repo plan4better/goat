@@ -596,6 +596,23 @@ async def test_goat_ai_reasoning_effort_reaches_an_openai_compatible_model(
         assert models.main.settings == {"openai_reasoning_effort": "low"}
     finally:
         await models.aclose()
+    routed = default_target(
+        settings.model_copy(
+            update={
+                **base,
+                "default_base_url": "https://openrouter.ai/api/v1",
+                "default_model": "deepseek/deepseek-chat",
+                "default_reasoning_effort": "low",
+            }
+        )
+    )
+    assert routed is not None
+    models = open_models(routed, STRICT)
+    try:
+        assert models.main.settings is not None
+        assert models.main.settings.get("openrouter_reasoning") == {"effort": "low"}
+    finally:
+        await models.aclose()
     plain = default_target(settings.model_copy(update=base))
     assert plain is not None and plain.reasoning_effort is None
     models = open_models(plain, STRICT)

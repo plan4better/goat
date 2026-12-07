@@ -641,6 +641,11 @@ tools adds them after the others (Skills, above), and the note on the answer's s
 the conversation (`agent.StageNote`, below). Cached tokens are recorded per run and shown in the answer
 details.
 
+Reasoning: a reasoning model writes far more reasoning than tool calls and text (DeepSeek on the dev stack: about
+nine tenths of its output), and that is most of an answer's time. `ASSISTANT_DEFAULT_REASONING_EFFORT` sets GOAT AI's
+effort on an OpenAI, OpenAI-compatible, Azure or OpenRouter endpoint (`llm/providers.py`); unset leaves the model's
+default. On the dev stack "low" cut the reasoning by about a third with the same results.
+
 OpenRouter sends one model to many providers, which differ in price, speed and precision (some serve 4-bit weights),
 and picks one per call unless told otherwise. An OpenRouter connection can therefore name its providers in order
 (`provider_order`, with `allow_fallbacks` for when those fail); the connection test runs with them, so it tests the

@@ -29,6 +29,11 @@ def test_names_and_too_few_values_are_no_ranks() -> None:
     assert class_ranks(["A", "B"]) is None
     assert class_ranks(["A", "BB", "C"]) is None
     assert class_ranks([True, False, True]) is None
+    # Codes spread wide are no order (review): land use, compass points.
+    assert class_ranks([11, 12, 31]) is None
+    assert class_ranks(["N", "S", "W"]) is None
+    # Text that only looks like a number does not crash.
+    assert class_ranks(["²", "--5", "3"]) is None
 
 
 def _categories(count: int, **extra: object) -> dict:

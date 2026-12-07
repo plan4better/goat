@@ -114,6 +114,16 @@ tests:
           path: data.ROOT_PATH
       - notExists:
           path: data.ASSISTANT_DEFAULT_HOSTED_IN
+      - notExists:
+          path: data.ASSISTANT_DEFAULT_REASONING_EFFORT
+  - it: passes GOAT AI's reasoning effort to the assistant
+    template: assistant/configmap.yaml
+    set:
+      assistant.config.ASSISTANT_DEFAULT_REASONING_EFFORT: low
+    asserts:
+      - equal:
+          path: data.ASSISTANT_DEFAULT_REASONING_EFFORT
+          value: low
   - it: passes where GOAT AI's model is hosted to the assistant
     template: assistant/configmap.yaml
     set:

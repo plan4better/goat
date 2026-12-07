@@ -11,6 +11,7 @@ tells them apart from the values alone, so the server lists them in order
 the house check names a palette that hides the order (``house_check``).
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -18,6 +19,8 @@ from goatlib.style.cql import as_text
 
 #: Values below this many are not called ordered: two values say nothing.
 MIN_RANKED = 3
+#: A whole number written out (ASCII digits only: "²" is no rank).
+_WHOLE = re.compile(r"-?[0-9]{1,9}", re.ASCII)
 
 _ROMAN = {
     name: rank
@@ -40,14 +43,21 @@ def _integer(value: Any) -> int | None:
     if isinstance(value, float) and value.is_integer():
         return int(value)
     text = as_text(value).strip()
-    return int(text) if text.lstrip("-").isdigit() else None
+    return int(text) if _WHOLE.fullmatch(text) else None
+
+
+def _close(ranks: list[int]) -> bool:
+    """Ranks lie close together, as classes do (A to F, 1 to 5, I to VII);
+    codes spread wide (land use 11, 12, 31; N, S, W) are no order."""
+    return max(ranks) - min(ranks) <= 2 * len(set(ranks))
 
 
 def class_ranks(values: Sequence[Any]) -> list[int] | None:
     """The rank of each value when the values are ordered classes: single
-    capital letters (A, B, C), roman numerals (I to XII) or whole numbers;
-    None for any other set, and for fewer than ``MIN_RANKED`` distinct
-    values. Values with no value (None) are left out."""
+    capital letters (A, B, C), roman numerals (I to XII) or whole numbers,
+    close together; None for any other set, and for fewer than
+    ``MIN_RANKED`` distinct values. Values with no value (None) are left
+    out."""
     present = [v for v in values if v is not None]
     if len({as_text(v) for v in present}) < MIN_RANKED:
         return None
@@ -55,10 +65,12 @@ def class_ranks(values: Sequence[Any]) -> list[int] | None:
     for reader in (_letter, _ROMAN.get):
         ranks = [reader(t) for t in texts]
         if all(r is not None for r in ranks):
-            return [r for r in ranks if r is not None]
+            found = [r for r in ranks if r is not None]
+            return found if _close(found) else None
     numbers = [_integer(v) for v in present]
     if all(n is not None for n in numbers):
-        return [n for n in numbers if n is not None]
+        found = [n for n in numbers if n is not None]
+        return found if _close(found) else None
     return None
 
 
