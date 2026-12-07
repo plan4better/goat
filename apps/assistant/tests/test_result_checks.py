@@ -346,4 +346,88 @@ def test_filters_the_map_would_read_otherwise_are_not_copied() -> None:
         {"source": "d2", "target": "t1", "targetHandle": "opportunity_layer_1_id"}
     )
     [place] = place_layers(config)
+    # One condition each: the map keeps what either step kept.
+    assert place.filter_change == {
+        "rows": [
+            {"do": "clear"},
+            {
+                "do": "add",
+                "conditions": [
+                    {"field": "a", "op": "=", "value": 1},
+                    {"field": "a", "op": "=", "value": 2},
+                ],
+            },
+            {"do": "set_match", "match": "any"},
+        ],
+        "area": "clear",
+    }
+    two = {"op": "and", "expressions": [row("is", 2), row("is_not", 3)]}
+    second["data"] = {**second["data"], "filter": two}
+    [place] = place_layers(config)
     assert place.filter_change is None and place.filtered
+
+
+def test_places_merged_before_the_tool_are_followed_upstream() -> None:
+    """Berlin: metro and rail stations, each a dataset step with its own
+    filter, merged and then the heatmap's destinations; the note named no
+    place and the stations were hidden."""
+    from assistant.workflows.runs import place_layers
+
+    def step(node_id: str, value: str) -> dict:
+        return {
+            "id": node_id,
+            "type": "dataset",
+            "data": {
+                "type": "dataset",
+                "projectLayerId": 9,
+                "label": "Stations",
+                "filter": {
+                    "op": "and",
+                    "expressions": [
+                        {
+                            "id": "r",
+                            "type": "logical",
+                            "attribute": "category",
+                            "expression": "is",
+                            "value": value,
+                        }
+                    ],
+                },
+            },
+        }
+
+    config = {
+        "nodes": [
+            step("metro", "metro"),
+            step("rail", "rail"),
+            {
+                "id": "census",
+                "type": "dataset",
+                "data": {"type": "dataset", "projectLayerId": 4},
+            },
+            {"id": "merge", "type": "tool", "data": {"type": "tool"}},
+            {"id": "heat", "type": "tool", "data": {"type": "tool"}},
+        ],
+        "edges": [
+            {"source": "metro", "target": "merge", "targetHandle": "input_path_1"},
+            {"source": "rail", "target": "merge", "targetHandle": "input_path_2"},
+            {
+                "source": "merge",
+                "target": "heat",
+                "targetHandle": "opportunity_layer_1_id",
+            },
+            {
+                "source": "census",
+                "target": "heat",
+                "targetHandle": "reference_area_layer_id",
+            },
+        ],
+    }
+    [place] = place_layers(config)
+    assert place.layer_project_id == 9
+    assert place.filter_change is not None
+    assert place.filter_change["rows"][1]["conditions"] == [
+        {"field": "category", "op": "=", "value": "metro"},
+        {"field": "category", "op": "=", "value": "rail"},
+    ]
+    assert place.filter_change["rows"][2] == {"do": "set_match", "match": "any"}

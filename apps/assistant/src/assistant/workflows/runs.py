@@ -206,47 +206,100 @@ def filter_change(step_filter: Any) -> dict[str, Any] | None:
     return {"rows": rows, "area": area}
 
 
+#: The inputs a tool passes its features on through (a merge's paths, a
+#: buffer's or filter's input): the places before such a step are the
+#: places after it.
+PASS_THROUGH_INPUTS = re.compile(r"^(input_path(_\d+)?|input_layer(_\d+)?_id|input)$")
+#: Steps followed upstream from a place input, at most.
+MAX_PLACE_DEPTH = 4
+
+
+def _either(first: Place, second: Place) -> Place:
+    """One layer read by two steps: a map filter that keeps what either kept
+    when each step kept one condition's features of the same area, else none
+    (the note then says the layer shows more than the run used)."""
+    a, b = first.filter_change, second.filter_change
+    if a == b and first.filtered == second.filtered:
+        return first
+    single = [
+        change
+        for change in (a, b)
+        if change is not None
+        and len(change["rows"]) == 3
+        and len(change["rows"][1].get("conditions", [])) == 1
+    ]
+    if len(single) == 2 and a is not None and b is not None and a["area"] == b["area"]:
+        merged = {
+            "rows": [
+                {"do": "clear"},
+                {
+                    "do": "add",
+                    "conditions": [
+                        *a["rows"][1]["conditions"],
+                        *b["rows"][1]["conditions"],
+                    ],
+                },
+                {"do": "set_match", "match": "any"},
+            ],
+            "area": a["area"],
+        }
+        return replace(first, filter_change=merged, filtered=True)
+    return replace(first, filter_change=None, filtered=True)
+
+
 def place_layers(config: Mapping[str, Any]) -> list[Place]:
     """The project layers that feed a tool of ``config`` as its destinations
-    or start points, each with its step's filter."""
+    or start points, directly or through steps that pass their features on
+    (a merge of two station layers), each with its step's filter."""
     nodes = {
         node.get("id"): node
         for node in config.get("nodes") or []
         if isinstance(node, dict)
     }
+    edges = [edge for edge in config.get("edges") or [] if isinstance(edge, dict)]
+    into: dict[Any, list[Mapping[str, Any]]] = {}
+    for edge in edges:
+        into.setdefault(edge.get("target"), []).append(edge)
+
+    def datasets(node_id: Any, depth: int) -> list[Mapping[str, Any]]:
+        raw = (nodes.get(node_id) or {}).get("data")
+        data: Mapping[str, Any] = raw if isinstance(raw, dict) else {}
+        if data.get("type") == "dataset":
+            return [data]
+        if depth >= MAX_PLACE_DEPTH:
+            return []
+        return [
+            found
+            for edge in into.get(node_id, [])
+            if PASS_THROUGH_INPUTS.match(str(edge.get("targetHandle") or ""))
+            for found in datasets(edge.get("source"), depth + 1)
+        ]
+
     found: list[Place] = []
-    for edge in config.get("edges") or []:
-        if not isinstance(edge, dict):
-            continue
+    for edge in edges:
         if not PLACE_INPUTS.match(str(edge.get("targetHandle") or "")):
             continue
-        source = nodes.get(edge.get("source")) or {}
-        raw = source.get("data")
-        data: Mapping[str, Any] = raw if isinstance(raw, dict) else {}
-        layer = data.get("projectLayerId")
-        if data.get("type") != "dataset" or not isinstance(layer, int):
-            continue
-        step_filter = data.get("filter")
-        place = Place(
-            layer_project_id=layer,
-            label=_label(data.get("label")) or f"layer {layer}",
-            filter_change=filter_change(step_filter),
-            filtered=bool(
-                isinstance(step_filter, dict) and step_filter.get("expressions")
-            ),
-        )
-        known = next(
-            (n for n, seen in enumerate(found) if seen.layer_project_id == layer),
-            None,
-        )
-        if known is None:
-            found.append(place)
-        elif found[known].filter_change != place.filter_change or (
-            found[known].filtered != place.filtered
-        ):
-            # Two steps read the layer with different filters: one map
-            # filter cannot show both.
-            found[known] = replace(found[known], filter_change=None, filtered=True)
+        for data in datasets(edge.get("source"), 0):
+            layer = data.get("projectLayerId")
+            if not isinstance(layer, int):
+                continue
+            step_filter = data.get("filter")
+            place = Place(
+                layer_project_id=layer,
+                label=_label(data.get("label")) or f"layer {layer}",
+                filter_change=filter_change(step_filter),
+                filtered=bool(
+                    isinstance(step_filter, dict) and step_filter.get("expressions")
+                ),
+            )
+            known = next(
+                (n for n, seen in enumerate(found) if seen.layer_project_id == layer),
+                None,
+            )
+            if known is None:
+                found.append(place)
+            else:
+                found[known] = _either(found[known], place)
     return found
 
 
@@ -288,7 +341,8 @@ def compose_note(places: Sequence[Place]) -> str:
         " You are on the Map page and the saved layers came with default styles: "
         "before you answer, load style-a-map and compose the map as its house "
         "style says: the layer that answers the question as the focus, styled by "
-        "the measure asked (when the question asks who or where is not reached "
+        "the measure asked (a limit the question names, such as 10 minutes, is a "
+        "class limit; when the question asks who or where is not reached "
         "or not served, the gaps are the focus), the inputs hidden, the other "
         "saved layers in the intermediate group, the view framed on the result. "
         "Of results that cover the same areas, one is visible at a time."
