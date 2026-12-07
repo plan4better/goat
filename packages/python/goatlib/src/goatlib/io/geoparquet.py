@@ -45,7 +45,7 @@ from typing import TYPE_CHECKING
 
 from goatlib.io.bbox_columns import BBOX_COLUMN, star_excluding, stray_bbox_columns
 from goatlib.io.config import parquet_copy_options
-from goatlib.io.spatial_order import hilbert_key
+from goatlib.io.spatial_order import hilbert_key, rows_within_bytes
 from goatlib.io.sql import sql_identifier, sql_literal
 
 if TYPE_CHECKING:
@@ -133,6 +133,12 @@ def write_optimized_parquet(
 
     # Execute COPY with optimization
     # Use PARQUET_VERSION V2 for better compression (DELTA_BINARY_PACKED, etc.)
+    # Row groups within PARQUET_ROW_GROUP_BYTES: as many rows as fit at the
+    # geometries' average size (goatlib.io.spatial_order). A COPY with an
+    # ORDER BY ignores DuckDB's own cap by bytes, so it is a cap by rows.
+    row_group_size = rows_within_bytes(
+        con, f"({source_query})", sql_identifier(geometry_column), row_group_size
+    )
     copy_sql = f"""
         COPY ({optimized_query})
         TO {sql_literal(output_path)}

@@ -356,7 +356,10 @@ class BundleCreateFilteredRunner(BundleImportRunner):
         layer_id = str(uuid4())
         try:
             info = self._ingest_to_ducklake(
-                user_id=user_id, layer_id=layer_id, parquet_path=Path(parquet)
+                user_id=user_id,
+                layer_id=layer_id,
+                parquet_path=Path(parquet),
+                sized_row_groups=True,
             )
             # The type comes from the copy's rows; a copy the filter left
             # without rows has its source's geometry type.
