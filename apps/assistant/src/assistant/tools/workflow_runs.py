@@ -70,7 +70,8 @@ ANSWER_RESERVE_SECONDS = 180.0
 CANCEL_SECONDS = 10.0
 
 NOT_IN_PROJECT = (
-    "There is no such workflow in the open project; project_get_workflows lists them."
+    "There is no such workflow in the open project; project_get_workflows lists "
+    "them, and with project_id the workflows of another project with their steps."
 )
 NO_FOLDER = "The open project's folder could not be read, so no run was started."
 JOBS_UNAVAILABLE = (

@@ -2,6 +2,10 @@
 
 ## How to search
 
+- First list every role the answer needs: what is counted or reached, from
+  where, for whom, and the areas it is given per (districts, municipalities:
+  their polygons) or the place's boundary a tool needs. Every role is
+  searched now and asked in the one card, never in a second one.
 - Find the place with catalog_find_region once. Then search every dataset
   the question needs in the same round, in parallel: one catalog_search per
   role (residents, the destinations, a boundary) with the place's nuts and the
