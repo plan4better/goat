@@ -9,7 +9,7 @@ import logging
 import os
 from typing import Any
 
-from goatlib.io.fetch.area import area_boxes, area_table
+from goatlib.io.fetch.area import area_boxes, area_km2, area_table
 from goatlib.io.parquet import write_optimized_parquet
 from goatlib.tasks.sync_base_data import h3_3_cells_for_bbox
 
@@ -37,10 +37,7 @@ def area_cells(con: Any, area: dict) -> int:
     table = area_table(con, area)
     # An H3-6 cell is at most about 45 km², so an area larger than the limit's
     # worth is refused from its size alone, before a continent's cells are listed.
-    (km2,) = con.execute(
-        f"SELECT sum(ST_Area_Spheroid(ST_FlipCoordinates(geom))) / 1e6 FROM {table}"
-    ).fetchone()
-    if km2 > MAX_CELLS * 45:
+    if area_km2(con, area) > MAX_CELLS * 45:
         return MAX_CELLS + 1
     con.execute("INSTALL h3 FROM community; LOAD h3;")
     (cells,) = con.execute(f"""

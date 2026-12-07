@@ -366,10 +366,14 @@ const EstimateChip = ({ flow }: { flow: FetchFlow["fetch"] }) => {
                   })
                 : t("fetch_features_estimate", { count: flow.estimate, formatted: number(flow.estimate) });
     const warning = flow.sizeState === "too_big";
+    // The public transport network has its own limit (2,000 km²), the street
+    // network the cell-based one.
+    const networkLimit =
+      flow.source === "pt_network" ? "fetch_features_pt_network_limit" : "fetch_features_network_limit";
     const after = warning
       ? t(
           isNetwork
-            ? "fetch_features_network_limit"
+            ? networkLimit
             : flow.beyondFilters
               ? "fetch_features_too_large_hint"
               : flow.tooLarge
@@ -377,7 +381,7 @@ const EstimateChip = ({ flow }: { flow: FetchFlow["fetch"] }) => {
                 : "fetch_features_too_many_hint"
         )
       : isNetwork
-        ? t("fetch_features_network_limit")
+        ? t(networkLimit)
         : flow.estimate == null
           ? ""
           : t("fetch_features_limit", { limit: number(MAX_FEATURES) });

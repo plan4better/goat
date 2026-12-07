@@ -247,7 +247,7 @@ The bundle is added as soon as its layers are in. Then:
 
 :::info Size of the area
 
-The area can be up to about 1,000 km²; for a larger one the pane says it is too large. As lines are kept whole, an area served by very many lines, such as several parts drawn around major stations, is also refused.
+The area can be up to 2,000 km², which fits a city such as Greater London; for a larger one the pane says it is too large.
 
 :::
 

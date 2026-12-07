@@ -532,6 +532,36 @@ def test_an_area_without_a_shape_is_refused_as_one_without_stops(
         )
 
 
+def _square(km: float, lat: float = 51.5, lon: float = -0.1) -> dict:
+    import math
+
+    dlat = km / 2 / 111.32
+    dlon = km / 2 / (111.32 * math.cos(math.radians(lat)))
+    ring = [
+        [lon - dlon, lat - dlat],
+        [lon + dlon, lat - dlat],
+        [lon + dlon, lat + dlat],
+        [lon - dlon, lat + dlat],
+        [lon - dlon, lat - dlat],
+    ]
+    return {"type": "Polygon", "coordinates": [ring]}
+
+
+@pytest.mark.parametrize(
+    "side_km, km2, too_large", [(44.7, 1994, False), (44.8, 2003, True)]
+)
+def test_the_form_is_told_a_cut_is_limited_to_2000_km2(
+    side_km: float, km2: int, too_large: bool
+) -> None:
+    # Measured as the map measures it (@turf/area gives 1,993.60 and 2,002.53
+    # km² for these squares), so an area the map shows under the limit fits.
+    con = duckdb.connect()
+    con.execute("INSTALL spatial; LOAD spatial;")
+    answer = pt_network.size(con, _square(side_km))
+    assert answer["km2"] == km2
+    assert answer["too_large"] is too_large
+
+
 def test_a_large_area_is_refused_before_anything_is_read(tmp_path: Path) -> None:
     big = {
         "type": "Polygon",
@@ -543,15 +573,3 @@ def test_a_large_area_is_refused_before_anything_is_read(tmp_path: Path) -> None
         pt_network.export_pt_network(
             duckdb.connect(), area=big, store_dir=str(tmp_path), workdir=str(tmp_path)
         )
-
-
-def test_a_cut_keeping_too_many_trips_is_refused(
-    tables: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The area is small, but whole lines can still bring most of the network.
-    monkeypatch.setattr(pt_network, "MAX_TRIPS", 2)
-    with pytest.raises(ValueError, match="too many lines"):
-        pt_network.export_pt_network(
-            duckdb.connect(), area=AREA, store_dir=str(tables), workdir=str(tmp_path)
-        )
-    assert not list(tmp_path.glob("*.parquet"))
