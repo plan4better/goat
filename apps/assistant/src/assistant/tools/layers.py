@@ -488,13 +488,25 @@ def _not_what_was_asked(query: str, hit: AddressHit) -> bool:
         return _plain_number(asked.group(1)) != _plain_number(hit.housenumber)
     name = query.split(",")[0]
     if hit.kind in ("venue", "poi") and hit.name and not re.search(r"\d", name):
-        found = hit.name.casefold()
-        return any(w not in found for w in _NAME_WORD.findall(name.casefold())[1:])
+        found = _plain_name(hit.name)
+        return any(w not in found for w in _NAME_WORD.findall(_plain_name(name))[1:])
     return False
 
 
 def _plain_number(number: str) -> str:
     return "".join(number.split()).casefold()
+
+
+#: Spellings a place's name is written in either way: "St. Martin" for
+#: "Sankt Martin", "Strasse" for "Straße".
+_SPELLINGS = ((re.compile(r"\bst\.\s*"), "sankt "), (re.compile(r"\bstr\.\s*"), "strasse "))
+
+
+def _plain_name(name: str) -> str:
+    plain = name.casefold().replace("ß", "ss")
+    for pattern, spelled in _SPELLINGS:
+        plain = pattern.sub(spelled, plain)
+    return plain
 
 
 # -- writing, uploading, importing --------------------------------------------

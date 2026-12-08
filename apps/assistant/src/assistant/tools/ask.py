@@ -371,15 +371,16 @@ def _maps_beside_data(
     07.12.2026: "ALKIS Tatsächliche Nutzung", a bundle of WMS layers, beside
     a land use of polygons; its pick led to a second card for the data)."""
     for question in card.questions:
+        # By position: two options may share a label.
         kinds = {
-            option.label: {looked_up.get(item, (None, None))[1] for item in option.adds}
-            for option in question.options
+            index: {looked_up.get(item, (None, None))[1] for item in option.adds}
+            for index, option in enumerate(question.options)
             if option.adds
         }
         if not any("data" in found for found in kinds.values()):
             continue
-        for option in question.options:
-            if not option.adds or kinds[option.label] != {"map"}:
+        for index, option in enumerate(question.options):
+            if not option.adds or kinds[index] != {"map"}:
                 continue
             title = looked_up.get(option.adds[0], (None, None))[0] or option.adds[0]
             return (

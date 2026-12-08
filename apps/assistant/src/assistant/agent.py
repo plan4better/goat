@@ -218,6 +218,9 @@ class RunDeps:
     #: long answer read its result and ended with every saved layer in its
     #: default style (Landsberg, 07.12.2026).
     compose_room: dict[str | None, int] = field(default_factory=dict)
+    #: By run id: the step of ``compose_room`` and the style and map writes
+    #: it made so far, held to ``toolset.MAX_COMPOSE_WRITES``.
+    compose_made: dict[str | None, tuple[int, int]] = field(default_factory=dict)
     #: By run id: the workflows this answer started a run of, each with its
     #: step, whatever came of the run (``assistant.tools.toolset._note_run``).
     run_attempts: dict[str | None, dict[str, int]] = field(default_factory=dict)

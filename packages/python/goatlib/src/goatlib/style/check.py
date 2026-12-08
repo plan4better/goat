@@ -278,6 +278,7 @@ def check_document(
                     and text.strip() in ctx.fields
                 ):
                     # A field's bare name is text: every feature would show the word.
+                    # A warning, not an error: a label may be meant as that word.
                     tpath = to_pointer(ppath + ["text"])
                     name = text.strip()
                     issues.append(
@@ -286,8 +287,9 @@ def check_document(
                             tpath,
                             f'"{name}" is the name of a field, written as plain text: '
                             f'every feature would show the word "{name}". Write '
-                            f'"{{{name}}}" for its values.',
+                            f'"{{{name}}}" for its values; keep it only if the word is meant.',
                             fix=Fix(op="set", path=tpath, value=f"{{{name}}}"),
+                            level="warning",
                         )
                     )
             if part == "marker":

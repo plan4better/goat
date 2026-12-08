@@ -1940,6 +1940,15 @@ async def test_a_step_that_reads_a_runs_result_may_still_style_its_map(
     assert compose_writes(running) == ["style_update", "map_update"]
     result = await _tool(spec).function(running, **SMALLER[1])  # type: ignore[call-arg]
     assert result["revision_after"] == 2
-    # Its room used up by the step's first write, the next one still runs.
+    # Its room used up by the step's first write, the next one still runs,
+    # up to MAX_COMPOSE_WRITES in the step.
     env.compose_left = 0
     assert compose_writes(running) == ["style_update", "map_update"]
+    from assistant.tools.toolset import MAX_COMPOSE_WRITES, _stage_allows
+
+    allowed = [
+        await _stage_allows(running, stage, spec, SMALLER[1])
+        for _ in range(MAX_COMPOSE_WRITES + 1)
+    ]
+    # The write above was the first of the step.
+    assert allowed == [True] * (MAX_COMPOSE_WRITES - 1) + [False, False]

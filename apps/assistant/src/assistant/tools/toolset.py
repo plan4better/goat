@@ -790,7 +790,14 @@ async def _stage_allows(
     if stage == "answer or ask":
         return await _answer_step_allows(ctx, spec, arguments)
     if stage in ("read or ask", "read") and spec.wire_name in ANSWER_WRITES:
-        return spec.wire_name in compose_writes(ctx)
+        if spec.wire_name not in compose_writes(ctx):
+            return False
+        step, made = ctx.deps.compose_made.get(ctx.run_id, (ctx.run_step, 0))
+        made = made if step == ctx.run_step else 0
+        if made >= MAX_COMPOSE_WRITES:
+            return False
+        ctx.deps.compose_made[ctx.run_id] = (ctx.run_step, made + 1)
+        return True
     return stage in ("read or ask", "read") and spec.wire_name in RESULT_READ_TOOLS
 
 
@@ -934,6 +941,13 @@ def answer_writes(ctx: "RunContext[RunDeps]") -> list[str]:
         return []
     offered = {spec.wire_name for spec in offered_tools(env.page.surface, env.skills)}
     return [name for name in ANSWER_WRITES if name in offered]
+
+
+#: The style and map writes a step that reads a run's result may make: the
+#: map change and the styles of five layers (the Starkregen answer of
+#: 07.12.2026 sent six). Each result goes into every later call of the
+#: answer, and the step was sized for one read.
+MAX_COMPOSE_WRITES = 6
 
 
 def compose_writes(ctx: "RunContext[RunDeps]") -> list[str]:

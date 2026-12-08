@@ -174,7 +174,11 @@ def _drawn(
     page: pdfium.PdfPage, image: pdfium.PdfImage, max_pixels: int
 ) -> list[bytes]:
     """The image as drawn on the page, mask and all, on the page's white: RGB
-    rows whose longest side is `max_pixels`."""
+    rows whose longest side is `max_pixels`. A rotated page is drawn turned,
+    so its image positions do not crop it: PdfiumError, as for an image
+    that cannot be drawn."""
+    if page.get_rotation() % 360:
+        raise pdfium.PdfiumError("A rotated page's image is not drawn alone.")
     left, bottom, right, top = image.get_pos()
     width, height = page.get_size()
     crop = (
@@ -363,7 +367,10 @@ def _page_image(
             bitmap.close()
         if _one_tone(rows):
             # What it shows lies in its mask: drawn, at its stored size.
-            rows = _drawn(page, image, min(longest, max_pixels))
+            try:
+                rows = _drawn(page, image, min(longest, max_pixels))
+            except pdfium.PdfiumError:
+                pass
         return png(len(rows[0]) // 3, len(rows), rows)
     finally:
         page.close()

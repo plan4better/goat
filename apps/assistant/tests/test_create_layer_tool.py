@@ -588,3 +588,21 @@ async def test_only_a_storage_url_from_core_is_uploaded_to() -> None:
 def test_the_tool_is_on_the_map_only() -> None:
     assert CREATE_LAYER.surfaces == frozenset({"project.map"})
     assert (CREATE_LAYER.risk, CREATE_LAYER.scope) == ("write", "goat:write")
+
+
+def test_a_place_written_another_way_is_still_what_was_asked() -> None:
+    """"St." for "Sankt" and "ss" for "ß" name the same place; another
+    name is still another place."""
+    from assistant.tools.address import AddressHit
+    from assistant.tools.layers import _not_what_was_asked
+
+    def venue(name: str) -> AddressHit:
+        return AddressHit.model_construct(kind="venue", name=name, housenumber=None)
+
+    assert not _not_what_was_asked(
+        "Kindergarten Sankt Martin", venue("Kindergarten St. Martin")
+    )
+    assert not _not_what_was_asked("Kita Lindenstraße", venue("Kita Lindenstrasse"))
+    assert _not_what_was_asked(
+        "Kinderkrippe Lechwichtel", venue("Kinderkrippe Sonnenschein")
+    )

@@ -182,6 +182,8 @@ def test_a_field_name_as_plain_label_text_is_template_syntax(contexts: dict) -> 
         if i.code == "template_syntax"
     ]
     assert issue.fix.value == "{name}" and '"{name}"' in issue.message
+    # A warning: the save goes through, the label may be meant as that word.
+    assert issue.level == "warning"
     # Real text, a template and unknown fields stay as they are.
     for text in ("Kita", "{name}", "Name: {name}"):
         assert "template_syntax" not in codes(
