@@ -370,7 +370,9 @@ _WORKFLOWS_PAGE_LIMITS = (
     "You cannot change print layouts or dashboards, and you cannot read dashboards "
     "yet. You can list the project's workflows and print layouts, change its "
     "workflows (workflow_get, then workflow_update), answer questions about its "
-    "layers and data, and find catalog data for it."
+    "layers and data, and find catalog data for it. Here, showing or keeping only "
+    "some features (only the primary schools) is a workflow: a dataset step with "
+    "that filter, saved as a layer (build-a-workflow)."
 )
 _NO_CATALOG_STATE = "No search text or filters are set."
 

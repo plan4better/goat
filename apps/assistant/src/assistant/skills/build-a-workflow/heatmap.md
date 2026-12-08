@@ -215,7 +215,10 @@ school seats, doctors or beds for the people around them), use heatmap_2sfca
 (two-step floating catchment). Each facility's places are shared among the
 demand within reach, and each cell gets the places per person it can reach,
 so a short walk to a full Kita still counts as short supply. Reachability
-alone ("how far is the nearest Kita") stays heatmap_closest_average.
+alone ("how far is the nearest Kita") stays heatmap_closest_average. Places
+per person for each district or area, with no walk or travel time in the
+question, is no 2SFCA and needs no card about it: sum the places and the
+demand per area and divide (the ratio in a SQL step, custom-sql.md).
 
 ```json
 {

@@ -29,7 +29,8 @@ you use them.
   many places, for the whole place or per district, with the heatmap and its
   reference area; areas or cells counted per district; access to everyday
   needs everywhere (a 15-minute city check, heatmap_gravity); places per
-  person against capacity (Kita places per child, heatmap_2sfca).
+  person against capacity within a travel time (Kita places per child
+  within 10 minutes, heatmap_2sfca; per district without one: a ratio).
 - `catchments.md`: catchment areas: the area reached and the residents inside
   it, from one or a few start points, in bands, per district or with a
   departure window by public transport; start points over the limit, run in
