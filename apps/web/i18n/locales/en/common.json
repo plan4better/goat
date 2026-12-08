@@ -4815,6 +4815,8 @@
   "assistant_feedback_send": "Send",
   "assistant_feedback_failed": "The feedback could not be saved. Try again.",
   "assistant_copy_answer": "Copy answer",
+  "assistant_copy_code": "Copy code",
+  "assistant_copy_table": "Copy table",
   "assistant_undo": "Undo",
   "assistant_undo_hint": "Undo this answer's changes",
   "assistant_undone": "Undone",

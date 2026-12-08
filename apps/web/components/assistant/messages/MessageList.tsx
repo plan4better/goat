@@ -2,7 +2,7 @@
 
 import { Box, Button, Stack, Typography, useTheme } from "@mui/material";
 import type { DynamicToolUIPart, TextUIPart } from "ai";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { GOATLogoIconOnlyGreen } from "@p4b/ui/assets/svg/GOATLogoIconOnlyGreen";
@@ -11,6 +11,7 @@ import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 import { answerChanges, hasChanges, savesChange } from "@/lib/assistant/answerChanges";
 import { type AskCardState, askCardOf, askCardState, askStepReturned } from "@/lib/assistant/ask";
 import { contextChips, plainTranslate } from "@/lib/assistant/chips";
+import { answerHtml } from "@/lib/assistant/copy";
 import { CREATE_WORKFLOW_TOOLS, SHOW_TOOLS, itemKey, shownGroups, uniqueGroups } from "@/lib/assistant/items";
 import { mapEdit, viewUndoKey } from "@/lib/assistant/mapEdits";
 import { messageTime } from "@/lib/assistant/messageTimes";
@@ -268,6 +269,8 @@ function Answer({
   restoredByWords?: Restored[];
 }) {
   const { t } = useTranslation("common");
+  // The answer as rendered, for Copy's formatted text (its tables, lists and bold).
+  const answerRef = useRef<HTMLDivElement>(null);
   const blocks: ReactNode[] = [];
   let tools: DynamicToolUIPart[] = [];
   // Text the run asked for again in the message's language: the answer after it replaces it.
@@ -427,6 +430,7 @@ function Answer({
     !running && (text.trim() || !ended || charged || removedOnly || (undoable && time !== null));
   return (
     <Stack
+      ref={answerRef}
       gap="14px"
       sx={{
         // The newest answer shows its actions; older ones on hover or keyboard focus, and
@@ -458,7 +462,7 @@ function Answer({
           alignItems="center"
           flexWrap="wrap"
           sx={{ mt: "-8px", ml: "-6px" }}>
-          <CopyAnswer text={text} />
+          <CopyAnswer text={text} html={() => answerHtml(answerRef.current)} />
           {(!ended || charged) && <AnswerDetails usage={message.metadata?.usage} />}
           {!ended && (
             <FeedbackButtons conversationId={conversationId} messageId={message.id} initial={feedback} />

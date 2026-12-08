@@ -4815,6 +4815,8 @@
   "assistant_feedback_send": "Senden",
   "assistant_feedback_failed": "Das Feedback konnte nicht gespeichert werden. Versuchen Sie es erneut.",
   "assistant_copy_answer": "Antwort kopieren",
+  "assistant_copy_code": "Code kopieren",
+  "assistant_copy_table": "Tabelle kopieren",
   "assistant_undo": "Rückgängig",
   "assistant_undo_hint": "Die Änderungen dieser Antwort rückgängig machen",
   "assistant_undone": "Rückgängig gemacht",
