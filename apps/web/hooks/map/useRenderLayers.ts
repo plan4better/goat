@@ -6,6 +6,7 @@ import { useMemo, useRef } from "react";
 import type { RenderLayer } from "@/lib/style/render/mapLayers";
 import { type RenderOptions, type ViewLayer, renderLayersOf } from "@/lib/style/render/viewLayers";
 
+import { useServiceZooms } from "@/hooks/map/useServiceZooms";
 import { useTimeDefaults } from "@/hooks/map/useTimeSteps";
 import { useAppSelector } from "@/hooks/store/ContextHooks";
 
@@ -42,6 +43,7 @@ export function useRenderLayers(
   // Every layer key shown so far; a clustered layer downloads its points once it is first shown and keeps them.
   const revealed = useRef(new Set<string>());
   const timeDefaults = useTimeDefaults(layers);
+  const serviceZooms = useServiceZooms(layers);
   const { highlight, atlas } = opts;
   return useMemo(() => {
     for (const layer of layers ?? []) if (layer.visible) revealed.current.add(String(layer.id));
@@ -52,6 +54,7 @@ export function useRenderLayers(
       atlas,
       revealed: revealed.current,
       timeDefaults,
+      serviceZooms,
     });
-  }, [layers, mapMode, temporaryFilters, editing, highlight, atlas, timeDefaults]);
+  }, [layers, mapMode, temporaryFilters, editing, highlight, atlas, timeDefaults, serviceZooms]);
 }

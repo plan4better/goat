@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { compileLayer } from "@/lib/style/compile";
+import { scaleZooms } from "@/lib/style/compile/services";
 import type { CompileInput } from "@/lib/style/compile/types";
 import type { LayerStyle } from "@/lib/style/generated/types";
 
@@ -29,6 +30,17 @@ describe("map services and rasters", () => {
       },
     ]);
     expect(maplibreErrors(out.layers, out.sources)).toEqual([]);
+  });
+
+  it("WMS scale range becomes zooms, narrowed by the style", () => {
+    expect(scaleZooms([8500, 23600])).toEqual({ minzoom: 13.5, maxzoom: 15.5 });
+    expect(scaleZooms([20000, 30000])).toEqual({});
+    expect(scaleZooms([null, 23600])).toEqual({ minzoom: 13.5 });
+    const style = { ...example(2102), render: { type: "image" }, max_zoom: 15 };
+    const zooms = scaleZooms([8500, 23600]);
+    const source = { type: "service", id: "s9", service: "wms", tiles: WMS, zooms };
+    const out = compile(style, source as CompileInput["source"]);
+    expect(out.layers[0]).toMatchObject({ minzoom: 13.5, maxzoom: 15 });
   });
 
   it("adds STYLES when the URL has none and keeps the bbox placeholder as it is", () => {

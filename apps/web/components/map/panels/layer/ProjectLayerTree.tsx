@@ -38,6 +38,7 @@ import { emitInteractionEvent } from "@/lib/store/interaction/slice";
 import { setSelectedBundle, setSelectedLayers } from "@/lib/store/layer/slice";
 import { setActiveRightPanel, setDataPanelLayerId, setIsDataPanelOpen } from "@/lib/store/map/slice";
 import { requestWorkflowReload } from "@/lib/store/workflow/slice";
+import { zoomRange } from "@/lib/style/compile/services";
 import type { Geometry } from "@/lib/style/compile/types";
 import { type JsonObject, isObject } from "@/lib/style/json";
 import { buildLegend, informative, legendDependsOnZoom, titleOnly } from "@/lib/style/legend";
@@ -71,6 +72,7 @@ import { useLayerSettingsMoreMenu } from "@/hooks/map/LayerPanelHooks";
 import { useBundleMemberGates } from "@/hooks/map/useBundleMemberGates";
 import type { GroupStateChange, LayerStateChange, LayerTimeChange } from "@/hooks/map/useLayerTreeState";
 import type { MapLayer } from "@/hooks/map/useMapLayers";
+import { useServiceZooms } from "@/hooks/map/useServiceZooms";
 import useStartEditingGuard from "@/hooks/map/useStartEditingGuard";
 import { timeOf } from "@/hooks/map/useTimeSteps";
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
@@ -1385,6 +1387,9 @@ export const ProjectLayerTree = ({
     [items, legendZoom]
   );
 
+  // The same zooms the map draws a WMS layer in (useRenderLayers).
+  const serviceZooms = useServiceZooms(projectLayers);
+
   const itemsWithIcons = useMemo(() => {
     return items.map((item) => {
       const node = item.data;
@@ -1495,11 +1500,14 @@ export const ProjectLayerTree = ({
       // legend or add a caption, and the legend itself is the style's.
       const style = (node.style ?? null) as JsonObject | null;
       const legendOptions = style && isObject(style.legend) ? style.legend : undefined;
+      // The style's zooms and a WMS layer's scale range, as the map draws them: from the larger min to the smaller max.
+      const service = serviceZooms[String(node.id)];
+      const own = style ? zoomRange(style) : {};
+      const minZoom = Math.max(own.minzoom ?? 0, service?.minzoom ?? 0);
+      const maxZoom = Math.min(own.maxzoom ?? 24, service?.maxzoom ?? 24);
       let isZoomVisible = true;
       if (viewMode === "view" && currentZoom !== undefined && style) {
-        const minZoom = typeof style.min_zoom === "number" ? style.min_zoom : 0;
-        const maxZoom = typeof style.max_zoom === "number" ? style.max_zoom : 24;
-        isZoomVisible = currentZoom >= minZoom && currentZoom <= maxZoom;
+        isZoomVisible = currentZoom >= minZoom && currentZoom < maxZoom;
       }
       const isVisible = nodeVisibility && isZoomVisible;
       const shouldShowLegend =
@@ -1513,6 +1521,19 @@ export const ProjectLayerTree = ({
           : null;
       const caption =
         shouldShowLegend && typeof legendOptions?.caption === "string" ? legendOptions.caption : undefined;
+      const from = minZoom > 0 ? Math.round(minZoom * 10) / 10 : undefined;
+      const to = maxZoom < 24 ? Math.round(maxZoom * 10) / 10 : undefined;
+      // No line for an empty range: the layer never shows.
+      const zoomLine =
+        !service || minZoom >= maxZoom
+          ? undefined
+          : from !== undefined && to !== undefined
+            ? t("wms_visible_zoom", { from, to })
+            : from !== undefined
+              ? t("wms_visible_from_zoom", { from })
+              : to !== undefined
+                ? t("wms_visible_up_to_zoom", { to })
+                : undefined;
       const time = timeOf(style);
       const layer = time && node.layer_id ? projectLayers.find((l) => l.id === node.id) : undefined;
 
@@ -1544,7 +1565,8 @@ export const ProjectLayerTree = ({
         isVisible,
         // The legend caption shares the row's one caption slot with the
         // catalog materialize status the item already carries — don't clobber.
-        labelInfo: caption ?? item.labelInfo,
+        // A WMS layer's zooms take it last.
+        labelInfo: caption ?? item.labelInfo ?? zoomLine,
       };
     });
   }, [
@@ -1561,6 +1583,8 @@ export const ProjectLayerTree = ({
     onLayerTimeChange,
     exploredBundleId,
     groupContent,
+    serviceZooms,
+    t,
   ]);
 
   const renderPrefix = useCallback(

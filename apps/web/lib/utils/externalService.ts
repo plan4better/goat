@@ -41,6 +41,8 @@ export type ServiceLayer = {
   /** Projections it is offered in, normalised to `EPSG:<code>`. */
   crs: string[];
   bounds?: LngLatBounds;
+  /** WMS: the scale denominators it is meant to be drawn between; null for an open end. */
+  scaleRange?: [number | null, number | null];
   /** Set when GOAT cannot add it. */
   unsupported?: UnsupportedReason;
   /** WMS: the style drawn and its legend. */
@@ -209,14 +211,45 @@ const parseWms = (address: string, text: string): ConnectedService => {
     return group;
   };
 
+  // OpenLayers drops a 1.1.1 ScaleHint, so it is read from the raw XML, walked alongside.
+  const rawRoot = text.includes("ScaleHint")
+    ? new DOMParser().parseFromString(text, "text/xml").querySelector("Capability > Layer")
+    : null;
+  const childLayers = (node?: Element | null) =>
+    Array.from(node?.children ?? []).filter((child) => child.localName === "Layer");
+  const rawText = (node: Element, tag: string) =>
+    Array.from(node.children).find((child) => child.localName === tag)?.textContent?.trim() || undefined;
+  const hintScale = (value: string | null | undefined) => {
+    const scale = Number(value) / Math.SQRT2 / OGC_PIXEL_SIZE;
+    return value && Number.isFinite(scale) && scale > 0 ? scale : null;
+  };
+
   // OpenLayers merges a layer's CRS with its parent's only one level down, so projections
   // and bounds are inherited here, down the whole tree, as the WMS spec has them.
   const walk = (
     layer: any,
-    parent: { crs: string[]; bounds?: LngLatBounds; path: string[]; groupId: string }
+    parent: {
+      crs: string[];
+      bounds?: LngLatBounds;
+      scale?: [number | null, number | null];
+      path: string[];
+      groupId: string;
+    },
+    rawNode?: Element | null
   ) => {
+    // A raw node that is not this layer (OpenLayers skipped a sibling) gives no hint, not another's.
+    const node = rawNode && rawText(rawNode, "Name") === layer.Name?.trim() && rawText(rawNode, "Title") === layer.Title?.trim() ? rawNode : null;
     const crs = unique([...parent.crs, ...((layer.CRS as string[] | undefined) ?? [])].map(normaliseCrs));
     const bounds = wmsBounds(layer) ?? parent.bounds;
+    const hint = node ? Array.from(node.children).find((child) => child.localName === "ScaleHint") : undefined;
+    const own = [
+      layer.MinScaleDenominator ?? hintScale(hint?.getAttribute("min")),
+      layer.MaxScaleDenominator ?? hintScale(hint?.getAttribute("max")),
+    ];
+    const scale: [number | null, number | null] | undefined =
+      own[0] == null && own[1] == null && !parent.scale
+        ? undefined
+        : [own[0] ?? parent.scale?.[0] ?? null, own[1] ?? parent.scale?.[1] ?? null];
     if (layer.Name) {
       const style = layer.Style?.[0];
       groupFor(parent.groupId, parent.path.length ? parent.path.join(" › ") : undefined).layers.push({
@@ -225,6 +258,7 @@ const parseWms = (address: string, text: string): ConnectedService => {
         abstract: layer.Abstract || undefined,
         crs,
         bounds,
+        ...(scale && (scale[0] != null || scale[1] != null) ? { scaleRange: scale } : {}),
         // A document that lists no projection at all cannot be judged; let it through.
         unsupported: crs.length && !crs.some(isWebMercator) ? { reason: "projection", crs } : undefined,
         style: style?.Name ?? "",
@@ -244,9 +278,11 @@ const parseWms = (address: string, text: string): ConnectedService => {
     const isRoot = layer === root;
     const path = isRoot ? parent.path : [...parent.path, layer.Title || layer.Name];
     const groupId = isRoot ? "root" : `${parent.groupId}/${layer.Name ?? layer.Title}`;
-    children.forEach((child) => walk(child, { crs, bounds, path, groupId }));
+    const rawChildren = childLayers(node);
+    const paired = rawChildren.length === children.length;
+    children.forEach((child, index) => walk(child, { crs, bounds, scale, path, groupId }, paired ? rawChildren[index] : null));
   };
-  if (root) walk(root, { crs: [], path: [], groupId: "root" });
+  if (root) walk(root, { crs: [], path: [], groupId: "root" }, rawRoot);
 
   const service = doc?.Service ?? {};
   return {

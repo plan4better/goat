@@ -208,6 +208,28 @@ describe("parseCapabilities — WMS", () => {
     expect(url.searchParams.get("service")).toBe("WMS");
   });
 
+  it("reads scale ranges: 1.3 inherited and overridden, 1.1.1 ScaleHint, no drift", () => {
+    const wms13 = `<WMS_Capabilities version="1.3.0" xmlns="http://www.opengis.net/wms"><Service><Title>S</Title></Service><Capability>
+      <Layer><Title>Root</Title><Layer><Title>G</Title><MinScaleDenominator>8500</MinScaleDenominator><MaxScaleDenominator>23600</MaxScaleDenominator>
+        <Layer><Name>a</Name><Title>A</Title></Layer>
+        <Layer><Name>b</Name><Title>B</Title><MaxScaleDenominator>50000</MaxScaleDenominator></Layer>
+      </Layer><Layer><Name>c</Name><Title>C</Title></Layer></Layer></Capability></WMS_Capabilities>`;
+    const wrap = (layers: string) =>
+      `<WMT_MS_Capabilities version="1.1.1"><Service><Title>S</Title></Service><Capability><Layer><Title>Root</Title>${layers}</Layer></Capability></WMT_MS_Capabilities>`;
+    const rangesOf = (xml: string) =>
+      Object.fromEntries(
+        parseCapabilities(WMS_URL, xml)
+          .groups.flatMap((group) => group.layers)
+          .map((layer) => [layer.id, layer.scaleRange])
+      );
+    expect(rangesOf(wms13)).toEqual({ a: [8500, 23600], b: [8500, 50000], c: undefined });
+    const hint = rangesOf(wrap(`<Layer><Name>a</Name><Title>A</Title><ScaleHint min="3.366" max="9.346"/></Layer>`));
+    expect(hint.a?.[0]).toBeCloseTo(8500, -1);
+    expect(hint.a?.[1]).toBeCloseTo(23600, -1);
+    const skipped = `<Layer xmlns="urn:other"><Name>x</Name><Title>X</Title><ScaleHint min="1" max="2"/></Layer>`;
+    expect(rangesOf(wrap(`${skipped}<Layer><Name>a</Name><Title>A</Title></Layer>`)).a).toBeUndefined();
+  });
+
   it("names the layer after what was picked, in pick order", () => {
     expect(defaultLayerName(service, ["nw_dop_cir", "nw_dop_rgb"])).toBe("DOP colour infrared + DOP colour");
     expect(defaultLayerName(service, [])).toBe("");
