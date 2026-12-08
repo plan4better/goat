@@ -168,6 +168,22 @@ async def test_a_german_answer_in_a_list_is_asked_for_again() -> None:
     assert answers.retries() == [answer_in_language("en", "de")]
 
 
+async def test_a_short_german_answer_around_a_table_is_asked_for_again() -> None:
+    """wf-48 (08.12.2026): one German sentence, four grammar words and no
+    English one, and a table of districts went out to an English question."""
+    table = (
+        "Acht Bezirke haben Anteile an der Hochwasserzone (Zone 1), zwei nicht: "
+        "**Südost** und **Südwest** liegen vollständig außerhalb.\n\n"
+        "| Bezirk | Fläche |\n|---|---|\n| Mitte | 1.892,6 ha |"
+    )
+    answers = Answers(table, ENGLISH_ANSWER)
+    result = await build_agent(answers.model).run(
+        ENGLISH_QUESTION, deps=_deps(ENGLISH_QUESTION)
+    )
+    assert result.output == ENGLISH_ANSWER
+    assert answers.retries() == [answer_in_language("en", "de")]
+
+
 async def test_an_answer_in_the_message_language_is_not_asked_for_again() -> None:
     answers = Answers(ENGLISH_ANSWER, GERMAN_ANSWER)
     result = await build_agent(answers.model).run(

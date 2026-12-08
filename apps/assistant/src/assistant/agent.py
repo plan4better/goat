@@ -48,6 +48,7 @@ from assistant.language import (
     clear_language,
     may_be_german,
     names_a_language,
+    pure_language,
     shows_no_language,
 )
 from assistant.prompt import (
@@ -504,6 +505,11 @@ class SkillTools(AbstractCapability[RunDeps]):
 #: The grammar words (``assistant.language.clear_language``) an answer needs
 #: at the least for its language to count.
 ANSWER_LANGUAGE_WORDS = 5
+#: Fewer count when the answer's prose holds none of the other language
+#: (``assistant.language.pure_language``): German answers of a sentence around
+#: a table, with four German grammar words and no English one, went out to
+#: English questions (evals, 08.12.2026).
+PURE_ANSWER_WORDS = 3
 
 
 def wrong_language(deps: RunDeps, output: str) -> str | None:
@@ -523,7 +529,9 @@ def wrong_language(deps: RunDeps, output: str) -> str | None:
         or names_a_language(message)
     ):
         return None
-    answered = clear_language(output, ANSWER_LANGUAGE_WORDS)
+    answered = clear_language(output, ANSWER_LANGUAGE_WORDS) or pure_language(
+        output, PURE_ANSWER_WORDS
+    )
     if answered is None:
         return None
     if not shows_no_language(message):

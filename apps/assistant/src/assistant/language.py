@@ -109,6 +109,17 @@ def clear_language(text: str, minimum: int) -> Locale | None:
     return lead
 
 
+def pure_language(text: str, minimum: int) -> Locale | None:
+    """English or German when the text's prose holds at least ``minimum``
+    grammar words of one language and none of the other: a short sentence
+    around a table or a list shows its language although it has few words."""
+    counts = _counts(_prose(text))
+    for lead, other in (("en", "de"), ("de", "en")):
+        if counts[lead] >= minimum and counts[other] == 0:
+            return lead  # type: ignore[return-value]
+    return None
+
+
 def shows_no_language(message: str) -> bool:
     """Whether a user message shows no language, so that the interface
     language answers it: under ``LANGUAGE_FALLBACK_WORDS`` words, or names,
