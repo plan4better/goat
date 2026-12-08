@@ -11,6 +11,10 @@
   role (residents, the destinations, a boundary) with the place's nuts and the
   topic's German and English words, and one core_find when the user may have
   their own data. Never one role after another.
+- A bundle (several datasets under one title, such as land use by type) is
+  offered as one option; after the pick, add only the members the answer
+  uses, each by its id (catalog_get_record lists them), never the whole
+  bundle of many layers.
 - A dataset the user named in the message is a candidate like any other:
   it goes into the card as the recommended option, and nothing is added
   before the pick (an add before it is refused).

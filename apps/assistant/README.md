@@ -144,7 +144,9 @@ answers, since what was written exists. A dataset
 the model chooses, a catalog dataset (`project_add_catalog_layer`) or one of the user's own (`project_add_dataset`, with
 the id `core_find` gives), is added only when the user picked it in a card: `dataset_picked` in `tools/workflows.py`
 reads the stored cards and answers (`asks.recent_picked_ids`), never the model's words, and a typed reply is no pick. A
-pick counts when the option's `value` or `adds` names the dataset or a bundle it belongs to. The user's own dataset is
+pick counts when the option's `value` or `adds` names the dataset or a bundle it belongs to. A picked catalog bundle of
+more than `tools.workflows.MAX_BUNDLE_ADD` datasets is not added whole: the refusal lists its members to add one by one,
+each covered by the bundle's pick (a land use bundle once showed 21 layers, of which the question used two). The user's own dataset is
 read with their sign-in before it is added, so only a dataset they can read reaches the project. A catalog id can be a
 UUID like a user's dataset's, and models gave one to the other's tool (and a dataset of the user's to
 `catalog_get_record`): when an add or that read fails, the other service is asked whether it knows the id (core only for

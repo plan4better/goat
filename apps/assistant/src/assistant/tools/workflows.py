@@ -1823,12 +1823,60 @@ async def catalog_picked(
     return picked
 
 
+#: A catalog bundle with more datasets than this is added member by member:
+#: the Starkregen answer of 07.12.2026 added "Landnutzung in Bayern" whole,
+#: 21 layers shown at once, of which the question used two.
+MAX_BUNDLE_ADD = 6
+#: The members a refusal lists by id and title.
+LISTED_MEMBERS = 30
+
+
+async def _large_bundle(env: ToolEnv, catalog_id: str) -> str | None:
+    """The refusal of adding a catalog bundle of more than ``MAX_BUNDLE_ADD``
+    datasets whole, with its members to add one by one (the pick of the
+    bundle covers them); None for a dataset, a smaller bundle, or a catalog
+    that does not answer."""
+    if not _may_be_bundle(catalog_id):
+        return None
+    try:
+        resolved = await env.call(
+            "catalog", "GET", f"/stac/resolve/{quote(catalog_id, safe='')}"
+        )
+    except (ServiceError, ToolFailed):
+        return None
+    if not isinstance(resolved, dict) or resolved.get("kind") != "collection":
+        return None
+    members = [m for m in resolved.get("items") or [] if isinstance(m, dict)]
+    count = resolved.get("goat:member_count")
+    count = count if isinstance(count, int) else len(members)
+    if count <= MAX_BUNDLE_ADD:
+        return None
+    collection = resolved.get("collection")
+    title = collection.get("title") if isinstance(collection, dict) else None
+    listed = "; ".join(
+        f"{m.get('id')} {(m.get('properties') or {}).get('title') or ''}".strip()
+        for m in members[:LISTED_MEMBERS]
+        if m.get("id")
+    )
+    return (
+        f"{title or catalog_id!r} is a bundle of {count} datasets. Add only those "
+        "this answer uses, each with its own id (the user's pick of the bundle "
+        f"covers them), and to show all of them, add each: {listed}."
+    )
+
+
 async def _add_catalog_layer(env: ToolEnv, args: AddCatalogLayerInput) -> AddedLayers:
     project_id = open_project(env)
     # The user's pick in a card, read from the stored conversation: never the
     # model's word, never a typed reply (spec §5.3).
     if not await catalog_picked(env, args.catalog_id):
         raise ToolFailed(NO_CONSENT)
+    # Only an id picked itself can be a bundle: a member reached through its
+    # bundle's pick is one dataset, and needs no lookup.
+    if args.catalog_id in recent_picked_ids(env.asks):
+        whole = await _large_bundle(env, args.catalog_id)
+        if whole is not None:
+            raise InputInvalid(whole)
     try:
         rows = await env.call(
             "core",

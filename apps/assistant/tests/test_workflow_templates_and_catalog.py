@@ -1855,3 +1855,38 @@ async def test_a_word_is_searched_once_whatever_its_case() -> None:
     env = tool_env(fake_clients(core=core), page=PAGE)
     await execute(FIND_TEMPLATES, env, {"query": "schools"})
     assert _searched(core) == ["schools"]
+
+
+async def test_a_large_bundle_is_added_member_by_member() -> None:
+    """Starkregen (07.12.2026): "Landnutzung in Bayern" added whole showed 21
+    layers, of which the question used two. A bundle of more than
+    MAX_BUNDLE_ADD datasets is refused with its members to add one by one,
+    each covered by the bundle's pick; a small bundle is added whole."""
+    from assistant.tools.runtime import InputInvalid
+    from assistant.tools.workflows import MAX_BUNDLE_ADD
+
+    members = [
+        {"id": f"cat_member_{n}", "properties": {"title": f"Landnutzung {n}"}}
+        for n in range(MAX_BUNDLE_ADD + 15)
+    ]
+    large = {
+        "kind": "collection",
+        "collection": {"id": "cat_landuse", "title": "Landnutzung in Bayern"},
+        "items": members,
+        "goat:member_count": len(members),
+    }
+    core = _core()
+    catalog = Recorder({("GET", "/stac/resolve/cat_landuse"): large})
+    env = tool_env(fake_clients(core=core, catalog=catalog), page=PAGE)
+    env.asks = _picked({"label": "Land use", "value": "cat_landuse"})
+    with pytest.raises(InputInvalid) as refused:
+        await execute(ADD_CATALOG_LAYER, env, {"catalog_id": "cat_landuse"})
+    message = refused.value.message
+    assert "'Landnutzung in Bayern' is a bundle of 21 datasets" in message
+    assert "cat_member_3 Landnutzung 3" in message
+    assert core.requests == []
+    # One member, under the bundle's pick, is added.
+    out = await execute(ADD_CATALOG_LAYER, env, {"catalog_id": "cat_member_3"})
+    assert out["layers"]
+    [request] = core.requests
+    assert request.url.params.get_list("catalog_ids") == ["cat_member_3"]
