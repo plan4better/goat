@@ -34,7 +34,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from goatlib.style.edit import Edit, EditError, apply_edits
-from goatlib.style.house_check import house_issues
+from goatlib.style.house_check import MapLayer, house_issues
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ToolFailed
 
@@ -1732,31 +1732,46 @@ async def _update_map(env: ToolEnv, args: MapUpdateInput) -> MapUpdated:
     # The card that asks for these values is no repeat of an earlier card
     # whose answer the tool cannot take (``ToolEnv.confirm_values``).
     env.confirm_values.update(item.value for item in updated.confirm)
-    if updated.failed is None and any(op.op == "move" for op in updated.applied):
+    # A move or a shown layer can cover another; hiding one never does.
+    if updated.failed is None and (
+        any(op.op == "move" for op in updated.applied)
+        or any(getattr(op, "visible", None) is True for op in args.operations)
+    ):
         hidden = await _hidden_places(env, project_id)
         if hidden:
             updated.note = " ".join(part for part in (updated.note, hidden) if part)
     return updated
 
 
+#: What a move or a shown layer can do to the rest of the map, said after
+#: map_update: no style call may come after it to say so.
+COVERING_CODES = frozenset({"hidden_under_result", "result_covered", "fills_mixed"})
+
+
 async def _hidden_places(env: ToolEnv, project_id: UUID) -> str | None:
-    """After a layer was moved: the points and lines that now lie
-    under a result whose fill hides them (``hidden_under_result``), best
-    effort. The stations of a question were moved below the result by
-    mistake, and no style call came after to say so."""
+    """After a layer was moved, shown or hidden: what now lies under a fill
+    that hides it or mixes with it, best effort (``covering_notes``)."""
     try:
         read = await read_map(env, project_id)
     except ToolFailed:
         return None
-    layers = map_layers(read, 0, None)
+    return covering_notes(map_layers(read, 0, None))
+
+
+def covering_notes(layers: list[MapLayer], most: int = 3) -> str | None:
+    """The house warnings about layers covering each other on the map, every
+    visible layer's (``COVERING_CODES``), each said once. The stations of a
+    question were moved below the result by mistake (points under a fill);
+    in Landsberg (07.12.2026) a second run's districts in orange stayed shown
+    under the hexagon grid and the colours mixed (areas under a fill)."""
     found: list[str] = []
     for layer in layers:
-        if not layer.visible or layer.geometry not in ("point", "line"):
+        if not layer.visible:
             continue
         for issue in house_issues(layer.id, layers):
-            if issue.code == "hidden_under_result" and issue.message not in found:
+            if issue.code in COVERING_CODES and issue.message not in found:
                 found.append(issue.message)
-    return " ".join(found[:2]) or None
+    return " ".join(found[:most]) or None
 
 
 #: The tools whose results in the answer a map change can make stale.

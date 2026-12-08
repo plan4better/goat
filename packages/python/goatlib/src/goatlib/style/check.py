@@ -271,6 +271,25 @@ def check_document(
                     issues.append(
                         make_issue("template_syntax", tpath, found[0], fix=fix)
                     )
+                elif (
+                    ctx is not None
+                    and ctx.fields
+                    and "{" not in text
+                    and text.strip() in ctx.fields
+                ):
+                    # A field's bare name is text: every feature would show the word.
+                    tpath = to_pointer(ppath + ["text"])
+                    name = text.strip()
+                    issues.append(
+                        make_issue(
+                            "template_syntax",
+                            tpath,
+                            f'"{name}" is the name of a field, written as plain text: '
+                            f'every feature would show the word "{name}". Write '
+                            f'"{{{name}}}" for its values.',
+                            fix=Fix(op="set", path=tpath, value=f"{{{name}}}"),
+                        )
+                    )
             if part == "marker":
                 for ref in _strings(value.get("icon")):
                     icon_kinds.add("own" if keeps_colors(ref) else "library")

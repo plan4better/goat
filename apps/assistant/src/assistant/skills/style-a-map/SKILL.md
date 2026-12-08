@@ -28,13 +28,14 @@ options unless the user asks for them.
    layer's `layer_project_id`, `type`, `geometry_type`, `style` (its `id`,
    `summary` and `others`) and fields, and under `map` the basemap's `tone`
    and `imagery`. A table has no style. For a raster, load rasters.md. A request
-   that only changes the map goes on in Changing the map.
+   only about the map: Changing the map.
 2. **Compose the map first** when it has several layers (house-style.md): the
    focus layer is the result (per area: the areas); context layers become an
    outline, grey at 0.5 opacity or less, or hidden; unneeded inputs are
    hidden, start points stay small; one palette family per map; one language;
    the result stays clearly visible against the basemap and the layers above
-   it. Do this in the same call as the first edit.
+   it. Send this map_update first, in the response with the style edits:
+   their checks then see the tidied map.
 3. **The fields** of the focus layer are in that list (else
    project_get_fields). Never guess a field name. Do not read the data of
    context layers.
@@ -53,8 +54,7 @@ options unless the user asks for them.
    answer. Ask only when the user wants options or the choice changes what the
    map says (which field, which filter).
 7. **Write** with style_update: every operation of the request in one call
-   (each variant the user asked for in its own), and the map changes of the
-   compose step with map_update.
+   (each variant the user asked for in its own), all layers in one response.
 8. **Read the result**: `issues` (the house style ones too), `not_saved`,
    `incomplete` (Writing the change) and `legend` (Reading the legend
    numbers). Its legend numbers are the class counts: never count classes with
@@ -304,8 +304,7 @@ after every change of a classification:
 
 ## Changing the map
 
-map_update changes the map: several operations in one call, applied in order.
-Take the ids from project_get_layers: a layer's `layer_project_id`, a group's
+map_update takes several operations in one call, applied in order. Take the ids from project_get_layers: a layer's `layer_project_id`, a group's
 `id` (`groups`), a basemap's `id` (`map.basemaps`). The result lists what was
 `applied` and, when an operation `failed`, why: send only what is left. Filters,
 areas, groups and the view are in map.md.

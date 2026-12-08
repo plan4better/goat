@@ -176,7 +176,8 @@ READMEs means section N of that file.
   map and its basemap's tone and reports where it leaves the theme: opacity out of
   range for the layer's role, a pale lowest class on a light basemap, unrounded
   limits, a saturated context layer, many saturated icons, a red to green palette
-  (colour blind readers), a result another layer covers, other results or
+  (colour blind readers), a result another layer covers, a filled area under a
+  result whose colours mix with it, a map image under an opaque fill, other results or
   hundreds of loud points beside the result, one class only, areas coloured by a
   count, and a legend headed by a field name or a repeated title. Its codes are not in
   the specification's table and the style panel does not show them: the assistant

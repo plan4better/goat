@@ -116,7 +116,8 @@ def map_layers(
         if item["type"] != "layer" or item["id"] not in read.rows:
             continue
         row = read.rows[item["id"]]
-        if row.get("locked") or row.get("type") != "feature":
+        # A map service or raster counts too: a result's fill can hide it.
+        if row.get("locked") or row.get("type") not in ("feature", "raster"):
             continue
         if item["id"] == link:
             doc = document
@@ -127,7 +128,11 @@ def map_layers(
             MapLayer(
                 id=item["id"],
                 name=str(row.get("name") or f"layer {item['id']}"),
-                geometry=row.get("feature_layer_geometry_type"),
+                geometry=(
+                    row.get("feature_layer_geometry_type")
+                    if row.get("type") == "feature"
+                    else None
+                ),
                 visible=_visible(read, item["id"], item["parent_id"]),
                 document=doc if isinstance(doc, dict) else None,
                 features=_recorded_feature_count(row) or (counts or {}).get(item["id"]),

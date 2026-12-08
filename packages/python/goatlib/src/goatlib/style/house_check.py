@@ -51,9 +51,10 @@ HOUSE_CODES: dict[str, Level] = {
     "count_on_areas": "info",
     "legend_title": "info",
     "ordered_categories": "info",
-    "standard_colors": "info",
+    "standard_colors": "warning",
     "unlabelled_rest": "info",
     "hidden_under_result": "warning",
+    "fills_mixed": "warning",
 }
 assert not set(HOUSE_CODES) & set(CODES)
 
@@ -62,7 +63,8 @@ MAIN_PART = {"point": "marker", "line": "line", "polygon": "fill"}
 GROUND = {"light": "#f5f5f3", "dark": "#1f2328"}
 #: A class whose colour, as drawn on the basemap, contrasts less than this is hard to see.
 MIN_VISIBLE_CONTRAST = 1.1
-#: A layer drawn with more than this effective opacity covers what lies under it.
+#: A fill drawn with at least this effective opacity (a new layer's default)
+#: covers what lies under it; a layer of points, with more than it.
 COVERING_OPACITY = 0.5
 #: Features from which a layer of icons counts as many.
 MANY_ICONS = 200
@@ -83,6 +85,10 @@ RELATIVE_PARTS = (
     "avg",
     "average",
     "median",
+    # Accessibility values are indices or ratios (2SFCA's places per person),
+    # also when the tool names them total_accessibility.
+    "accessibility",
+    "erreichbarkeit",
     "per_",
     "_per",
     "je_",
@@ -385,8 +391,9 @@ def _category_issues(
                 f"{field!r} in {layer.name!r} holds the classes of GOAT's {tool}, "
                 f"which have standard colours: {listed}. List the classes in this "
                 f"order, each in its colour, so the map reads like other {tool} "
-                "maps.",
-                level="info",
+                "maps. Point at some classes in the answer, never by greying or "
+                "merging the others.",
+                level="warning",
                 codes=HOUSE_CODES,
                 params={"layer": layer.name, "field": field, "tool": tool},
             )
@@ -710,7 +717,7 @@ def _covers(layer: MapLayer, geometry: str) -> bool:
         return False
     if geometry == "polygon":
         eff = effective_opacity(doc, geometry, _fixed_color(doc, geometry))
-        return _fill_shows(doc) and eff is not None and eff > COVERING_OPACITY
+        return _fill_shows(doc) and eff is not None and eff >= COVERING_OPACITY
     if geometry == "point":
         many = layer.features is not None and layer.features > MANY_ICONS
         eff = effective_opacity(doc, geometry)
@@ -721,6 +728,11 @@ def _covers(layer: MapLayer, geometry: str) -> bool:
 def _hides(result: MapLayer) -> bool:
     """A polygon result whose fill hides the points and lines drawn under it."""
     return _covers(result, "polygon")
+
+
+def _map_image(layer: MapLayer) -> bool:
+    """A map service or raster layer: a picture drawn on the map, no features."""
+    return layer.geometry is None and (layer.document or {}).get("kind") == "raster"
 
 
 def _hidden_under(
@@ -753,6 +765,89 @@ def _hidden_under(
             params={"layer": lyr.name, "result": result.name},
         )
         for lyr, result in pairs
+    ]
+
+
+def _images_hidden_under(layer: MapLayer, visible: Sequence[MapLayer]) -> list[Issue]:
+    """A map service or raster drawn under a polygon layer whose fill hides it,
+    on any map, plain or with a result: a picture below an opaque fill is never
+    seen (live, Landsberg 07.12.2026: the heavy rain hint maps under the
+    retention and settlement areas, both in one plain colour)."""
+    if layer.geometry != "polygon" or not _covers(layer, "polygon"):
+        return []
+    below = [lyr for lyr in visible[visible.index(layer) + 1 :] if _map_image(lyr)]
+    return [
+        make_issue(
+            "hidden_under_result",
+            "/symbol",
+            f"{image.name!r} lies under {layer.name!r}, whose fill hides it. Move "
+            f"{image.name!r} on top (map_update move without after), or draw "
+            f"{layer.name!r} as an outline or at 0.3 opacity.",
+            level="warning",
+            codes=HOUSE_CODES,
+            params={"layer": image.name, "result": layer.name},
+        )
+        for image in below[:2]
+    ]
+
+
+def _fills_mixed(
+    layer: MapLayer,
+    visible: Sequence[MapLayer],
+    results: Sequence[MapLayer],
+    theme: MapTheme,
+) -> list[Issue]:
+    """A filled area that is not quiet, drawn under a result's fill: where they
+    overlap the two colours mix and neither legend reads (Landsberg 07.12.2026:
+    a classified hexagon grid over districts in orange turned brown). Named
+    from both layers; two results so stacked are this, not `result_covered`,
+    as only one of them can keep its fill."""
+
+    def loud(lower: MapLayer) -> bool:
+        # A zoom or by-attribute opacity is no one value: left alone, as above.
+        doc = lower.document or {}
+        return (
+            lower.geometry == "polygon"
+            and _fill_shows(doc)
+            and effective_opacity(doc, "polygon", _fixed_color(doc, "polygon"))
+            is not None
+            and not is_quiet(lower, theme)
+        )
+
+    if layer.geometry != "polygon" or not _fill_shows(layer.document or {}):
+        return []
+    pairs: list[tuple[MapLayer, MapLayer]] = []
+    if layer in results:
+        pairs += [
+            (lower, layer)
+            for lower in visible[visible.index(layer) + 1 :]
+            if loud(lower)
+        ][:2]
+    if loud(layer):
+        top = next(
+            (
+                r
+                for r in visible[: visible.index(layer)]
+                if r in results
+                and r.geometry == "polygon"
+                and _fill_shows(r.document or {})
+            ),
+            None,
+        )
+        if top is not None:
+            pairs.append((layer, top))
+    return [
+        make_issue(
+            "fills_mixed",
+            "/symbol",
+            f"{lower.name!r} lies under the result {top.name!r} and is filled too: "
+            "where they overlap the colours mix and neither legend reads. Draw "
+            f"{lower.name!r} as an outline or hide it.",
+            level="warning",
+            codes=HOUSE_CODES,
+            params={"layer": lower.name, "result": top.name},
+        )
+        for lower, top in pairs
     ]
 
 
@@ -802,12 +897,15 @@ def house_issues(
         return []
     visible = [lyr for lyr in layers if lyr.visible and lyr.document]
     results = [lyr for lyr in visible if is_result(lyr.document, lyr.geometry)]
+    images = _images_hidden_under(layer, visible)
     if not results:
-        return []
+        return images
     if layer in results:
         issues = _check_result(layer, basemap_tone, imagery, theme)
         covering = None
         for other in visible[: visible.index(layer)]:
+            if layer.geometry == "polygon" and other in results:
+                continue  # two filled results: fills_mixed
             if other.id != layer.id and _covers(other, layer.geometry or ""):
                 covering = other
                 issues.append(
@@ -866,5 +964,15 @@ def house_issues(
                     params={"layer": other.name, "features": other.features},
                 )
             )
-        return [*_hidden_under(layer, visible, results), *issues]
-    return [*_hidden_under(layer, visible, results), *_check_context(layer, theme)]
+        return [
+            *images,
+            *_hidden_under(layer, visible, results),
+            *_fills_mixed(layer, visible, results, theme),
+            *issues,
+        ]
+    return [
+        *images,
+        *_hidden_under(layer, visible, results),
+        *_fills_mixed(layer, visible, results, theme),
+        *_check_context(layer, theme),
+    ]

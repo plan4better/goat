@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from typing import Any
 
+from goatlib.style.house_check import house_issues
+
 from assistant.maps.state import MapRead
 from assistant.styles.house import house_views, map_layers, with_house_issues
 from assistant.styles.view import MAX_ISSUES, IssueView
@@ -102,6 +104,47 @@ def test_a_layer_in_a_hidden_group_is_hidden_and_locked_layers_are_left_out() ->
     )
     layers = map_layers(read, 9, None)
     assert [(lyr.name, lyr.visible) for lyr in layers] == [("A", False), ("B", False)]
+
+
+def test_a_map_service_under_a_covering_result_is_named() -> None:
+    """Landsberg: the heavy rain hint map (WMS) lay under the settlement areas,
+    filled at 0.8, and could not be seen. A map service enters the check as a
+    layer without geometry, and a table never."""
+    read = _read(
+        {
+            1: _row(1, "Siedlungsflächen"),
+            2: {"id": 2, "name": "Fließwege", "type": "raster"},
+            3: {"id": 3, "name": "Tabelle", "type": "table"},
+        },
+        [
+            {"type": "layer", "id": 1},
+            {"type": "layer", "id": 2},
+            {"type": "layer", "id": 3},
+        ],
+        {
+            2: {
+                "active": {
+                    "id": "w",
+                    "document": {
+                        "version": "1.0.0",
+                        "kind": "raster",
+                        "render": {"type": "image"},
+                    },
+                }
+            }
+        },
+    )
+    layers = map_layers(read, 1, _result([10, 20, 30, 40]))
+    assert [(lyr.name, lyr.geometry) for lyr in layers] == [
+        ("Siedlungsflächen", "polygon"),
+        ("Fließwege", None),
+    ]
+    issues = house_issues(1, layers)
+    assert any(
+        i.code == "hidden_under_result"
+        and "'Fließwege' lies under 'Siedlungsflächen'" in i.message
+        for i in issues
+    )
 
 
 def test_a_covered_result_and_unrounded_limits_reach_the_model() -> None:
@@ -243,3 +286,49 @@ async def test_loud_point_layers_without_a_recorded_count_are_counted_once() -> 
     none = SimpleNamespace(feature_counts={}, call=call)
     plain = {"version": "1.0.0", "kind": "vector"}
     assert await counted_points(none, read, 1, plain) == {}  # type: ignore[arg-type]
+
+
+def test_a_map_change_names_every_layer_a_fill_now_covers_or_mixes_with() -> None:
+    """Landsberg (07.12.2026): after the move, the districts in orange from a
+    second run stayed shown under the hexagon grid and the colours mixed; only
+    points and lines were named after a move then."""
+    from goatlib.style.house_check import MapLayer
+
+    from assistant.tools.map_edits import covering_notes
+
+    def classified(colour: str, opacity: float) -> dict:
+        return {
+            "version": "1.0.0",
+            "kind": "vector",
+            "symbol": {"fill": {"color": colour, "opacity": opacity}},
+            "classify": [
+                {
+                    "id": "v",
+                    "field": "v",
+                    "method": "manual",
+                    "classes": [
+                        {"id": "a", "to": 1, "fill": {"color": "#fdbe85"}},
+                        {"id": "b", "from": 1, "fill": {"color": colour}},
+                    ],
+                }
+            ],
+        }
+
+    grid = MapLayer(1, "Plätze je Kind", "polygon", True, classified("#2c7bb6", 0.75))
+    districts = MapLayer(2, "Je Gemarkung", "polygon", True, classified("#d94701", 0.8))
+    kitas = MapLayer(
+        3,
+        "Kitas",
+        "point",
+        True,
+        {"version": "1.0.0", "kind": "vector", "symbol": {"marker": {"size": 4}}},
+    )
+    note = covering_notes([grid, districts, kitas])
+    assert note is not None
+    assert "'Je Gemarkung' lies under the result 'Plätze je Kind'" in note
+    assert "'Kitas' lies under the result 'Plätze je Kind'" in note
+    # Each said once, and nothing once the districts are hidden and the
+    # Kitas on top.
+    assert note.count("'Je Gemarkung' lies under") == 1
+    hidden = MapLayer(2, "Je Gemarkung", "polygon", False, districts.document)
+    assert covering_notes([kitas, grid, hidden]) is None

@@ -287,6 +287,9 @@ def test_a_result_covered_by_a_layer_of_the_same_geometry_above_it() -> None:
     cover = layer(2, plain("#c8c8c8", opacity=0.9), name="Land use")
     [issue] = [i for i in check(1, [cover, res]) if i.code == "result_covered"]
     assert issue.level == "warning" and "Land use" in issue.message
+    # A new layer's default fill, at half opacity, covers it too.
+    half = layer(2, plain("#5c846c", opacity=0.5), name="Per district")
+    assert "result_covered" in codes(check(1, [half, res]))
     # below the result, an outline, hidden, or another geometry: no cover
     assert "result_covered" not in codes(check(1, [res, cover]))
     assert "result_covered" not in codes(
@@ -404,12 +407,16 @@ def test_red_to_green_is_for_numeric_scales_not_for_categories() -> None:
 
 
 def test_a_choropleth_uses_the_choropleth_opacity_range() -> None:
-    # 0.6 suits the "result" range (0.55 to 0.9) but is below the choropleth's (0.75 to 0.9)
+    # 0.5 suits the "result" range (0.5 to 0.75) but is below the choropleth's (0.6 to 0.8)
     assert "opacity_out_of_range" in codes(
-        check(1, [layer(1, result(BLUES, opacity=0.6))])
+        check(1, [layer(1, result(BLUES, opacity=0.5))])
     )
-    assert "opacity_out_of_range" not in codes(
-        check(1, [layer(1, result(BLUES, opacity=0.8))])
+    for fine in (0.6, 0.7, 0.8):
+        assert "opacity_out_of_range" not in codes(
+            check(1, [layer(1, result(BLUES, opacity=fine))])
+        )
+    assert "opacity_out_of_range" in codes(
+        check(1, [layer(1, result(BLUES, opacity=0.9))])
     )
 
 
@@ -474,6 +481,7 @@ def test_one_class_tells_nothing() -> None:
         ("einwohnerdichte", False),
         ("stops_per_10000", False),
         ("minutes", False),
+        ("total_accessibility", False),  # 2SFCA: places per person
     ],
 )
 def test_areas_coloured_by_a_count_are_named(field: str, flagged: bool) -> None:
@@ -528,3 +536,68 @@ def test_points_under_an_opaque_result_are_named_from_both_sides() -> None:
         stations,
     ]
     assert "hidden_under_result" not in codes(house_issues(2, faint))
+
+
+def test_a_map_image_under_an_opaque_result_is_named() -> None:
+    """Landsberg: the heavy rain hint maps (WMS) lay under the retention and
+    settlement areas, filled opaquely, and could not be seen."""
+    hint_map = MapLayer(
+        2,
+        "Potentielle Fließwege",
+        None,
+        True,
+        {"version": "1.0.0", "kind": "raster", "render": {"type": "image"}},
+    )
+    areas = MapLayer(1, "Siedlungsflächen", "polygon", True, result(BLUES, opacity=0.9))
+    [issue] = [
+        i for i in house_issues(1, [areas, hint_map]) if i.code == "hidden_under_result"
+    ]
+    assert "'Potentielle Fließwege' lies under 'Siedlungsflächen'" in issue.message
+    # On top it is seen; the image itself gets no house issues either way.
+    assert "hidden_under_result" not in codes(house_issues(1, [hint_map, areas]))
+    assert house_issues(2, [areas, hint_map]) == []
+    # Also on a map without a result: two areas in one plain colour each.
+    plain_areas = MapLayer(
+        1, "Retention", "polygon", True, plain("#2f7d4f", opacity=0.75)
+    )
+    assert "hidden_under_result" in codes(house_issues(1, [plain_areas, hint_map]))
+    faint = MapLayer(1, "Retention", "polygon", True, plain("#2f7d4f", opacity=0.3))
+    assert "hidden_under_result" not in codes(house_issues(1, [faint, hint_map]))
+
+
+def test_a_filled_area_under_a_result_mixes_its_colours() -> None:
+    """Landsberg: a classified hexagon grid at 0.75 over districts in orange at
+    0.8, both visible: the colours mixed into brown."""
+    grid = layer(1, result(BLUES, opacity=0.75), name="Places per child")
+    oranges = ["#feedde", "#fdbe85", "#fd8d3c", "#d94701"]
+    districts = layer(2, result(oranges), name="Per district")
+    land_use = layer(3, plain("#d95f02", opacity=0.8), name="Land use")
+    layers = [grid, districts, land_use]
+    mixed = [i for i in check(1, layers) if i.code == "fills_mixed"]
+    assert [i.params["layer"] for i in mixed] == ["Per district", "Land use"]
+    assert (
+        mixed[0].level == "warning" and "as an outline or hide it" in mixed[0].message
+    )
+    # From below too, the result among them: one pair, one piece of advice,
+    # never also result_covered with the opposite one.
+    assert "fills_mixed" in codes(check(3, layers))
+    below = [i for i in check(2, layers) if i.code == "fills_mixed"]
+    assert [(i.params["layer"], i.params["result"]) for i in below] == [
+        ("Land use", "Per district"),
+        ("Per district", "Places per child"),
+    ]
+    assert "result_covered" not in codes(check(2, layers))
+    # Quiet areas below are context: grey, faint, an outline or hidden.
+    for quiet in (
+        plain("#c8c8c8", opacity=0.8),
+        plain("#d95f02", opacity=0.4),
+        plain("#4a4a4a", fill=False),
+    ):
+        assert "fills_mixed" not in codes(check(1, [grid, layer(2, quiet)]))
+    assert "fills_mixed" not in codes(
+        check(1, [grid, layer(2, result(oranges), visible=False)])
+    )
+    # Points and lines below are hidden_under_result, never mixed.
+    assert "fills_mixed" not in codes(
+        check(1, [grid, layer(2, result(oranges), "point")])
+    )

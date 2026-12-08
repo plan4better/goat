@@ -36,14 +36,15 @@ class MapTheme:
     outline_color: str = "#4a4a4a"
     outline_width: float = 1.5
     outline_width_range: tuple[float, float] = (1.0, 2.5)
-    #: Default fill opacity (min, max) per layer role.
+    #: Default fill opacity (min, max) per layer role: low enough that streets
+    #: and place names show through a result (Landsberg, December 2026).
     fill_opacity: Mapping[str, tuple[float, float]] = field(
         default_factory=lambda: {
-            "result": (0.55, 0.9),
-            "catchment": (0.55, 0.8),
-            "choropleth": (0.75, 0.9),
-            "grid": (0.7, 0.9),
-            "quality": (0.7, 0.85),
+            "result": (0.5, 0.75),
+            "catchment": (0.5, 0.75),
+            "choropleth": (0.6, 0.8),
+            "grid": (0.6, 0.75),
+            "quality": (0.6, 0.75),
             "context": (0.35, 0.5),
         }
     )
