@@ -36,6 +36,7 @@ from assistant.tools.project import (
     GET_WORKFLOWS,
     GROUP_STATISTICS,
     PROJECT_SURFACES,
+    QUERY,
     SAMPLE_FEATURES,
 )
 from assistant.tools.runtime import (
@@ -63,6 +64,7 @@ FUNCTIONS: dict[str, ToolSpec[Any, Any]] = {
     "sample": SAMPLE_FEATURES,
     "field_stats": FIELD_STATISTICS,
     "group_stats": GROUP_STATISTICS,
+    "query": QUERY,
     "workflows": GET_WORKFLOWS,
 }
 #: What ``goat.call`` takes: the function names above and the tools' wire names.
@@ -154,7 +156,11 @@ LOOKUP_SCRIPT: ToolSpec[LookupScriptInput, LookupScriptResult] = ToolSpec(
         "(project_get_layers), fields (project_get_fields), count "
         "(project_count_features), sample (project_sample_features), "
         "field_stats (project_field_statistics), group_stats "
-        "(project_group_statistics), workflows (project_get_workflows). "
+        "(project_group_statistics), workflows (project_get_workflows), query "
+        "(one read-only DuckDB SELECT over up to five layers by alias: "
+        "goat.query(sql='SELECT bezirk, SUM(einwohner) FROM p GROUP BY 1', "
+        "layers={'p': 12}) gives columns and rows; sums, counts and shares by "
+        "group in one call). "
         "Results are dicts and lists; goat.ToolError is raised when a call is "
         "refused. At most 30 calls and 25 s; no network, no files, no writes."
     ),

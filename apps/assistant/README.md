@@ -565,7 +565,10 @@ without network.
 **Lookup script.** A chain of reads costs a model round per step (search, read the record, check the fields), and each
 result passes through the conversation. `lookup_script` lets the model write one Python script that runs the chain and
 returns only what it prints (`tools/lookup_script.py`; the functions of its `goat` module and the tools they call are
-the `FUNCTIONS` table there). It can read and nothing else: writes stay normal tool calls, because they need cards for
+the `FUNCTIONS` table there). Among them `goat.query` runs one read-only SQL SELECT over up to five project layers by
+alias through processes' `preview-sql` (the dashboards' table widget, which allows one SELECT over the layers it
+declares and checks the user's access to each): sums and counts by group in one call instead of one statistics call
+per group. It is no tool of its own because the map page's tools are capped. It can read and nothing else: writes stay normal tool calls, because they need cards for
 consent, undo records, dock steps and a permission check per call. The script is code the model wrote, possibly after
 reading text a user or a dataset supplied, so it runs in nsjail (`lookup_sandbox.py`) with no network, a read-only file
 system with a small tmpfs `/tmp`, no environment, no `/proc`, one CPU and limits on memory, CPU, file size and open

@@ -310,7 +310,9 @@ workflow for it.
   group_by for one total, and `share_of` with its own filter for the denominator
   (the residents in reach over all residents); a share per area saved as a layer
   (heatmap.md, Shares per district) is read from that layer. The server computes them. Never
-  divide yourself, and never add up rows yourself. Read what an output means from
+  divide yourself, and never add up rows yourself. Several sums or counts at
+  once (per class and per district, two layers) are one SQL query, where the
+  lookup script is offered: goat.query, one call instead of one per group. Read what an output means from
   the tool's description (rings or cumulative areas, cut pieces, upper
   estimates). A mean over pieces is the mean of the pieces:
   project_group_statistics counts each piece once, aggregate_polygon's

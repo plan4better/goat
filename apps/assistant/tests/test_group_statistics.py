@@ -1096,3 +1096,52 @@ def test_a_share_of_the_same_layer_takes_the_first_statistics_field() -> None:
         }
     )
     assert other.share_of is not None and other.share_of.field is None
+
+
+async def test_one_query_reads_a_sum_per_group_without_shapes() -> None:
+    """goat.query in the lookup script: one SQL SELECT over the project's
+    layers by alias, run by processes' preview-sql with the layers' ids; a
+    shape column is left out, and a failed query tells the model why."""
+    from assistant.tools.project import QUERY
+
+    core, geoapi, processes = _services()
+    bodies: list[dict[str, Any]] = []
+    answer: dict[str, Any] = {
+        "success": True,
+        "columns": [
+            {"name": "name", "type": "VARCHAR"},
+            {"name": "einwohner", "type": "HUGEINT"},
+            {"name": "geometry", "type": "GEOMETRY"},
+        ],
+        "rows": [
+            {"values": {"name": "Mitte", "einwohner": 12000, "geometry": "POINT"}},
+            {"values": {"name": "Nord", "einwohner": 3000, "geometry": "POINT"}},
+        ],
+        "has_more": False,
+    }
+
+    def preview(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=answer)
+
+    processes.routes[("POST", "/processes/preview-sql/execution")] = preview
+    env = _env((core, geoapi, processes))
+    out = await execute(
+        QUERY,
+        env,
+        {
+            "sql": "SELECT name, SUM(einwohner) AS einwohner, ANY_VALUE(geometry) "
+            "AS geometry FROM d GROUP BY name",
+            "layers": {"d": 91},
+            "limit": 10,
+        },
+    )
+    assert out["columns"] == ["name", "einwohner"]
+    assert out["rows"] == [["Mitte", 12000], ["Nord", 3000]]
+    assert "geometry" in out["note"]
+    [body] = bodies
+    assert body["inputs"]["layers"] == {"d": DISTRICTS}
+    assert body["inputs"]["limit"] == 10
+    answer = {"success": False, "error": 'Referenced column "bezirk" not found'}
+    with pytest.raises(InputInvalid, match="bezirk"):
+        await execute(QUERY, env, {"sql": "SELECT bezirk FROM d", "layers": {"d": 91}})
