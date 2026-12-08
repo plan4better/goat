@@ -1,9 +1,9 @@
 /**
- * Reroute a path (1.2): the line and direction, how far it reaches, and the
- * path as the Stops tab draws it: the stop before, the stretch drawn anew
+ * Reroute a path (1.2): the line and direction, and the path as the Stops tab draws it: the stop before, the stretch drawn anew
  * (dotted, as the map previews it, with how many points it runs through and
  * what it gains), the stop after. The points are dragged on the map
- * (ExplorerEditLayers). The Apply bar at the panel's foot says what it costs.
+ * (ExplorerEditLayers). The Apply bar at the panel's foot asks how far it
+ * reaches and says what it costs.
  */
 import { Box, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
@@ -21,7 +21,6 @@ import { RAIL, Rail, StopDot } from "@/components/explorer/LineDiagram";
 import { RouteBadge } from "@/components/explorer/RouteBadge";
 import { PX } from "@/components/explorer/SectionHeader";
 import { directionLabel } from "@/components/explorer/directionWords";
-import { ScopePicker } from "@/components/explorer/edit/ScopePicker";
 
 type Rerouting = Extract<EditDraft, { kind: "line-reroute" }>;
 
@@ -79,11 +78,6 @@ export function ReroutePanel({ draft }: { draft: Rerouting }) {
           </Stack>
         )}
       </Box>
-      {edit?.scope && (
-        <Box sx={{ px: PX, pb: 1.5 }}>
-          <ScopePicker scope={edit.scope} />
-        </Box>
-      )}
       <Box sx={{ px: PX, pb: 2 }}>
         <Box sx={{ position: "relative", width: RAIL, height: 12 }}>
           <Rail color={color} top bottom />

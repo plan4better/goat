@@ -340,6 +340,40 @@ describe("directions", () => {
     ]);
   });
 
+  it("tells two directions apart by their stations where every trip has one direction_id", () => {
+    // As Heathrow Express in Great Britain's feed: every trip 0, both ways,
+    // and each way at its own platforms. Stations 10, 20, 30; platforms
+    // 11/12, 21/22, 31/32.
+    const platform = (stop_idx: number) => ({
+      stop_idx,
+      name: `P${stop_idx}`,
+      lat: 0,
+      lon: 0,
+      station: `S${Math.floor(stop_idx / 10) * 10}`,
+      parent_idx: Math.floor(stop_idx / 10) * 10,
+    });
+    const stops = new Map([11, 12, 21, 22, 31, 32].map((i) => [i, platform(i)]));
+    const directions = deriveDirections(
+      [
+        { pattern_idx: 0, stops: [11, 21, 31], n_trips: 10 },
+        // The same run from other platforms.
+        { pattern_idx: 1, stops: [12, 21, 32], n_trips: 5 },
+        // The way back.
+        { pattern_idx: 2, stops: [32, 22, 11], n_trips: 8 },
+      ],
+      [
+        { pattern_idx: 0, direction_id: 0, headsign: null, n: 10 },
+        { pattern_idx: 1, direction_id: 0, headsign: null, n: 5 },
+        { pattern_idx: 2, direction_id: 0, headsign: null, n: 8 },
+      ],
+      stops
+    );
+    expect(directions.map((d) => d.patterns.map((p) => `${p.pattern_idx}:${p.kind}`))).toEqual([
+      ["0:main", "1:main"],
+      ["2:main"],
+    ]);
+  });
+
   it("calls a pattern that skips stops of the main one an express", async () => {
     expect(await summary("R4")).toEqual([
       { label: "To Sixth", patterns: ["main to Sixth", "express to Sixth"] },

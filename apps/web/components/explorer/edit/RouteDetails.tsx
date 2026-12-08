@@ -6,6 +6,7 @@
  * trips and other tables name it.
  */
 import { ButtonBase, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
+import type { SxProps, Theme } from "@mui/material/styles";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -193,12 +194,15 @@ export function ColourField({
   error,
   onBlur,
   onChange,
+  sx = FIELD_SX,
 }: {
   value: string;
   label: string;
   error?: string;
   onBlur?: () => void;
   onChange: (value: string) => void;
+  /** Its field's size, the edit panels' by default. */
+  sx?: SxProps<Theme>;
 }) {
   const [open, setOpen] = useState(false);
   const hex = value.trim().replace(/^#/, "");
@@ -255,7 +259,7 @@ export function ColourField({
             />
           ),
         }}
-        sx={FIELD_SX}
+        sx={sx}
       />
     </ArrowPopper>
   );

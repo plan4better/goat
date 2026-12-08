@@ -6,30 +6,23 @@
  * 1. What changes, on the line and one of its directions: its headways
  *    (4.1; per time period, the headway on the Explorer's date with a field
  *    for the new one, a period left empty staying as it is), its span (4.2;
- *    the first and last departure) or its speed (5.2; running times faster
- *    or slower by a percentage, all day or in one period).
+ *    the first and last departure), its speed (5.2; running times faster
+ *    or slower by a percentage, all day or in one period) or its running
+ *    times (5.3; the direction's stops as the Stops tab draws them, each
+ *    stretch with its distance and a field for its minutes, the minutes it
+ *    takes now shown in it; all day or in one period).
  * 2. Service patterns: which of the line's patterns (as the Schedule tab
  *    has them) it changes, picked and let go with a click; the one the
  *    Explorer's date is on to start with. Patterns sharing trips (a service
  *    on both) are picked together, said on each. Headways and span copy
- *    trips, so they need a service common to a group's days; speed changes
- *    the trips there are, so it does not.
+ *    trips, so they need a service common to a group's days; speed and
+ *    running time change the trips there are, so they do not.
  *
  * Preview hands the edit to the Apply bar, where every edit ends; its Edit
  * brings the dialog back with what was set.
  */
-import {
-  Box,
-  Button,
-  ButtonBase,
-  Checkbox,
-  Divider,
-  Stack,
-  TextField,
-  Typography,
-  alpha,
-} from "@mui/material";
-import { useMemo, useState } from "react";
+import { Box, Button, ButtonBase, Checkbox, Divider, Stack, TextField, Typography } from "@mui/material";
+import { Fragment, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ICON_NAME } from "@p4b/ui/components/Icon";
@@ -43,9 +36,12 @@ import {
   dayTypeGroups,
   editableGroup,
 } from "@/lib/explorer/edit/ops/headway";
+import { HOP_MAX, HOP_MIN } from "@/lib/explorer/edit/ops/hopTime";
 import { SPEED_MAX, SPEED_MIN } from "@/lib/explorer/edit/ops/speed";
 import { clock, timeOf } from "@/lib/explorer/format";
+import { modeOf, routeColor } from "@/lib/explorer/modes";
 import { patternColors } from "@/lib/explorer/patternColors";
+import { periodName } from "@/lib/explorer/settings";
 import { setEditDraft, setServiceDialog } from "@/lib/store/explorer/slice";
 
 import {
@@ -53,16 +49,20 @@ import {
   useRouteCalendar,
   useRouteSummary,
   useRoutes,
+  useStopsLine,
 } from "@/hooks/explorer/useExplorerData";
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
 import AppDialog, { AppDialogFooter } from "@/components/common/AppDialog";
 import { directionItems } from "@/components/explorer/DirectionPicker";
 import { useExplorer } from "@/components/explorer/ExplorerContext";
-import { PatternRow, dayTypeName } from "@/components/explorer/RouteCalendar";
-import { CHECKBOX_SX, ICON_GAP, SectionHeader } from "@/components/explorer/SectionHeader";
+import { Rail } from "@/components/explorer/LineDiagram";
+import { PatternRow, dayTypeName, pickRowSx } from "@/components/explorer/RouteCalendar";
+import { HopLine } from "@/components/explorer/RouteStops";
+import { CHECKBOX_SX, SectionHeader } from "@/components/explorer/SectionHeader";
 import { SegmentedSwitch } from "@/components/explorer/SegmentedSwitch";
 import { directionLabel } from "@/components/explorer/directionWords";
+import { HopDistance, StopLine } from "@/components/explorer/edit/LineRows";
 import Selector from "@/components/map/panels/common/Selector";
 
 /** Minutes as typed: a whole number in range, else null. */
@@ -82,20 +82,44 @@ function percentOf(text: string): number | null {
   return n !== 0 && n >= SPEED_MIN && n <= SPEED_MAX ? n : null;
 }
 
-type What = "headway" | "span" | "speed";
+type What = "headway" | "span" | "speed" | "runtime";
+
+/** The running times' Now and New columns, as the headways' have them. */
+const NOW_W = 48;
+const NEW_W = 72;
 const WHAT_OF: Record<ServiceDraft["kind"], What> = {
   "line-headway": "headway",
   "line-span": "span",
   "line-speed": "speed",
+  "line-runtime": "runtime",
 };
 
 export function ServiceDialog() {
   const service = useAppSelector((s) => s.explorer.edit.service);
   // Mounted while open only: each opening starts from what it opens on.
-  return service ? <Dialog route_idx={service.route_idx} direction={service.direction} /> : null;
+  return service ? (
+    <Dialog
+      route_idx={service.route_idx}
+      direction={service.direction}
+      open={service.what}
+      hop={service.hop}
+    />
+  ) : null;
 }
 
-function Dialog({ route_idx, direction }: { route_idx: number; direction: number | null }) {
+function Dialog({
+  route_idx,
+  direction,
+  open,
+  hop,
+}: {
+  route_idx: number;
+  direction: number | null;
+  /** The tab it opens on; none, Headway. */
+  open?: What;
+  /** The stretch to start typing in (the line menu's). */
+  hop?: { a: number; b: number };
+}) {
   const { t, i18n } = useTranslation("common");
   const dispatch = useAppDispatch();
   const { db, complete, window, dataPeriod, settings } = useExplorer();
@@ -115,7 +139,7 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
   );
   // Reopened from the Apply bar: what was set.
   const before = isServiceDraft(draft) && draft.route_idx === route_idx ? draft : null;
-  const [what, setWhat] = useState<What>(before ? WHAT_OF[before.kind] : "headway");
+  const [what, setWhat] = useState<What>(before ? WHAT_OF[before.kind] : (open ?? "headway"));
 
   const directions = summary.data?.directions ?? [];
   const directionChoices = route
@@ -130,6 +154,23 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
   const shown = directions.find((d) => d.direction.key === dirKey) ?? directions[0];
   const patterns = useMemo(() => shown?.direction.patterns.map((p) => p.pattern_idx) ?? [], [shown]);
   const services = useDirectionServices(db, route_idx, patterns).data;
+  // The direction's stretches, on its main variant as the Stops tab draws
+  // it: each with the minutes its trips take now.
+  const line = useStopsLine(
+    complete ? db : undefined,
+    route,
+    shown?.direction,
+    patterns[0],
+    date,
+    settings.periods
+  );
+  const lineStops = line.data?.stops ?? [];
+  const gaps = lineStops.slice(0, -1).map((s, i) => ({
+    key: `${s.stop_idx}-${lineStops[i + 1].stop_idx}`,
+    a: s.stop_idx,
+    b: lineStops[i + 1].stop_idx,
+  }));
+  const lineColor = route ? routeColor(route.color, modeOf(route.route_type)) : "";
 
   const [step, setStep] = useState<1 | 2>(1);
   const [typed, setTyped] = useState<Record<string, string>>(
@@ -150,12 +191,28 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
   const [percentText, setPercentText] = useState(
     speedBefore ? `${speedBefore.percent > 0 ? "+" : ""}${speedBefore.percent}` : ""
   );
-  const [periodKey, setPeriodKey] = useState(speedBefore?.period?.key ?? "");
+  // Running time: the minutes typed per stretch ("a-b"), and the period,
+  // Speed's own.
+  const runtimeBefore = before?.kind === "line-runtime" ? before : null;
+  const [periodKey, setPeriodKey] = useState((speedBefore ?? runtimeBefore)?.period?.key ?? "");
+  const [gapText, setGapText] = useState<Record<string, string>>(
+    Object.fromEntries((runtimeBefore?.hops ?? []).map((h) => [`${h.a}-${h.b}`, String(h.minutes)]))
+  );
+  const gapBad = (key: string) => {
+    const v = (gapText[key] ?? "").trim();
+    return !!v && !(/^\d+$/.test(v) && Number(v) >= HOP_MIN && Number(v) <= HOP_MAX);
+  };
+  // The stretches typed, and whether any is out of range.
+  const typedHops = gaps.flatMap((g) => {
+    const v = (gapText[g.key] ?? "").trim();
+    return /^\d+$/.test(v) ? [{ a: g.a, b: g.b, minutes: Number(v) }] : [];
+  });
+  const minutesBad = gaps.some((g) => gapBad(g.key));
   const periodItems = [
     { value: "", label: t("explorer_speed_all_day") },
     ...settings.periods.map((p) => ({
       value: p.key,
-      label: `${t(`explorer_period_${p.key}`)} · ${clock(p.start_s)}–${clock(p.end_s)}`,
+      label: `${periodName(p.key, settings.periods, t)} · ${clock(p.start_s)}–${clock(p.end_s)}`,
     })),
   ];
   const percent = percentOf(percentText);
@@ -179,7 +236,8 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
     before ? new Set(before.groups.flatMap((g) => g.types)) : null
   );
   // Speed changes the trips there are: any group that runs will do.
-  const usableGroup = (g: DayTypeGroup) => g.services.length > 0 && (what === "speed" || editableGroup(g));
+  const usableGroup = (g: DayTypeGroup) =>
+    g.services.length > 0 && (what === "speed" || what === "runtime" || editableGroup(g));
   // To start with: the patterns the Explorer's date is on, where they can be
   // changed.
   const onDate = groups.find((g) => g.days.includes(date));
@@ -216,12 +274,19 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
           ? { kind: "line-headway", periods: changed, ...target }
           : what === "span"
             ? { kind: "line-span", span: { first_s, last_s }, ...target }
-            : {
-                kind: "line-speed",
-                percent: percent ?? 0,
-                period: period ? { key: period.key, start_s: period.start_s, end_s: period.end_s } : null,
-                ...target,
-              }
+            : what === "runtime"
+              ? {
+                  kind: "line-runtime",
+                  hops: typedHops,
+                  period: period ? { key: period.key, start_s: period.start_s, end_s: period.end_s } : null,
+                  ...target,
+                }
+              : {
+                  kind: "line-speed",
+                  percent: percent ?? 0,
+                  period: period ? { key: period.key, start_s: period.start_s, end_s: period.end_s } : null,
+                  ...target,
+                }
       )
     );
     close();
@@ -232,17 +297,20 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
       ? changed.length > 0 && !invalid
       : what === "span"
         ? (first_s !== null || last_s !== null) && !spanBad && !spanOrder
-        : percent !== null;
+        : what === "runtime"
+          ? typedHops.length > 0 && !minutesBad
+          : percent !== null;
   const ops = shown?.operations;
 
-  const lineName = route ? route.short_name || route.long_name || route.route_id : "";
   return (
     <AppDialog
       open
       onClose={close}
       icon={ICON_NAME.CLOCK}
-      title={t("explorer_service_title", { line: lineName, interpolation: { escapeValue: false } })}
+      title={t("explorer_service_title")}
       maxWidth={560}
+      // One size whatever the tab or step shows: its body scrolls inside.
+      paperSx={{ height: "min(640px, 85vh)" }}
       footer={
         <AppDialogFooter
           extra={
@@ -267,6 +335,22 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
       }>
       {step === 1 ? (
         <Stack spacing={1.5}>
+          {/* As the network assumptions' switch, with room above and below;
+              the dialog's width, as it has four options. */}
+          <Box sx={{ py: 1 }}>
+            <SegmentedSwitch<What>
+              fullWidth
+              label={t("explorer_service_what")}
+              value={what}
+              onChange={setWhat}
+              options={[
+                { value: "headway", label: t("explorer_service_tab_headway"), icon: ICON_NAME.CLOCK },
+                { value: "runtime", label: t("explorer_service_tab_runtime"), icon: ICON_NAME.ROUTE },
+                { value: "span", label: t("explorer_service_tab_span"), icon: ICON_NAME.CALENDAR },
+                { value: "speed", label: t("explorer_service_tab_speed"), icon: ICON_NAME.BUS },
+              ]}
+            />
+          </Box>
           {route && (
             // GOAT's own selector, as the Stops tab's: each direction with the
             // line's badge (its variants are not edited apart).
@@ -281,20 +365,6 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
               }}
             />
           )}
-          {/* As the network assumptions' switch: as wide as its options, not
-              the dialog, with room above and below. */}
-          <Box sx={{ alignSelf: "flex-start", py: 1 }}>
-            <SegmentedSwitch<What>
-              label={t("explorer_service_what")}
-              value={what}
-              onChange={setWhat}
-              options={[
-                { value: "headway", label: t("explorer_service_tab_headway"), icon: ICON_NAME.CLOCK },
-                { value: "span", label: t("explorer_service_tab_span"), icon: ICON_NAME.CALENDAR },
-                { value: "speed", label: t("explorer_service_tab_speed"), icon: ICON_NAME.BUS },
-              ]}
-            />
-          </Box>
           {what === "span" && (
             <SpanFields
               rows={[
@@ -370,6 +440,112 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
               )}
             </Stack>
           )}
+          {what === "runtime" && (
+            <Stack spacing={1.5}>
+              <Selector
+                label={t("explorer_speed_period")}
+                items={periodItems}
+                selectedItems={periodItems.find((it) => it.value === periodKey) ?? periodItems[0]}
+                setSelectedItems={(item) => {
+                  if (!item || Array.isArray(item)) return;
+                  setPeriodKey(String(item.value));
+                }}
+              />
+              {/* The direction's stops as the Stops tab draws them; each
+                  stretch with its distance, and its minutes now and new in
+                  the headways' columns, right aligned. */}
+              <Box>
+                {/* Titled as the headways' columns are: the stops at the
+                    left, Now and New over their figures. */}
+                <Stack direction="row" spacing={2} alignItems="center">
+                  {[t("explorer_new_line_stops"), t("explorer_service_now"), t("explorer_service_new")].map(
+                    (h, i) => (
+                      <Typography
+                        key={h}
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{
+                          // None below: the first stop's row is tall, its
+                          // name centred in it, room enough.
+                          pt: 1,
+                          ...(i
+                            ? { textAlign: "right", width: i === 2 ? NEW_W : NOW_W, flexShrink: 0 }
+                            : { flex: 1, minWidth: 0 }),
+                        }}>
+                        {h}
+                      </Typography>
+                    )
+                  )}
+                </Stack>
+                {lineStops.map((s, i) => {
+                  const last = i === lineStops.length - 1;
+                  const key = gaps[i]?.key;
+                  return (
+                    <Fragment key={`${s.stop_idx}:${i}`}>
+                      <StopLine
+                        color={lineColor}
+                        name={s.name}
+                        end={i === 0 || last}
+                        rail={<Rail color={lineColor} top={i > 0} bottom={!last} />}
+                      />
+                      {key && (
+                        <HopLine color={lineColor}>
+                          <Stack direction="row" alignItems="center" spacing={2} sx={{ py: 0.5 }}>
+                            <Box sx={{ flex: 1, minWidth: 0, display: "flex" }}>
+                              <HopDistance metres={s.next_m} />
+                            </Box>
+                            <Typography
+                              variant="body2"
+                              color={s.next_min === null ? "text.secondary" : "text.primary"}
+                              sx={{
+                                width: NOW_W,
+                                flexShrink: 0,
+                                textAlign: "right",
+                                fontVariantNumeric: "tabular-nums",
+                              }}>
+                              {s.next_min === null ? "–" : `${s.next_min}′`}
+                            </Typography>
+                            <TextField
+                              size="small"
+                              value={gapText[key] ?? ""}
+                              placeholder="–"
+                              // The stretch clicked on the map: typed in first.
+                              autoFocus={!!hop && key === `${hop.a}-${hop.b}`}
+                              error={gapBad(key)}
+                              onChange={(e) => setGapText((g) => ({ ...g, [key]: e.target.value }))}
+                              inputProps={{
+                                "aria-label": t("explorer_hop_time_minutes", {
+                                  from: s.name,
+                                  to: lineStops[i + 1].name,
+                                  interpolation: { escapeValue: false },
+                                }),
+                                inputMode: "numeric",
+                                style: { textAlign: "right", fontVariantNumeric: "tabular-nums" },
+                              }}
+                              InputProps={{
+                                endAdornment: (
+                                  <Typography variant="caption" color="text.secondary" sx={{ pl: 0.5 }}>
+                                    {t("explorer_minutes_short")}
+                                  </Typography>
+                                ),
+                              }}
+                              sx={{ width: NEW_W, flexShrink: 0 }}
+                            />
+                          </Stack>
+                        </HopLine>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </Box>
+              {/* Said only when minutes typed are out of range. */}
+              {minutesBad && (
+                <Typography variant="caption" color="error">
+                  {t("explorer_check_goat_hop_out_of_range", { min: HOP_MIN, max: HOP_MAX })}
+                </Typography>
+              )}
+            </Stack>
+          )}
           {what === "headway" && (
             <Box
               sx={{
@@ -380,11 +556,11 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
               }}>
               {[t("explorer_col_time_period"), t("explorer_service_now"), t("explorer_service_new")].map(
                 (h, i) => (
+                  // Titled as the dialog's fields are (FormLabelHelper).
                   <Typography
                     key={h}
                     variant="caption"
                     color="text.secondary"
-                    fontWeight={600}
                     sx={{ py: 1, textAlign: i ? "right" : "left" }}>
                     {h}
                   </Typography>
@@ -405,7 +581,7 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
                   <Box key={p.key} sx={{ display: "contents" }}>
                     <Box sx={rule}>
                       <Typography variant="body2" fontWeight={600} noWrap>
-                        {t(`explorer_period_${p.key}`)}
+                        {periodName(p.key, settings.periods, t)}
                       </Typography>
                       <Typography variant="caption" color="text.secondary" display="block" noWrap>
                         {`${clock(p.start_s)}–${clock(p.end_s)}`}
@@ -427,7 +603,7 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
                         error={bad}
                         onChange={(e) => setTyped((s) => ({ ...s, [p.key]: e.target.value }))}
                         inputProps={{
-                          "aria-label": t(`explorer_period_${p.key}`),
+                          "aria-label": periodName(p.key, settings.periods, t),
                           inputMode: "numeric",
                           style: { textAlign: "right", fontVariantNumeric: "tabular-nums" },
                         }}
@@ -497,35 +673,21 @@ function Dialog({ route_idx, direction }: { route_idx: number; direction: number
                   disabled={!usable}
                   onClick={() => g && toggle(g)}
                   role="checkbox"
+                  // Not a <button>: its pattern's date list holds a link.
+                  component="div"
                   aria-checked={on}
-                  sx={{
-                    display: "flex",
-                    alignItems: "flex-start",
-                    textAlign: "left",
-                    // From the box to the row's swatch, as from an icon to text.
-                    gap: ICON_GAP,
-                    py: 0.5,
-                    // Room either side, so the ground reaches past the box
-                    // and the week row.
-                    px: 2,
-                    my: 0.5,
-                    // Picked: on a pale ground in the theme's green.
-                    borderRadius: 1.5,
-                    bgcolor: (theme) => (on ? alpha(theme.palette.primary.main, 0.08) : "transparent"),
-                    "&:hover": {
-                      bgcolor: (theme) =>
-                        on ? alpha(theme.palette.primary.main, 0.12) : theme.palette.action.hover,
-                    },
-                    "&.Mui-disabled": { opacity: 0.5 },
-                  }}>
+                  sx={{ ...pickRowSx(on), my: 0.5, "&.Mui-disabled": { opacity: 0.5 } }}>
                   <Checkbox
                     size="small"
                     checked={on}
                     disabled={!usable}
                     tabIndex={-1}
                     disableRipple
+                    // The row is the checkbox (role, state): this one only
+                    // draws it.
+                    inputProps={{ "aria-hidden": true }}
                     // Centred on the day type's name, the row's first line.
-                    sx={{ ...CHECKBOX_SX, mt: 1 }}
+                    sx={{ ...CHECKBOX_SX, mt: 1.5 }}
                   />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
                     {members.map((k) => {
@@ -588,11 +750,11 @@ function SpanFields({
           alignItems: "center",
         }}>
         {["", t("explorer_service_now"), t("explorer_service_new")].map((h, i) => (
+          // Titled as the dialog's fields are (FormLabelHelper).
           <Typography
             key={i}
             variant="caption"
             color="text.secondary"
-            fontWeight={600}
             sx={{ py: 1, textAlign: i ? "right" : "left" }}>
             {h}
           </Typography>

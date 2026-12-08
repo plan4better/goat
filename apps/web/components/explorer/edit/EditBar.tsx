@@ -32,6 +32,7 @@ import { ICON_GAP } from "@/components/explorer/SectionHeader";
 import { StopMarker } from "@/components/explorer/StopMarker";
 import { ChangeList } from "@/components/explorer/edit/ChangeList";
 import { EditBarRow } from "@/components/explorer/edit/EditBarRow";
+import { GOAT_GREY_FILL } from "@/components/explorer/edit/ToolHint";
 
 /** The bar's height (GOAT's round map buttons'), and what sits inside it:
  * every control the same height, inset the same from the bar's edge. */
@@ -44,8 +45,40 @@ const LABEL_SIZE = 12;
 const LABEL_WEIGHT = 700;
 const ICON_SIZE = 12;
 
+/** A tool that makes something new: its mark, an "add" badge on its top
+ * left corner, as an add-location icon has one. A disc in the button's
+ * colour with the plus cut out of it, ringed in the paper's colour so it
+ * reads as on the mark, not beside it. */
+function Adds({ children }: { children: ReactNode }) {
+  return (
+    <Box sx={{ position: "relative", display: "flex" }}>
+      {children}
+      <Box
+        aria-hidden
+        sx={{
+          position: "absolute",
+          top: -5.5,
+          left: -5.5,
+          width: 9,
+          height: 9,
+          borderRadius: "50%",
+          bgcolor: "currentColor",
+          boxShadow: (theme) => `0 0 0 1.5px ${theme.palette.background.paper}`,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}>
+        <Box sx={{ display: "flex", color: "background.paper" }}>
+          <Icon iconName={ICON_NAME.PLUS} style={{ fontSize: 6 }} htmlColor="inherit" />
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
 /** The tools, each marked as the Explorer marks what it makes: a stop as
- * the map draws one (StopMarker), a line by the Lines section's icon. */
+ * the map draws one (StopMarker), a line by the Lines section's icon; the
+ * two that make one with a plus. */
 const TOOLS: { tool: ExplorerEditTool; mark: ReactNode; key: string }[] = [
   {
     tool: "select",
@@ -53,11 +86,23 @@ const TOOLS: { tool: ExplorerEditTool; mark: ReactNode; key: string }[] = [
     key: "V",
   },
   // In the button's colour, as the other tools' icons: green when chosen.
-  { tool: "stop", mark: <StopMarker size={11} fill="currentColor" />, key: "S" },
+  {
+    tool: "stop",
+    mark: (
+      <Adds>
+        <StopMarker size={11} fill="currentColor" />
+      </Adds>
+    ),
+    key: "S",
+  },
   // A new line (its code keeps GTFS's "route").
   {
     tool: "route",
-    mark: <Icon iconName={ICON_NAME.ROUTE} style={{ fontSize: 12 }} htmlColor="inherit" />,
+    mark: (
+      <Adds>
+        <Icon iconName={ICON_NAME.ROUTE} style={{ fontSize: 12 }} htmlColor="inherit" />
+      </Adds>
+    ),
     key: "L",
   },
 ];
@@ -283,7 +328,7 @@ export function EditBar({
           disabled={!edit.redo.length}
           onClick={() => void redo()}
         />
-        {/* The count: dark once something changed, a quiet grey before. */}
+        {/* The count: GOAT's dark grey once something changed, a quiet grey before. */}
         <ButtonBase
           ref={pill}
           aria-haspopup="dialog"
@@ -297,9 +342,13 @@ export function EditBar({
             pr: "12px",
             gap: ICON_GAP,
             borderRadius: `${ITEM_H / 2}px`,
-            bgcolor: count ? "text.primary" : "action.hover",
-            color: count ? "background.paper" : "text.secondary",
-            "&:hover": { bgcolor: count ? "text.primary" : "action.selected" },
+            ...(count
+              ? { ...GOAT_GREY_FILL, "&:hover": GOAT_GREY_FILL }
+              : {
+                  bgcolor: "action.hover",
+                  color: "text.secondary",
+                  "&:hover": { bgcolor: "action.selected" },
+                }),
           }}>
           <Typography color="inherit" noWrap sx={{ fontSize: LABEL_SIZE, fontWeight: LABEL_WEIGHT }}>
             {count ? t("explorer_edits", { count }) : t("explorer_edits_none")}

@@ -314,6 +314,13 @@ class ChangeSetIntegrityError(Exception):
         self.notices = notices
 
 
+class CheckBeforeNeededError(Exception):
+    """Applied without the check before it (``check_before=False``), the
+    change set's rows have findings, and whether the change brought them or
+    the feed had them can only be told with that check: roll back and apply
+    it again with it."""
+
+
 @dataclass
 class Applied:
     """What a change set did: rows per role, and the warnings it brought."""
@@ -438,6 +445,13 @@ class _Tables:
         self.con = con
         self.names = dict(tables)
         self._columns: Dict[str, List[str]] = {}
+        #: The scratch tables made, dropped once the change set is applied.
+        self.scratch: Dict[str, None] = {}
+
+    def made(self, name: str) -> str:
+        """``name``, a scratch table just made, kept to be dropped."""
+        self.scratch[name] = None
+        return name
 
     def has(self, role: str) -> bool:
         return role in self.names
@@ -714,10 +728,10 @@ class _Touched:
         )
 
 
-def _id_table(con: Any, name: str, ids: Iterable[Any]) -> str:
+def _id_table(t: _Tables, name: str, ids: Iterable[Any]) -> str:
     """A temp table of ``ids`` (text), for joining against."""
-    con.execute(f"CREATE OR REPLACE TEMP TABLE {name} (id VARCHAR)")
-    _ingest(con, name, [(str(i),) for i in ids], 1)
+    t.con.execute(f"CREATE OR REPLACE TEMP TABLE {name} (id VARCHAR)")
+    _ingest(t.con, t.made(name), [(str(i),) for i in ids], 1)
     return name
 
 
@@ -837,12 +851,12 @@ def _check(t: _Tables, touched: _Touched) -> Set[Notice]:
             key = tuple(zip(ROLE_KEYS[role], row))
             notices.add(Notice(code, severity, role, key, field))
 
-    trips = _id_table(con, "_cs_trips", touched.trips)
-    stops = _id_table(con, "_cs_stops", touched.ids("stops", "stop_id"))
-    routes = _id_table(con, "_cs_routes", touched.ids("routes", "route_id"))
-    services = _id_table(con, "_cs_services", touched.services)
-    shapes = _id_table(con, "_cs_shapes", touched.ids("shapes", "shape_id"))
-    agencies = _id_table(con, "_cs_agencies", touched.ids("agency", "agency_id"))
+    trips = _id_table(t, "_cs_trips", touched.trips)
+    stops = _id_table(t, "_cs_stops", touched.ids("stops", "stop_id"))
+    routes = _id_table(t, "_cs_routes", touched.ids("routes", "route_id"))
+    services = _id_table(t, "_cs_services", touched.services)
+    shapes = _id_table(t, "_cs_shapes", touched.ids("shapes", "shape_id"))
+    agencies = _id_table(t, "_cs_agencies", touched.ids("agency", "agency_id"))
 
     def keys_sql(role: str, alias: str = "x") -> str:
         return ", ".join(f"{alias}.{_ident(k)}" for k in ROLE_KEYS[role])
@@ -855,7 +869,7 @@ def _check(t: _Tables, touched: _Touched) -> Set[Notice]:
         cols = ROLE_KEYS[role]
         # Each key as a JSON array of its GTFS texts, matched column by column.
         name = _id_table(
-            con,
+            t,
             f"_cs_rows_{role}",
             (json.dumps([_jsonable(v) for v in k]) for k in keys),
         )
@@ -863,7 +877,14 @@ def _check(t: _Tables, touched: _Touched) -> Set[Notice]:
             f"{_text(t, role, c, 'x')} = json_extract_string(id, '$[{i}]')"
             for i, c in enumerate(cols)
         )
-        return f"EXISTS (SELECT 1 FROM {name} WHERE {match})"
+        # The first key on its own as well: a filter DuckDB takes into the
+        # scan, where the EXISTS alone read every row (some 4 s on a
+        # network's 15M stop times, against 0.2 s).
+        first = (
+            f"{_text(t, role, cols[0], 'x')} IN "
+            f"(SELECT json_extract_string(id, '$[0]') FROM {name})"
+        )
+        return f"({first} AND EXISTS (SELECT 1 FROM {name} WHERE {match}))"
 
     # Duplicate keys among the rows written.
     for role in touched.keys:
@@ -962,14 +983,19 @@ def _check(t: _Tables, touched: _Touched) -> Set[Notice]:
             f"EXISTS (SELECT 1 FROM {t.name(r)} p WHERE p.{_ident(c)} = x.{_ident(column)})"
             for r, c in present
         )
+        # A query per condition, not one with them ORed: each is then a
+        # filter DuckDB takes into the scan, where the OR read every row (some
+        # 4.8 s on a network's 15M stop times, against 0.5 s).
         add(
             "foreign_key_violation",
             "ERROR",
             child,
             con.execute(
-                f"SELECT {keys_sql(child)} FROM {t.name(child)} x "
-                f"WHERE ({' OR '.join(conds)}) AND NOT {_blank(column)} "
-                f"AND NOT ({exists})"
+                " UNION ".join(
+                    f"SELECT {keys_sql(child)} FROM {t.name(child)} x "
+                    f"WHERE {cond} AND NOT {_blank(column)} AND NOT ({exists})"
+                    for cond in conds
+                )
             ).fetchall(),
             column,
         )
@@ -1104,7 +1130,7 @@ def _real_lines(t: _Tables, shape_ids: Set[Any], derived: Optional[Derived]) -> 
     if not shape_ids or not t.has("shape_lines"):
         return
     con = t.con
-    ids = _id_table(con, "_cs_line_shapes", shape_ids)
+    ids = _id_table(t, "_cs_line_shapes", shape_ids)
     con.execute(
         f"DELETE FROM {t.name('shape_lines')} "
         f"WHERE CAST(shape_id AS VARCHAR) IN (SELECT id FROM {ids})"
@@ -1142,14 +1168,16 @@ def _insert_lines(t: _Tables, select: str, derived: Optional[Derived]) -> None:
     )
 
 
-def _drawn(t: _Tables) -> str:
-    """SQL for the shape ids with a line of their own (two drawable points)."""
+def _drawn(t: _Tables, among: Optional[str] = None) -> str:
+    """SQL for the shape ids with a line of their own (two drawable points);
+    only those ``among`` lists (SQL of shape ids as text), where given."""
     if not t.has("shapes"):
         return "SELECT NULL::VARCHAR AS shape_id WHERE false"
+    only = f"AND CAST(shape_id AS VARCHAR) IN ({among})" if among else ""
     return f"""
         SELECT CAST(shape_id AS VARCHAR) AS shape_id FROM {t.name('shapes')}
         WHERE shape_pt_sequence IS NOT NULL
-          AND shape_pt_lon IS NOT NULL AND shape_pt_lat IS NOT NULL
+          AND shape_pt_lon IS NOT NULL AND shape_pt_lat IS NOT NULL {only}
         GROUP BY shape_id HAVING count(*) >= 2
     """
 
@@ -1164,16 +1192,33 @@ def _chains(t: _Tables, trips_sql: Optional[str]) -> str:
         if "shape_id" in trip_cols
         else "CAST(NULL AS VARCHAR)"
     )
-    among = f"AND CAST(tr.trip_id AS VARCHAR) IN ({trips_sql})" if trips_sql else ""
+    among = f"WHERE CAST(tr.trip_id AS VARCHAR) IN ({trips_sql})" if trips_sql else ""
+    # Only these trips' shapes are counted: the network's own points are
+    # millions (some 7 s for London's 18M).
+    drawn = _drawn(t, "SELECT shape FROM among" if trips_sql else None)
+    # The trips' stop times picked first, and materialized so they stay
+    # first: after a write in the same transaction DuckDB otherwise matched
+    # every stop time to its stop before joining the trips (7 s against
+    # 0.2 s on London's 15M). All trips' are not held in memory.
+    times = (
+        f"""SELECT trip_id, stop_sequence, stop_id FROM {t.name('stop_times')}
+            WHERE CAST(trip_id AS VARCHAR) IN ({trips_sql})"""
+        if trips_sql
+        else f"SELECT trip_id, stop_sequence, stop_id FROM {t.name('stop_times')}"
+    )
     return f"""
-        WITH shapeless AS (
-            SELECT tr.trip_id FROM {t.name('trips')} tr
-            WHERE ({shape} IS NULL OR {shape} NOT IN ({_drawn(t)})) {among}
-        )
+        WITH among AS (
+            SELECT tr.trip_id, {shape} AS shape FROM {t.name('trips')} tr {among}
+        ),
+        shapeless AS (
+            SELECT trip_id FROM among
+            WHERE shape IS NULL OR shape NOT IN ({drawn})
+        ),
+        times AS {"MATERIALIZED " if trips_sql else ""}({times})
         SELECT st.trip_id,
                '{STOP_CHAIN_PREFIX}' || md5(string_agg(CAST(st.stop_id AS VARCHAR), chr(31)
                                                       ORDER BY st.stop_sequence)) AS shape_id
-        FROM {t.name('stop_times')} st
+        FROM times st
         JOIN shapeless USING (trip_id)
         WHERE st.stop_sequence IS NOT NULL
           AND st.stop_id IN (SELECT stop_id FROM {t.name('stops')})
@@ -1188,9 +1233,9 @@ def _chain_trips(t: _Tables, touched: _Touched) -> Optional[str]:
     if not (t.has("trips") and t.has("stop_times") and t.has("stops")):
         return None
     con = t.con
-    trips = _id_table(con, "_cs_chain_trips", touched.trips)
-    stops = _id_table(con, "_cs_chain_stops", touched.ids("stops", "stop_id"))
-    shapes = _id_table(con, "_cs_chain_shapes", touched.ids("shapes", "shape_id"))
+    trips = _id_table(t, "_cs_chain_trips", touched.trips)
+    stops = _id_table(t, "_cs_chain_stops", touched.ids("stops", "stop_id"))
+    shapes = _id_table(t, "_cs_chain_shapes", touched.ids("shapes", "shape_id"))
     on_shape = (
         f"UNION SELECT CAST(trip_id AS VARCHAR) FROM {t.name('trips')} "
         f"WHERE CAST(shape_id AS VARCHAR) IN (SELECT id FROM {shapes})"
@@ -1199,7 +1244,7 @@ def _chain_trips(t: _Tables, touched: _Touched) -> Optional[str]:
     )
     con.execute(
         f"""
-        CREATE OR REPLACE TEMP TABLE _cs_chain_reach AS
+        CREATE OR REPLACE TEMP TABLE {t.made("_cs_chain_reach")} AS
         SELECT id FROM {trips}
         UNION SELECT CAST(trip_id AS VARCHAR) FROM {t.name('stop_times')}
               WHERE CAST(stop_id AS VARCHAR) IN (SELECT id FROM {stops})
@@ -1230,14 +1275,14 @@ def _chain_lines(
             str(r[0])
             for r in con.execute(
                 f"SELECT DISTINCT shape_id FROM ({_chains(t, None)}) "
-                f"WHERE shape_id IN (SELECT id FROM {_id_table(con, '_cs_gone', gone)})"
+                f"WHERE shape_id IN (SELECT id FROM {_id_table(t, '_cs_gone', gone)})"
             ).fetchall()
         }
         gone -= still
     redraw = now | gone
     if not redraw:
         return
-    ids = _id_table(con, "_cs_chain_ids", redraw)
+    ids = _id_table(t, "_cs_chain_ids", redraw)
     con.execute(
         f"DELETE FROM {t.name('shape_lines')} "
         f"WHERE CAST(shape_id AS VARCHAR) IN (SELECT id FROM {ids})"
@@ -1282,11 +1327,20 @@ def apply_changeset(
     tables: Mapping[str, str],
     changeset: ChangeSet,
     derived: Optional[Derived] = None,
+    check_before: bool = True,
 ) -> Applied:
     """Apply ``changeset`` to ``tables`` (role → table), in the caller's
     transaction. Raises ``ChangeSetError`` for a malformed change set and
     ``ChangeSetIntegrityError`` when it would bring an ERROR; the caller rolls back
-    on either."""
+    on either.
+
+    The rows are checked after the change, and the findings the feed had
+    before it are left out: those of the same check run before it. Without
+    ``check_before`` that check is left out too, unless needed: where the
+    check after finds something, ``CheckBeforeNeededError`` is raised, for the
+    caller to roll back and apply the change set again with it. A change
+    mostly finds nothing, and the check is half a save's time on a large
+    network."""
     phase = _Phases()
     t = _Tables(con, tables)
     changeset = _shift_stop_times(t, changeset)
@@ -1294,8 +1348,10 @@ def apply_changeset(
     touched = _Touched({role: set(rows) for role, rows in net.items() if rows})
     phase(f"parse {sum(len(r) for r in net.values())} rows")
 
-    before = _check(t, touched)
-    phase("check before")
+    before: Optional[Set[Notice]] = None
+    if check_before:
+        before = _check(t, touched)
+        phase("check before")
     reach = _chain_trips(t, touched)
     chains_before = (
         {
@@ -1313,6 +1369,7 @@ def apply_changeset(
     freed = _shapes_of_deleted_trips(t, net)
     phase("chains and shapes before")
 
+    headsigns = _headsigns_changed(t, net)
     applied = Applied()
     for role, rows in net.items():
         if not rows:
@@ -1325,13 +1382,10 @@ def apply_changeset(
         phase(f"write {role}")
 
     _cascade_references(t, net, applied)
+    _follow_headsigns(t, headsigns, applied)
     unused = _drop_unused_shapes(t, freed, applied)
     phase("references and shapes")
-    reshaped: Set[str] = set()
-    for op in changeset.ops:
-        if isinstance(op, ShapeReshape):
-            _reshape(t, op)
-            reshaped.add(str(op.key["shape_id"]))
+    reshaped = _reshape(t, [op for op in changeset.ops if isinstance(op, ShapeReshape)])
     if reshaped:
         counts = applied.rows.setdefault(
             "shapes", {"inserted": 0, "updated": 0, "deleted": 0}
@@ -1343,12 +1397,16 @@ def apply_changeset(
 
     after = _check(t, touched)
     phase("check after")
+    if before is None:
+        if after:
+            raise CheckBeforeNeededError()
+        before = set()
     new = sorted(after - before, key=lambda n: (n.severity, n.code, n.role, str(n.key)))
     errors = [n for n in new if n.severity == "ERROR"]
     if errors:
         raise ChangeSetIntegrityError(errors)
     applied.warnings = [n for n in new if n.severity == "WARNING"]
-    _drop_scratch(con)
+    _drop_scratch(t)
     phase.log()
     return applied
 
@@ -1365,8 +1423,8 @@ _staged = 0
 
 
 def _scratch(prefix: str) -> str:
-    """A fresh name for a scratch table or view; ``_cs_`` ones are dropped by
-    ``_drop_scratch``."""
+    """A fresh name for a scratch table or view; a table made under it is
+    kept (``_Tables.made``) for ``_drop_scratch``."""
     global _staged
     _staged += 1
     return f"{prefix}{_staged}"
@@ -1440,7 +1498,8 @@ def _stage(
         f"CAST(NULL AS {ty}) AS {c}" for c, ty in extra
     ]
     t.con.execute(
-        f"CREATE TEMP TABLE {name} AS SELECT {', '.join(picks)} FROM {t.name(role)} LIMIT 0"
+        f"CREATE TEMP TABLE {t.made(name)} AS SELECT {', '.join(picks)} "
+        f"FROM {t.name(role)} LIMIT 0"
     )
     _ingest(t.con, name, rows, len(columns) + len(extra))
     return name
@@ -1512,7 +1571,7 @@ def _copy_sources(t: _Tables, role: str, sources: List[Tuple[Any, ...]]) -> str:
         f"x.{_ident(c)}" for c in t.columns(role) if c not in DERIVED_COLUMNS
     )
     t.con.execute(
-        f"CREATE TEMP TABLE {name} AS SELECT k._cs_k, {cols} FROM {staged} k "
+        f"CREATE TEMP TABLE {t.made(name)} AS SELECT k._cs_k, {cols} FROM {staged} k "
         f"JOIN {t.name(role)} x ON {_matches(t, role, 'x', 'k')} "
         "QUALIFY row_number() OVER (PARTITION BY k._cs_k) = 1"
     )
@@ -1667,22 +1726,15 @@ def _value_at(m: List[float], v: List[float], at: float) -> float:
     return v[-1]
 
 
-def _reshape(t: _Tables, op: ShapeReshape) -> None:
-    """Write ``op``'s shape: its source's points, every stretch drawn straight
-    through its points; the shape's own distances and those of the stop
-    times on it in metres, as the import stores them (``shape_dist``;
-    01-editing-operations 2.2)."""
-    con = t.con
-    shapes = t.name("shapes")
-    cols = set(t.columns("shapes"))
-    with_dist = "shape_dist_traveled" in cols
-    rows = con.execute(
-        f"SELECT shape_pt_lon, shape_pt_lat"
-        f"{', shape_dist_traveled' if with_dist else ''} FROM {shapes} "
-        "WHERE shape_id = $s AND shape_pt_lon IS NOT NULL AND shape_pt_lat IS NOT NULL "
-        "ORDER BY shape_pt_sequence",
-        {"s": op.source},
-    ).fetchall()
+def _redraw(
+    op: ShapeReshape, rows: Sequence[Tuple[Any, ...]], with_dist: bool
+) -> Tuple[List[Tuple[float, float, Optional[float]]], str]:
+    """``op``'s shape from its source's points ``rows`` (lon, lat, distance):
+    every stretch drawn straight through its points, the shape's own
+    distances in metres, as the import stores them (``shape_dist``;
+    01-editing-operations 2.2). Its points (lon, lat, distance; none where the
+    source's do not measure it), and the new distance of a stop time on it,
+    as SQL over ``_reshape``'s columns."""
     if len(rows) < 2:
         raise ChangeSetError(f"shape {op.source} has no line to redraw")
     pts = [(float(r[0]), float(r[1])) for r in rows]
@@ -1762,20 +1814,9 @@ def _reshape(t: _Tables, op: ShapeReshape) -> None:
     for k, p in enumerate(pts):
         if m[k] > cursor:
             out.append((p[0], p[1], dists[k] + offset))
+    written = with_dist and shape_dists
+    points = [(lon, lat, d if written else None) for lon, lat, d in out]
 
-    con.execute(f"DELETE FROM {shapes} WHERE shape_id = $s", {"s": op.key["shape_id"]})
-    with_dist = with_dist and shape_dists
-    dist_col = ", shape_dist_traveled" if with_dist else ""
-    con.executemany(
-        f"INSERT INTO {shapes} (shape_id, shape_pt_lat, shape_pt_lon, shape_pt_sequence{dist_col}) "
-        f"VALUES ($1, $2, $3, $4{', $5' if with_dist else ''})",
-        [
-            [op.key["shape_id"], lat, lon, k + 1, *([d] if with_dist else [])]
-            for k, (lon, lat, d) in enumerate(out)
-        ],
-    )
-    if not t.has("stop_times") or "shape_dist_traveled" not in t.columns("stop_times"):
-        return
     # The trips on it: the stop moved on as far as its new point lies past
     # where it was (from its neighbour where that is not known), the stops
     # past it as far as the shape moved on there.
@@ -1786,7 +1827,7 @@ def _reshape(t: _Tables, op: ShapeReshape) -> None:
         f"WHEN shape_dist_traveled >= {mid} THEN {after * 1.0}"
         for mid, after in sorted(middles, reverse=True)
     )
-    here = " ".join(
+    at_stop = " ".join(
         f"WHEN {k + 1} THEN "
         + (
             f"shape_dist_traveled + {shift}"
@@ -1797,52 +1838,228 @@ def _reshape(t: _Tables, op: ShapeReshape) -> None:
         )
         for k, (first, into, out_m, before, after, shift) in enumerate(legs)
     )
-    times = t.name("stop_times")
-    trips = t.name("trips")
-    # The trips the Explorer had on it, where it said; else those on it now.
-    on_it = (
-        "list_contains($trips, trip_id)"
-        if op.trips is not None
-        else f"trip_id IN (SELECT trip_id FROM {trips} WHERE shape_id = $s)"
+    # A neighbour without a distance leaves the stop's own as it was.
+    moved = (
+        f"CASE WHEN here THEN COALESCE(CASE upto {at_stop} END, shape_dist_traveled) "
+        f"WHEN calls = 0 THEN shape_dist_traveled + "
+        f"{f'CASE {beyond} ELSE 0 END' if beyond else '0'} "
+        f"ELSE shape_dist_traveled + CASE upto {passed} ELSE 0 END END"
     )
+    return points, moved
+
+
+def _reshape(t: _Tables, ops: Sequence[ShapeReshape]) -> Set[str]:
+    """Write ``ops``' shapes (``_redraw``), in order, and move the stop times
+    on them on; the shape ids written. A statement for all of them, not a
+    few per shape (each a pass over the network's points or stop times, some
+    0.5 s a shape on London): the shapes in one delete and one insert, the
+    stop times in one update for as many redraws as share no trip, as a later
+    redraw of a trip moves on the distances an earlier one left."""
+    if not ops:
+        return set()
+    con = t.con
+    shapes = t.name("shapes")
+    with_dist = "shape_dist_traveled" in t.columns("shapes")
+    # The sources as the table has them, in one read; one an earlier redraw
+    # wrote is taken as it wrote it.
+    sources = _id_table(t, "_cs_reshape_sources", {str(op.source) for op in ops})
+    stored: Dict[str, List[Tuple[Any, ...]]] = {}
+    for shape_id, lon, lat, d in con.execute(
+        f"SELECT CAST(shape_id AS VARCHAR), shape_pt_lon, shape_pt_lat, "
+        f"{'shape_dist_traveled' if with_dist else 'NULL'} FROM {shapes} "
+        f"WHERE CAST(shape_id AS VARCHAR) IN (SELECT id FROM {sources}) "
+        "AND shape_pt_lon IS NOT NULL AND shape_pt_lat IS NOT NULL "
+        "ORDER BY shape_id, shape_pt_sequence"
+    ).fetchall():
+        stored.setdefault(shape_id, []).append((lon, lat, d))
+    written: Dict[str, List[Tuple[float, float, Optional[float]]]] = {}
+    moves: List[Tuple[ShapeReshape, str]] = []
+    for op in ops:
+        source = str(op.source)
+        points, moved = _redraw(
+            op, written.get(source, stored.get(source, [])), with_dist
+        )
+        written[str(op.key["shape_id"])] = points
+        moves.append((op, moved))
+
+    keys = _id_table(t, "_cs_reshaped", written)
     con.execute(
+        f"DELETE FROM {shapes} WHERE CAST(shape_id AS VARCHAR) IN (SELECT id FROM {keys})"
+    )
+    columns = ["shape_id", "shape_pt_lat", "shape_pt_lon", "shape_pt_sequence"]
+    if with_dist:
+        columns.append("shape_dist_traveled")
+    staged = _stage(
+        t,
+        "shapes",
+        columns,
+        [
+            (shape_id, lat, lon, k + 1, *([d] if with_dist else []))
+            for shape_id, points in written.items()
+            for k, (lon, lat, d) in enumerate(points)
+        ],
+    )
+    names = ", ".join(_ident(c) for c in columns)
+    con.execute(f"INSERT INTO {shapes} ({names}) SELECT {names} FROM {staged}")
+
+    if not t.has("stop_times") or "shape_dist_traveled" not in t.columns("stop_times"):
+        return set(written)
+    group: List[Tuple[List[str], str, Optional[str]]] = []
+    taken: Set[str] = set()
+    for op, moved in moves:
+        # The trips the Explorer had on it, where it said; else those on it now.
+        trips = (
+            [str(x) for x in op.trips]
+            if op.trips is not None
+            else [
+                str(r[0])
+                for r in con.execute(
+                    f"SELECT trip_id FROM {t.name('trips')} WHERE shape_id = $s",
+                    {"s": op.key["shape_id"]},
+                ).fetchall()
+            ]
+        )
+        if taken & set(trips):
+            _move_stop_times(t, group)
+            group, taken = [], set()
+        group.append((trips, moved, None if op.through is None else str(op.through)))
+        taken |= set(trips)
+    _move_stop_times(t, group)
+    return set(written)
+
+
+def _move_stop_times(
+    t: _Tables, group: Sequence[Tuple[List[str], str, Optional[str]]]
+) -> None:
+    """Move on the distances of the stop times of redrawn shapes, each
+    redraw's trips (no trip in two) by its own expression (``_redraw``)
+    through its own stop, in one statement."""
+    if not group:
+        return
+    times = t.name("stop_times")
+    staged = _stage(
+        t,
+        "stop_times",
+        ("trip_id",),
+        [
+            (trip_id, k, through)
+            for k, (trips, _, through) in enumerate(group)
+            for trip_id in dict.fromkeys(trips)
+        ],
+        [("_cs_k", "INTEGER"), ("_cs_through", "VARCHAR")],
+    )
+    moved = " ".join(f"WHEN {k} THEN ({sql})" for k, (_, sql, _) in enumerate(group))
+    here = "CAST(stop_id AS VARCHAR) = _cs_through"
+    t.con.execute(
         f"""
         UPDATE {times} SET shape_dist_traveled = x.nd FROM (
-            SELECT trip_id, stop_sequence,
-                   -- A neighbour without a distance leaves the stop's own as it was.
-                   CASE WHEN here THEN COALESCE(CASE upto {here} END, shape_dist_traveled)
-                        WHEN calls = 0 THEN shape_dist_traveled + {f"CASE {beyond} ELSE 0 END" if beyond else "0"}
-                        ELSE shape_dist_traveled + CASE upto {passed} ELSE 0 END END AS nd
+            SELECT trip_id, stop_sequence, CASE _cs_k {moved} END AS nd
             FROM (
-                SELECT trip_id, stop_sequence, shape_dist_traveled, stop_id = $through AS here,
+                SELECT trip_id, stop_sequence, shape_dist_traveled, _cs_k,
+                       {here} AS here,
                        -- The k-th call here: one right after another here is
                        -- the same stretch, counted with it.
-                       sum(CASE WHEN stop_id = $through AND prev_stop IS DISTINCT FROM $through
+                       sum(CASE WHEN {here} AND prev_stop IS DISTINCT FROM _cs_through
                                 THEN 1 ELSE 0 END) OVER (
                            PARTITION BY trip_id ORDER BY stop_sequence
                            ROWS UNBOUNDED PRECEDING) AS upto,
-                       sum(CASE WHEN stop_id = $through THEN 1 ELSE 0 END) OVER (
+                       sum(CASE WHEN {here} THEN 1 ELSE 0 END) OVER (
                            PARTITION BY trip_id) AS calls,
                        lag(shape_dist_traveled) OVER w AS prev,
                        lead(shape_dist_traveled) OVER w AS nxt
-                FROM (SELECT *, lag(stop_id) OVER (PARTITION BY trip_id ORDER BY stop_sequence) AS prev_stop
-                      FROM {times}) st
-                WHERE {on_it}
+                FROM (
+                    SELECT st.trip_id, st.stop_sequence, st.stop_id,
+                           st.shape_dist_traveled, r._cs_k, r._cs_through,
+                           CAST(lag(st.stop_id) OVER (
+                               PARTITION BY st.trip_id ORDER BY st.stop_sequence)
+                               AS VARCHAR) AS prev_stop
+                    FROM {times} st JOIN {staged} r ON r.trip_id = st.trip_id
+                    WHERE st.trip_id IN (SELECT trip_id FROM {staged})
+                )
                 WINDOW w AS (PARTITION BY trip_id ORDER BY stop_sequence)
             )
         ) x
         WHERE {times}.trip_id = x.trip_id AND {times}.stop_sequence = x.stop_sequence
           AND {times}.shape_dist_traveled IS NOT NULL
-        """,
-        {
-            "through": op.through,
-            **(
-                {"trips": op.trips}
-                if op.trips is not None
-                else {"s": op.key["shape_id"]}
-            ),
-        },
+        """
     )
+
+
+def _headsigns_changed(
+    t: _Tables, net: Mapping[str, Mapping[Tuple[Any, ...], _Net]]
+) -> Optional[Tuple[str, Optional[str]]]:
+    """The trips whose headsign the change set changes to another, each with
+    the one it has now and the new one, read before the change: a scratch
+    table (``trip_id``, ``old``, ``new``) for ``_follow_headsigns``, and one
+    of the stop times the change set gives a stop headsign of its own
+    (``trip_id``, ``stop_sequence``), left as written; or None. A headsign
+    cleared leaves the stop headsigns as they are: the destination is not
+    known to be gone from them."""
+    if not (
+        t.has("trips")
+        and t.has("stop_times")
+        and "trip_headsign" in t.columns("trips")
+        and "stop_headsign" in t.columns("stop_times")
+    ):
+        return None
+    rows = [
+        (key[0], row.values["trip_headsign"])
+        for key, row in net.get("trips", {}).items()
+        if row.kind == "update" and "trip_headsign" in row.values
+    ]
+    if not rows:
+        return None
+    staged = _stage(t, "trips", ("trip_id", "trip_headsign"), rows)
+    name = t.made(_scratch("_cs_headsigns_"))
+    t.con.execute(
+        f"CREATE TEMP TABLE {name} AS "
+        f"SELECT x.trip_id, CAST(x.trip_headsign AS VARCHAR) AS old, "
+        f"CAST(s.trip_headsign AS VARCHAR) AS new "
+        f"FROM {t.name('trips')} x JOIN {staged} s ON s.trip_id = x.trip_id "
+        "WHERE NULLIF(x.trip_headsign, '') IS NOT NULL "
+        "AND NULLIF(s.trip_headsign, '') IS NOT NULL "
+        "AND x.trip_headsign IS DISTINCT FROM s.trip_headsign"
+    )
+    written = [
+        key
+        for key, row in net.get("stop_times", {}).items()
+        if row.kind != "delete" and "stop_headsign" in row.values
+    ]
+    kept = (
+        _stage(t, "stop_times", ("trip_id", "stop_sequence"), written)
+        if written
+        else None
+    )
+    return name, kept
+
+
+def _follow_headsigns(
+    t: _Tables, changed: Optional[Tuple[str, Optional[str]]], applied: Applied
+) -> None:
+    """A trip's stop headsigns that said its headsign say its new one: the
+    same destination, as the feed repeats it at its stops (a line extended
+    is headed for its new end). One the change set wrote itself stays."""
+    if changed is None:
+        return
+    headsigns, kept = changed
+    times = t.name("stop_times")
+    own = (
+        f"AND NOT EXISTS (SELECT 1 FROM {kept} k WHERE k.trip_id = {times}.trip_id "
+        f"AND k.stop_sequence = {times}.stop_sequence)"
+        if kept
+        else ""
+    )
+    (n,) = t.con.execute(
+        f"UPDATE {times} SET stop_headsign = c.new FROM {headsigns} c "
+        f"WHERE {times}.trip_id = c.trip_id "
+        f"AND {times}.trip_id IN (SELECT trip_id FROM {headsigns}) "
+        f"AND CAST({times}.stop_headsign AS VARCHAR) = c.old {own}"
+    ).fetchone()
+    if n:
+        counts = applied.rows.setdefault(
+            "stop_times", {"inserted": 0, "updated": 0, "deleted": 0}
+        )
+        counts["updated"] += n
 
 
 def _cascade_references(
@@ -1920,11 +2137,10 @@ def _drop_unused_shapes(t: _Tables, freed: Set[str], applied: Applied) -> Set[st
     return unused
 
 
-def _drop_scratch(con: Any) -> None:
+def _drop_scratch(t: _Tables) -> None:
     """Drop the temp tables the checks used. On a failure the caller's
-    rollback drops them; on success they would stay on its connection."""
-    for (name,) in con.execute(
-        "SELECT table_name FROM duckdb_tables() "
-        "WHERE temporary AND starts_with(table_name, '_cs_')"
-    ).fetchall():
-        con.execute(f"DROP TABLE IF EXISTS {_ident(name)}")
+    rollback drops them; on success they would stay on its connection. By
+    name: listing them (``duckdb_tables()``) loads every table of the lake's
+    catalog first, seconds on a lake of a few thousand layers."""
+    for name in t.scratch:
+        t.con.execute(f"DROP TABLE IF EXISTS {_ident(name)}")

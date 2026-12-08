@@ -7,9 +7,11 @@
  * starts; the Apply bar's "Apply to" widens or narrows it, each level with
  * the trips it takes, one that takes none named with why.
  *
- * Taken off: the trips in scope no longer call there; the stop stays, as do
- * the line's paths (the vehicles drive the same streets, 6 Nov 2026), and
- * every other time. The cascade is a stop delete's for those trips
+ * Taken off: the trips in scope no longer call there; the stop stays, as
+ * does every other time. Their path between the stops either side of it is
+ * drawn anew (decided 8 Dec 2026, replacing "the paths stay" of 6 Nov), as
+ * an extension's: straight, or along the streets for a line on them
+ * (reroutePath, `direct`); the way to the stop goes with it. The cascade is a stop delete's for those trips
  * (removeStops): patterns without the stop, merged where one runs the same
  * stops, a pattern only some of whose trips are in scope split; refused
  * where a trip would keep fewer than two stops, end untimed, or lose the
@@ -26,6 +28,7 @@ import {
   cutAt as cutPath,
   moveStop,
 } from "@/lib/explorer/edit/ops/moveStop";
+import { reroutePath } from "@/lib/explorer/edit/ops/reroute";
 import type { Built, ChangeRows } from "@/lib/explorer/edit/ops/types";
 import { sqlNumber, sqlText } from "@/lib/explorer/edit/sql";
 import type { GtfsRowOp, Touch } from "@/lib/explorer/edit/types";
@@ -95,19 +98,42 @@ export interface RemoveFromLineFacts extends DeleteStopFacts {
   /** The line as riders know it: its number, else its name. */
   line: string;
   level: ScopeLevel;
+  /** The paths drawn anew between its neighbours, for the map to preview. */
+  paths: MoveStopFacts["paths"];
+}
+
+/** The stops either side of `stop_idx` on the trips' patterns: each pair
+ * once, whichever way round (reroutePath draws both). */
+async function neighbourPairs(db: SqlRunner, stop_idx: number, trips: number[]): Promise<[number, number][]> {
+  const rows = await db.all<{ stops: ArrayLike<number> }>(`
+    SELECT stops FROM patterns
+    WHERE pattern_idx IN (SELECT pattern_idx FROM trips WHERE trip_idx IN (${list(trips)}))`);
+  const pairs = new Map<string, [number, number]>();
+  for (const r of rows) {
+    const stops = Array.from(r.stops);
+    stops.forEach((x, i) => {
+      const a = stops[i - 1];
+      const b = stops[i + 1];
+      if (x !== stop_idx || a === undefined || b === undefined || a === b) return;
+      pairs.set([Math.min(a, b), Math.max(a, b)].join(","), [a, b]);
+    });
+  }
+  return [...pairs.values()];
 }
 
 /** 3.2: `stop_idx` off the trips `scope` takes. */
 export async function removeFromLine(
   db: SqlRunner,
   stop_idx: number,
-  scope: LineScope
+  scope: LineScope,
+  /** With Snap on: the router the streets are asked of. */
+  route?: Router
 ): Promise<Built<RemoveFromLineFacts>> {
   const [stop] = await db.all<{ stop_id: string; place: string; location_type: number }>(`
     SELECT s.stop_id, COALESCE(p.name, s.name, s.stop_id) AS place, COALESCE(s.location_type, 0) AS location_type
     FROM stops s LEFT JOIN stops p ON p.stop_idx = s.parent_idx WHERE s.stop_idx = ${sqlNumber(stop_idx)}`);
   if (!stop) throw new Error(`No stop ${stop_idx}`);
-  const [route] = await db.all<{ line: string }>(`
+  const [line] = await db.all<{ line: string }>(`
     SELECT COALESCE(NULLIF(short_name, ''), long_name, route_id) AS line FROM routes
     WHERE route_idx = ${sqlNumber(scope.route_idx)}`);
   const facts: RemoveFromLineFacts = {
@@ -124,16 +150,50 @@ export async function removeFromLine(
     headsigns: 0,
     trip_idxs: [],
     route_idx: scope.route_idx,
-    line: route?.line ?? "",
+    line: line?.line ?? "",
     level: scope.level,
+    paths: [],
   };
   const trips = await tripsAt(db, scope, scope.level, stop_idx);
   if (!trips.length)
     return { ok: false, refused: { code: "goat_scope_empty", severity: "error" }, facts, checks: [] };
+  const pairs = await neighbourPairs(db, stop_idx, trips);
   const built = await removeStops(db, [stop_idx], facts, trips);
-  return built.ok
-    ? { ...built, facts, rows: { ...built.rows, kind: "line_stop_remove" } }
-    : { ...built, facts };
+  if (!built.ok) return { ...built, facts };
+  const rows: ChangeRows = { ...built.rows, kind: "line_stop_remove" };
+  if (!pairs.length || !db.fork) return { ...built, facts, rows };
+
+  // The path between its neighbours drawn anew, on the network as the
+  // removal leaves it. A path drawn through the stops (no shape of the
+  // feed's) is drawn anew by removeStops: passed over here.
+  const fork = await db.fork();
+  try {
+    await fork.exec("BEGIN TRANSACTION");
+    try {
+      for (const statement of rows.sql) await fork.exec(statement);
+      const out = { sql: [...rows.sql], gtfs: [...rows.gtfs], touches: [...rows.touches] };
+      const shapes = new Set(rows.shapes ?? []);
+      const checks = [...built.checks];
+      for (const [a, b] of pairs) {
+        const drawn = await reroutePath(fork, a, b, [], scope, route, { trips, direct: true });
+        if (!drawn.ok) continue;
+        for (const statement of drawn.rows.sql) await fork.exec(statement);
+        out.sql.push(...drawn.rows.sql);
+        out.gtfs.push(...drawn.rows.gtfs);
+        out.touches.push(...drawn.rows.touches);
+        for (const s of drawn.rows.shapes ?? []) shapes.add(s);
+        facts.paths.push(...drawn.facts.paths);
+        for (const c of drawn.checks)
+          if (!checks.some((x) => x.code === c.code) && c.code !== "goat_reroute_chain_skipped")
+            checks.push(c);
+      }
+      return { ok: true, facts, checks, rows: { ...rows, ...out, shapes: [...shapes] } };
+    } finally {
+      await fork.exec("ROLLBACK");
+    }
+  } finally {
+    await fork.close();
+  }
 }
 
 // 3.1: a stop added to a line --------------------------------------------

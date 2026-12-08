@@ -14,6 +14,7 @@ from goatlib.bundles.explorer.changeset import (
     ChangeSet,
     ChangeSetError,
     ChangeSetIntegrityError,
+    CheckBeforeNeededError,
     apply_changeset,
 )
 from goatlib.bundles.importers.pt_network.gtfs import GtfsImporter
@@ -237,6 +238,142 @@ def test_a_stop_s_gtfs_fields_get_their_columns(con: duckdb.DuckDBPyConnection) 
         "SELECT location_type, parent_station FROM stops WHERE stop_id = 'E1'",
     ) == (2, "P")
     assert one(con, "SELECT platform_code FROM stops WHERE stop_id = 'S1'") == ("1",)
+
+
+def test_without_the_check_before_a_clean_change_is_applied(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    rename = {
+        "role": "trips",
+        "op": "update",
+        "key": {"trip_id": "T1"},
+        "values": {"trip_headsign": "Elsewhere"},
+    }
+    apply_changeset(con, TABLES, ChangeSet(ops=[rename]), check_before=False)
+    assert one(con, "SELECT trip_headsign FROM trips WHERE trip_id = 'T1'") == (
+        "Elsewhere",
+    )
+
+
+def test_without_the_check_before_a_finding_asks_for_it(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # U2 calls at a stop that does not exist: the feed's own problem, found
+    # on a trip the change touches. Without the check before, the change
+    # cannot tell, and asks for it; with it, the change is applied.
+    rename = {
+        "role": "trips",
+        "op": "update",
+        "key": {"trip_id": "U2"},
+        "values": {"trip_headsign": "Elsewhere"},
+    }
+    con.begin()
+    with pytest.raises(CheckBeforeNeededError):
+        apply_changeset(con, TABLES, ChangeSet(ops=[rename]), check_before=False)
+    con.rollback()
+    apply_changeset(con, TABLES, ChangeSet(ops=[rename]), check_before=True)
+    assert one(con, "SELECT trip_headsign FROM trips WHERE trip_id = 'U2'") == (
+        "Elsewhere",
+    )
+
+
+def test_a_trip_s_stop_headsigns_follow_its_headsign(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # The feed repeats T1's destination at its stops, but for the last, which
+    # says another: those repeating it follow, the other stays.
+    if "stop_headsign" not in {
+        r[0] for r in con.execute("DESCRIBE stop_times").fetchall()
+    }:
+        con.execute("ALTER TABLE stop_times ADD COLUMN stop_headsign VARCHAR")
+    con.execute("UPDATE trips SET trip_headsign = 'Old End' WHERE trip_id = 'T1'")
+    con.execute("UPDATE stop_times SET stop_headsign = 'Old End' WHERE trip_id = 'T1'")
+    (last,) = one(con, "SELECT max(stop_sequence) FROM stop_times WHERE trip_id = 'T1'")
+    con.execute(
+        f"UPDATE stop_times SET stop_headsign = 'Via' WHERE trip_id = 'T1' AND stop_sequence = {last}"
+    )
+    con.execute("UPDATE stop_times SET stop_headsign = 'Old End' WHERE trip_id = 'T2'")
+    apply(
+        con,
+        [
+            {
+                "role": "trips",
+                "op": "update",
+                "key": {"trip_id": "T1"},
+                "values": {"trip_headsign": "New End"},
+            }
+        ],
+    )
+    rows = con.execute(
+        "SELECT trip_id, stop_headsign, count(*) FROM stop_times "
+        "WHERE trip_id IN ('T1', 'T2') GROUP BY ALL ORDER BY ALL"
+    ).fetchall()
+    n = one(con, "SELECT count(*) FROM stop_times WHERE trip_id = 'T1'")[0]
+    assert rows[0] == ("T1", "New End", n - 1)
+    assert rows[1] == ("T1", "Via", 1)
+    # Another trip's, saying the same, is its own.
+    assert all(r[1] == "Old End" for r in rows if r[0] == "T2")
+
+
+def test_stop_headsigns_written_or_a_headsign_cleared_are_left_alone(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    if "stop_headsign" not in {
+        r[0] for r in con.execute("DESCRIBE stop_times").fetchall()
+    }:
+        con.execute("ALTER TABLE stop_times ADD COLUMN stop_headsign VARCHAR")
+    con.execute(
+        "UPDATE trips SET trip_headsign = 'Old End' WHERE trip_id IN ('T1', 'T2')"
+    )
+    con.execute(
+        "UPDATE stop_times SET stop_headsign = 'Old End' WHERE trip_id IN ('T1', 'T2')"
+    )
+    (first,) = one(
+        con, "SELECT min(stop_sequence) FROM stop_times WHERE trip_id = 'T1'"
+    )
+    apply(
+        con,
+        [
+            # T1 headed elsewhere, one of its stop times set to the old
+            # destination on purpose in the same save: that one stays.
+            {
+                "role": "trips",
+                "op": "update",
+                "key": {"trip_id": "T1"},
+                "values": {"trip_headsign": "New End"},
+            },
+            {
+                "role": "stop_times",
+                "op": "update",
+                "key": {"trip_id": "T1", "stop_sequence": first},
+                "values": {"stop_headsign": "Old End"},
+            },
+            # T2's headsign cleared: its stops still say where it goes.
+            {
+                "role": "trips",
+                "op": "update",
+                "key": {"trip_id": "T2"},
+                "values": {"trip_headsign": None},
+            },
+        ],
+    )
+    assert one(
+        con,
+        f"SELECT stop_headsign FROM stop_times WHERE trip_id = 'T1' AND stop_sequence = {first}",
+    ) == ("Old End",)
+    assert (
+        one(
+            con,
+            "SELECT count(*) FROM stop_times WHERE trip_id = 'T1' AND stop_headsign = 'New End'",
+        )[0]
+        == one(con, "SELECT count(*) - 1 FROM stop_times WHERE trip_id = 'T1'")[0]
+    )
+    assert {
+        r[0]
+        for r in con.execute(
+            "SELECT stop_headsign FROM stop_times WHERE trip_id = 'T2'"
+        ).fetchall()
+    } == {"Old End"}
 
 
 def refused(con: duckdb.DuckDBPyConnection, ops: List[Dict[str, Any]]) -> Any:
@@ -902,6 +1039,28 @@ def test_a_reshape_follows_the_trips_it_names(con: duckdb.DuckDBPyConnection) ->
     apply(con, [_reshape_sh1(["T1"])])
     assert _dist(con, "T1", 3) > t1
     assert _dist(con, "T2", 1) == t2
+
+
+def test_two_redraws_of_a_trip_in_one_save_end_as_two_saves_do(
+    layers: Dict[str, str],
+) -> None:
+    # The redraws' stop times move in one statement, but not two of the same
+    # trip: the second moves on the distances the first left.
+    def network() -> duckdb.DuckDBPyConnection:
+        c = duckdb.connect()
+        c.execute("INSTALL spatial; LOAD spatial")
+        for role, path in layers.items():
+            c.execute(f"CREATE TABLE {role} AS SELECT * FROM read_parquet('{path}')")
+        return c
+
+    once, twice = network(), network()
+    apply(once, [_reshape_sh1(["T1"]), _reshape_sh1(["T1"])])
+    apply(twice, [_reshape_sh1(["T1"])])
+    apply(twice, [_reshape_sh1(["T1"])])
+    shapes = "SELECT * FROM shapes WHERE shape_id = 'SH1' ORDER BY shape_pt_sequence"
+    times = "SELECT * FROM stop_times WHERE trip_id = 'T1' ORDER BY stop_sequence"
+    assert once.execute(shapes).fetchall() == twice.execute(shapes).fetchall()
+    assert once.execute(times).fetchall() == twice.execute(times).fetchall()
 
 
 def test_a_shape_whose_distances_measure_nothing_falls_back_to_metres(

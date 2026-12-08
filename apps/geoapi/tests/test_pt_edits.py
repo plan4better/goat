@@ -592,3 +592,43 @@ def test_only_the_running_write_is_interrupted() -> None:
     assert [c.args[0] for c in con.execute.call_args_list][-1] == "ROLLBACK"
     guard.stop()
     con.interrupt.assert_called_once()
+
+
+def test_a_save_that_finds_something_is_applied_again_with_the_check_before() -> None:
+    """First without the check before the change; where the check after
+    finds something, rolled back and applied again with it."""
+    from geoapi.routers import pt_edits
+
+    con = MagicMock()
+
+    @contextmanager
+    def connection() -> Iterator[Any]:
+        yield con
+
+    asked: list[bool] = []
+
+    def apply(*args: Any, check_before: bool = True, **kwargs: Any) -> Any:
+        asked.append(check_before)
+        if not check_before:
+            raise pt_edits.CheckBeforeNeededError()
+        return Applied()
+
+    with (
+        patch.object(pt_edits.ducklake_write_manager, "connection", connection),
+        patch.object(pt_edits, "apply_changeset", apply),
+        patch.object(pt_edits, "_FOUND", set()),
+    ):
+        pt_edits._apply_sync({}, ChangeSet(ops=[RENAME]), {}, pt_edits._Guard())
+        assert asked == [False, True]
+        assert [c.args[0] for c in con.execute.call_args_list] == [
+            "BEGIN",
+            "ROLLBACK",
+            "BEGIN",
+            "COMMIT",
+        ]
+        # The network's next save starts with the check before: applied once.
+        asked.clear()
+        con.execute.reset_mock()
+        pt_edits._apply_sync({}, ChangeSet(ops=[RENAME]), {}, pt_edits._Guard())
+        assert asked == [True]
+        assert [c.args[0] for c in con.execute.call_args_list] == ["BEGIN", "COMMIT"]

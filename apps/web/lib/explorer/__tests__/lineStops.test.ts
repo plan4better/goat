@@ -63,6 +63,28 @@ describe("3.2 remove a stop from a line", () => {
     expect(await all(db)).toBe(before);
   });
 
+  it("draws the path anew between the stops either side, a copy where trips not taken run it, and undo puts it back", async () => {
+    const before = await all(db);
+    const built = await removeFromLine(db, await idx(db, "S3"), scope);
+    if (!built.ok) throw new Error(built.refused.code);
+    expect(built.facts.paths.length).toBeGreaterThan(0);
+    // The stretch S2..S4 drawn straight for T1 and T2; the short turn T4,
+    // still calling at S3, keeps SH1 as it was.
+    const reshape = built.rows.gtfs.find((o) => o.op === "reshape");
+    expect(reshape).toMatchObject({ source: "SH1" });
+    const session = new EditSession(db);
+    await session.apply({ id: "r", label: "Removed", ...built.rows });
+    const shapeOf = async (trip_id: string) =>
+      (
+        await db.all<{ shape_id: string }>(`
+          SELECT m.shape_id FROM trips t JOIN shapes_meta m USING (shape_idx) WHERE t.trip_id = '${trip_id}'`)
+      )[0].shape_id;
+    expect(await shapeOf("T1")).toMatch(/^SH1_goat/);
+    expect(await shapeOf("T4")).toBe("SH1");
+    await session.undo();
+    expect(await all(db)).toBe(before);
+  });
+
   it("offers each level with the trips it takes, and says why one takes none", async () => {
     const options = await removeScopeOptions(db, scope, await idx(db, "S3"));
     const by = Object.fromEntries(options.map((o) => [o.level, o]));

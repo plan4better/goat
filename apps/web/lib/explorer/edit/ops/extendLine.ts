@@ -4,13 +4,20 @@
  * `adds` runs outward from the terminus: at the start, the last one is the
  * new first stop.
  *
- * Times (decided 8 Nov 2026): a trip's ends must be timed, so the new end
- * stop is timed from the line's own average speed in that direction (its
- * trips' lengths over their running times, from the feed), as far along the
- * new path as it lies from the old terminus, to the minute; the stops in
- * between stay untimed, as a stop added to a line does (no time is made up
- * where the feed's own speed does not give it). The old terminus keeps its
- * time. A trip headed for the old terminus is headed for the new one.
+ * Times (decided 8 Nov 2026; every new stop since 8 Dec 2026, as a stop
+ * added to a line is timed): each new stop is timed from the line's own
+ * average speed in that direction (its trips' lengths over their running
+ * times, from the feed), as far along the new path as it lies from the old
+ * terminus, to the minute; at least a minute on from the terminus, and none
+ * before the stop nearer it. The old terminus keeps its time. A trip headed for the old terminus is headed for the new one.
+ *
+ * Destination (decided 8 Dec 2026): every trip extended at the end is
+ * headed for the new end, whatever its headsign said (a headsign rarely
+ * spells its terminus as the stop is named, so none was matched). The
+ * panel's Destination field names it, the new terminus's name until the
+ * planner writes another; left empty it is refused there. The save makes a
+ * trip's stop headsigns that repeated its headsign follow (changeset.py).
+ * Extended at the start, the trips keep theirs.
  *
  * The path runs on from the old terminus through the new stops: straight,
  * or with Snap along the streets for a line on them. A path other trips run
@@ -61,6 +68,10 @@ export interface ExtendLineFacts {
    * most trips run), and how long it takes at that speed, in seconds. */
   metres: number;
   seconds: number;
+  /** Each new stop, outward from the terminus, on the path most trips run:
+   * how far from the stop before it, and its minutes from the terminus, as
+   * the trips are timed. For the panel. */
+  hops: { metres: number; minutes: number }[];
   forked: number;
   paths: MoveStopFacts["paths"];
 }
@@ -125,7 +136,9 @@ export async function extendLine(
   end: LineEnd,
   adds: number[],
   scope: LineScope,
-  route?: Router
+  route?: Router,
+  /** The trips' new headsign, extended at the end; unset: the new terminus's name. */
+  destination?: string
 ): Promise<Built<ExtendLineFacts>> {
   const stopRows = await db.all<{
     stop_idx: number;
@@ -155,6 +168,7 @@ export async function extendLine(
     speed_kmh: 0,
     metres: 0,
     seconds: 0,
+    hops: [],
     forked: 0,
     paths: [],
   };
@@ -187,6 +201,16 @@ export async function extendLine(
     if (!s || s.location_type !== 0 || s.lon === null || s.lat === null) return refuse("goat_add_not_a_stop");
     if (a === (k ? adds[k - 1] : terminus)) return refuse("goat_add_neighbour");
   }
+  // Extended at the end, the trips are headed for it: the panel's name, else
+  // the new terminus's. Left empty, said on the field.
+  if (end === "end" && destination !== undefined && !destination.trim())
+    return {
+      ok: false,
+      refused: { code: "missing_destination", severity: "error", field: "destination" },
+      facts,
+      checks: [],
+    };
+  const headsign = end === "end" ? destination?.trim() || last?.place || null : null;
   const tripList = list(trips);
   if (end === "start") {
     const [freq] = await db.all(`SELECT 1 FROM frequencies WHERE trip_idx IN (${tripList}) LIMIT 1`);
@@ -280,6 +304,8 @@ export async function extendLine(
    * terminus (end), or before it (start), in metres. */
   const reach = new Map<number, number[]>();
   let most = -1;
+  // How far each new stop lies from the terminus on that path, for the panel.
+  let shown: number[] = [];
   const shapeIdxs = [...new Set(tripRows.flatMap((t) => (t.shape_idx === null ? [] : [t.shape_idx])))];
   const shapes = await db.all<{ shape_idx: number; shape_id: string }>(`
     SELECT shape_idx, shape_id FROM shapes_meta WHERE shape_idx IN (${list(shapeIdxs)})`);
@@ -393,6 +419,7 @@ export async function extendLine(
       if (going.length > most) {
         most = going.length;
         facts.metres = dists[dists.length - 1] ?? 0;
+        shown = dists;
       }
       gtfs.push({
         role: "shapes",
@@ -487,7 +514,10 @@ export async function extendLine(
   if (termAt) {
     const straight = placesOn([termAt, ...adds.map(at)], adds.map(at));
     for (const t of tripRows) if (!reach.has(t.trip_idx)) reach.set(t.trip_idx, straight);
-    if (most < 0) facts.metres = straight[straight.length - 1] ?? 0;
+    if (most < 0) {
+      facts.metres = straight[straight.length - 1] ?? 0;
+      shown = straight;
+    }
   }
 
   // The stop times: the new end timed from the line's speed, to the minute,
@@ -509,14 +539,26 @@ export async function extendLine(
     ORDER BY st.trip_idx`);
   const minute = (s: number) => Math.round(s / 60) * 60;
   facts.seconds = minute(facts.metres / v);
+  // As every trip is timed (below), on the path most trips run.
+  let span = 0;
+  facts.hops = shown.map((d, o) => {
+    span = Math.max(60, minute(d / v), span);
+    return { metres: d - (o ? shown[o - 1] : 0), minutes: span / 60 };
+  });
   const inserts: string[] = [];
   for (const e of ends) {
     const dists = reach.get(e.trip_idx) ?? [];
     const far = dists[dists.length - 1] ?? facts.metres;
     if (e.time === null) return refuse("missing_trip_edge", { count: 1 });
-    // At least a minute on from the terminus: never the same time.
-    const span = Math.max(60, minute(far / v));
-    const time = end === "end" ? e.time + span : e.time - span;
+    // Each new stop (outward from the terminus) as far on as it lies along
+    // the path at the line's speed: at least a minute on from the terminus
+    // (never the same time), none before the stop nearer it.
+    const spans: number[] = [];
+    for (let o = 0; o < k; o++) spans.push(Math.max(60, minute((dists[o] ?? far) / v), spans[o - 1] ?? 0));
+    const from = e.time;
+    const timeAt = (o: number) => (end === "end" ? from + spans[o] : from - spans[o]);
+    // The new end.
+    const time = timeAt(k - 1);
     if (time < 0) return refuse("goat_extend_before_midnight");
     const seqs = end === "end" ? added.map((_, j) => e.seq + 1 + j) : added.map((_, j) => e.seq - k + j);
     // At the start, room below the first stop where the feed has none.
@@ -527,12 +569,13 @@ export async function extendLine(
       for (let j = 0; j < k; j++) seqs[j] = e.seq + j;
     }
     added.forEach((a, j) => {
-      const timed = end === "end" ? j === k - 1 : j === 0;
+      // In the trip's order; outward from the terminus.
+      const at = timeAt(end === "end" ? j : k - 1 - j);
       // Along the path from the terminus, in metres, at the end; at
       // the start none (the old stops' distances move on as the path grows).
       const d = end === "end" && e.dist !== null ? e.dist + (dists[j] ?? far) : null;
       inserts.push(
-        `(${e.trip_idx}, ${seqs[j]}, ${sqlNumber(a)}, ${timed ? time : "NULL"}, ${timed ? time : "NULL"}, ${d === null ? "NULL" : sqlNumber(d)})`
+        `(${e.trip_idx}, ${seqs[j]}, ${sqlNumber(a)}, ${at}, ${at}, ${d === null ? "NULL" : sqlNumber(d)})`
       );
       gtfs.push({
         role: "stop_times",
@@ -540,7 +583,8 @@ export async function extendLine(
         key: { trip_id: e.trip_id, stop_sequence: seqs[j] },
         values: {
           stop_id: stopOf.get(a)?.stop_id ?? "",
-          ...(timed ? { arrival_time: gtfsTime(time), departure_time: gtfsTime(time) } : {}),
+          arrival_time: gtfsTime(at),
+          departure_time: gtfsTime(at),
           ...(d !== null ? { shape_dist_traveled: d } : {}),
         },
       });
@@ -557,14 +601,14 @@ export async function extendLine(
         ? `UPDATE trips SET last_arr_s = ${time} WHERE trip_idx = ${e.trip_idx}`
         : `UPDATE trips SET first_dep_s = ${time} WHERE trip_idx = ${e.trip_idx}`
     );
-    // Headed for the old terminus: for the new one.
-    if (end === "end" && last && e.headsign && e.headsign === stopOf.get(terminus)?.place) {
-      sql.push(`UPDATE trips SET headsign = ${sqlText(last.place)} WHERE trip_idx = ${e.trip_idx}`);
+    // Headed for the new end, as the panel names it.
+    if (end === "end" && headsign !== null && e.headsign !== headsign) {
+      sql.push(`UPDATE trips SET headsign = ${sqlText(headsign)} WHERE trip_idx = ${e.trip_idx}`);
       gtfs.push({
         role: "trips",
         op: "update",
         key: { trip_id: e.trip_id },
-        values: { trip_headsign: last.place },
+        values: { trip_headsign: headsign },
       });
     }
   }

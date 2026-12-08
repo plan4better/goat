@@ -20,6 +20,14 @@ export interface Period {
   /** Seconds since the start of the service day; `end_s` exclusive. */
   start_s: number;
   end_s: number;
+  /** The user's own name for it; none, the locale's (periodName). */
+  name?: string;
+}
+
+/** A period's name: the user's own where set, else the locale's for its
+ * key. Wherever a period is named, its key is looked up in `periods`. */
+export function periodName(key: string, periods: Period[], t: (k: string) => string): string {
+  return periods.find((p) => p.key === key)?.name?.trim() || t(`explorer_period_${key}`);
 }
 
 /** The periods' keys, in order; each is named in the locale files. */

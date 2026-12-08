@@ -18,7 +18,10 @@ One save, all or nothing:
 3. Inside that, the change set is applied in one DuckLake transaction and the
    bundle re-checked; a malformed set is a 400, one that would leave an ERROR
    a 422 with the notices. Either rolls back both transactions, so the
-   revision is untouched.
+   revision is untouched. Only what the change brought counts, so the rows
+   are checked before it too, but only where the check after finds
+   something: the DuckLake transaction is then rolled back and the change
+   set applied again with that check (``CheckBeforeNeededError``).
 4. Postgres commits only after DuckLake has. An Explorer snapshot build, which
    reads the revision and the data under the same lock taken shared, can never
    pair the new revision with the old data.
@@ -28,8 +31,8 @@ One save, all or nothing:
    A write already committing when time runs out is let finish, and answered
    as saved: the two sides agree on whether DuckLake committed (``_Guard``).
    The rows are written a statement per table and kind, not per row
-   (goatlib's ``apply_changeset``): the largest edit measured so far, some
-   12,000 rows, applies in about 16 s.
+   (goatlib's ``apply_changeset``), and a save's time is mostly its reads of
+   the network's large tables, whatever the edit's size.
 
 Then, outside the transaction: the written layers' tile caches are dropped,
 and the bundle's artifacts (and the bundles built from it) are rebuilt. The
@@ -51,6 +54,7 @@ from goatlib.bundles.explorer.changeset import (
     ChangeSet,
     ChangeSetError,
     ChangeSetIntegrityError,
+    CheckBeforeNeededError,
     apply_changeset,
 )
 from goatlib.bundles.locks import bundle_layers_lock_key_sql
@@ -92,6 +96,13 @@ _GEOMETRY_ROLES = ("stops", "shape_lines")
 #: holding the bundle's lock, to commit after the Explorer was told it
 #: failed.)
 SAVE_TIMEOUT_S = 50.0
+
+#: The networks (by their tables) whose check after a change found something
+#: in this process: what a network's feed has stays, so their saves start
+#: with the check before the change rather than being applied twice, once
+#: without it and again with it, inside the one SAVE_TIMEOUT_S.
+_FOUND: set[tuple[str, ...]] = set()
+_FOUND_LOCK = threading.Lock()
 
 
 class _SaveStopped(Exception):
@@ -250,24 +261,42 @@ def _apply_sync(
         ]
 
     tables = {role: info.full_table_name for role, info in members.items()}
+    network = tuple(sorted(tables.values()))
     with ducklake_write_manager.connection() as con:
-        guard.running(con)
+        # First without the check before the change: a save mostly finds
+        # nothing, and that check is half its time on a large network. One
+        # that finds something is applied again with it, to tell what the
+        # change brought from what the feed had (``CheckBeforeNeededError``),
+        # and the network's later saves start with it (``_FOUND``).
+        with _FOUND_LOCK:
+            check_before = network in _FOUND
         try:
-            con.execute("BEGIN")
-            try:
-                applied = apply_changeset(
-                    _Stoppable(con, guard), tables, changes, derived
-                )
-                guard.commit()
-                con.execute("COMMIT")
-            except BaseException:
-                # Not interrupted any more: the rollback must run whole.
-                guard.running(None)
-                con.execute("ROLLBACK")
-                raise
+            while True:
+                guard.running(con)
+                con.execute("BEGIN")
+                try:
+                    applied = apply_changeset(
+                        _Stoppable(con, guard),
+                        tables,
+                        changes,
+                        derived,
+                        check_before=check_before,
+                    )
+                    guard.commit()
+                    con.execute("COMMIT")
+                    return applied
+                except BaseException as e:
+                    # Not interrupted any more: the rollback must run whole.
+                    guard.running(None)
+                    con.execute("ROLLBACK")
+                    if isinstance(e, CheckBeforeNeededError) and not check_before:
+                        with _FOUND_LOCK:
+                            _FOUND.add(network)
+                        check_before = True
+                        continue
+                    raise
         finally:
             guard.running(None)
-    return applied
 
 
 async def _finished(job: "asyncio.Future[Any]") -> None:

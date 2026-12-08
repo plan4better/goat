@@ -54,20 +54,29 @@ export const NO_STOP_VALUES: StopValues = {
   platform_code: "",
 };
 
-/** A new line's fields, as its panel has them; text as typed. */
+/** A service pattern a new line runs on (the Scheduler, decided 8 Dec
+ * 2026): a service the feed has, or one made with the line, by days of the
+ * week (Mon=1 … Sun=64) and a date range ("YYYY-MM-DD"), no dates apart;
+ * its first and last departure, "HH:MM" (past 24:00 for after midnight),
+ * and its headway in each time period, minutes as typed (by period key).
+ * A field left empty takes its default (newLine's SCHEDULE_DEFAULTS), as
+ * the settings' fields do. */
+export interface LineSchedule {
+  service: { service_idx: number } | { days: number; start: string; end: string };
+  first: string;
+  last: string;
+  headways: Record<string, string>;
+}
+
+/** A new line's fields, as its panel has them; text as typed. Its running
+ * time is worked out (newLine). */
 export interface NewLineValues {
   short_name: string;
   long_name: string;
   route_type: number;
   agency_idx: number;
   color: string;
-  service_idx: number | null;
-  /** First and last departure, "HH:MM" (past 24:00 for after midnight). */
-  first: string;
-  last: string;
-  /** Minutes between departures, and from the first stop to the last. */
-  headway: string;
-  running: string;
+  schedule: LineSchedule[];
 }
 
 export const NO_LINE_VALUES: NewLineValues = {
@@ -76,11 +85,7 @@ export const NO_LINE_VALUES: NewLineValues = {
   route_type: 3,
   agency_idx: 0,
   color: "",
-  service_idx: null,
-  first: "",
-  last: "",
-  headway: "",
-  running: "",
+  schedule: [],
 };
 
 export type EditDraft =
@@ -139,9 +144,26 @@ export type EditDraft =
   | { kind: "route-details"; route_idx: number; values: RouteValues }
   /** 1.3: the line run on past its terminus `stop_idx` (at its `end`)
    * through `adds`, outward, for the trips its scope takes. */
-  | { kind: "line-extend"; stop_idx: number; end: LineEnd; adds: number[]; scope: LineScope }
+  | {
+      kind: "line-extend";
+      stop_idx: number;
+      end: LineEnd;
+      adds: number[];
+      scope: LineScope;
+      /** The trips' new destination, extended at the end; unset: the new
+       * terminus's name. */
+      destination?: string;
+    }
   /** 4.1: one direction's headways by time period. */
   | ({ kind: "line-headway"; periods: HeadwayPeriod[] } & ServiceTarget)
+  /** 5.3 in the service dialog: the minutes of each stretch typed (from
+   * `a` to `b`, the next stop), for the direction's trips on the patterns
+   * picked; all day or those leaving `a` in a period. */
+  | ({
+      kind: "line-runtime";
+      hops: { a: number; b: number; minutes: number }[];
+      period: { key: string; start_s: number; end_s: number } | null;
+    } & ServiceTarget)
   /** 4.2: its first and last departure (null: as it is). */
   | ({ kind: "line-span"; span: ServiceSpan } & ServiceTarget)
   /** 5.2: its running times faster or slower by `percent`, all day or in
@@ -162,7 +184,15 @@ export type EditDraft =
   | { kind: "trip-times"; trip_idx: number; times: StopTimeInput[]; follow: boolean };
 
 /** The service dialog's edits: on a direction, for groups of day types. */
-export type ServiceDraft = Extract<EditDraft, { kind: "line-headway" | "line-span" | "line-speed" }>;
+export type ServiceDraft = Extract<
+  EditDraft,
+  { kind: "line-headway" | "line-span" | "line-speed" | "line-runtime" }
+>;
 export function isServiceDraft(d: EditDraft | null | undefined): d is ServiceDraft {
-  return d?.kind === "line-headway" || d?.kind === "line-span" || d?.kind === "line-speed";
+  return (
+    d?.kind === "line-headway" ||
+    d?.kind === "line-span" ||
+    d?.kind === "line-speed" ||
+    d?.kind === "line-runtime"
+  );
 }

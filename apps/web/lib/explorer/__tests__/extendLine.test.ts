@@ -93,7 +93,60 @@ describe("1.3 extend a line", () => {
     expect(await all(db)).toBe(before);
   });
 
-  it("leaves the stops between the old end and the new untimed", async () => {
+  it("heads every trip extended at the end for its new end, whatever its headsign said, or as the planner names it", async () => {
+    // A headsign that does not spell the old terminus is changed too.
+    await db.exec("UPDATE trips SET headsign = 'Downtown' WHERE trip_id = 'T1'");
+    const named = await extendLine(db, await idx(db, "S5"), "end", [await idx(db, "S6")], scope("direction"));
+    if (!named.ok) throw new Error(named.refused.code);
+    expect(named.facts.to_name).toBe("Sixth");
+    expect(
+      named.rows.gtfs.filter(
+        (o) => o.role === "trips" && o.op === "update" && "trip_headsign" in (o.values ?? {})
+      )
+    ).toHaveLength(2);
+
+    const typed = await extendLine(
+      db,
+      await idx(db, "S5"),
+      "end",
+      [await idx(db, "S6")],
+      scope("direction"),
+      undefined,
+      " Sixth Avenue "
+    );
+    if (!typed.ok) throw new Error(typed.refused.code);
+    await new EditSession(db).apply({ id: "x", label: "Extended", ...typed.rows });
+    expect((await trip(db, "T1")).headsign).toBe("Sixth Avenue");
+    expect(
+      typed.rows.gtfs.find(
+        (o) =>
+          o.role === "trips" &&
+          o.op === "update" &&
+          o.key.trip_id === "T1" &&
+          "trip_headsign" in (o.values ?? {})
+      )
+    ).toMatchObject({
+      values: { trip_headsign: "Sixth Avenue" },
+    });
+  });
+
+  it("refuses an empty destination on its field", async () => {
+    const built = await extendLine(
+      db,
+      await idx(db, "S5"),
+      "end",
+      [await idx(db, "S6")],
+      scope("direction"),
+      undefined,
+      "  "
+    );
+    expect(built.ok ? null : built.refused).toMatchObject({
+      code: "missing_destination",
+      field: "destination",
+    });
+  });
+
+  it("times the stops between the old end and the new from the line's speed, as far on as each lies", async () => {
     const built = await extendLine(
       db,
       await idx(db, "S5"),
@@ -105,8 +158,21 @@ describe("1.3 extend a line", () => {
     await new EditSession(db).apply({ id: "x", label: "Extended", ...built.rows });
     const t1 = await calls(db, "T1");
     expect(t1.map((c) => c.stop_id).slice(-2)).toEqual(["X", "S6"]);
-    expect(t1[5].arr).toBeNull();
-    expect(t1[6].arr).not.toBeNull();
+    const [s5, x, s6] = t1.slice(-3).map((c) => c.arr as number);
+    // Timed, to the minute, at least a minute on, in order.
+    expect(x % 60).toBe(0);
+    expect(x).toBeGreaterThanOrEqual(s5 + 60);
+    expect(s6).toBeGreaterThanOrEqual(x);
+    // The panel's figures are the times the trips get.
+    expect(built.facts.hops.map((h) => h.minutes * 60)).toEqual([x - s5, s6 - s5]);
+    expect(built.facts.hops.every((h) => h.metres > 0)).toBe(true);
+    // Sent timed too.
+    const sent = built.rows.gtfs.filter(
+      (o) => o.role === "stop_times" && o.op === "insert" && o.key.trip_id === "T1"
+    );
+    expect(sent.every((o) => "values" in o && !!o.values?.arrival_time && !!o.values?.departure_time)).toBe(
+      true
+    );
   });
 
   it("runs from a new first stop at the start, timed before the old one", async () => {
@@ -118,6 +184,10 @@ describe("1.3 extend a line", () => {
     expect(t1[0].arr).toBeLessThan(t1[1].arr as number);
     expect(t1[0].seq).toBeLessThan(t1[1].seq);
     expect((await trip(db, "T1")).first_dep_s).toBe(t1[0].arr);
+    // Extended at the start, its trips are headed where they were.
+    expect(built.rows.gtfs.some((o) => o.role === "trips" && "trip_headsign" in (o.values ?? {}))).toBe(
+      false
+    );
   });
 
   it("makes room below a first stop numbered 0", async () => {

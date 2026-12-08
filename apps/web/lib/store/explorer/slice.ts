@@ -106,7 +106,14 @@ export interface ExplorerEdit {
   draft: EditDraft | null;
   /** The service dialog (4.1), open for a line and the direction it opened
    * on (Direction.key); it fills itself from a headway draft of that line. */
-  service: { route_idx: number; direction: number | null } | null;
+  service: {
+    route_idx: number;
+    direction: number | null;
+    /** The tab it opens on (the line menu's running time); none, the first. */
+    what?: "headway" | "runtime" | "span" | "speed";
+    /** The stretch whose minutes it starts in: the one clicked on the map. */
+    hop?: { a: number; b: number };
+  } | null;
   /** The dialog an edit is made in, opened from a selection's actions (its
    * tab only shows what it edits): a line's properties, a stop's, a trip's
    * times or its shift. */
@@ -330,6 +337,14 @@ const initialState: ExplorerState = {
   edit: NO_EDITS,
 };
 
+/** The draft let go. The Line tool's draft is its new line: with it gone
+ * (cancelled, created, its panel closed, Escape), nothing is left to do
+ * with the tool, and Select is back. */
+function letDraftGo(edit: ExplorerEdit): void {
+  edit.draft = null;
+  if (edit.tool === "route") edit.tool = "select";
+}
+
 const explorerSlice = createSlice({
   name: "explorer",
   initialState,
@@ -408,7 +423,7 @@ const explorerSlice = createSlice({
       state.path = action.payload;
       if (action.payload) {
         state.panel = { stack: [], fromRoute: null };
-        state.edit.draft = null;
+        letDraftGo(state.edit);
       }
     },
     /** Esc with Select (board 17): nothing selected. */
@@ -416,7 +431,7 @@ const explorerSlice = createSlice({
       selectRoute(state, null);
       state.panel = { stack: [], fromRoute: null };
       state.path = null;
-      state.edit.draft = null;
+      letDraftGo(state.edit);
     },
     openExplorerSettings: (state, action: PayloadAction<ExplorerSettingsTab | null>) => {
       state.settingsTab = action.payload;
@@ -481,7 +496,7 @@ const explorerSlice = createSlice({
     ) => {
       const { item, push, step, fromRoute } = action.payload;
       state.path = null;
-      state.edit.draft = null;
+      letDraftGo(state.edit);
       // A trip opened afresh starts on its stops; stepping to the trip before
       // or after keeps the tab.
       if (item.kind === "trip" && !step) state.tripTab = "stops";
@@ -495,12 +510,12 @@ const explorerSlice = createSlice({
     },
     explorerPanelBack: (state) => {
       state.panel.stack = state.panel.stack.slice(0, -1);
-      state.edit.draft = null;
+      letDraftGo(state.edit);
       if (!state.panel.stack.length) state.panel.fromRoute = null;
     },
     closeExplorerPanel: (state) => {
       state.panel.stack = [];
-      state.edit.draft = null;
+      letDraftGo(state.edit);
       state.panel.fromRoute = null;
     },
     setStripCollapsed: (state, action: PayloadAction<boolean>) => {
@@ -538,7 +553,8 @@ const explorerSlice = createSlice({
       state.lineMenu = null;
     },
     setEditDraft: (state, action: PayloadAction<EditDraft | null>) => {
-      state.edit.draft = action.payload;
+      if (action.payload) state.edit.draft = action.payload;
+      else letDraftGo(state.edit);
     },
     /** A click with the Stop tool (board 18): a new stop there, never
      * snapped, in the right panel to name; a second click moves it, keeping
@@ -568,7 +584,7 @@ const explorerSlice = createSlice({
     editApplied: (state, action: PayloadAction<ChangeSummary>) => {
       state.edit.changes.push(action.payload);
       state.edit.redo = [];
-      state.edit.draft = null;
+      letDraftGo(state.edit);
     },
     /** Saved into the bundle: the changes are its own now, with no undo. */
     editsSaved: (state) => {
@@ -579,7 +595,7 @@ const explorerSlice = createSlice({
     editsDiscarded: (state) => {
       state.edit.changes = [];
       state.edit.redo = [];
-      state.edit.draft = null;
+      letDraftGo(state.edit);
     },
     editUndone: (state) => {
       const last = state.edit.changes.pop();
@@ -603,7 +619,7 @@ const explorerSlice = createSlice({
     setEditMode: (state, action: PayloadAction<ExplorerEdit["mode"]>) => {
       state.edit.mode = action.payload;
       state.edit.tool = "select";
-      state.edit.draft = null;
+      letDraftGo(state.edit);
       state.path = null;
       state.lineMenu = null;
     },
@@ -711,7 +727,8 @@ export function rightPanelOpen(state: ExplorerState): boolean {
       kind === "line-new" ||
       kind === "line-headway" ||
       kind === "line-span" ||
-      kind === "line-speed")
+      kind === "line-speed" ||
+      kind === "line-runtime")
   );
 }
 

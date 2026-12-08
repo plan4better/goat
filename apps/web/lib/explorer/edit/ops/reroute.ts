@@ -13,6 +13,10 @@
  * bent for them: the trips rerouted get their own copy (`<id>_goat<n>`).
  * A path drawn through the stops (no shape in the feed) has no streets of
  * its own to leave: passed over, and said; refused where it is all there is.
+ *
+ * `direct` (a stop taken off a line, 8 Dec 2026): the stretch is drawn anew
+ * with no point dragged, straight from one stop to the next or, for a line
+ * on the streets, along them, as an extension's is; for the `trips` given.
  */
 import type { SqlRunner } from "@/lib/explorer/db/types";
 import { STOP_CHAIN_PREFIX } from "@/lib/explorer/edit/ops/chains";
@@ -66,7 +70,13 @@ export async function reroutePath(
   via: LonLat[],
   scope: LineScope,
   /** With Snap on: the router the streets are asked of. */
-  route?: Router
+  route?: Router,
+  opts: {
+    /** These trips, those of them calling at `a` then `b`, not the scope's. */
+    trips?: number[];
+    /** Drawn anew with no point dragged: straight, or along the streets. */
+    direct?: boolean;
+  } = {}
 ): Promise<Built<RerouteFacts>> {
   const names = await db.all<{ stop_idx: number; place: string }>(`
     SELECT s.stop_idx, COALESCE(p.name, s.name, s.stop_id) AS place
@@ -92,17 +102,21 @@ export async function reroutePath(
     facts,
     checks: [],
   });
-  const inScope = await tripsBetween(db, scope, scope.level, a, b);
+  const given = opts.trips ? new Set(opts.trips) : null;
+  const inScope = given
+    ? (await tripsBetween(db, scope, "line", a, b)).filter((t) => given.has(t))
+    : await tripsBetween(db, scope, scope.level, a, b);
   if (!inScope.length) return refuse("goat_scope_empty");
   facts.trips = inScope.length;
   facts.trip_idxs = inScope;
   const checks: Check[] = [];
   // Nothing dragged off the path yet: nothing to change.
-  if (!via.length)
+  if (!via.length && !opts.direct)
     return { ok: true, facts, checks, rows: { kind: "path_reroute", touches: [], sql: [], gtfs: [] } };
 
   const taken = new Set(inScope);
-  const eitherWay = scope.level === "line";
+  // Given trips: both ways round, for whichever of them run it back.
+  const eitherWay = scope.level === "line" || !!given;
   const trips = await db.all<{
     trip_idx: number;
     trip_id: string;
@@ -214,13 +228,20 @@ export async function reroutePath(
       ordered.filter((g) => g !== keeper).flatMap((g) => rerouted(g).map((t) => t.trip_idx))
     );
 
-    // Each stretch through the points: along the streets with Snap, else straight.
+    // Each stretch through the points: along the streets with Snap, else
+    // straight (`direct`: through the point halfway, on the straight line).
     for (const g of groups.values())
       for (const x of g.stretches) {
-        const points = x.back ? [...via].reverse() : via;
+        const from = along(pts, x.a as number);
+        const to = along(pts, x.b as number);
+        const points: LonLat[] = via.length
+          ? x.back
+            ? [...via].reverse()
+            : via
+          : [[(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]];
         let line: LonLat[] | null = null;
         if (routed) {
-          line = await road([along(pts, x.a as number), ...points, along(pts, x.b as number)]);
+          line = await road(via.length ? [from, ...points, to] : [from, to]);
           if (!line) unrouted = true;
         }
         x.via = { points: line ?? points, stop: 0 };
@@ -228,7 +249,8 @@ export async function reroutePath(
 
     for (const g of ordered) {
       const inPlace = g === keeper;
-      const sp = splice(pts, g.stretches, via[0]);
+      // Every stretch has its points (x.via): `to` is never asked for.
+      const sp = splice(pts, g.stretches, via[0] ?? [pts[0].lon, pts[0].lat]);
       const moving = inPlace ? onShape.filter((t) => !leaving.has(t.trip_idx)) : rerouted(g);
       let target = s;
       let targetId = shape.shape_id;

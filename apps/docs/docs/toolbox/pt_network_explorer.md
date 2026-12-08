@@ -100,7 +100,7 @@ The `Overview` tab describes the line's service on the selected date, per direct
 - `Running time`: the approximate end-to-end travel time in each time period (the median).
 - `Span of service`: the first and last departure of each direction.
 
-The time periods (`Early`, `AM peak`, `Midday`, `PM peak`, `Evening`, `Night`) can be changed with the `Time periods` icon next to `Headways` and `Running time`; see [Network assumptions](#network-assumptions). If the line does not run on the selected date, pick another day in the bottom bar.
+The time periods (`Early`, `AM peak`, `Midday`, `PM peak`, `Evening`, `Night`) can be changed with the `Time periods` icon next to `Headways` and `Running time`; see [Settings](#settings). If the line does not run on the selected date, pick another day in the bottom bar.
 
 #### Stops
 
@@ -175,14 +175,13 @@ Below the left panel, the `Operating cost` card estimates what the network costs
 
 Each step shows its approximate yearly cost. The deepest step also shows its `Vehicle-kilometers` and `Vehicle-hours`. The foot of the card says the figures are `Annualized` and from which months of the data period they are counted. Click the `Cost rates` icon in the card's header to adjust the rates.
 
-### Network assumptions
+### Settings
 
-The `Network assumptions` dialog holds the assumptions behind the figures. It opens from the `Cost rates` icon on the cost card and from the `Time periods` icon in a line's `Overview`, and has three tabs:
+The `Settings` dialog holds the assumptions behind the figures. It opens from the `Cost rates` icon on the cost card and from the `Time periods` icon in a line's `Overview`, and has four tabs:
 
-- `Operating cost`, with two views:
-  - `Cost rates`: choose the `Currency` and the `Agency`, then set a `Rate per km` and, optionally, a `Rate per hour` for each kind of vehicle the agency runs. A field left empty uses the default shown in it. For metro and rail, the rate is `Per trainset`. Agencies with their own rates say `rates set`. A formula under the fields shows how the cost is calculated.
-  - `Data period`: the days the yearly figures are counted over. A chart shows the `Daily trips` across the whole feed; drag the two handles (`First day` and `Last day`) to set the period, or choose `Optimum period` (the stretch the timetable fully covers, used by default) or `Entire period`.
-- `Time periods`: the end time of each period from `Early` to `Evening`, as HH:MM. Each period starts where the one before ends, and `Night` runs to the end of the service day (48:00).
+- `Cost rates`: choose the `Currency` and the `Agency`, then set a `Rate per km` and, optionally, a `Rate per hour` for each kind of vehicle the agency runs. A field left empty uses the default shown in it. For metro and rail, the rate is `Per trainset`. Agencies with their own rates say `rates set`. A formula under the fields shows how the cost is calculated.
+- `Data period`: the days the yearly figures are counted over. A chart shows the `Daily trips` across the whole feed; drag the two handles (`First day` and `Last day`) to set the period, or choose `Optimum period` (the stretch the timetable fully covers, used by default) or `Entire period`.
+- `Time periods`: the name of each period, and the end time of each from `Early` to `Evening`, as HH:MM. Each period starts where the one before ends, and `Night` runs to the end of the service day (48:00). Type over a name to rename the period everywhere in the Explorer; clear it to bring back its default name.
 - `Vehicles`: the `Turnaround time`, the standing time at the end of each trip, in minutes.
 
 Click `Save` to apply the changes. They are kept for this bundle **in this browser** only.

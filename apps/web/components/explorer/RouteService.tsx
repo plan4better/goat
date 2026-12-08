@@ -12,7 +12,7 @@ import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
 import { clock } from "@/lib/explorer/format";
 import { modeOf, routeColor } from "@/lib/explorer/modes";
-import type { Period } from "@/lib/explorer/settings";
+import { type Period, periodName } from "@/lib/explorer/settings";
 import { openExplorerSettings } from "@/lib/store/explorer/slice";
 
 import type { RouteRow, RouteSummaryData } from "@/hooks/explorer/useExplorerData";
@@ -100,7 +100,7 @@ function PeriodTable({
         <Fragment key={p.key}>
           <Box sx={{ ...rule, display: "flex", flexDirection: "column", justifyContent: "center" }}>
             <Typography variant="body2" fontWeight={600} noWrap sx={{ lineHeight: 1.3 }}>
-              {t(`explorer_period_${p.key}`)}
+              {periodName(p.key, periods, t)}
             </Typography>
             <Typography
               variant="caption"

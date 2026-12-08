@@ -192,18 +192,15 @@ export function ExplorerLoadingCard() {
             color="primary"
             fontWeight="bold"
             sx={{ fontSize: 20, fontVariantNumeric: "tabular-nums", flexShrink: 0 }}>
-            {Math.floor(percent)} %
+            {/* "66%", "66 %": as the reader's language writes a percentage. */}
+            {new Intl.NumberFormat(i18n.language, { style: "percent", maximumFractionDigits: 0 }).format(
+              Math.floor(percent) / 100
+            )}
           </Typography>
         )}
       </Stack>
       <Stack spacing={1.75} sx={{ mt: 2.5, p: 2, borderRadius: 1.5, bgcolor: "action.hover" }}>
-        <Step state={preparing ? "active" : "done"} label={t("explorer_step_prepare")}>
-          {preparing && state.building && (
-            <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
-              {t("explorer_step_prepare_building")}
-            </Typography>
-          )}
-        </Step>
+        <Step state={preparing ? "active" : "done"} label={t("explorer_step_prepare")} />
         <Step state={preparing ? "pending" : "active"} label={t("explorer_step_download")}>
           {progress && (
             <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.25 }}>
@@ -237,7 +234,7 @@ export function ExplorerLoadingLine() {
   );
 }
 
-/** "Loading timetables · 63 %": what a figure waiting on the stop times says. */
+/** "Loading timetables · 63%": what a figure waiting on the stop times says. */
 export function useTimetablesPending(): string | null {
   const { t } = useTranslation("common");
   const { complete, progress } = useExplorer();

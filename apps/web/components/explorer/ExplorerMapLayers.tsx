@@ -19,6 +19,7 @@ import type { ExpressionSpecification, FilterSpecification, MapLayerMouseEvent }
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Layer, Popup, Source, useMap } from "react-map-gl/maplibre";
+import { toast } from "react-toastify";
 
 import { GEOAPI_BASE_URL } from "@/lib/constants";
 import { vehicleFrame } from "@/lib/explorer/derive/vehicles";
@@ -54,6 +55,7 @@ import { EXPLORER_PANEL_WIDTH } from "@/components/explorer/ExplorerLeftPanel";
 import { RouteBadge } from "@/components/explorer/RouteBadge";
 import { directionLabel } from "@/components/explorer/directionWords";
 import { EDIT_DRAW_ORDER, ExplorerEditLayers } from "@/components/explorer/edit/ExplorerEditLayers";
+import { notPickable, snapStop } from "@/components/explorer/edit/stopSnap";
 import { EXPLORER_RIGHT_PANEL_WIDTH } from "@/components/explorer/right/panelSize";
 import { bottomBarHeight } from "@/components/explorer/strip/stripLayout";
 import { VEHICLE_LAYER_ID, VehicleLayer } from "@/components/explorer/vehicleLayer";
@@ -524,12 +526,25 @@ export function ExplorerMapLayers() {
       }
       return null;
     };
+    // The stop clicked, for an edit that adds one to a line: a stop or
+    // platform. A station or an entrance is said not to be one, and nothing
+    // is added (no row for a place the line cannot call at).
+    const stopPicked = (point: { x: number; y: number }): number | null => {
+      // The nearest stop within reach a click takes, the one ringed
+      // (PickStopLayers).
+      const snapped = snapStop(map.getMap(), point, notPickable(draftNow.current));
+      if (snapped) return snapped.stop_idx;
+      const [place] = near(point, STOP_LAYERS);
+      const kind = place?.properties?.kind;
+      if (place && kind !== undefined && kind !== "stop")
+        toast.error(t("explorer_check_goat_add_not_a_stop"), { toastId: "goat_add_not_a_stop" });
+      return null;
+    };
     const onClick = (e: MapLayerMouseEvent) => {
       // The Route tool: each stop clicked is the line's next (1.1).
       if (toolNow.current === "route") {
-        const [stop] = near(e.point, STOP_LAYERS);
-        if (!stop) return;
-        const next = Number(stop.properties?.stop_idx);
+        const next = stopPicked(e.point);
+        if (next === null) return;
         const drawing = draftNow.current?.kind === "line-new" ? draftNow.current : null;
         if (drawing?.stops[drawing.stops.length - 1] === next) return;
         dispatch(
@@ -546,15 +561,14 @@ export function ExplorerMapLayers() {
       if (modeNow.current && !insert) return;
       if (insert?.kind === "line-stop-add") {
         // Picking the stop to add: a stop or platform, nothing else.
-        const [stop] = near(e.point, STOP_LAYERS);
-        if (stop) dispatch(setEditDraft({ ...insert, stop_idx: Number(stop.properties?.stop_idx) }));
+        const stop_idx = stopPicked(e.point);
+        if (stop_idx !== null) dispatch(setEditDraft({ ...insert, stop_idx }));
         return;
       }
       if (insert?.kind === "line-extend") {
         // A line being extended: the stop clicked is the next it runs to.
-        const [stop] = near(e.point, STOP_LAYERS);
-        const next = Number(stop?.properties?.stop_idx);
-        if (stop && next !== insert.stop_idx && !insert.adds.includes(next))
+        const next = stopPicked(e.point);
+        if (next !== null && next !== insert.stop_idx && !insert.adds.includes(next))
           dispatch(setEditDraft({ ...insert, adds: [...insert.adds, next] }));
         return;
       }
@@ -718,7 +732,7 @@ export function ExplorerMapLayers() {
       map.off("mousemove", onMove);
       map.off("contextmenu", onContext);
     };
-  }, [map, active, network, selectedRouteId, dispatch, vehicles]);
+  }, [map, active, network, selectedRouteId, dispatch, vehicles, t]);
 
   // A picked station is its whole area, as drawn round its stops, not a
   // point in it; a stop or platform is its point.

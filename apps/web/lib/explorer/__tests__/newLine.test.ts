@@ -9,8 +9,11 @@ import {
   type NewLineValues,
   newLine,
   newLineProblems,
+  scheduleDepartures,
+  scheduleProblem,
 } from "@/lib/explorer/edit/ops/newLine";
 import { EditSession } from "@/lib/explorer/edit/session";
+import { DEFAULT_SETTINGS } from "@/lib/explorer/settings";
 
 const TABLES = {
   routes: "route_idx",
@@ -38,16 +41,13 @@ describe("1.1 draw a new line", () => {
   let values: NewLineValues;
   beforeEach(async () => {
     db = await openFixtureDb();
-    // WK: the weekday service.
+    // WK: the weekday service, every 30 minutes from 07:00 to 08:00 (the
+    // AM peak).
     values = {
       ...NO_LINE_VALUES,
       short_name: "9",
       long_name: "New Line",
-      service_idx: 1,
-      first: "07:00",
-      last: "08:00",
-      headway: "30",
-      running: "10",
+      schedule: [{ service: { service_idx: 1 }, first: "07:00", last: "08:00", headways: { am_peak: "30" } }],
     };
   });
 
@@ -74,8 +74,16 @@ describe("1.1 draw a new line", () => {
     const times = await db.all<{ arrival_s: number }>(`
       SELECT arrival_s FROM stop_times st JOIN trips t USING (trip_idx)
       WHERE t.trip_id = 'goat_80000000_0_001' ORDER BY stop_sequence`);
-    // Halfway along at 5 minutes, the end at 10.
-    expect(times.map((x) => x.arrival_s - 25200)).toEqual([0, 300, 600]);
+    // At the network's average bus speed, to the minute; halfway along at
+    // half of it.
+    const [{ v }] = await db.all<{ v: number }>(`
+      SELECT sum(t.length_m) / sum(t.last_arr_s - t.first_dep_s) AS v
+      FROM trips t JOIN routes r USING (route_idx)
+      WHERE r.route_type = 3 AND t.route_idx <> ${built.facts.route_idx}
+        AND t.length_m > 0 AND t.last_arr_s > t.first_dep_s`);
+    const running = Math.max(60, Math.round(built.facts.lengths[0] / v / 60) * 60);
+    expect(built.facts.running_min[0]).toBe(running / 60);
+    expect(times.map((x) => x.arrival_s - 25200)).toEqual([0, Math.round(running / 2), running]);
     const [route] = await db.all<{ trip_lo: number; trip_hi: number }>(
       `SELECT trip_lo, trip_hi FROM routes WHERE route_id = 'goat_80000000'`
     );
@@ -106,24 +114,101 @@ describe("1.1 draw a new line", () => {
     expect(built.facts.paths[0].coordinates).toContainEqual([13.42, 52.501]);
   });
 
+  it("draws its path each way as the stops are picked, its fields not filled in yet", async () => {
+    const stops = [await idx(db, "S1"), await idx(db, "S3"), await idx(db, "S5")];
+    const built = await newLine(db, stops, NO_LINE_VALUES, undefined, fixed);
+    expect(built.ok).toBe(false);
+    expect(built.facts?.paths).toHaveLength(2);
+    expect(built.facts?.paths[0].coordinates).toHaveLength(3);
+  });
+
+  it("times a bus by the network's buses, whatever type the feed gives them", async () => {
+    const stops = [await idx(db, "S2"), await idx(db, "S4"), await idx(db, "S6")];
+    const basic = await newLine(db, stops, values, undefined, fixed);
+    if (!basic.ok) throw new Error(basic.refused.code);
+    // Its buses as an extended type (DELFI's 700): the panel offers 3.
+    await db.exec("UPDATE routes SET route_type = 700 WHERE route_type = 3");
+    const extended = await newLine(db, stops, values, undefined, fixed);
+    if (!extended.ok) throw new Error(extended.refused.code);
+    expect(extended.facts.running_min).toEqual(basic.facts.running_min);
+  });
+
   it("needs two stops, a name, a service, and times that make sense", async () => {
     const one = await newLine(db, [await idx(db, "S2")], values, undefined, fixed);
     expect(one.ok ? null : one.refused.code).toBe("goat_line_two_stops");
-    expect(
-      newLineProblems({
-        ...values,
-        short_name: "",
-        long_name: "",
-        service_idx: null,
-        last: "06:00",
-        headway: "0",
-      })
-    ).toEqual({
+    expect(newLineProblems({ ...values, short_name: "", long_name: "", schedule: [] })).toEqual({
       short_name: "route_both_short_and_long_name_missing",
       long_name: "route_both_short_and_long_name_missing",
-      service_idx: "missing_service",
-      last: "last_before_first",
-      headway: "invalid_minutes",
+      schedule: "missing_schedule",
     });
+    const pattern = values.schedule[0];
+    expect(scheduleProblem({ ...pattern, last: "06:00" })).toBe("last_before_first");
+    // An empty field takes its default, as the settings' do.
+    expect(scheduleProblem({ ...pattern, first: "", last: "", headways: {} })).toBeNull();
+    expect(
+      scheduleDepartures({ ...pattern, first: "", last: "", headways: {} }, DEFAULT_SETTINGS.periods)[0]
+    ).toBe(6 * 3600);
+    expect(scheduleProblem({ ...pattern, headways: { am_peak: "0" } })).toBe("invalid_minutes");
+    // As the service dialog's headways: 2 to 120 minutes. A fraction of a
+    // minute timed no departures apart, and never ended.
+    expect(scheduleProblem({ ...pattern, headways: { am_peak: "0.005" } })).toBe("headway_out_of_range");
+    expect(scheduleProblem({ ...pattern, headways: { am_peak: "200" } })).toBe("headway_out_of_range");
+    expect(
+      scheduleDepartures({ ...pattern, headways: { am_peak: "0.005" } }, DEFAULT_SETTINGS.periods)
+    ).toEqual([]);
+    expect(
+      scheduleProblem({ ...pattern, service: { days: 0, start: "2026-01-05", end: "2026-01-16" } })
+    ).toBe("missing_days");
+    expect(
+      scheduleProblem({ ...pattern, service: { days: 31, start: "2026-01-16", end: "2026-01-05" } })
+    ).toBe("invalid_dates");
+  });
+
+  it("runs each pattern at its own headway in each period, on a service made with it where asked", async () => {
+    const stops = [await idx(db, "S2"), await idx(db, "S4"), await idx(db, "S6")];
+    const built = await newLine(
+      db,
+      stops,
+      {
+        ...values,
+        schedule: [
+          // Weekdays: every 30 in the AM peak, every 60 at midday.
+          {
+            service: { service_idx: 1 },
+            first: "08:00",
+            last: "11:00",
+            headways: { am_peak: "30", midday: "60" },
+          },
+          // Saturdays only, a pattern of its own: every 60 from 10:00.
+          {
+            service: { days: 32, start: "2026-01-03", end: "2026-01-31" },
+            first: "10:00",
+            last: "12:00",
+            headways: { midday: "60" },
+          },
+        ],
+      },
+      undefined,
+      fixed
+    );
+    if (!built.ok) throw new Error(built.refused.code);
+    // 08:00, 08:30 (peak), 09:00, 10:00, 11:00 (midday); 10:00, 11:00, 12:00.
+    expect(built.facts.per_pattern).toEqual([5, 3]);
+    expect(built.facts.per_direction).toBe(8);
+    expect(built.rows.gtfs.find((o) => o.role === "calendar")).toMatchObject({
+      key: { service_id: "goat_80000000_s2" },
+      values: { saturday: 1, monday: 0, start_date: "20260103", end_date: "20260131" },
+    });
+    const session = new EditSession(db);
+    await session.apply({ id: "n", label: "New", ...built.rows });
+    const [svc] = await db.all<{ days: number }>(
+      "SELECT days FROM services WHERE service_id = 'goat_80000000_s2'"
+    );
+    expect(svc.days).toBe(32);
+    const saturday = await db.all<{ n: number }>(`
+      SELECT CAST(count(*) AS INTEGER) AS n FROM trips t JOIN services s USING (service_idx)
+      WHERE s.service_id = 'goat_80000000_s2'`);
+    // Both ways.
+    expect(saturday[0].n).toBe(6);
   });
 });

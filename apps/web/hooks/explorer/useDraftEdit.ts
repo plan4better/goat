@@ -20,6 +20,7 @@ import { type DeleteLineFacts, deleteLine } from "@/lib/explorer/edit/ops/delete
 import { type DeleteStopFacts, deleteStop } from "@/lib/explorer/edit/ops/deleteStop";
 import { type ExtendLineFacts, extendLine, extendScopeOptions } from "@/lib/explorer/edit/ops/extendLine";
 import { type HeadwayFacts, setHeadways } from "@/lib/explorer/edit/ops/headway";
+import { type HopTimeFacts, setHopTimes } from "@/lib/explorer/edit/ops/hopTime";
 import {
   type AddToLineFacts,
   type CutLineFacts,
@@ -57,7 +58,7 @@ import type { Built, Check } from "@/lib/explorer/edit/ops/types";
 import { carRoads } from "@/lib/explorer/edit/roads";
 import type { ChangeSummary } from "@/lib/explorer/edit/types";
 import { clock } from "@/lib/explorer/format";
-import { rateFor } from "@/lib/explorer/settings";
+import { type Period, periodName, rateFor } from "@/lib/explorer/settings";
 import {
   closeExplorerPanel,
   openExplorerPanel,
@@ -95,6 +96,7 @@ export type Building =
   | { kind: "line-cut"; built: Built<CutLineFacts> }
   | { kind: "line-span"; built: Built<SpanFacts> }
   | { kind: "line-speed"; built: Built<SpeedFacts> }
+  | { kind: "line-runtime"; built: Built<HopTimeFacts> }
   | { kind: "trip-shift" | "trip-duplicate" | "trip-delete" | "trip-times"; built: Built<TripsFacts> };
 
 /** A service edit's effect on each group of patterns it changes, on a day of
@@ -167,6 +169,11 @@ export function useDraftEdit(): DraftEdit | null {
   );
   const [applying, setApplying] = useState(false);
 
+  // Nothing being edited: what was built goes, so the next edit never shows
+  // it while its own is built (a new line after one cancelled or created).
+  useEffect(() => {
+    if (!draft) setBuilding(null);
+  }, [draft]);
   useEffect(() => {
     // A stop to add not picked yet, a line with fewer than two: nothing to build.
     if (
@@ -178,7 +185,7 @@ export function useDraftEdit(): DraftEdit | null {
       return;
     let current = true;
     const run = (roads?: Router) =>
-      build(db, draft, roads)
+      build(db, draft, roads, settings.periods)
         .then((b) => current && setBuilding({ draft, building: b }))
         .catch(() => current && setBuilding(null));
     // A moved stop's lines along the streets (Snap), built once, when the
@@ -189,6 +196,7 @@ export function useDraftEdit(): DraftEdit | null {
       snap &&
       (draft.kind === "stop-move" ||
         draft.kind === "line-stop-add" ||
+        draft.kind === "line-stop-remove" ||
         draft.kind === "line-reroute" ||
         draft.kind === "line-extend" ||
         draft.kind === "line-new")
@@ -207,7 +215,7 @@ export function useDraftEdit(): DraftEdit | null {
     return () => {
       current = false;
     };
-  }, [db, draft, edition, snap]);
+  }, [db, draft, edition, snap, settings.periods]);
 
   const now = building && building.draft === draft ? building.building : null;
 
@@ -228,19 +236,31 @@ export function useDraftEdit(): DraftEdit | null {
   // their words and paths instead of blinking empty between builds.
   const shown = now ?? (building && draft && sameEdit(building.draft, draft) ? building.building : null);
 
-  // The paths a stop being moved would take, for the map: each new one, and
-  // the one it replaces in its two parts. Only once built for where the stop
-  // is now, not what was built for where it was.
+  // The paths an edit would give its lines, for the map: each new one, and
+  // the one it replaces in its two parts. While the next build is on its
+  // way (the streets asked of the router), the last of the same edit stays
+  // drawn: not the network's old paths back in between. A moved stop's only
+  // once built for where it is now, not what was built for where it was;
+  // none once there is nothing to build (a new line back to one stop, an
+  // extension back to none).
+  const buildable =
+    !!draft &&
+    !(draft.kind === "line-stop-add" && draft.stop_idx === null) &&
+    !(draft.kind === "line-new" && draft.stops.length < 2) &&
+    !(draft.kind === "line-extend" && draft.adds.length === 0);
+  const drawn = now ?? (buildable && shown?.kind !== "stop-move" ? shown : null);
   useEffect(() => {
     const paths =
-      (now?.kind === "stop-move" ||
-        now?.kind === "line-stop-add" ||
-        now?.kind === "line-reroute" ||
-        now?.kind === "line-extend" ||
-        now?.kind === "line-new" ||
-        now?.kind === "line-cut") &&
-      now.built.ok
-        ? now.built.facts.paths
+      (drawn?.kind === "stop-move" ||
+        drawn?.kind === "line-stop-add" ||
+        drawn?.kind === "line-stop-remove" ||
+        drawn?.kind === "line-reroute" ||
+        drawn?.kind === "line-extend" ||
+        drawn?.kind === "line-new" ||
+        drawn?.kind === "line-cut") &&
+      // A new line's path as its stops are picked, its fields not filled in yet.
+      (drawn.built.ok || drawn.kind === "line-new")
+        ? (drawn.built.facts?.paths ?? null)
         : null;
     const line = (coordinates: [number, number][], kind: DraftPathKind, color: string) => ({
       type: "Feature" as const,
@@ -259,7 +279,7 @@ export function useDraftEdit(): DraftEdit | null {
       },
       paths?.flatMap((p) => (p.replaces ? [p.replaces] : [])) ?? []
     );
-  }, [now]);
+  }, [drawn]);
   useEffect(() => () => draftPathsStore.set(null), []);
 
   // What the trips it changes cost a year, before and after it.
@@ -295,7 +315,10 @@ export function useDraftEdit(): DraftEdit | null {
   useEffect(() => {
     if (
       !now ||
-      (now.kind !== "line-headway" && now.kind !== "line-span" && now.kind !== "line-speed") ||
+      (now.kind !== "line-headway" &&
+        now.kind !== "line-span" &&
+        now.kind !== "line-speed" &&
+        now.kind !== "line-runtime") ||
       !now.built.ok ||
       !session ||
       !isServiceDraft(draft)
@@ -339,7 +362,10 @@ export function useDraftEdit(): DraftEdit | null {
     };
   }, [now, draft, session, settings]);
   const effect =
-    shown?.kind === "line-headway" || shown?.kind === "line-span" || shown?.kind === "line-speed"
+    shown?.kind === "line-headway" ||
+    shown?.kind === "line-span" ||
+    shown?.kind === "line-speed" ||
+    shown?.kind === "line-runtime"
       ? service && (service.building === shown || (draft && sameEdit(service.draft, draft)))
         ? service.value
         : null
@@ -355,7 +381,7 @@ export function useDraftEdit(): DraftEdit | null {
   const drawing = useAppSelector((s) => s.explorer.drawing);
   const reach =
     draft && onLine(draft) ? scopeName(draft.scope.level, draft.scope, drawing, t as TFunction) : "";
-  const said = shown && draft ? wordsFor(shown, t, reach, draft, effect ?? null) : null;
+  const said = shown && draft ? wordsFor(shown, t, reach, draft, effect ?? null, settings.periods) : null;
   const bar =
     said &&
     ({
@@ -505,6 +531,7 @@ function tripsOf(b: Building | null): number[] | null {
     b?.kind === "line-cut" ||
     b?.kind === "line-span" ||
     b?.kind === "line-speed" ||
+    b?.kind === "line-runtime" ||
     b?.kind === "trip-shift" ||
     b?.kind === "trip-duplicate" ||
     b?.kind === "trip-delete" ||
@@ -513,7 +540,13 @@ function tripsOf(b: Building | null): number[] | null {
     : null;
 }
 
-async function build(db: SqlRunner, draft: EditDraft, roads?: Router): Promise<Building> {
+async function build(
+  db: SqlRunner,
+  draft: EditDraft,
+  roads?: Router,
+  /** The time periods a new line's headways are given for. */
+  periods?: Period[]
+): Promise<Building> {
   switch (draft.kind) {
     case "stop-details":
       return { kind: draft.kind, built: await editStopDetails(db, draft.stop_idx, draft.values) };
@@ -537,8 +570,28 @@ async function build(db: SqlRunner, draft: EditDraft, roads?: Router): Promise<B
     case "line-stop-remove":
       return {
         kind: draft.kind,
-        built: await removeFromLine(db, draft.stop_idx, draft.scope),
+        built: await removeFromLine(db, draft.stop_idx, draft.scope, roads),
       };
+    case "line-runtime": {
+      // The direction's trips on the patterns picked, wherever they run it.
+      const built = await setHopTimes(
+        db,
+        draft.hops,
+        {
+          route_idx: draft.route_idx,
+          level: "direction",
+          pattern_idx: draft.patterns[0],
+          direction: draft.patterns,
+        },
+        draft.period,
+        [...new Set(draft.groups.flatMap((g) => g.services))]
+      );
+      const days = draft.groups.map((g) => (g.days.includes(draft.date) ? draft.date : g.days[0]));
+      return {
+        kind: draft.kind,
+        built: built.facts ? ({ ...built, facts: { ...built.facts, days } } as typeof built) : built,
+      };
+    }
     case "line-stop-add":
       return {
         kind: draft.kind,
@@ -553,13 +606,24 @@ async function build(db: SqlRunner, draft: EditDraft, roads?: Router): Promise<B
         ),
       };
     case "line-new":
-      return { kind: draft.kind, built: await newLine(db, draft.stops, draft.values, roads) };
+      return {
+        kind: draft.kind,
+        built: await newLine(db, draft.stops, draft.values, roads, undefined, undefined, periods),
+      };
     case "route-details":
       return { kind: draft.kind, built: await editRouteDetails(db, draft.route_idx, draft.values) };
     case "line-extend":
       return {
         kind: draft.kind,
-        built: await extendLine(db, draft.stop_idx, draft.end, draft.adds, draft.scope, roads),
+        built: await extendLine(
+          db,
+          draft.stop_idx,
+          draft.end,
+          draft.adds,
+          draft.scope,
+          roads,
+          draft.destination
+        ),
       };
     case "line-delete":
       return { kind: draft.kind, built: await deleteLine(db, draft.route_idx, draft.stops) };
@@ -621,6 +685,8 @@ function onLine(d: EditDraft): d is OnLine {
 /** The same edit of the same thing, whatever its values now. */
 function sameEdit(a: EditDraft, b: EditDraft): boolean {
   if (a.kind !== b.kind) return false;
+  // On another line, another edit, whatever else they share (a stop, an end).
+  if ("scope" in a && "scope" in b && a.scope.route_idx !== b.scope.route_idx) return false;
   if (a.kind === "line-reroute" && b.kind === "line-reroute") return a.a === b.a && a.b === b.b;
   if (a.kind === "line-delete" && b.kind === "line-delete") return a.route_idx === b.route_idx;
   if (a.kind === "route-details" && b.kind === "route-details") return a.route_idx === b.route_idx;
@@ -642,7 +708,9 @@ function wordsFor(
   reach: string,
   draft: EditDraft,
   /** A service edit's trips and vehicles, once counted. */
-  effect: ServiceEffect[] | null
+  effect: ServiceEffect[] | null,
+  /** The time periods, by the names they are given. */
+  periods: Period[]
 ): { words: Pick<ChangeSummary, "label" | "impact">; bar: Omit<BarWords, "cost"> } {
   const raw = { interpolation: { escapeValue: false } };
   switch (b.kind) {
@@ -741,8 +809,14 @@ function wordsFor(
     case "line-stop-remove": {
       const f = b.built.facts;
       const scope = reach;
-      // The rest of their stops keep their times.
-      const impact = f?.trips ? t("explorer_times_kept", { count: f.trips }) : undefined;
+      // The rest of their stops keep their times; their paths redrawn.
+      const impact =
+        [
+          f?.trips ? t("explorer_times_kept", { count: f.trips }) : null,
+          f?.paths.length ? t("explorer_paths_redrawn", { count: f.paths.length }) : null,
+        ]
+          .filter(Boolean)
+          .join(" · ") || undefined;
       return {
         words: {
           label: t("explorer_edit_stop_removed_from_line", {
@@ -873,7 +947,7 @@ function wordsFor(
             direction: d?.direction.name ?? "",
             periods: (d?.periods ?? [])
               .map((p) =>
-                t("explorer_headway_in_period", { period: t(`explorer_period_${p.key}`), minutes: p.minutes })
+                t("explorer_headway_in_period", { period: periodName(p.key, periods, t), minutes: p.minutes })
               )
               .join(", "),
             ...raw,
@@ -908,6 +982,38 @@ function wordsFor(
         bar: { action: t("done") },
       };
     }
+    case "line-runtime": {
+      const f = b.built.facts;
+      const d = draft.kind === "line-runtime" ? draft : null;
+      const impact = effect
+        ? serviceImpact(effect, t)
+        : f?.trips
+          ? t("explorer_trips", { count: f.trips })
+          : "";
+      return {
+        words: {
+          // One stretch named; several counted.
+          label:
+            (d?.hops.length ?? 0) > 1
+              ? t("explorer_edit_runtimes", {
+                  line: f?.line ?? "",
+                  direction: d?.direction.name ?? "",
+                  count: d?.hops.length ?? 0,
+                  ...raw,
+                })
+              : t("explorer_edit_runtime", {
+                  line: f?.line ?? "",
+                  direction: d?.direction.name ?? "",
+                  from: f?.from_name ?? "",
+                  to: f?.to_name ?? "",
+                  count: d?.hops[0]?.minutes ?? 0,
+                  ...raw,
+                }),
+          impact: impact || undefined,
+        },
+        bar: { action: t("done") },
+      };
+    }
     case "line-speed": {
       const f = b.built.facts;
       const d = draft.kind === "line-speed" ? draft : null;
@@ -923,7 +1029,7 @@ function wordsFor(
             line: f?.line ?? "",
             direction: d?.direction.name ?? "",
             percent: Math.abs(percent),
-            period: d?.period ? t(`explorer_period_${d.period.key}`) : t("explorer_speed_all_day"),
+            period: d?.period ? periodName(d.period.key, periods, t) : t("explorer_speed_all_day"),
             ...raw,
           }),
           impact: impact || undefined,

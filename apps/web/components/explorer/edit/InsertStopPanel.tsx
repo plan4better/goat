@@ -6,20 +6,19 @@
  * station is chosen — or on the map, the cursor a crosshair until one is
  * (the map fits the stretch: ExplorerMapLayers). With the Stops tab's
  * figures: each stop's minutes from the line's start, and between stops how
- * far and how long. The minutes from the stop before to the new one can be
- * typed (every trip then takes them); left empty, they are worked out per
- * trip from its times either side and how far along the line the stop lies,
- * the figure shown in the field. The Apply bar at the panel's foot says how
- * far the edit reaches and what it costs.
+ * far and how long. The minutes from the stop before to the new one are
+ * worked out per trip from its times either side and how far along the line
+ * the stop lies, and shown (decided 8 Dec 2026: changed afterwards as any
+ * running time is, 5.3). The Apply bar at the panel's foot says how far the
+ * edit reaches and what it costs.
  */
-import { Box, FormHelperText, Stack, TextField, Typography } from "@mui/material";
+import { Box, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { EditDraft } from "@/lib/explorer/edit/drafts";
 import { metres } from "@/lib/explorer/edit/ops/geo";
-import { distance } from "@/lib/explorer/format";
 import { modeOf, routeColor } from "@/lib/explorer/modes";
 import { setEditDraft } from "@/lib/store/explorer/slice";
 import { setMapCursor } from "@/lib/store/map/slice";
@@ -41,61 +40,12 @@ import { HopLine, StopMinutes } from "@/components/explorer/RouteStops";
 import { PX } from "@/components/explorer/SectionHeader";
 import { StopMarker } from "@/components/explorer/StopMarker";
 import { directionLabel } from "@/components/explorer/directionWords";
-import { ScopePicker } from "@/components/explorer/edit/ScopePicker";
-import { HELPER_TEXT_SX, NearestPicker, fieldSx } from "@/components/explorer/edit/StopDetails";
-import { TIME_FIELD_COMPACT } from "@/components/explorer/edit/TripDialogs";
-import { SELECTOR_HEIGHT } from "@/components/map/panels/common/Selector";
+import { FOCUS_NAME, HopDistance, RailEnd, STOP_ROW, StopLine } from "@/components/explorer/edit/LineRows";
+import { NearestPicker } from "@/components/explorer/edit/StopDetails";
 
 type Adding = Extract<EditDraft, { kind: "line-stop-add" }>;
 
-/** Three stops only, so the line takes the room: taller rows and gaps than
- * the Stops tab's long list, and the rail running on further at its ends. */
-const STOP_ROW = 44;
-const HOP_ROW = 56;
-const RAIL_END = 24;
-
-/** A gap's distance, as the Stops tab writes it, its minutes following. */
-function HopDistance({ metres }: { metres: number | null }) {
-  const { i18n } = useTranslation("common");
-  return (
-    <Typography variant="caption" color="text.disabled" noWrap sx={{ flexShrink: 0 }}>
-      {metres === null ? "" : `${distance(metres, i18n.language)} ·`}
-    </Typography>
-  );
-}
-
-/** The new stop's name field in the primary colour (outline, name, its
- * arrow), as its dot and stretches are: what the edit is about. */
-const FOCUS_NAME = {
-  // As tall as the direction picker (GOAT's dropdown).
-  ...fieldSx(SELECTOR_HEIGHT),
-  // Doubled (&&): the theme's own outline and the indicator's colour, set on
-  // the inner input and button, come later and would win at one class.
-  "&& .MuiOutlinedInput-notchedOutline": { borderColor: "primary.main" },
-  "&& .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline": { borderColor: "primary.dark" },
-  "&& .MuiInputBase-input": { color: "primary.main" },
-  // Before a stop is picked too: the empty field's prompt.
-  "&& .MuiInputBase-input::placeholder": { color: "primary.main", opacity: 0.7 },
-  "&& .MuiAutocomplete-popupIndicator, && .MuiAutocomplete-clearIndicator": { color: "primary.main" },
-};
 type LonLat = [number, number];
-
-/** A stop of the line, as the Stops tab's row: the rail through its dot, its
- * name, its minutes from the start. */
-function StopLine({ color, name, minutes }: { color: string; name: string; minutes: number | null }) {
-  return (
-    <Stack direction="row" alignItems="center" spacing={1.5} sx={{ minHeight: STOP_ROW }}>
-      <Box sx={{ position: "relative", width: RAIL, alignSelf: "stretch", flexShrink: 0 }}>
-        <Rail color={color} top bottom />
-        <StopDot color={color} end={false} />
-      </Box>
-      <Typography variant="body2" fontWeight={500} noWrap sx={{ flex: 1, minWidth: 0 }}>
-        {name}
-      </Typography>
-      <StopMinutes minutes={minutes} />
-    </Stack>
-  );
-}
 
 const at = (s: LocationRow | undefined): LonLat | null =>
   s && s.lon !== null && s.lat !== null ? [s.lon, s.lat] : null;
@@ -160,29 +110,14 @@ export function InsertStopPanel({ draft }: { draft: Adding }) {
   const k = lineStops.findIndex((s, i) => s.stop_idx === draft.a && lineStops[i + 1]?.stop_idx === draft.b);
   const [before, beyond] = k < 0 ? [undefined, undefined] : [lineStops[k], lineStops[k + 1]];
 
-  // Its minutes after the stop before: typed, or, left empty, as the edit
-  // works them out (the field shows that figure).
-  const timing = draft.timing ?? { kind: "auto" };
-  const [minutesText, setMinutesText] = useState(
-    timing.kind === "manual" ? String(Math.round(timing.after_s / 60)) : ""
-  );
-  const typed = /^\d+$/.test(minutesText.trim()) ? Number(minutesText.trim()) : null;
+  // Its minutes after the stop before, as the edit works them out; changed
+  // afterwards, if need be, as any running time is (5.3).
   const facts =
     edit?.built?.ok && edit.built.facts && "split_m" in edit.built.facts ? edit.built.facts : null;
   const split = facts?.split_m[draft.scope.pattern_idx] ?? null;
   const hopMin = before?.next_min ?? null;
   // As the edit itself times the variant shown: what applying gives.
-  const auto = facts?.after_by_pattern[draft.scope.pattern_idx] ?? null;
-  const afterMin = typed ?? auto;
-  // The minutes field's own error, said under it (never a toast): text that
-  // is no number, or minutes the edit refused as past the next stop.
-  const refused = edit?.built && !edit.built.ok ? edit.built.refused : null;
-  const minutesError =
-    minutesText.trim() && typed === null
-      ? t("explorer_minutes_whole")
-      : refused?.field === "after_s"
-        ? t(`explorer_check_${refused.code}`, { ...refused.params })
-        : null;
+  const afterMin = facts?.after_by_pattern[draft.scope.pattern_idx] ?? null;
 
   return (
     <Stack sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
@@ -208,65 +143,23 @@ export function InsertStopPanel({ draft }: { draft: Adding }) {
           </Stack>
         )}
       </Box>
-      {/* How far it reaches, asked first. */}
-      {edit?.scope && (
-        <Box sx={{ px: PX, pb: 1.5 }}>
-          <ScopePicker scope={edit.scope} />
-        </Box>
-      )}
       <Box sx={{ px: PX, pb: 2 }}>
         {/* Where it goes: the line clipped round it, as the Stops tab draws
             it; the rail running on above and below. The new stop and the
             stretches either side of it in the primary colour, for focus,
             the rail dashed there: a stretch not run yet. Their figures as
             the Stops tab's. */}
-        <Box sx={{ position: "relative", width: RAIL, height: RAIL_END }}>
-          <Rail color={color} top bottom />
-        </Box>
+        <RailEnd color={color} />
         <StopLine color={color} name={a?.name ?? "…"} minutes={before?.minutes ?? null} />
-        {/* The gaps are drawn at their height before a stop is picked, so the
-            panel does not grow when their figures come in. */}
-        {/* From the stop before: how far, and its minutes, typed or worked out. */}
-        <HopLine color={focus} minHeight={HOP_ROW} dashed>
+        {/* From the stop before: how far, and its minutes, worked out. */}
+        <HopLine color={focus} dashed>
           {draft.stop_idx !== null && (
-            <>
-              <Stack direction="row" alignItems="center" spacing={1} sx={{ py: 0.5 }}>
-                <HopDistance metres={split?.[0] ?? null} />
-                <TextField
-                  size="small"
-                  value={minutesText}
-                  placeholder={auto === null ? "" : String(auto)}
-                  error={!!minutesError}
-                  onChange={(e) => {
-                    setMinutesText(e.target.value);
-                    const text = e.target.value.trim();
-                    if (!text) dispatch(setEditDraft({ ...draft, timing: { kind: "auto" } }));
-                    else if (/^\d+$/.test(text))
-                      dispatch(
-                        setEditDraft({ ...draft, timing: { kind: "manual", after_s: Number(text) * 60 } })
-                      );
-                  }}
-                  inputProps={{
-                    "aria-label": t("explorer_insert_after_prev", { name: a?.name ?? "" }),
-                    inputMode: "numeric",
-                  }}
-                  InputProps={{
-                    // One space before the unit, as the static "4 min" has it.
-                    endAdornment: (
-                      <Typography variant="caption" color="text.secondary">
-                        {`\u00a0${t("explorer_minutes_short")}`}
-                      </Typography>
-                    ),
-                  }}
-                  sx={TIME_FIELD_COMPACT}
-                />
-              </Stack>
-              {minutesError && (
-                <FormHelperText error sx={HELPER_TEXT_SX}>
-                  {minutesError}
-                </FormHelperText>
-              )}
-            </>
+            <Stack direction="row" alignItems="center" spacing={1}>
+              <HopDistance metres={split?.[0] ?? null} />
+              <Typography variant="caption" color="text.disabled" noWrap>
+                {afterMin !== null ? t("explorer_n_min", { count: afterMin }) : "–"}
+              </Typography>
+            </Stack>
           )}
         </HopLine>
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ minHeight: STOP_ROW }}>
@@ -295,7 +188,7 @@ export function InsertStopPanel({ draft }: { draft: Adding }) {
             />
           )}
         </Stack>
-        <HopLine color={focus} minHeight={HOP_ROW} dashed>
+        <HopLine color={focus} dashed>
           {draft.stop_idx !== null && (
             <Stack direction="row" alignItems="center" spacing={1}>
               <HopDistance metres={split?.[1] ?? null} />
@@ -308,12 +201,7 @@ export function InsertStopPanel({ draft }: { draft: Adding }) {
           )}
         </HopLine>
         <StopLine color={color} name={b?.name ?? "…"} minutes={beyond?.minutes ?? null} />
-        <Box sx={{ position: "relative", width: RAIL, height: RAIL_END }}>
-          <Rail color={color} top bottom />
-        </Box>
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-          {t("explorer_insert_or_map")}
-        </Typography>
+        <RailEnd color={color} />
       </Box>
     </Stack>
   );

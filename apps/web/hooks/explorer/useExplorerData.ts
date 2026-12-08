@@ -21,7 +21,7 @@ import {
 import { patternSections, patternTrips } from "@/lib/explorer/derive/patternSections";
 import { routeTrips } from "@/lib/explorer/derive/routeTrips";
 import { type TripRange, inTripRange, routeDayRuns, routeRuns } from "@/lib/explorer/derive/runs";
-import { routeCalendar } from "@/lib/explorer/derive/serviceCalendar";
+import { routeCalendar, serviceDayTypes } from "@/lib/explorer/derive/serviceCalendar";
 import {
   type Departure,
   type StopDetail,
@@ -149,6 +149,14 @@ export function useServices(db: SqlRunner | undefined) {
       SELECT s.service_idx, s.service_id, s.days, CAST(count(t.trip_idx) AS INTEGER) AS trips
       FROM services s LEFT JOIN trips t USING (service_idx)
       GROUP BY ALL ORDER BY trips DESC, s.service_id`)
+  );
+}
+
+/** The network's services as day types (serviceDayTypes), over the feed's
+ * window: the Scheduler's patterns. */
+export function useServiceDayTypes(db: SqlRunner | undefined, window: [string, string] | null) {
+  return useQuery(window ? db : undefined, `service-day-types:${window?.join(":")}`, (d) =>
+    serviceDayTypes(d, window as [string, string])
   );
 }
 
@@ -437,16 +445,23 @@ export interface LocationRow {
   platform_code: string | null;
   lat: number | null;
   lon: number | null;
+  /** Its station's name, where it has one (useLocationsOfType). */
+  parent_name?: string | null;
 }
 
 const LOCATION_COLUMNS = `stop_idx, stop_id, COALESCE(name, stop_id) AS name,
   CAST(COALESCE(location_type, 0) AS INTEGER) AS location_type, platform_code, lat, lon`;
 
-/** Every location of one type: the stations a stop may belong to. */
+/** Every location of one type (the stations a stop may belong to, the stops
+ * a line may call at), each with its station's name. */
 export function useLocationsOfType(db: SqlRunner | undefined, location_type: number) {
   return useQuery(db, `locations-of-type:${location_type}`, (d) =>
     d.all<LocationRow>(
-      `SELECT ${LOCATION_COLUMNS} FROM stops WHERE COALESCE(location_type, 0) = ${Number(location_type)} ORDER BY name`
+      `SELECT s.stop_idx, s.stop_id, COALESCE(s.name, s.stop_id) AS name,
+              CAST(COALESCE(s.location_type, 0) AS INTEGER) AS location_type, s.platform_code, s.lat, s.lon,
+              p.name AS parent_name
+       FROM stops s LEFT JOIN stops p ON p.stop_idx = s.parent_idx
+       WHERE COALESCE(s.location_type, 0) = ${Number(location_type)} ORDER BY 3`
     )
   );
 }
