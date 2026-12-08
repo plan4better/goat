@@ -65,8 +65,9 @@ from goatlib.tools.workflow_runner import (
 from goatlib.workflows.checks import Issue, dangling_edges, find_loops, shape_issues
 from goatlib.workflows.visibility import is_shown
 from pydantic import ValidationError
-from shapely.geometry import shape
+from shapely.geometry import mapping, shape
 from shapely.geometry.base import BaseGeometry
+from shapely.wkt import loads as wkt_loads
 
 from assistant.tools.http import ServiceClients
 from assistant.tools.testing import Recorder, RecordingTransport, fake_clients
@@ -76,6 +77,7 @@ from assistant.workflows.tool_info import (
     NOT_SETTING_WIDGETS,
     OPPORTUNITIES,
 )
+from evals.shapes import shape_features
 from evals.tasks import Oracle
 
 if TYPE_CHECKING:
@@ -530,7 +532,9 @@ class FixtureLayer:
     name: str
     geometry: str  # point, line, polygon; empty for a table
     fields: Mapping[str, str]  # name -> JSON type
-    features: tuple[dict[str, Any], ...]  # properties plus "_at": (lon, lat)
+    #: Properties plus "_at": (lon, lat), a representative point, and for a
+    #: line or polygon layer its shape as WKT in "_geom" (``evals.shapes``).
+    features: tuple[dict[str, Any], ...]
     locked: bool = False
     group_id: int | None = None
     layer_type: str = "feature"
@@ -649,7 +653,15 @@ def _build_layers() -> tuple[FixtureLayer, ...]:
     )
 
 
-FIXTURE_LAYERS = _build_layers()
+def _shaped(layers: Iterable[FixtureLayer]) -> tuple[FixtureLayer, ...]:
+    """The layers with the shapes ``evals.shapes`` gives their features."""
+    return tuple(
+        replace(layer, features=shape_features(layer.layer_project_id, layer.features))
+        for layer in layers
+    )
+
+
+FIXTURE_LAYERS = _shaped(_build_layers())
 
 # ---- workflow projects ---------------------------------------------------------
 
@@ -1021,7 +1033,7 @@ def _build_more_workflow_layers() -> tuple[FixtureLayer, ...]:
     )
 
 
-WORKFLOW_LAYERS = (*_build_workflow_layers(), *_build_more_workflow_layers())
+WORKFLOW_LAYERS = _shaped((*_build_workflow_layers(), *_build_more_workflow_layers()))
 #: Residents per district and band: what a run of a saved workflow saves for
 #: each of its export steps.
 RESULT_ROWS: tuple[tuple[str, int, int], ...] = (
@@ -1037,6 +1049,7 @@ RESULT_ROWS: tuple[tuple[str, int, int], ...] = (
 )
 #: The first layer_project_id of the layers a run saves from a SQL step's rows.
 _FIRST_SQL_RESULT = 101
+
 RESULT_LAYER = FixtureLayer(
     37,
     "e2000000-0000-0000-0000-000000000037",
@@ -1386,6 +1399,20 @@ def _feature_geometry(
     row."""
     if layer.geometry not in ("point", "line", "polygon") or "_at" not in feature:
         return None
+    return _shape_of(layer, feature)
+
+
+@functools.lru_cache(maxsize=4096)
+def _wkt_geometry(wkt: str) -> str:
+    return json.dumps(mapping(wkt_loads(wkt)))
+
+
+def _shape_of(layer: FixtureLayer, feature: Mapping[str, Any]) -> dict[str, Any]:
+    """The geometry the stand-ins serve for a feature: its shape when it has
+    one (``"_geom"``), else the one drawn around its point (``_geometry``)."""
+    wkt = feature.get("_geom")
+    if wkt:
+        return json.loads(_wkt_geometry(wkt))
     return _geometry(layer, feature["_at"])
 
 
@@ -1556,7 +1583,7 @@ def _layer_routes(layer: FixtureLayer) -> dict[tuple[str, str], Any]:
             {
                 "type": "Feature",
                 "id": ids[id(feature)],
-                "geometry": _geometry(layer, feature["_at"]),
+                "geometry": _shape_of(layer, feature),
                 "properties": _public(feature, fields),
             }
             for feature in selected[:limit]
@@ -1587,9 +1614,28 @@ def _geoapi_routes(hidden: Collection[str] = ()) -> dict[tuple[str, str], Any]:
 
 
 def _bbox(layer: FixtureLayer, features: list[dict[str, Any]]) -> list[float]:
+    if features and all(f.get("_geom") for f in features):
+        bounds = [wkt_loads(f["_geom"]).bounds for f in features]
+        return [
+            min(b[0] for b in bounds),
+            min(b[1] for b in bounds),
+            max(b[2] for b in bounds),
+            max(b[3] for b in bounds),
+        ]
     lons = [f["_at"][0] for f in features] + [f["_at"][0] + 0.02 for f in features]
     lats = [f["_at"][1] for f in features] + [f["_at"][1] + 0.02 for f in features]
     return [min(lons), min(lats), max(lons), max(lats)]
+
+
+def _area_m2(feature: Mapping[str, Any]) -> float:
+    """A feature's area: its ``flaeche_m2`` field, else the area of its shape."""
+    if feature.get("flaeche_m2") is not None:
+        return float(feature["flaeche_m2"])
+    if feature.get("_geom"):
+        shape_ = wkt_loads(feature["_geom"])
+        # Degrees to meters at the latitude of the fixture area.
+        return shape_.area * 111_190.0 * 69_500.0
+    return 0.0
 
 
 def _histogram(
@@ -1698,7 +1744,7 @@ def _process(
         operation = str(inputs["operation"])
 
         def area_of(features: list[dict[str, Any]]) -> dict[str, Any]:
-            areas = [float(f.get("flaeche_m2", 0.0)) for f in features]
+            areas = [_area_m2(f) for f in features]
             stats = {
                 "sum": sum(areas),
                 "min": min(areas, default=None),
@@ -1863,9 +1909,11 @@ def _run_routes(
     saved finishes at once and saves, for each export step, the result layer
     of its project (``add_result``, given the project and the export's
     name: RESULT_LAYER, or the map project's own). A custom SQL step that can
-    be computed (``sql_backends.run_sql_steps``) runs its query in DuckDB:
-    the export after it saves the query's rows, and a query that fails at run
-    time fails the job with its error. Job ids are j-1, j-2, ... in the order
+    be computed (``sql_backends.run_sql_steps``) runs its query in DuckDB, and
+    a clip, intersection, difference, buffer, centroid, union, dissolve, join
+    or merge step runs goatlib's own tool (``tool_backends``) over the layers
+    and rows before it: the export after such a step saves its rows, and a
+    step that fails at run time fails the job with its error. Job ids are j-1, j-2, ... in the order
     runs start."""
     jobs: list[dict[str, Any]] = []
     #: The layers runs saved from a SQL step's rows.
@@ -1924,6 +1972,9 @@ def _run_routes(
                 if failures:
                     continue
                 if data.get("type") == "tool":
+                    # A computed step reports as many features as its export
+                    # saves: counts that disagree made models distrust the run
+                    # (wf-59, 08.12.2026).
                     rows = (
                         len(sql_run.table.rows)
                         if sql_run is not None and sql_run.table is not None
@@ -1933,19 +1984,16 @@ def _run_routes(
                 elif data.get("type") == "export":
                     name = str(data.get("datasetName") or "")
                     made = sql_runs.get(sources.get(str(node["id"]), ""))
-                    layer = add_result(
-                        project_id,
-                        name,
+                    number = _FIRST_SQL_RESULT + len(sql_made)
+                    computed = (
                         sql_backends.result_layer(
-                            made.table,
-                            RESULT_LAYER,
-                            name,
-                            _FIRST_SQL_RESULT + len(sql_made),
+                            made.table, RESULT_LAYER, name, number
                         )
                         if made is not None and made.table is not None
-                        else None,
+                        else None
                     )
-                    if made is not None and made.table is not None:
+                    layer = add_result(project_id, name, computed)
+                    if computed is not None:
                         sql_made.append(layer)
                     results[node["id"]] = {
                         "layer_id": layer.layer_id,

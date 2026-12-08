@@ -26,6 +26,8 @@ from typing import TYPE_CHECKING, Any
 import duckdb
 from goatlib.tools.custom_sql import CustomSqlToolRunner
 from goatlib.tools.workflow_runner import resolve_variables, variable_map
+from shapely.geometry import mapping, shape
+from shapely.ops import unary_union
 
 from evals.backends import (
     _BY_ID,
@@ -200,14 +202,39 @@ class SqlResult:
     error: str | None = None
 
 
-def _expression(raw: Mapping[str, Any]) -> dict[str, Any] | None:
+def _area_of(
+    item: Mapping[str, Any], layer_of: Callable[[str], FixtureLayer | None]
+) -> dict[str, Any]:
+    """The area of a spatial filter: the GeoJSON it holds, or the union of the
+    shapes of the features of the layers it names (each with its own filter)."""
+    layers = item.get("layers")
+    if not layers:
+        return json.loads(item["value"]) if isinstance(item["value"], str) else {}
+    shapes = []
+    for named in layers:
+        layer = layer_of(str(named.get("layerId") or ""))
+        if layer is None:
+            raise ValueError(f"the layer {named.get('name')!r} of a filter is unknown")
+        for row in _layer_table(layer, named.get("filter"), layer_of).rows:
+            if row["_geojson"]:
+                shapes.append(shape(json.loads(row["_geojson"])))
+    return (
+        dict(mapping(unary_union(shapes)))
+        if shapes
+        else {"type": "GeometryCollection", "geometries": []}
+    )
+
+
+def _expression(
+    raw: Mapping[str, Any], layer_of: Callable[[str], FixtureLayer | None]
+) -> dict[str, Any] | None:
     """The editor's filter of a dataset step as CQL2-JSON for ``matches``."""
     terms: list[dict[str, Any]] = []
     for item in raw.get("expressions") or []:
         if not isinstance(item, dict):
             continue
         if item.get("type") == "spatial":
-            area = json.loads(item["value"]) if isinstance(item["value"], str) else {}
+            area = _area_of(item, layer_of)
             terms.append({"op": "s_intersects", "args": [{"property": "geom"}, area]})
             continue
         op = _OPERATORS.get(str(item.get("expression")))
@@ -229,8 +256,12 @@ def _expression(raw: Mapping[str, Any]) -> dict[str, Any] | None:
     return {"op": "and", "args": terms} if terms else None
 
 
-def _layer_table(layer: FixtureLayer, filter_: Mapping[str, Any] | None) -> Table:
-    expression = _expression(filter_) if filter_ else None
+def _layer_table(
+    layer: FixtureLayer,
+    filter_: Mapping[str, Any] | None,
+    layer_of: Callable[[str], FixtureLayer | None],
+) -> Table:
+    expression = _expression(filter_, layer_of) if filter_ else None
     rows = []
     for number, feature in enumerate(layer.features, start=1):
         geometry = _feature_geometry(layer, feature)
@@ -247,37 +278,77 @@ def _layer_table(layer: FixtureLayer, filter_: Mapping[str, Any] | None) -> Tabl
     return Table(layer.geometry, dict(layer.fields), tuple(rows))
 
 
+def _create_input(con: duckdb.DuckDBPyConnection, name: str, table: Table) -> None:
+    """``table`` as a DuckDB table ``name``: its fields, an ``id`` and, for a
+    layer, its ``geometry``."""
+    names = list(table.fields)
+    # A result that selected an ``id`` brings its own.
+    own_id = "id" in names
+    columns = [
+        *([] if own_id else ["id VARCHAR"]),
+        *(f'"{n}" {_SQL_TYPES[table.fields[n]]}' for n in names),
+    ]
+    has_geometry = bool(table.geometry)
+    if has_geometry:
+        columns.append(f"{_GEOMETRY} GEOMETRY")
+    con.execute(f"CREATE TABLE {name} ({', '.join(columns)})")
+    marks = ["?"] * (len(names) + (0 if own_id else 1)) + (
+        ["ST_GeomFromGeoJSON(?)"] if has_geometry else []
+    )
+    for index, row in enumerate(table.rows, start=1):
+        values = [
+            *([] if own_id else [row.get("id", str(index))]),
+            *(row.get(n) for n in names),
+        ]
+        if has_geometry:
+            values.append(row["_geojson"])
+        con.execute(f"INSERT INTO {name} VALUES ({', '.join(marks)})", values)
+
+
 def _connect(inputs: Sequence[Table]) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
     con.execute("LOAD spatial")
     # After the extension is loaded: the query reads no file and no URL.
     con.execute("SET enable_external_access = false")
     for number, table in enumerate(inputs, start=1):
-        names = list(table.fields)
-        # A result that selected an ``id`` brings its own.
-        own_id = "id" in names
-        columns = [
-            *([] if own_id else ["id VARCHAR"]),
-            *(f'"{n}" {_SQL_TYPES[table.fields[n]]}' for n in names),
-        ]
-        has_geometry = bool(table.geometry)
-        if has_geometry:
-            columns.append(f"{_GEOMETRY} GEOMETRY")
-        con.execute(f"CREATE TABLE input_{number} ({', '.join(columns)})")
-        marks = ["?"] * (len(names) + (0 if own_id else 1)) + (
-            ["ST_GeomFromGeoJSON(?)"] if has_geometry else []
-        )
-        for index, row in enumerate(table.rows, start=1):
-            values = [
-                *([] if own_id else [row.get("id", str(index))]),
-                *(row.get(n) for n in names),
-            ]
-            if has_geometry:
-                values.append(row["_geojson"])
-            con.execute(
-                f"INSERT INTO input_{number} VALUES ({', '.join(marks)})", values
-            )
+        _create_input(con, f"input_{number}", table)
     return con
+
+
+def fetch_table(
+    con: duckdb.DuckDBPyConnection,
+    relation: str,
+    types: Mapping[str, str],
+    geometry_column: str | None,
+    geometry: str,
+) -> Table:
+    """The rows of ``relation`` (columns and their DuckDB ``types``) as a
+    table: every column but the geometry as a field, the geometry as GeoJSON
+    and WKT, with the point it is represented by."""
+    names = [name for name in types if name != geometry_column]
+    selected = [f'"{name}"' for name in names]
+    if geometry_column is not None:
+        shape_ = f'"{geometry_column}"'
+        selected += [
+            f"ST_AsGeoJSON({shape_}) AS _geojson",
+            f"ST_AsText({shape_}) AS _wkt",
+            f"ST_X(ST_Centroid({shape_})) AS _lon",
+            f"ST_Y(ST_Centroid({shape_})) AS _lat",
+        ]
+    fetched = con.execute(f"SELECT {', '.join(selected)} FROM {relation}")
+    keys = [str(c[0]) for c in fetched.description]
+    rows = []
+    for values in fetched.fetchall():
+        row = dict(zip(keys, values, strict=True))
+        lon, lat = row.pop("_lon", None), row.pop("_lat", None)
+        row["_at"] = (round(lon, 6), round(lat, 6)) if lon is not None else None
+        row["_geom"] = row.pop("_wkt", None)
+        row.setdefault("_geojson", None)
+        rows.append(row)
+    fields = {
+        name: _JSON_TYPES.get(types[name].split("(")[0], "string") for name in names
+    }
+    return Table(geometry if geometry_column is not None else "", fields, tuple(rows))
 
 
 def _run_query(
@@ -289,43 +360,32 @@ def _run_query(
     try:
         described = con.execute(f"DESCRIBE SELECT * FROM ({sql}) _r").fetchall()
         types = {str(row[0]): str(row[1]) for row in described}
-        has_geometry = _GEOMETRY in types
-        names = [name for name in types if name != _GEOMETRY]
-        selected = [f'"{name}"' for name in names]
-        if has_geometry:
-            selected += [
-                "ST_AsGeoJSON(geometry) AS _geojson",
-                "ST_X(ST_Centroid(geometry)) AS _lon",
-                "ST_Y(ST_Centroid(geometry)) AS _lat",
-            ]
-        fetched = con.execute(f"SELECT {', '.join(selected)} FROM ({sql}) _r")
-        keys = [str(c[0]) for c in fetched.description]
-        rows = []
-        for values in fetched.fetchall():
-            row = dict(zip(keys, values, strict=True))
-            lon, lat = row.pop("_lon", None), row.pop("_lat", None)
-            row["_at"] = (lon, lat) if lon is not None else None
-            row.setdefault("_geojson", None)
-            rows.append(row)
+        geometry = next((t.geometry for t in inputs if t.geometry), "")
+        table = fetch_table(
+            con,
+            f"({sql}) _r",
+            types,
+            _GEOMETRY if _GEOMETRY in types else None,
+            geometry,
+        )
     except duckdb.Error as error:
         return None, " ".join(str(error).split())[:400]
     finally:
         con.close()
-    geometry = (
-        next((t.geometry for t in inputs if t.geometry), "") if has_geometry else ""
-    )
-    fields = {
-        name: _JSON_TYPES.get(types[name].split("(")[0], "string") for name in names
-    }
-    return Table(geometry, fields, tuple(rows)), None
+    return table, None
 
 
 def run_sql_steps(
     config: Mapping[str, Any], layer_of: Callable[[str], FixtureLayer | None]
 ) -> dict[str, SqlResult]:
-    """Each SQL step of a stored config that can be computed, by node id. A
-    step that reads a tool's result (or a layer the fixture lacks) is left
-    out."""
+    """Each step of a stored config that can be computed, by node id: SQL
+    steps (DuckDB), the tools of ``tool_backends.COMPUTED`` (goatlib's own
+    code) and a dataset step an export takes as it is. A step that reads the
+    result of a tool that is not computed (or a layer the fixture lacks) is
+    left out."""
+    # Imported here: tool_backends builds on this module.
+    from evals.tool_backends import COMPUTED, run_tool
+
     nodes = {str(n["id"]): n for n in config.get("nodes") or [] if "id" in n}
     edges = [e for e in config.get("edges") or [] if isinstance(e, dict)]
     var_map = variable_map(config.get("variables") or [])
@@ -336,8 +396,8 @@ def run_sql_steps(
         data = (node or {}).get("data") or {}
         if data.get("type") == "dataset":
             layer = layer_of(str(data.get("layerId") or ""))
-            return _layer_table(layer, data.get("filter")) if layer else None
-        if data.get("processId") == SQL_TOOL:
+            return _layer_table(layer, data.get("filter"), layer_of) if layer else None
+        if data.get("processId") == SQL_TOOL or data.get("processId") in COMPUTED:
             result = compute(node_id)
             return result.table if result is not None else None
         return None
@@ -346,6 +406,20 @@ def run_sql_steps(
         if node_id in done:
             return done[node_id]
         done[node_id] = None
+        if (nodes[node_id].get("data") or {}).get("processId") in COMPUTED:
+            try:
+                table = run_tool(
+                    nodes[node_id],
+                    list(nodes.values()),
+                    edges,
+                    config.get("variables") or [],
+                    table_of,
+                )
+            except ValueError as error:
+                done[node_id] = SqlResult(None, str(error))
+            else:
+                done[node_id] = SqlResult(table) if table is not None else None
+            return done[node_id]
         incoming = sorted(
             (str(e.get("targetHandle") or ""), str(e["source"]))
             for e in edges
@@ -369,8 +443,22 @@ def run_sql_steps(
         return done[node_id]
 
     for node_id, node in nodes.items():
-        if (node.get("data") or {}).get("processId") == SQL_TOOL:
+        if (node.get("data") or {}).get("processId") in (SQL_TOOL, *COMPUTED):
             compute(node_id)
+    # An export that takes a dataset step as it is saves its (filtered) rows.
+    for edge in edges:
+        source, target = str(edge.get("source")), str(edge.get("target"))
+        if (
+            (nodes.get(target, {}).get("data") or {}).get("type") == "export"
+            and (nodes.get(source, {}).get("data") or {}).get("type") == "dataset"
+            and source not in done
+        ):
+            try:
+                table = table_of(source)
+            except ValueError as error:
+                done[source] = SqlResult(None, str(error))
+            else:
+                done[source] = SqlResult(table) if table is not None else None
     return {k: v for k, v in done.items() if v is not None}
 
 
@@ -384,6 +472,7 @@ def result_layer(
         {
             **{n: row.get(n) for n in table.fields},
             "_at": tuple(row["_at"]) if row.get("_at") else default,
+            **({"_geom": row["_geom"]} if row.get("_geom") else {}),
         }
         for row in table.rows
     )

@@ -47,14 +47,33 @@ parameter model, so a draft production refuses is refused here too. One gap: it 
 join's right before a step, so a field that a join further up renamed passes here and is refused in production.
 Processes' runs are a stand-in too
 (`_run_routes`): as in processes, a run whose stored config has a damaged or error issue in that check is refused with
-its issues and nothing starts; any other run of a workflow core saved finishes at once and saves `RESULT_LAYER`
-(residents per district and band) for each export step, and `aggregation-stats` groups the fixture layers' features,
+its issues and nothing starts; any other run of a workflow core saved finishes at once and saves a result layer for
+each export step. What a step computes depends on its tool. Custom SQL, and clip, intersection, difference, buffer,
+centroid, union, dissolve, join and merge, are computed from the fixture layers (see "Computed steps" below), so the
+export after such a step saves the real rows and the step reports their count. Every other tool (catchments,
+heatmaps, public transport quality classes, trip counts, aggregations) is not computed: its export saves
+`RESULT_LAYER` (residents per district and band). `aggregation-stats` groups the fixture layers' features,
 so the answer's numbers can be checked. The graders read the workflows core saved. A task with `answer_card` runs a
 second turn when the first one showed a card: the eval user answers every question with its first option, the
 recommended one when there is one, and the turn gets the answer as the app renders it. A task with `undo` has the eval
 user press Undo under the last answer, as the dock does (`assistant.undo` over the audit rows the answer's calls left,
 kept in memory by the harness), and the `workflow_updated` check grades the version the edit saved and, with `undone`,
 that the workflow is as it was afterwards.
+
+**Computed steps.** Each fixture layer has a shape beside its representative point (`evals/shapes.py`): districts and
+raster layers tile the area, so each point lies in exactly one cell; the flood zone is a band across the middle that
+covers some stops and not all; parks, open spaces, parcels and buildings are small polygons of their field's area;
+heating, nature and protected areas are larger polygons; cycle paths are polylines. The shape is `"_geom"` (WKT) in the
+feature, `_at` stays for the stand-ins that read a point (it is moved into the shape for the tiled and drawn layers),
+and the geoapi, extent, area and SQL stand-ins use the shape when there is one. `tool_backends.py` runs the tools of a
+workflow step with goatlib's own code: the arguments come from the workflow runner's `tool_arguments` and
+`add_run_context`, the tool's parameter model validates them, and the tool's runner (`ClipToolRunner`,
+`JoinToolRunner`, ...) runs its own `process`, with only the export of a layer replaced by a GeoParquet file written
+from the fixture layer (a dataset step's filter applied) or from an earlier step's rows. The output is read back as a
+table, so the next step, a SQL step or the export takes it, and a step goatlib refuses fails the job with its error.
+A step that reads a result no stand-in computes is not computed. The cause was that a stand-in saving one fixed result
+for a clip, a join or a buffer gave answers (all 16 stops "inside" the flood zone, a flood zone without area) that a
+model rightly distrusts and rebuilt with SQL (wf-39, wf-49, wf-59 on 08.12.2026).
 
 **One project per task.** A workflow task names the layers its project holds in `layers` (`layer_project_id`s of
 `WORKFLOW_LAYERS`: 31 to 35 and 51 to 77), and the core stand-in lists exactly those: `project_get_layers`, the
@@ -83,8 +102,8 @@ way). `sql_backends.py` holds the two stand-ins. The check judges the query of a
 processes) and returns `sql_invalid`. A run executes a SQL step in DuckDB with the spatial extension over the fixture
 layers' features (a dataset step's filter applied, variables resolved), so the numbers of its result can be graded:
 the export after it saves the query's rows, and a query that fails at run time fails the job with DuckDB's error. A
-step that reads a tool's result (a catchment) is not computed; the run then saves the fixed result as for any other
-tool. Areas and lengths in the tasks are graded on the spheroid in metres (`sql_has` on `ST_Area_Spheroid` or
+step that reads the result of a tool no stand-in computes (a catchment) is not computed; the run then saves the fixed
+result as for any other tool. Areas and lengths in the tasks are graded on the spheroid in metres (`sql_has` on `ST_Area_Spheroid` or
 `ST_Length_Spheroid` with `ST_FlipCoordinates`, as the skill's custom-sql.md writes them).
 
 **The SQL rule.** SQL is the last resort, so a workflow task fails when the assistant puts a custom_sql step into a

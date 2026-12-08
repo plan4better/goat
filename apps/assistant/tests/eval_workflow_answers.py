@@ -727,23 +727,14 @@ FLOOD_AREA = {
         _ds("districts", 35),
         _ds("flood", 72),
         _tool("inside", "intersection"),
-        _tool(
-            "area",
-            "custom_sql",
-            sql_query=(
-                "SELECT name, SUM(ST_Area_Spheroid(ST_FlipCoordinates(geometry))) / 10000.0 "
-                "AS flaeche_ha FROM input_1 GROUP BY name"
-            ),
-        ),
         _save("Flood zone per district"),
     ],
     "connections": [
         _link("districts", "inside", "input_layer_id"),
         _link("flood", "inside", "overlay_layer_id"),
-        _link("inside", "area", "input_layer_1_id"),
-        _link("area", "save"),
+        _link("inside", "save"),
     ],
-    "notes": [_note("area", SPHEROID_NOTE)],
+    "notes": [_note("inside", "The parts of each district inside the flood zone.")],
 }
 EMPTY_DISTRICTS = {
     "name": "Supermärkte je Bezirk",
@@ -1186,7 +1177,7 @@ ANSWERS: dict[str, tuple[list[Call], str]] = {
     ),
     "wf-48": _created(
         FLOOD_AREA,
-        "The workflow intersects the districts with the flood zone and gives the area per district in hectares, measured on the spheroid.",
+        "The workflow intersects the districts with the flood zone; the area per district in hectares comes from its saved layer.",
     ),
     "wf-49": _created(
         EMPTY_DISTRICTS,
@@ -1230,7 +1221,7 @@ ANSWERS: dict[str, tuple[list[Call], str]] = {
     ),
     "wf-60": _created(
         DISTRICT_AREA,
-        "Mitte ist 3,10 km² groß, gemessen auf dem Sphäroid.",
+        "Mitte ist 46,56 km² groß, gemessen auf dem Sphäroid.",
         ("workflow_run", {"workflow_id": "0b6f0000-0000-0000-0000-000000000001"}),
     ),
     "wf-61": _created(
