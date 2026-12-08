@@ -212,7 +212,7 @@
               "label": "Residents within 15 minutes",
               "datasetName": "Residents within 15 minutes",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           },
           {
@@ -402,7 +402,7 @@
               "label": "Ergebnis speichern",
               "datasetName": "Nahversorgung",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           },
           {
@@ -546,7 +546,7 @@
               "label": "Shops, 500 m",
               "datasetName": "Shops, 500 m",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           }
         ],

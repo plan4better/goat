@@ -919,8 +919,12 @@ def test_a_workflow_built_here_runs_without_asking() -> None:
     assert run_permission(runs, AskHistory(), WF, CONFIG, "j1") == (True, None)
 
 
-def test_a_run_of_the_users_or_an_overwriting_export_needs_a_card() -> None:
-    runs = ConversationRuns(created={WF})
+def test_a_run_of_the_users_needs_a_card_an_own_overwriting_run_does_not() -> None:
+    """A run after the user's own run needs a card. An export that overwrites
+    replaces only what this conversation's runs saved while the latest run is
+    its own, so it runs without one (Kita, 07.12.2026: a second run without
+    overwriting showed every result twice)."""
+    runs = ConversationRuns(created={WF}, started={"ours"})
     assert run_permission(runs, AskHistory(), WF, CONFIG, "theirs") == (False, None)
     overwriting = {
         "nodes": [
@@ -934,7 +938,12 @@ def test_a_run_of_the_users_or_an_overwriting_export_needs_a_card() -> None:
         "edges": [],
     }
     assert overwrites(overwriting)
-    assert run_permission(runs, AskHistory(), WF, overwriting, None) == (False, None)
+    assert run_permission(runs, AskHistory(), WF, overwriting, None) == (True, None)
+    assert run_permission(runs, AskHistory(), WF, overwriting, "ours") == (True, None)
+    assert run_permission(runs, AskHistory(), WF, overwriting, "theirs") == (
+        False,
+        None,
+    )
 
 
 def test_an_overwrite_flag_counts_as_the_runner_reads_it() -> None:

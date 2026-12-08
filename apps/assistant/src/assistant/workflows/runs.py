@@ -1027,9 +1027,10 @@ def run_permission(
     latest_job_id: str | None,
 ) -> tuple[bool, str | None]:
     """Whether a run may start, and the card whose pick it uses up (None when
-    there is none). Without asking: created in this conversation, no export
-    that overwrites, and whose latest run, if any, this conversation started,
-    since a run replaces the previous run's results. Otherwise a pick of Run
+    there is none). Without asking: created in this conversation, and whose
+    latest run, if any, this conversation started, since a run replaces the
+    previous run's results: then an export that overwrites replaces only
+    layers this conversation's own runs saved. Otherwise a pick of Run
     in a card that no run used yet: one pick, one run. A run that needs no
     card still uses up such a pick, so a pick never allows a later run it was
     not given for."""
@@ -1041,10 +1042,8 @@ def run_permission(
         ),
         None,
     )
-    if (
-        workflow_id in runs.created
-        and not overwrites(config)
-        and (latest_job_id is None or latest_job_id in runs.started)
+    if workflow_id in runs.created and (
+        latest_job_id is None or latest_job_id in runs.started
     ):
         return True, outstanding
     if outstanding is not None:

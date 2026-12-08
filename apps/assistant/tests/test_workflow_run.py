@@ -403,8 +403,18 @@ def _overwriting(services: tuple[Recorder, Recorder, Recorder]) -> None:
     }
 
 
-async def test_an_overwriting_export_needs_a_card_that_says_so() -> None:
+async def test_an_overwriting_export_runs_here_and_asks_after_the_users_run() -> None:
+    """A workflow built here overwrites only what this conversation's runs
+    saved, so it runs without a card; after the user's own run, the card
+    says that the run overwrites (Kita, 07.12.2026: a second run without
+    overwriting showed every result twice)."""
     services = _services()
+    _overwriting(services)
+    out = await execute(
+        RUN, _env(services, runs=ConversationRuns(created={WF})), {"workflow_id": WF}
+    )
+    assert out["status"] == "succeeded"
+    services = _services(jobs={"jobs": [_job("successful", job_id="theirs")]})
     _overwriting(services)
     with pytest.raises(ToolFailed) as refused:
         await execute(
@@ -413,7 +423,10 @@ async def test_an_overwriting_export_needs_a_card_that_says_so() -> None:
             {"workflow_id": WF},
         )
     assert refused.value.message == ASK_FIRST.format(
-        reason=CREATED_HERE_BUT.format(effects=OVERWRITES), value=f"run:{WF}"
+        reason=CREATED_HERE_BUT.format(
+            effects=f"{REPLACES_USERS_RUN}, and {OVERWRITES}"
+        ),
+        value=f"run:{WF}",
     )
     assert _posts(services) == 0
 

@@ -159,10 +159,12 @@ label and its description say; a pick adds one dataset to the page's project, wh
 `POST /workflows/{id}/execute`, as the Run button does, and waits for it inside the tool call: no model call is made
 while it waits, and the run's progress goes out as a `workflow-run` data part (one per job, replaced as it changes, sent
 again after `HEARTBEAT_SECONDS` without a change, `tools/workflow_runs.py`). A run replaces the workflow's previous
-results, so it starts without asking only for a workflow this conversation created, with no export set to overwrite and
-whose latest run, if any, this conversation started (`run_permission` in `workflows/runs.py`, read from the
+results, so it starts without asking only for a workflow this conversation created and whose latest run, if any, this
+conversation started (`run_permission` in `workflows/runs.py`, read from the
 conversation's stored parts); any other run needs the user's pick of Run in a card, one pick per run, and the refusal
-names the condition that failed, so the card says what a run does. Asked to run such a workflow, the assistant shows
+names the condition that failed, so the card says what a run does. The exports of a workflow the assistant builds
+overwrite on a later run (`overwritePrevious`): a second run, after a step was added, replaces the layers the first
+saved instead of adding copies, and while the latest run is the conversation's own it replaces only what its runs saved. Asked to run such a workflow, the assistant shows
 the Run card first, also when the workflow shows issues that stop a run, and never offers a correction in its place,
 changes it or replaces it unless the user asks in their own words (build-a-workflow skill, `workflow_get`'s note): an
 edit there saves over the user's workflow, and a refused run's issues are what the answer reports. A workflow with a dataset step without a layer is

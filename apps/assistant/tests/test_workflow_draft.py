@@ -242,7 +242,7 @@ def test_an_export_step_saves_into_the_project() -> None:
         "label": "Rings",
         "datasetName": "Rings",
         "addToProject": True,
-        "overwritePrevious": False,
+        "overwritePrevious": True,
     }
 
 

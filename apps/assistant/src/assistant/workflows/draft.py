@@ -921,7 +921,10 @@ def _data(
         "label": step.label or step.name,
         "datasetName": step.name,
         "addToProject": True,
-        "overwritePrevious": False,
+        # A run again replaces the layers the previous run saved instead of
+        # adding copies (Kita, 07.12.2026: every result twice after a second
+        # run); a layer shared elsewhere is copied first (finalize_layer).
+        "overwritePrevious": True,
     }
 
 
