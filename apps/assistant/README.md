@@ -476,7 +476,10 @@ A PDF's text is read when it is attached, page by page, with PDFium (`pypdfium2`
 sheets of a Bebauungsplan, PyMuPDF is AGPL), and each page lists what of it is scanned: a page that is a scan (little
 text, an image), and on a page with text the images that look like scanned text (large, mostly white, dark letters,
 little colour). A plan sheet often has its textual clauses pasted in that way next to the drawing's own text. An
-image is not listed when the page's text already lies over it, as much as a page of text holds for its size
+image whose stored pixels are one plain tone keeps what it shows in its soft mask (some reports export a table as
+black pixels with the letters as their opacity), so it is judged and read as drawn on the page. Only images large
+enough to hold text are decoded, at most `documents.pdf.MAX_IMAGE_CHECKS` a file: a logo on every page does not use
+them up before a table on page 47. An image is not listed when the page's text already lies over it, as much as a page of text holds for its size
 (`documents.pdf.TEXT_OVER_IMAGE_MIN_PER_CM2`): a searchable PDF lays the text OCR read over each scan, which would
 otherwise be read again; a footer added over a scan is too little to count. The
 scans are read by OCR only when an answer opens the page with `document_read` (`documents.attach.read_scans_of`), as

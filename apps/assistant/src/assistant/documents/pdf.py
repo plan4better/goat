@@ -9,7 +9,10 @@ which tells them from a logo, a photo or a map. Such an image whose text the
 page already holds is not listed: a searchable PDF lays the text OCR read
 over each scan (usually invisible), so the text lying within the image's
 bounds, as much of it as a page of text has, is the image's text. A short
-line over a scan (a footer or a stamp added later) is not.
+line over a scan (a footer or a stamp added later) is not. Some reports export
+a table as an image of one colour whose letters are its soft mask (their
+opacity): its stored pixels are a plain fill, so such an image is judged and
+read as drawn on the page, the only way its text shows.
 
 PDFium reads it, through pypdfium2 (the PDF engine of Chrome; Apache-2.0 and
 BSD): pypdf, which goatlib has, gives up on the plan sheets of a Bebauungsplan,
@@ -59,6 +62,12 @@ TEXT_OVER_IMAGE_MIN_PER_CM2 = 0.5
 #: Images of a file checked that way, each decoded for it (0.1 s for a
 #: 2000 x 3000 scan): a report full of photos is not decoded whole.
 MAX_IMAGE_CHECKS = 200
+#: Stored pixels whose brightness spans at most this are one tone, a plain
+#: fill: what the image shows lies in its mask, and only drawn does it show.
+_ONE_TONE_SPAN = 16
+#: The longest side, in pixels, an image of one tone is drawn at to judge it:
+#: enough for the share of light and dark of a table's letters and lines.
+_DRAWN_CHECK_PIXELS = 400
 #: Images side by side by more than this are in different columns, read left
 #: to right, each top down.
 _COLUMN_MM = 20
@@ -126,11 +135,67 @@ def looks_like_text(rows: list[bytes]) -> bool:
     )
 
 
-def _is_text_image(image: pdfium.PdfImage) -> bool:
+def _one_tone(rows: list[bytes]) -> bool:
+    """Whether RGB rows are all about one brightness: a plain fill."""
+    lowest, highest = 255, 0
+    for row in rows:
+        for x in range(0, len(row), 3):
+            luminance = (299 * row[x] + 587 * row[x + 1] + 114 * row[x + 2]) // 1000
+            lowest, highest = min(lowest, luminance), max(highest, luminance)
+            if highest - lowest > _ONE_TONE_SPAN:
+                return False
+    return bool(rows)
+
+
+def _render(
+    page: pdfium.PdfPage,
+    scale: float,
+    crop: tuple[float, float, float, float] = (0, 0, 0, 0),
+) -> list[bytes]:
+    """The page drawn at `scale`, less `crop` (points cut off left, bottom,
+    right, top), as RGB rows."""
+    # Three bytes a pixel, in RGB order as PNG stores them: PDFium's BGR with
+    # the byte order reversed.
+    bitmap = page.render(
+        scale=scale,
+        crop=crop,
+        force_bitmap_format=pdfium_c.FPDFBitmap_BGR,
+        rev_byteorder=True,
+    )
+    try:
+        buffer = bytes(bitmap.buffer)
+        w, h, stride = bitmap.width, bitmap.height, bitmap.stride
+        return [buffer[y * stride : y * stride + w * 3] for y in range(h)]
+    finally:
+        bitmap.close()
+
+
+def _drawn(
+    page: pdfium.PdfPage, image: pdfium.PdfImage, max_pixels: int
+) -> list[bytes]:
+    """The image as drawn on the page, mask and all, on the page's white: RGB
+    rows whose longest side is `max_pixels`."""
     left, bottom, right, top = image.get_pos()
-    area_cm2 = (right - left) * (top - bottom) * _MM_PER_POINT**2 / 100
-    if area_cm2 < TEXT_IMAGE_MIN_CM2:
-        return False
+    width, height = page.get_size()
+    crop = (
+        max(0.0, left),
+        max(0.0, bottom),
+        max(0.0, width - right),
+        max(0.0, height - top),
+    )
+    return _render(page, max_pixels / max(right - left, top - bottom, 1.0), crop)
+
+
+def _large_enough(image: pdfium.PdfImage) -> bool:
+    """Whether the image is large enough on the page to hold scanned text."""
+    left, bottom, right, top = image.get_pos()
+    return (right - left) * (top - bottom) * _MM_PER_POINT**2 / 100 >= (
+        TEXT_IMAGE_MIN_CM2
+    )
+
+
+def _is_text_image(page: pdfium.PdfPage, image: pdfium.PdfImage) -> bool:
+    """Whether a large enough image's pixels look like scanned text."""
     try:
         bitmap = image.get_bitmap(render=False)
     except pdfium.PdfiumError:
@@ -142,9 +207,17 @@ def _is_text_image(image: pdfium.PdfImage) -> bool:
             return False
         # About 40,000 pixels are enough to tell.
         step = max(1, int((bitmap.width * bitmap.height / 40_000) ** 0.5))
-        return looks_like_text(_rgb_rows(bitmap, step))
+        rows = _rgb_rows(bitmap, step)
     finally:
         bitmap.close()
+    if looks_like_text(rows):
+        return True
+    try:
+        return _one_tone(rows) and looks_like_text(
+            _drawn(page, image, _DRAWN_CHECK_PIXELS)
+        )
+    except pdfium.PdfiumError:
+        return False
 
 
 def _text_over(textpage: pdfium.PdfTextPage, image: pdfium.PdfImage) -> bool:
@@ -200,10 +273,14 @@ def read_pages(data: bytes, max_pages: int | None = None) -> list[PdfPage]:
                     textpage: pdfium.PdfTextPage | None = None
                     try:
                         for position, image in enumerate(images):
+                            # A logo or a stamp costs no check: only images
+                            # large enough are decoded.
+                            if not _large_enough(image):
+                                continue
                             if checks <= 0:
                                 break
                             checks -= 1
-                            if not _is_text_image(image):
+                            if not _is_text_image(page, image):
                                 continue
                             if textpage is None:
                                 textpage = page.get_textpage()
@@ -258,21 +335,8 @@ def _render_page(
     page = pdf[number - 1]
     try:
         width, height = page.get_size()
-        scale = max_pixels / max(width, height)
-        # Three bytes a pixel, in RGB order as PNG stores them: PDFium's BGR
-        # with the byte order reversed.
-        bitmap = page.render(
-            scale=scale,
-            force_bitmap_format=pdfium_c.FPDFBitmap_BGR,
-            rev_byteorder=True,
-        )
-        try:
-            buffer = bytes(bitmap.buffer)
-            w, h, stride = bitmap.width, bitmap.height, bitmap.stride
-            rows = [buffer[y * stride : y * stride + w * 3] for y in range(h)]
-            return png(w, h, rows)
-        finally:
-            bitmap.close()
+        rows = _render(page, max_pixels / max(width, height))
+        return png(len(rows[0]) // 3, len(rows), rows)
     finally:
         page.close()
 
@@ -290,13 +354,17 @@ def _page_image(
         images = _images(page)
         if not 0 <= position < len(images):
             raise ValueError(f"Page {number} has no image {position}.")
-        bitmap = images[position].get_bitmap(render=False)
+        image = images[position]
+        bitmap = image.get_bitmap(render=False)
         try:
-            step = -(-max(bitmap.width, bitmap.height) // max_pixels)
-            rows = _rgb_rows(bitmap, step)
-            return png(len(rows[0]) // 3, len(rows), rows)
+            longest = max(bitmap.width, bitmap.height)
+            rows = _rgb_rows(bitmap, -(-longest // max_pixels))
         finally:
             bitmap.close()
+        if _one_tone(rows):
+            # What it shows lies in its mask: drawn, at its stored size.
+            rows = _drawn(page, image, min(longest, max_pixels))
+        return png(len(rows[0]) // 3, len(rows), rows)
     finally:
         page.close()
 
@@ -315,7 +383,8 @@ def image_png(
 ) -> bytes:
     """Image `position` of page `number` (as `PdfPage.text_images` counts
     them) as a PNG, its pixels as stored, every n-th one so that the longest
-    side is at most `max_pixels`."""
+    side is at most `max_pixels`; an image of one tone as drawn on the page,
+    since its mask holds what it shows."""
     pdf = _open(data)
     try:
         return _page_image(pdf, number, position, max_pixels)
