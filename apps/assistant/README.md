@@ -704,7 +704,10 @@ ended. A finished workflow run's result the answer has not written about yet is 
 still read it with the project's read tools and `workflow_describe_tool` (what the result's fields and scales mean),
 one call per layer the run saved and one more, at least `RESULT_READS` and at most `MAX_RESULT_READS` in all
 (`budget.read_allowance`), also past the tool-call limit, while two calls fit before each read step: the read step and
-the answer step. A look-up keeps the same room after it, so a workflow run in an answer's last look-up still leaves
+the answer step. A read step prepared while that run's saved layers still wait for their look (`ToolEnv.compose_left`,
+the room `budget.COMPOSE_CALLS` keeps) may also make the style and map writes (`toolset.compose_writes`, decided with
+the stage in `RunDeps.compose_room`), and its note says so: a long answer otherwise read its result and ended with every
+saved layer in its default style. A look-up keeps the same room after it, so a workflow run in an answer's last look-up still leaves
 room to read its result; with room for the answer step alone it did not. Room for a third call, to ask a response
 without text again, would keep the read step out of reach, so after a read near the
 token limit, asking a response without text again can end the run at the limit (`run_limit`), before the fixed text

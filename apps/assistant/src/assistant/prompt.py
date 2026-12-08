@@ -223,6 +223,14 @@ def read_the_result(reads: int) -> str:
     )
 
 
+#: Follows read_the_result while the run's saved layers still wait for their
+#: look (assistant.tools.toolset.compose_writes): the room for it is kept.
+COMPOSE_THE_MAP = (
+    "Style the saved layers in one step while you read: the map_update first, "
+    "then the style_update of each layer to show."
+)
+
+
 #: Follow ANSWER_NOW (or ANSWER_IN_TEXT) in the step that answers with room
 #: for a card, while it may still run a workflow this answer created, or add
 #: the datasets the user picked in the card this message answers

@@ -56,6 +56,7 @@ from assistant.prompt import (
     ANSWER_NOW,
     ANSWER_NOW_CARD,
     CARD_AFTER_TEXT,
+    COMPOSE_THE_MAP,
     INSTRUCTIONS,
     NO_ANSWER_TEXT,
     RUN_WHAT_YOU_BUILT,
@@ -74,6 +75,7 @@ from assistant.tools.toolset import (
     answer_step,
     answer_writes,
     card_failed,
+    compose_writes,
     goat_toolset,
     pickable_datasets,
     prepared_stage,
@@ -209,6 +211,13 @@ class RunDeps:
     #: or make the change the user asked for and answer after it
     #: (``assistant.tools.toolset.answer_writes``).
     run_room: dict[str | None, int] = field(default_factory=dict)
+    #: By run id: the latest step prepared to read a run's result while that
+    #: run left a map to compose (``ToolEnv.compose_left``), decided with the
+    #: stage: the step may also make those style and map writes, for which
+    #: the budget kept room (``assistant.budget.COMPOSE_CALLS``). Without it a
+    #: long answer read its result and ended with every saved layer in its
+    #: default style (Landsberg, 07.12.2026).
+    compose_room: dict[str | None, int] = field(default_factory=dict)
     #: By run id: the workflows this answer started a run of, each with its
     #: step, whatever came of the run (``assistant.tools.toolset._note_run``).
     run_attempts: dict[str | None, dict[str, int]] = field(default_factory=dict)
@@ -315,6 +324,8 @@ def stage_note(ctx: RunContext[RunDeps]) -> str:
         return ""
     if stage in ("read or ask", "read"):
         lead = read_the_result(read_allowance_of(ctx))
+        if compose_writes(ctx):
+            lead = f"{lead} {COMPOSE_THE_MAP}"
     elif silent_responses(ctx.messages, ctx.run_id) >= SILENT_RESPONSES:
         lead = ANSWER_IN_TEXT
     else:

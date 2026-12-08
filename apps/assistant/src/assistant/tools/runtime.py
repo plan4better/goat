@@ -122,6 +122,13 @@ def client_secrets(settings: AssistantSettings) -> list[str]:
 
 
 @dataclass
+class ComposeLeft:
+    """The writes left of composing the map after a run (``ToolEnv.compose``)."""
+
+    left: int = 0
+
+
+@dataclass
 class ToolEnv:
     """What a tool may use: the services, the user's login and the run's
     settings. Built once per run (or per MCP request)."""
@@ -203,9 +210,11 @@ class ToolEnv:
     #: project (``assistant.tools.ask``).
     other_layers: dict[int, tuple[str, str | None, str]] = field(default_factory=dict)
     #: The writes left of composing the map after a run of this answer saved
-    #: layers on the Map page: the budget keeps room for them
-    #: (``budget.COMPOSE_CALLS``); each style or map write takes one.
-    compose_left: int = 0
+    #: layers on the Map page (``compose_left``), in an object every copy of
+    #: the environment shares: ``execute`` gives each call its own copy, and
+    #: a number set on it never reached the answer's environment, so the
+    #: budget never kept the room (Landsberg, 07.12.2026).
+    compose: ComposeLeft = field(default_factory=ComposeLeft)
     #: The catalog datasets this answer found picked in a card
     #: (``assistant.tools.workflows.catalog_picked``): a later check of the
     #: same dataset does not look its bundles up again.
@@ -233,6 +242,15 @@ class ToolEnv:
     #: The undo record of the call's landed writes (``LandedUndo``);
     #: ``execute`` sets a new one on the copy each call gets.
     landed: LandedUndo = field(default_factory=LandedUndo, repr=False)
+
+    @property
+    def compose_left(self) -> int:
+        """The writes left of composing the map (``compose``)."""
+        return self.compose.left
+
+    @compose_left.setter
+    def compose_left(self, value: int) -> None:
+        self.compose.left = value
 
     def secrets(self) -> list[str]:
         """Everything to mask in this run's errors, logs and audit rows."""

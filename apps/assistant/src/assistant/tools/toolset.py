@@ -789,6 +789,8 @@ async def _stage_allows(
         return stage in ("read or ask", "answer or ask")
     if stage == "answer or ask":
         return await _answer_step_allows(ctx, spec, arguments)
+    if stage in ("read or ask", "read") and spec.wire_name in ANSWER_WRITES:
+        return spec.wire_name in compose_writes(ctx)
     return stage in ("read or ask", "read") and spec.wire_name in RESULT_READ_TOOLS
 
 
@@ -934,6 +936,24 @@ def answer_writes(ctx: "RunContext[RunDeps]") -> list[str]:
     return [name for name in ANSWER_WRITES if name in offered]
 
 
+def compose_writes(ctx: "RunContext[RunDeps]") -> list[str]:
+    """The style and map writes a step that reads a run's result may make:
+    those of ``ANSWER_WRITES`` the page offers that compose a map, while the
+    step was prepared with that run's map still to compose
+    (``RunDeps.compose_room``). Decided with the stage, so the note and the
+    calls agree; the step's own writes use up ``ToolEnv.compose_left`` and do
+    not refuse the ones after them in the same step."""
+    env = ctx.deps.env
+    if env is None or ctx.deps.compose_room.get(ctx.run_id) != ctx.run_step:
+        return []
+    offered = {spec.wire_name for spec in offered_tools(env.page.surface, env.skills)}
+    return [
+        name
+        for name in (UPDATE_STYLE.wire_name, MAP_UPDATE.wire_name)
+        if name in offered
+    ]
+
+
 def pickable_datasets(ctx: "RunContext[RunDeps]") -> list[str]:
     """The datasets of the user's pick in the card the message answers that
     this conversation has not added yet (an add repeated returns the first
@@ -988,6 +1008,8 @@ def answer_step(ctx: "RunContext[RunDeps]") -> Stage | None:
     if stage in ("read or ask", "read"):
         ctx.deps.reading_step = (ctx.run_id, ctx.run_step)
         ctx.deps.result_reads.setdefault(ctx.run_id, 0)
+        if env_compose_pending(ctx):
+            ctx.deps.compose_room[ctx.run_id] = ctx.run_step
     if stage == "answer or ask" and budget.read_fits(
         ctx.usage, next_call(ctx.messages, ctx.run_id)
     ):
