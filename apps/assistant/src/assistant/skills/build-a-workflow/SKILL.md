@@ -28,7 +28,8 @@ you use them.
 - `heatmap.md`: residents (or homes, jobs) within N minutes of the nearest of
   many places, for the whole place or per district, with the heatmap and its
   reference area; areas or cells counted per district; access to everyday
-  needs everywhere (a 15-minute city check, heatmap_gravity).
+  needs everywhere (a 15-minute city check, heatmap_gravity); places per
+  person against capacity (Kita places per child, heatmap_2sfca).
 - `catchments.md`: catchment areas: the area reached and the residents inside
   it, from one or a few start points, in bands, per district or with a
   departure window by public transport; start points over the limit, run in
@@ -156,7 +157,9 @@ you use them.
    subset as the whole: "buses" only when every bus member is in.
 
    Three roles come up often:
-   - residents: census points with `aggregate_points` are the default. For a
+   - residents: census points are the default, joined onto the result (join,
+     left: each point gets its minutes or class, and the map shows where the
+     people reached live) or, per district, summed with `aggregate_points`. For a
      place in Germany, the first population source to try is the Zensus 2022
      grid (residents per 100 m cell, as census points): put `zensus` among the
      words of the catalog search. District or statistical-area tables come
@@ -484,7 +487,9 @@ workflow for it.
   centroid. Residents held only as polygons, when no points exist, take
   `weighted_by_intersecting_area` (catchments.md), labelled as an estimate.
 - export: `name` is the name the result is saved as. Every result the user wants
-  to keep ends in an export.
+  to keep ends in an export, and so does every layer the answer or the map
+  will use (the facilities with their places summed in a SQL step): a step
+  added after the run runs the whole workflow again, minutes for a heatmap.
 - connections: `from`, `to`, and `input`, the tool's layer input (layer_inputs); no
   input into an export; one connection per input.
 - notes: give every workflow you create one short note of at most three short
@@ -508,6 +513,8 @@ workflow for it.
 - The workflow's `name`, the step labels and the export names are in the
   language of the user's message, as your answer is, also when the project's
   layers are named in another language; the names of layers stay as they are.
+  They keep the language's own letters: in German ä, ö, ü and ß ("Plätze je
+  Kind", "Fußweg"), never "Platze", "Plaetze" or "Fuss".
 - A setting with `visible_when` counts only when its condition holds: set the
   settings it depends on. Names starting with `_` in a condition are facts the
   editor knows, such as that the project has a street network. A setting shown

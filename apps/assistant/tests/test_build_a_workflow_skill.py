@@ -47,6 +47,7 @@ RECIPE_SECTIONS = {
         "Who lives within N minutes of places",
         "Shares per district",
         "Access everywhere: a heatmap",
+        "Places per person: 2SFCA",
     ],
     "joins-and-distances.md": ["Join attributes", "Counting within a distance"],
     "custom-sql.md": [
@@ -59,7 +60,7 @@ RECIPE_SECTIONS = {
     "find-data.md": ["How to search"],
 }
 #: The drafts the recipes hold, in all files but SKILL.md.
-RECIPE_DRAFTS = 10
+RECIPE_DRAFTS = 11
 MD_FILE = re.compile(r"\b[\w-]+\.md\b")
 #: "(heatmap.md, Shares per district)": a section or bullet of a recipe file.
 SECTION_REFERENCE = re.compile(r"\(([a-z-]+\.md), ([A-Z][^)]*)\)")
@@ -987,15 +988,17 @@ def test_the_recipes_count_residents_per_heatmap_cell_first() -> None:
         json.loads(block)
         for block in re.findall(r"```json\n(.*?)\n```", CATCHMENT_AREAS, re.S)
     ]
-    heat, count = (step for step in heat_draft["steps"] if step["kind"] == "tool")
+    heat, join = (step for step in heat_draft["steps"] if step["kind"] == "tool")
     assert heat["tool"] == "heatmap_closest_average"
     assert heat["settings"]["opportunity_1_n_destinations"] == 1
-    assert count["tool"] == "aggregate_points"
-    assert count["settings"]["area_type"] == "polygon"
+    # The residents are joined onto the cells, so the map shows the people.
+    assert join["tool"] == "join"
+    assert join["settings"]["join_type"] == "left"
+    assert join["settings"]["join_fields"] == ["total_accessibility"]
     assert {
         "from": heat["id"],
-        "to": count["id"],
-        "input": "area_layer_id",
+        "to": join["id"],
+        "input": "join_layer_id",
     } in heat_draft["connections"]
     tools = {step.get("tool") for step in catchment_draft["steps"]}
     assert "catchment_area_v2" in tools
@@ -1004,9 +1007,9 @@ def test_the_recipes_count_residents_per_heatmap_cell_first() -> None:
         "about 1.3 ha on foot, 9 ha by bicycle, pedelec or public transport and "
         "63 ha by car",
         "total_accessibility, the minutes to the nearest place",
-        "area_type polygon and the heatmap as area_layer_id",
-        "area_type h3_grid does not",
-        "share_of the census points of the place",
+        "The join (left, intersects) gives each census point the "
+        "total_accessibility of its hexagon and keeps every point",
+        "show on the map where the people reached, and those not reached, live",
         "opportunity_1_max_cost set to the largest limit",
         "under it plus half a minute",
         "merge them into one layer (merge) first",
@@ -1019,30 +1022,23 @@ def test_the_recipes_count_residents_per_heatmap_cell_first() -> None:
 
 def test_the_heatmap_recipe_keeps_the_minutes_beside_the_residents() -> None:
     """goatlib predicts what the recipe's chain writes: the heatmap's cells
-    carry total_accessibility, and aggregate_points into those cells as
-    polygons keeps it beside the residents' sum; its own H3 grid does not."""
+    carry total_accessibility, and the join gives it to each census point
+    beside its residents."""
     from goatlib.tools.schema_prediction import predict_node_output_schema
 
     heat_draft = json.loads(re.findall(r"```json\n(.*?)\n```", WHO_LIVES, re.S)[0])
-    heat, count = (step for step in heat_draft["steps"] if step["kind"] == "tool")
+    heat, join = (step for step in heat_draft["steps"] if step["kind"] == "tool")
     cells = predict_node_output_schema(heat["tool"], {}, heat["settings"])
     assert cells is not None and "total_accessibility" in cells.columns
     census = {"einwohner": "DOUBLE", "geometry": "GEOMETRY"}
-    summed = predict_node_output_schema(
-        count["tool"],
-        {"area_layer_id": cells.columns, "source_layer_id": census},
-        count["settings"],
+    joined = predict_node_output_schema(
+        join["tool"],
+        {"target_layer_id": census, "join_layer_id": cells.columns},
+        join["settings"],
     )
-    assert summed is not None
-    assert {"total_accessibility", "einwohner_sum"} <= set(summed.columns)
-    assert "einwohner_sum" in _plain(WHO_LIVES)
-    grid = predict_node_output_schema(
-        count["tool"],
-        {"source_layer_id": census},
-        {**count["settings"], "area_type": "h3_grid", "h3_resolution": 10},
-    )
-    assert grid is not None and "total_accessibility" not in grid.columns
-    assert grid.columns.get("h3_10") == "VARCHAR"
+    assert joined is not None
+    assert {"total_accessibility", "einwohner"} <= set(joined.columns)
+    assert "the sum of einwohner over the saved residents" in _plain(WHO_LIVES)
 
 
 DATASET_STEP = _plain(
@@ -1223,9 +1219,8 @@ def test_residents_per_district_never_go_through_cells() -> None:
     )
     heat = _plain(WHO_LIVES)
     assert (
-        "share_of the census points of the place, filtered as the residents step "
-        "is (share_of takes no region: filter both with a where on an area code "
-        "field when the census layer has one)" in heat
+        "the residents keep the place by filter.area (a region): share_of the "
+        "saved residents without a filter" in heat
     )
 
 
@@ -1270,9 +1265,19 @@ def test_the_heatmap_drafts_compute_only_the_places_hexagons() -> None:
         [shops] = [
             key for key in steps if (key, heat, "opportunity_layer_1_id") in links
         ]
-        [people] = {key for key, _, into in links if into == "source_layer_id"}
-        place = steps[people]["filter"]["area"]
-        assert steps[shops]["filter"]["area"] == place[:-1]
+        [people] = {
+            key
+            for key, _, into in links
+            if into in ("source_layer_id", "target_layer_id")
+            and steps[key]["kind"] == "dataset"
+        }
+        kept = steps[people]["filter"]
+        if "area_layer" in kept:
+            # Only the points inside the place: the reference area's polygon.
+            assert kept["area_layer"]["layer"] == steps[area]["layer"]
+            assert kept["area_layer"].get("where") == steps[area]["filter"].get("where")
+        else:
+            assert steps[shops]["filter"]["area"] == kept["area"][:-1]
 
 
 def test_the_recipe_says_where_the_reference_area_comes_from() -> None:
@@ -1291,10 +1296,11 @@ def test_the_recipe_says_where_the_reference_area_comes_from() -> None:
         "keeps only the destinations within its reach: 45 minutes at the mode's "
         "speed in a straight line around it (by car 90 minutes at 50 km/h)",
         "the check leaves that count to the run",
-        "The residents keep the place (filter.area): the hexagons on its "
-        "border reach past it",
+        "The residents keep only the points inside the place (filter.area_layer, "
+        "the same layer and where as the reference area), so they add up to its "
+        "census total",
         "By public transport the reference area only cuts the result",
-        "share_of the same saved layer without a filter",
+        "share_of the same layer without a filter",
         "Without a polygon of the place",
     ):
         assert phrase in text, phrase
@@ -1350,33 +1356,39 @@ def test_service_quality_counts_residents_per_class_and_district() -> None:
     """Live pass (2026-10-26): asked whether a city is well served by public
     transport, the card recommended the distance to stops and left out the
     quality classes; pass 6 gave km² per class. The recipe rates the place
-    with oev_gueteklassen and counts the census points per class and
-    district in one aggregate_points: union cuts the classes by the
-    districts, and a district's area in no class becomes pieces of their
-    own. The window the answer states is set in the step, at the tool's
-    defaults."""
+    with oev_gueteklassen and joins the census points onto the classes per
+    district: union cuts the classes by the districts, a district's area in
+    no class becomes pieces of their own, and each resident point gets its
+    class and district, so the map shows where the people of each class
+    live (Elias, 07.12.2026: a join over aggregate_points). The window the
+    answer states is set in the step, at the tool's defaults."""
     draft = _pt_draft()
     steps = {step["id"]: step for step in draft["steps"]}
     links = {
         (link["from"], link["to"], link.get("input")) for link in draft["connections"]
     }
     tools = {key: step["tool"] for key, step in steps.items() if step["kind"] == "tool"}
-    assert sorted(tools.values()) == ["aggregate_points", "oev_gueteklassen", "union"]
+    assert sorted(tools.values()) == ["join", "oev_gueteklassen", "union"]
     [classes] = [key for key, tool in tools.items() if tool == "oev_gueteklassen"]
     [split] = [key for key, tool in tools.items() if tool == "union"]
-    [count] = [key for key, tool in tools.items() if tool == "aggregate_points"]
+    [join] = [key for key, tool in tools.items() if tool == "join"]
     [districts] = [
         key for key in steps if (key, classes, "reference_area_layer_id") in links
     ]
     assert (classes, split, "input_layer_id") in links
     assert (districts, split, "overlay_layer_id") in links
-    assert (split, count, "area_layer_id") in links
-    [people] = [key for key in steps if (key, count, "source_layer_id") in links]
-    assert steps[people]["filter"] == {"area": "DE212"}
-    assert steps[count]["settings"] == {
-        "area_type": "polygon",
-        "column_statistics": [{"operation": "sum", "field": "einwohner"}],
+    assert (split, join, "join_layer_id") in links
+    [people] = [key for key in steps if (key, join, "target_layer_id") in links]
+    # Only the residents inside the districts, so they add up to the place.
+    assert steps[people]["filter"] == {
+        "area_layer": {"layer": steps[districts]["layer"]}
     }
+    settings = steps[join]["settings"]
+    assert settings["join_type"] == "left"
+    assert settings["spatial_relationship"] == "intersects"
+    assert {"pt_class_label", "name"} <= set(settings["join_fields"])
+    saved = {link["from"] for link in draft["connections"] if steps[link["to"]]["kind"] == "export"}
+    assert saved == {classes, join}
     window = {"weekday": "weekday", "from_time": 25200, "to_time": 32400}
     assert steps[classes]["settings"] == window
     defaults = {
@@ -1389,7 +1401,7 @@ def test_service_quality_counts_residents_per_class_and_district() -> None:
 def test_the_quality_class_pieces_keep_class_and_district_beside_residents() -> None:
     """goatlib predicts what the chain writes: the classes' label, then the
     district's fields under their own names after union, and both beside
-    the residents' sum after aggregate_points."""
+    each census point's residents after the join."""
     from goatlib.tools.schema_prediction import predict_node_output_schema
 
     by_tool = {
@@ -1408,13 +1420,13 @@ def test_the_quality_class_pieces_keep_class_and_district_beside_residents() -> 
     )
     assert pieces is not None and {"pt_class_label", "name"} <= set(pieces.columns)
     census = {"einwohner": "DOUBLE", "geometry": "GEOMETRY"}
-    summed = predict_node_output_schema(
-        "aggregate_points",
-        {"area_layer_id": pieces.columns, "source_layer_id": census},
-        by_tool["aggregate_points"]["settings"],
+    joined = predict_node_output_schema(
+        "join",
+        {"target_layer_id": census, "join_layer_id": pieces.columns},
+        by_tool["join"]["settings"],
     )
-    assert summed is not None
-    assert {"pt_class_label", "name", "einwohner_sum"} <= set(summed.columns)
+    assert joined is not None
+    assert {"pt_class_label", "name", "einwohner"} <= set(joined.columns)
 
 
 def test_the_quality_class_recipe_reads_residents_and_names_the_trade_offs() -> None:
@@ -1430,8 +1442,11 @@ def test_the_quality_class_recipe_reads_residents_and_names_the_trade_offs() -> 
         "in one piece and counts once",
         "a district's area in no class becomes pieces with an empty " "pt_class_label",
         "Residents, never km² per class",
+        "The residents are joined onto the pieces, not summed into them",
+        "A left join keeps every point",
         # reading the shares, none included
-        "group_by pt_class_label, share_of the same saved layer without a filter",
+        "group_by pt_class_label, share_of the same layer without a filter",
+        "\"Worse than D\" is E, F and no class together",
         "the row without group is the residents in no class",
         "then_by pt_class_label, share_of the same layer group_by the name field",
         "the rows without then are no class",

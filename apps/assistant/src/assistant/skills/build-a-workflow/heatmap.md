@@ -6,32 +6,37 @@ For the share or number of residents within N minutes of the nearest of many
 places, the heatmap is recommended and catchment areas are the other way
 (SKILL.md, step 1; catchments.md); an area, one or a few start points, or a
 departure window by public transport takes catchment areas. Residents come from
-census points with aggregate_points by default.
+census points, joined onto the result (join) by default.
 
 The heatmap gives each cell of the place the minutes to the nearest place,
-then the residents are summed per cell:
+then each resident point gets the minutes of the cell it lies in:
 
 ```json
 {
   "name": "Residents within 5 minutes on foot of a stop",
   "steps": [
     {"id": "stops", "kind": "dataset", "label": "Stops", "layer": 12, "filter": {"area": "DE21"}},
-    {"id": "people", "kind": "dataset", "label": "Residents", "layer": 13, "filter": {"area": "DE212"}},
+    {"id": "people", "kind": "dataset", "label": "Residents", "layer": 13,
+     "filter": {"area_layer": {"layer": 14, "where": [{"field": "ags", "op": "=", "value": "09162000"}]}}},
     {"id": "place", "kind": "dataset", "label": "Municipal boundary", "layer": 14,
      "filter": {"where": [{"field": "ags", "op": "=", "value": "09162000"}]}},
     {"id": "heat", "kind": "tool", "tool": "heatmap_closest_average", "label": "Walking time to the nearest stop",
      "settings": {"routing_mode": "walking", "show_advanced": true, "opportunity_1_n_destinations": 1}},
-    {"id": "count", "kind": "tool", "tool": "aggregate_points", "label": "Residents per cell",
-     "settings": {"area_type": "polygon",
-                  "column_statistics": [{"operation": "sum", "field": "einwohner"}]}},
-    {"id": "save", "kind": "export", "name": "Residents per cell and walking time to a stop"}
+    {"id": "join", "kind": "tool", "tool": "join", "label": "Walking time of each resident point",
+     "settings": {"use_spatial_relationship": true, "use_attribute_relationship": false,
+                  "spatial_relationship": "intersects", "join_type": "left",
+                  "join_operation": "one_to_one", "add_join_fields": true,
+                  "join_fields": ["total_accessibility"], "field_naming": "original"}},
+    {"id": "save_heat", "kind": "export", "name": "Walking time to the nearest stop"},
+    {"id": "save_people", "kind": "export", "name": "Residents and their walking time to a stop"}
   ],
   "connections": [
     {"from": "stops", "to": "heat", "input": "opportunity_layer_1_id"},
     {"from": "place", "to": "heat", "input": "reference_area_layer_id"},
-    {"from": "heat", "to": "count", "input": "area_layer_id"},
-    {"from": "people", "to": "count", "input": "source_layer_id"},
-    {"from": "count", "to": "save"}
+    {"from": "people", "to": "join", "input": "target_layer_id"},
+    {"from": "heat", "to": "join", "input": "join_layer_id"},
+    {"from": "heat", "to": "save_heat"},
+    {"from": "join", "to": "save_people"}
   ]
 }
 ```
@@ -47,8 +52,9 @@ then the residents are summed per cell:
   its reach: 45 minutes at the mode's speed in a straight line around it (by
   car 90 minutes at 50 km/h). Only those count toward the 50,000 a run takes,
   and the check leaves that count to the run. The destinations keep their margin (SKILL.md, The draft, dataset).
-  The residents keep the place (`filter.area`): the hexagons on its border
-  reach past it. By public transport the reference area only cuts the result;
+  The residents keep only the points inside the place (`filter.area_layer`,
+  the same layer and `where` as the reference area), so they add up to its
+  census total. By public transport the reference area only cuts the result;
   the budget and the destination limit stay.
 - A part of the place far from the rest (an island or an exclave many
   kilometres off) does not belong in the reference area: it widens the area a
@@ -65,19 +71,18 @@ then the residents are summed per cell:
   `total_accessibility`, the minutes to the nearest place, in whole minutes,
   empty where none is reached. A hexagon is about 1.3 ha on foot, 9 ha by
   bicycle, pedelec or public transport and 63 ha by car, and counts as reached
-  when one street in it is. aggregate_points with `area_type` `polygon` and the
-  heatmap as `area_layer_id` sums the census points into the hexagon each lies
-  in and keeps `total_accessibility`; `area_type` `h3_grid` does not: its
-  `h3_<resolution>` is text and does not join the heatmap's `h3_index`.
-- Read it with project_group_statistics: the sum of `einwohner_sum` (the
-  residents per hexagon) over the saved layer, filtered `total_accessibility`
-  `<=` the limit, with `share_of` the same saved layer without a filter: its
-  hexagons hold all the place's residents, reached or not. One run answers
-  every limit, each holding the hexagons under it plus half a minute.
-- Without a polygon of the place, the heatmap runs without a reference area:
-  `share_of` the census points of the place, filtered as the residents step is
-  (share_of takes no region: filter both with a `where` on an area code field
-  when the census layer has one), and `opportunity_1_max_cost` set to the
+  when one street in it is. The join (left, `intersects`) gives each census
+  point the `total_accessibility` of its hexagon and keeps every point: the
+  saved points answer the numbers and show on the map where the people
+  reached, and those not reached, live.
+- Read it with project_group_statistics: the sum of `einwohner` over the
+  saved residents, filtered `total_accessibility` `<=` the limit, with
+  `share_of` the same layer without a filter: it holds all the place's
+  residents, reached or not (empty minutes). One run answers every limit, each
+  holding the hexagons under it plus half a minute.
+- Without a polygon of the place, the heatmap runs without a reference area
+  and the residents keep the place by `filter.area` (a region): `share_of` the
+  saved residents without a filter, and `opportunity_1_max_cost` set to the
   largest limit, or to the one limit, which then holds no half minute.
 - Places in several layers (bus, tram and rail stops): merge them into one
   layer (merge) first. Given several opportunity layers, the heatmap averages
@@ -202,3 +207,67 @@ per kind of destination (up to three), each with `max_cost` 15.
   `potential_type` (`constant`, `field` or `expression`, with
   `potential_constant`, `potential_field`, a field of that opportunity's layer, or
   `potential_expression`), and `decay` for the whole heatmap.
+
+## Places per person: 2SFCA
+
+When the question is about capacity, not only distance (too few Kita places,
+school seats, doctors or beds for the people around them), use heatmap_2sfca
+(two-step floating catchment). Each facility's places are shared among the
+demand within reach, and each cell gets the places per person it can reach,
+so a short walk to a full Kita still counts as short supply. Reachability
+alone ("how far is the nearest Kita") stays heatmap_closest_average.
+
+```json
+{
+  "name": "Kita places per child within 10 minutes on foot",
+  "steps": [
+    {"id": "kitas", "kind": "dataset", "label": "Kitas", "layer": 12},
+    {"id": "children", "kind": "dataset", "label": "Children under 6", "layer": 13,
+     "filter": {"area_layer": {"layer": 15}}},
+    {"id": "place", "kind": "dataset", "label": "Town boundary", "layer": 15},
+    {"id": "sfca", "kind": "tool", "tool": "heatmap_2sfca", "label": "Kita places per child",
+     "settings": {"routing_mode": "walking", "two_sfca_type": "twosfca", "demand_field": "under_6",
+                  "opportunity_1_max_cost": 10, "opportunity_1_potential_type": "field",
+                  "opportunity_1_potential_field": "places"}},
+    {"id": "join", "kind": "tool", "tool": "join", "label": "Places per child at each census point",
+     "settings": {"use_spatial_relationship": true, "use_attribute_relationship": false,
+                  "spatial_relationship": "intersects", "join_type": "left",
+                  "join_operation": "one_to_one", "add_join_fields": true,
+                  "join_fields": ["total_accessibility"], "field_naming": "original"}},
+    {"id": "save", "kind": "export", "name": "Kita places per child"},
+    {"id": "save_children", "kind": "export", "name": "Children and their Kita places per child"}
+  ],
+  "connections": [
+    {"from": "kitas", "to": "sfca", "input": "opportunity_layer_1_id"},
+    {"from": "children", "to": "sfca", "input": "demand_layer_id"},
+    {"from": "place", "to": "sfca", "input": "reference_area_layer_id"},
+    {"from": "children", "to": "join", "input": "target_layer_id"},
+    {"from": "sfca", "to": "join", "input": "join_layer_id"},
+    {"from": "sfca", "to": "save"},
+    {"from": "join", "to": "save_children"}
+  ]
+}
+```
+
+- Demand: `demand_layer_id` with `demand_field`, the people who need it, such
+  as the census age group (children under 6 for Kitas, under 3 for Krippen).
+- Supply: `potential_type` `field` with `potential_field`, the capacity field of
+  the facilities (places, seats). The tool's own default is a constant 1000 per
+  facility, so never leave it out. Without a capacity field, say so plainly, use
+  `potential_type` `constant` with `potential_constant` 1 (facilities per
+  person, a relative index, not places), and ask for the capacity list.
+- `two_sfca_type`: `twosfca` counts every facility within `max_cost` alike;
+  `e2sfca` weighs nearer ones more.
+- The result field `total_accessibility` is places per person. The census
+  points are joined onto the cells, as residents are (Who lives within N
+  minutes of places), so the answer counts people, never cells.
+- The place's own ratio is all places over all demand: project_group_statistics,
+  the sum of the capacity field of the facilities in the place over the sum of
+  the demand field of the saved points. Never 1.0 or another round number
+  unless that is the ratio: Krippe places reach far fewer than one child in
+  two. Name it ("0.26 Krippe places per child under 3 in Landsberg").
+- Read the saved points: the sum of the demand field with
+  `total_accessibility` under the ratio (short supply) and empty (no facility
+  in reach), each as a share of all.
+- Style the cells in manual classes with the ratio as a break: below it warm
+  (short supply), above it cool.
