@@ -51,7 +51,7 @@ class MapTheme:
     #: The opacity a new polygon layer, and an accessibility result, start with.
     new_fill_opacity: float = 0.5
     #: The fill opacity of a tool's result areas (inside the "result" range).
-    result_fill_opacity: float = 0.8
+    result_fill_opacity: float = 0.7
     catchment_opacity: float = 0.7
     #: A point layer with more points than `many_points` starts small and muted.
     many_points: int = 1000
