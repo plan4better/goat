@@ -1865,8 +1865,8 @@ ADD_CATALOG_LAYER: ToolSpec[AddCatalogLayerInput, AddedLayers] = ToolSpec(
     name="project.add_catalog_layer",
     description=(
         "Add a dataset the user picked in your ask_user card (an option's "
-        "value or adds, or their bundle) to the open project, catalog or the "
-        "user's own. Answers with the new layers, fields and counts."
+        "value or adds, or their bundle) to the open project, catalog or own. "
+        "Naming one in the message is no pick: offer it in the card."
     ),
     input_model=AddCatalogLayerInput,
     output_model=AddedLayers,

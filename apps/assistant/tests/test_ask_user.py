@@ -861,6 +861,80 @@ async def test_a_card_adding_a_truncated_catalog_id_is_refused() -> None:
     assert shown == []
 
 
+#: Catalog bundles: a land use of polygon layers, and one of WMS layers.
+LAND_USE = "6582dd96-b294-4e90-836b-d556a7cce4c4"
+LAND_USE_MAP = "823f1569-20c4-45e3-b286-8667506c48c5"
+FLOW_PATHS = "09236378-8927-40e3-b95c-c72b7a9ebf4e"
+
+
+def _bundle(title: str) -> dict[str, Any]:
+    return {
+        "kind": "collection",
+        "collection": {"title": title, "goat:layerType": "bundle"},
+    }
+
+
+def _members(member_type: str) -> dict[str, Any]:
+    return {"features": [{"properties": {"goat:layerType": member_type}}] * 3}
+
+
+def _land_use_card(*options: tuple[str, str]) -> dict[str, Any]:
+    return {
+        "questions": [
+            {
+                "question": "Which land use should the workflow read?",
+                "header": "Nutzung",
+                "options": [
+                    {"label": label, "value": label, "adds": [item]}
+                    for label, item in options
+                ],
+            }
+        ]
+    }
+
+
+def _land_use_catalog() -> Recorder:
+    return Recorder(
+        {
+            ("GET", f"/stac/resolve/{LAND_USE}"): _bundle("Landnutzung in Bayern"),
+            ("GET", f"/stac/collections/{LAND_USE}/items"): _members("feature"),
+            ("GET", f"/stac/resolve/{LAND_USE_MAP}"): _bundle(
+                "ALKIS®-Tatsächliche Nutzung"
+            ),
+            ("GET", f"/stac/collections/{LAND_USE_MAP}/items"): _members("wms"),
+            ("GET", f"/stac/resolve/{FLOW_PATHS}"): {
+                "kind": "collection",
+                "collection": {
+                    "title": "Potentielle Fließwege",
+                    "goat:layerType": "wms",
+                },
+            },
+        }
+    )
+
+
+async def test_a_map_offered_beside_data_is_refused() -> None:
+    """Live (Landsberg, 07.12.2026): a land use of WMS layers beside one of
+    polygons; the pick of the map led to a second card asking for the data."""
+    env, shown = _adds_env(_land_use_catalog())
+    card = _land_use_card(("Landnutzung", LAND_USE), ("ALKIS Nutzung", LAND_USE_MAP))
+    with pytest.raises(InputInvalid) as refused:
+        await execute(ASK_USER, env, card, tool_call_id="c1")
+    assert refused.value.message.startswith(
+        'In "Nutzung" the option "ALKIS Nutzung" adds \'ALKIS®-Tatsächliche '
+        "Nutzung', a map service or raster: it only shows on the map"
+    )
+    assert shown == []
+
+
+async def test_a_question_of_maps_only_is_shown() -> None:
+    # Maps to show (the heavy rain hint maps) are a question of their own.
+    env, shown = _adds_env(_land_use_catalog())
+    card = _land_use_card(("Fließwege", FLOW_PATHS), ("ALKIS Nutzung", LAND_USE_MAP))
+    result = await execute(ASK_USER, env, card, tool_call_id="c1")
+    assert result["status"] == "asked" and shown == ["ask"]
+
+
 #: A catalog dataset's id and one the model shortened from it.
 POPULATION = "52ec5eb6-46f7-4d1c-aab3-28a063207aeb"
 SHORTENED_ID = "52ec5eb6-46f7-aab3-28a063207aeb"
