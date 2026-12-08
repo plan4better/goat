@@ -595,7 +595,10 @@ fields and their types, exactly one position each) and nothing is created when o
 is an address, geocoded by the tool (`tools.address.geocode`), or coordinates a tool returned; a line or polygon is a
 GeoJSON geometry a tool returned. The model never types coordinates it guessed: a row whose address is not found is
 left out and named in the result, and one found only as a street or town is named as approximate, with what the
-geocoder found in two columns of its own. A query the geocoder refuses as a bad request (`layers.REFUSED_QUERY`)
+geocoder found in two columns of its own. A hit is taken only as what was asked: Pelias rates another house number (where the
+number is missing from its data it returns one on a street of that name, often in another town) or another place of
+the same kind (another Kita) as exact, so a hit with another house number, or a place whose name lacks a word of the
+name asked for, counts as not found (`tools.layers._not_what_was_asked`). A query the geocoder refuses as a bad request (`layers.REFUSED_QUERY`)
 counts as not found; any other error (a wrong key, a rate limit, an outage) fails the tool, so an outage never reads
 as addresses not found. Rows are placed by address only through Pelias: results of Mapbox's search may be shown but
 not stored, and a layer stores them, so with Mapbox alone such rows are refused and nothing is created. The rows are written as Parquet with the declared column types by DuckDB,

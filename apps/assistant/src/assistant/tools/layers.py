@@ -459,6 +459,8 @@ async def _found(env: ToolEnv, queries: set[str]) -> dict[str, AddressHit | None
         hit = hits[0] if hits else None
         if hit is not None and hit.kind in _AREA_KINDS and re.search(r"\d", query):
             return query, None
+        if hit is not None and _not_what_was_asked(query, hit):
+            return query, None
         return query, hit
 
     return dict(await asyncio.gather(*(one(query) for query in sorted(queries))))
@@ -466,6 +468,33 @@ async def _found(env: ToolEnv, queries: set[str]) -> dict[str, AddressHit | None
 
 def _approximate(hit: AddressHit) -> bool:
     return hit.kind not in _EXACT_KINDS or hit.match in _PARTIAL_MATCHES
+
+
+#: The house number of an address: up to four digits and a letter, never a
+#: postcode, nor the number in a name (B17) or a slash number (17/1).
+_HOUSE_NUMBER = re.compile(r"(?<![\w/.-])(\d{1,4}(?:\s?[a-z])?)(?=[\s,;]|$)", re.I)
+#: A word of a place's name that its hit must hold: four letters or more.
+_NAME_WORD = re.compile(r"[^\W\d_]{4,}")
+
+
+def _not_what_was_asked(query: str, hit: AddressHit) -> bool:
+    """A hit Pelias rates exact that is not what was asked: another house
+    number (where the number is missing from its data, Pelias returns another
+    one on a street of that name, often in another town), or a place whose
+    name lacks a word of the name asked for after its first (another Kita
+    for "Kinderkrippe Lechwichtel")."""
+    asked = _HOUSE_NUMBER.search(query)
+    if asked is not None and hit.housenumber:
+        return _plain_number(asked.group(1)) != _plain_number(hit.housenumber)
+    name = query.split(",")[0]
+    if hit.kind in ("venue", "poi") and hit.name and not re.search(r"\d", name):
+        found = hit.name.casefold()
+        return any(w not in found for w in _NAME_WORD.findall(name.casefold())[1:])
+    return False
+
+
+def _plain_number(number: str) -> str:
+    return "".join(number.split()).casefold()
 
 
 # -- writing, uploading, importing --------------------------------------------
