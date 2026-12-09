@@ -126,7 +126,7 @@ Sobald die Berechnung abgeschlossen ist, wird ein Ergebnislayer zur Karte hinzug
 
 :::tip Tipp
 
-Möchten Sie Ihre Heatmaps gestalten und schöne Karten erstellen? Siehe [Styling](../../map/layer_style/style/styling).
+Möchten Sie Ihre Heatmaps gestalten und schöne Karten erstellen? Siehe [Styling](../../map/layer_style/style.md).
 
 :::
 
@@ -172,4 +172,4 @@ Für weitere Einblicke in den Routing-Algorithmus, besuchen Sie [Routing](../../
 
 ### Visualisierung
 
-Zur Visualisierung verwendet das Ergebnis der Konnektivitätsanalyse standardmäßig eine Klassifizierungsmethode basierend auf [Quantilen](https://www.plan4better.de/de/glossar/quantilklassifizierung). Es können jedoch auch verschiedene andere Klassifizierungsmethoden verwendet werden. Lesen Sie mehr im Abschnitt **[Datenklassifizierungsmethoden](../../map/layer_style/style/attribute_based_styling#datenklassifizierungsmethoden)** der Seite *Attribut-basiertes Styling*.
+Zur Visualisierung verwendet das Ergebnis der Konnektivitätsanalyse standardmäßig eine Klassifizierungsmethode basierend auf [Quantilen](https://www.plan4better.de/de/glossar/quantilklassifizierung). Es können jedoch auch verschiedene andere Klassifizierungsmethoden verwendet werden. Lesen Sie mehr im Abschnitt **[Klassifizierungsmethoden](../../map/layer_style/style.md#data-classification-methods)** der Seite *Stil*.

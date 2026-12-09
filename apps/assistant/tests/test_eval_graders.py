@@ -63,7 +63,7 @@ _HOW_TO_PAGES = {
         "i18n/de/docusaurus-plugin-content-docs/current/map/filter.md",
         "de",
     ),
-    "proj-28": ("docs/map/layer_style/style/attribute_based_styling.md", "en"),
+    "proj-28": ("docs/map/layer_style/style.md", "en"),
 }
 
 
