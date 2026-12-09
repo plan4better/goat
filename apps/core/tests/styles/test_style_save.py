@@ -461,7 +461,7 @@ async def test_a_newer_patch_is_saved_with_the_lowest_version_and_a_warning(
     version its keys need, and the reply warns."""
     style_id = await named_style(db_session, style_world)
     result = await save(
-        db_session, style_id, 1, {**with_fill(BASE, "#222222"), "version": "1.0.9"}
+        db_session, style_id, 1, {**with_fill(BASE, "#222222"), "version": "1.1.9"}
     )
     assert (result.revision, result.document["version"]) == (2, "1.0.0")
     assert (await stored(db_session, style_id))[1]["version"] == "1.0.0"
