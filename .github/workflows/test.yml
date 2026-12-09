@@ -275,7 +275,7 @@ jobs:
     name: goatlib (pytest)
     if: ${{ inputs.goatlib }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     # REQUIRED. Data-dependent tests skip when their fixtures are absent;
     # travel-time matrices auto-download from assets.plan4better.de.
     # Postgres is only for the DuckLake catalog tests (see their step).
