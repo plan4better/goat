@@ -1379,9 +1379,11 @@ def test_service_quality_counts_residents_per_class_and_district() -> None:
     assert (districts, split, "overlay_layer_id") in links
     assert (split, join, "join_layer_id") in links
     [people] = [key for key in steps if (key, join, "target_layer_id") in links]
-    # Only the residents inside the districts, so they add up to the place.
+    # Only the place's residents, so they add up to its total: by their
+    # municipality code, which the canvas counts (Mannheim, 09.12.2026: an
+    # area_layer showed the whole country's 3,057,763 census cells).
     assert steps[people]["filter"] == {
-        "area_layer": {"layer": steps[districts]["layer"]}
+        "where": [{"field": "ags", "op": "=", "value": "09162000"}]
     }
     settings = steps[join]["settings"]
     assert settings["join_type"] == "left"

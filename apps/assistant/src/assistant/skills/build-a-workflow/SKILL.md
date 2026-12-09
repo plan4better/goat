@@ -441,7 +441,9 @@ workflow for it.
   layer whose extent or feature count is far larger than the place gets
   `filter.area`. A layer of a whole country (census points, stops) always
   does, or gets a `where` on an official area code field: unfiltered, the
-  run reads the whole country and can fail on distance or memory.
+  run reads the whole country and can fail on distance or memory. A layer
+  with such a field (`ags`, `ags_gemeinde`) gets the `where` rather than an
+  area or `area_layer`: it reads fewer rows, and the canvas counts it.
   The people or places the question is about (residents) get the place
   itself. The places they walk or travel to (destinations: a heatmap's
   opportunities, a catchment's start points) are not cut at its border, since

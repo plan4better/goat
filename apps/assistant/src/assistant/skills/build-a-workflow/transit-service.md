@@ -16,7 +16,7 @@ with a `where` on its official code field, never with `filter.area`.
   "steps": [
     {"id": "districts", "kind": "dataset", "label": "Districts", "layer": 15},
     {"id": "people", "kind": "dataset", "label": "Residents", "layer": 13,
-     "filter": {"area_layer": {"layer": 15}}},
+     "filter": {"where": [{"field": "ags", "op": "=", "value": "09162000"}]}},
     {"id": "classes", "kind": "tool", "tool": "oev_gueteklassen", "label": "Quality classes, weekdays 7 to 9",
      "settings": {"weekday": "weekday", "from_time": 25200, "to_time": 32400}},
     {"id": "split", "kind": "tool", "tool": "union", "label": "Classes per district",
@@ -49,9 +49,11 @@ with a `where` on its official code field, never with `filter.area`.
 - The residents are joined onto the pieces, not summed into them: each
   census point keeps its residents and gets its class and district, so the
   saved points answer the numbers and show on the map where the people of each
-  class live. A left join keeps every point; `filter.area_layer` on the
-  residents keeps only those inside the districts, so the points add up to the
-  place's census total. Residents, never km² per class.
+  class live. A left join keeps every point; the residents keep only the
+  place's points, so they add up to its census total: by a `where` on their
+  official municipality code field (`ags`, `ags_gemeinde`), which reads fewer
+  rows and which the canvas counts, else by `filter.area_layer` on the
+  districts. Residents, never km² per class.
 - Read it with project_group_statistics on the saved residents: the sum of
   `einwohner`, group_by `pt_class_label`, share_of the same layer without a
   filter; the row without group is the residents in no class, worse than F.
