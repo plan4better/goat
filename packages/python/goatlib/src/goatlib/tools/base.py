@@ -747,7 +747,7 @@ class SimpleToolRunner:
         if rows and all(row[0] == expected for row in rows):
             return
         if self.settings.postgres_role:
-            # A job's own login only reads ducklake_metadata. Said once per
+            # A job's own login stores no catalog-wide option. Said once per
             # process: a job reconnects many times (recycle_duckdb_connection).
             if key not in _UNSTORED_LAKE_OPTIONS_LOGGED:
                 _UNSTORED_LAKE_OPTIONS_LOGGED.add(key)

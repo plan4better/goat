@@ -560,8 +560,8 @@ async def test_upgrade_installs_functions(scratch: Scratch) -> None:
     """0028 installs both functions itself: its own upgrade calls one of them,
     and jobs call the other before initial_data has run. When the cluster
     already has the role goat_job, the upgrade's goat_job_grants() run also
-    creates its two guard functions; both states are pinned. The downgrade
-    drops those two with their triggers, as it drops its own functions."""
+    creates its three guard functions; both states are pinned. The downgrade
+    drops those with their triggers, as it drops its own functions."""
     await scratch.step(scratch.m0028, "upgrade")
     names = (
         await scratch.run(
@@ -573,7 +573,11 @@ async def test_upgrade_installs_functions(scratch: Scratch) -> None:
     role = (
         await scratch.run("SELECT count(*) FROM pg_roles WHERE rolname = 'goat_job'")
     ).scalar_one()
-    guards = {"connection_job_guard", "goat_job_path_guard"} if role else set()
+    guards = (
+        {"connection_job_guard", "goat_job_path_guard", "goat_job_metadata_guard"}
+        if role
+        else set()
+    )
     assert set(names) == {"goat_job_grants", "connection_child"} | guards
 
 
@@ -608,6 +612,55 @@ async def test_0030_reapplies_goat_job_grants(scratch: Scratch) -> None:
     ).scalar_one()
     assert "e.extname = 'postgis'" in body
     assert "customer." not in body
+
+
+async def test_0030_downgrade_drops_the_metadata_guard(scratch: Scratch) -> None:
+    """The run 0030 makes installs the guard on the catalog's
+    ducklake_metadata (here a throwaway role and catalog); the downgrade
+    drops the guard's trigger and function, and a second one finds nothing."""
+    m0030 = _load(VERSIONS / "0030_job_grants_postgis.py")
+    m0030.S = scratch.schema
+    role = f"migration_0030_{os.getpid()}"
+    lake = f"{scratch.schema}_lake"
+    await scratch.step(scratch.m0028, "upgrade")
+    await scratch.step(m0030, "upgrade")
+    await scratch.run(f'CREATE SCHEMA "{lake}"')
+    await scratch.run(
+        f'CREATE TABLE "{lake}".ducklake_metadata '
+        "(key text, value text, scope text, scope_id bigint)"
+    )
+    await scratch.run(f'CREATE ROLE "{role}" NOLOGIN')
+    no_lake = (
+        await scratch.run("SELECT current_setting('goat.ducklake_catalog_schema')")
+    ).scalar_one()
+    try:
+        await scratch.run(f"SET goat.ducklake_catalog_schema = '{lake}'")
+        await scratch.run('SELECT "{s}".goat_job_grants(:role)', role=role)
+
+        def guards() -> Any:
+            return scratch.run(
+                "SELECT count(*) FROM pg_trigger WHERE tgname = "
+                "'goat_job_metadata_guard' AND tgrelid = CAST(:t AS regclass)",
+                t=f'"{lake}".ducklake_metadata',
+            )
+
+        assert (await guards()).scalar_one() == 1
+        await scratch.step(m0030, "downgrade")
+        await scratch.step(m0030, "downgrade")
+        assert (await guards()).scalar_one() == 0
+        left = (
+            await scratch.run(
+                "SELECT count(*) FROM pg_proc WHERE pronamespace = "
+                "CAST(:s AS regnamespace) AND proname = 'goat_job_metadata_guard'",
+                s=scratch.schema,
+            )
+        ).scalar_one()
+        assert left == 0
+    finally:
+        await scratch.run(f"SET goat.ducklake_catalog_schema = '{no_lake}'")
+        await scratch.run(f'DROP SCHEMA IF EXISTS "{lake}" CASCADE')
+        await scratch.run(f'DROP OWNED BY "{role}"')
+        await scratch.run(f'DROP ROLE "{role}"')
 
 
 async def test_connection_child(scratch: Scratch) -> None:

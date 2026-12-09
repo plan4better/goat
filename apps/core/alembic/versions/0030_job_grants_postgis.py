@@ -1,14 +1,24 @@
-"""Job grants: USAGE on the schema PostGIS lives in.
+"""Job grants: USAGE on the schema PostGIS lives in, and a table's row group
+size in DuckLake's options.
 
 `goat_job_grants()` now grants the job role USAGE on the PostGIS extension's
 schema (usually `public`), so jobs find ST_* functions where a deployment
-takes that schema's USAGE away from PUBLIC. The function lives in the
-database, so the revision re-applies its file, as `0026_connections`
-re-applied `effective_role.sql`, and runs it, as `0028_connectors_2a` does,
-which does nothing until processes has created the `goat_job` role.
+takes that schema's USAGE away from PUBLIC. It also lets jobs INSERT into the
+catalog's `ducklake_metadata`, held by a guard trigger
+(`goat_job_metadata_guard`) to one row shape: a table's
+`parquet_row_group_size`, which DuckLake stores when a layer of large
+geometries is written in Hilbert order (goatlib's `create_hilbert_table`).
+Every catalog-wide option, and any change or delete, stays out of reach.
 
-The downgrade does nothing: an older body grants a subset of this one, and
-processes runs the function again at every start.
+The function lives in the database, so the revision re-applies its file, as
+`0026_connections` re-applied `effective_role.sql`, and runs it, as
+`0028_connectors_2a` does, which does nothing until processes has created the
+`goat_job` role (processes runs it again at every start, naming its catalog
+schema).
+
+The downgrade drops the metadata guard with its triggers and takes INSERT on
+those tables back from `goat_job`. The USAGE on the PostGIS schema stays: an
+older body grants nothing in that schema it would conflict with.
 
 Revision ID: 0030_job_grants_postgis
 Revises: 0029_connectors_2a_data
@@ -75,4 +85,24 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    pass
+    conn = op.get_bind()
+    guarded = conn.execute(
+        sa.text(
+            "SELECT quote_ident(t.tgname), "
+            "format('%I.%I', n.nspname, c.relname) FROM pg_trigger t "
+            "JOIN pg_proc p ON p.oid = t.tgfoid "
+            "JOIN pg_namespace pn ON pn.oid = p.pronamespace "
+            "JOIN pg_class c ON c.oid = t.tgrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE pn.nspname = :s AND NOT t.tgisinternal "
+            "AND p.proname = 'goat_job_metadata_guard'"
+        ),
+        {"s": S},
+    ).all()
+    role = conn.scalar(sa.text("SELECT 1 FROM pg_roles WHERE rolname = 'goat_job'"))
+    # Not `sa.text`: a quoted name may hold a colon, which it would bind.
+    for trigger, table in guarded:
+        conn.exec_driver_sql(f"DROP TRIGGER {trigger} ON {table}")
+        if role:
+            conn.exec_driver_sql(f"REVOKE INSERT ON {table} FROM goat_job")
+    conn.execute(sa.text(f"DROP FUNCTION IF EXISTS {S}.goat_job_metadata_guard()"))

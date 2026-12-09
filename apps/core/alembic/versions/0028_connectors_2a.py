@@ -325,8 +325,13 @@ def upgrade() -> None:
 
 #: The guard trigger functions `goat_job_grants()` creates in this schema,
 #: with their triggers on tables that outlive this revision (0026's and the
-#: DuckLake catalog's), so the downgrade finds the triggers by function.
-GUARD_FUNCTIONS = ("connection_job_guard", "goat_job_path_guard")
+#: DuckLake catalog's), so the downgrade finds the triggers by function. The
+#: upgrade installs the current file, so every guard it creates is named.
+GUARD_FUNCTIONS = (
+    "connection_job_guard",
+    "goat_job_path_guard",
+    "goat_job_metadata_guard",
+)
 
 
 def _drop_job_guards(conn: sa.engine.Connection) -> None:
