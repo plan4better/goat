@@ -1383,14 +1383,17 @@ def apply_changeset(
 
     _cascade_references(t, net, applied)
     _follow_headsigns(t, headsigns, applied)
-    unused = _drop_unused_shapes(t, freed, applied)
-    phase("references and shapes")
+    # Redrawn before the unused shapes go: a line redrawn and then deleted in
+    # one save needs its shape to redraw from, and goes all the same after,
+    # as does a copy redrawn for trips the save then deletes.
     reshaped = _reshape(t, [op for op in changeset.ops if isinstance(op, ShapeReshape)])
-    if reshaped:
+    unused = _drop_unused_shapes(t, freed | reshaped, applied)
+    phase("references and shapes")
+    if reshaped - unused:
         counts = applied.rows.setdefault(
             "shapes", {"inserted": 0, "updated": 0, "deleted": 0}
         )
-        counts["updated"] += len(reshaped)
+        counts["updated"] += len(reshaped - unused)
     _real_lines(t, touched.ids("shapes", "shape_id") | reshaped | unused, derived)
     _chain_lines(t, chains_before, reach, derived)
     phase("lines")

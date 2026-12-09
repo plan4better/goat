@@ -1164,6 +1164,17 @@ def test_a_shape_another_trip_runs_stays_when_a_line_goes(
     assert one(con, "SELECT count(*) FROM shapes WHERE shape_id = 'SH1'") == (5,)
 
 
+def test_a_line_redrawn_then_deleted_in_one_save_goes(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # A stop on R1 moved, then the line deleted: its shape goes all the same,
+    # redrawn and then dropped, as two saves would leave it.
+    applied = apply(con, [_reshape_sh1(), *_line_deleted(con, "R1")])
+    assert one(con, "SELECT count(*) FROM shapes WHERE shape_id = 'SH1'") == (0,)
+    assert line(con, "SH1") is None
+    assert applied.rows["shapes"]["deleted"] == 1
+
+
 def test_a_line_extended_past_its_end_runs_on_and_keeps_its_distances(
     con: duckdb.DuckDBPyConnection,
 ) -> None:

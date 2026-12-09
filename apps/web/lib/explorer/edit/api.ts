@@ -3,7 +3,7 @@
  * geoapi's `routers/pt_edits.py`): the changes as bundle rows, with the
  * revision the session started from. All of it is written or none.
  */
-import { apiRequestAuth } from "@/lib/api/fetcher";
+import { apiRequestAuth, renewAccessToken } from "@/lib/api/fetcher";
 import { GEOAPI_BASE_URL } from "@/lib/constants";
 import type { GtfsRowOp, GtfsValue } from "@/lib/explorer/edit/types";
 
@@ -52,11 +52,17 @@ export async function saveExplorerChanges(
   baseRevision: number,
   ops: GtfsRowOp[]
 ): Promise<SaveResult> {
-  const res = await apiRequestAuth(`${GEOAPI_BASE_URL}/bundles/${bundleId}/changes`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ base_revision: baseRevision, changes: { ops } }),
-  });
+  const send = () =>
+    apiRequestAuth(`${GEOAPI_BASE_URL}/bundles/${bundleId}/changes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ base_revision: baseRevision, changes: { ops } }),
+    });
+  let res = await send();
+  // A token that expired on the way (the session long open): refused before
+  // anything was written, so sent again once with a renewed one, as the
+  // style editor's save does.
+  if (res.status === 401 && (await renewAccessToken())) res = await send();
   if (res.ok) return (await res.json()) as SaveResult;
   const body = (await res.json().catch(() => ({}))) as { detail?: unknown };
   const detail = body.detail as { message?: string; revision?: number; notices?: SaveNotice[] } | string;
