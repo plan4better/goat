@@ -360,7 +360,7 @@ jobs:
         # and drops it afterwards. They fail rather than skip when Postgres is
         # unreachable in CI. tests/integration/connections works in throwaway
         # schemas of the goat_unittest database (never goat, also locally),
-        # created here first.
+        # created here first with PostGIS (the image adds it only to goat).
         run: |
           uv run --no-sync python -c "
           import asyncio, asyncpg
@@ -368,6 +368,9 @@ jobs:
               con = await asyncpg.connect(host='localhost', user='rds', password='postgres', database='goat')
               if not await con.fetchval(\"SELECT 1 FROM pg_database WHERE datname = 'goat_unittest'\"):
                   await con.execute('CREATE DATABASE goat_unittest')
+              await con.close()
+              con = await asyncpg.connect(host='localhost', user='rds', password='postgres', database='goat_unittest')
+              await con.execute('CREATE EXTENSION IF NOT EXISTS postgis')
               await con.close()
           asyncio.run(main())
           "

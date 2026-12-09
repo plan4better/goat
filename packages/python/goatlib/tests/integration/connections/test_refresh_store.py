@@ -497,7 +497,11 @@ async def test_capacity_in_total(pg: asyncpg.Connection) -> None:
     claimed = await claim(pg)
 
     assert len(claimed) == 10
-    assert len({c.batch_id for c in claimed}) == 6
+    # One batch per entry. Which two copies wait depends on the random layer
+    # ids, so five or six entries are claimed.
+    entries = {c.entry_id for c in claimed}
+    assert len({c.batch_id for c in claimed}) == len(entries)
+    assert len({(c.entry_id, c.batch_id) for c in claimed}) == len(entries)
     assert await claim(pg) == []
 
 
