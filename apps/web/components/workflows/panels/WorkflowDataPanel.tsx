@@ -10,8 +10,8 @@
  *
  * Map tab is disabled if the data doesn't have geometry.
  */
-import CollapseIcon from "@mui/icons-material/KeyboardArrowDown";
 import DragHandleIcon from "@mui/icons-material/DragHandle";
+import CollapseIcon from "@mui/icons-material/KeyboardArrowDown";
 import {
   Box,
   IconButton,
@@ -53,13 +53,14 @@ import type { ViewLayer } from "@/lib/style/render/viewLayers";
 import { fitBounds } from "@/lib/utils/map/navigate";
 import { globalExtent, wktToGeoJSON } from "@/lib/utils/map/wkt";
 import { isRasterDataset } from "@/lib/utils/workflowDatasets";
-import { nodeFilterCql } from "@/lib/utils/workflowFilter";
+import { nodeFilterCql, nodeFilterCqlWithLayers } from "@/lib/utils/workflowFilter";
 import type { DatasetCollectionItems, GetCollectionItemsQueryParams } from "@/lib/validations/layer";
 import type { ProjectLayer } from "@/lib/validations/project";
 import type { WorkflowNode } from "@/lib/validations/workflow";
 
 import useLayerFields from "@/hooks/map/CommonHooks";
 import { useFilterFields } from "@/hooks/map/useFilterFields";
+import { useAreaLayerPolygons } from "@/hooks/workflows/useAreaLayerPolygons";
 
 import FeatureTable from "@/components/common/FeatureTable";
 import MapViewer from "@/components/map/MapViewer";
@@ -314,10 +315,22 @@ const WorkflowDataPanel: React.FC<WorkflowDataPanelProps> = ({
   const { fields: filterFields, isLoading: areFilterFieldsLoading } = useFilterFields(
     !isTempLayer ? effectiveLayerId : undefined
   );
-  const cqlFilter = useMemo(
-    () => (isTempLayer || !nodeFilter ? null : (nodeFilterCql(nodeFilter, filterFields) ?? null)),
-    [isTempLayer, nodeFilter, filterFields]
-  );
+  // The layers the step's area takes are drawn as polygons (only the run reads them), else the preview shows the
+  // whole dataset.
+  const areaLayers = useAreaLayerPolygons(isTempLayer ? null : nodeFilter);
+  // An area whose layers hold no feature keeps nothing, and one whose layers cannot be drawn here is read by the
+  // run only: the preview shows no rows then rather than the whole dataset.
+  const previewBlocked =
+    !isTempLayer &&
+    (areaLayers.state === "loading" ||
+      areaLayers.state === "unknown" ||
+      (areaLayers.state === "ready" && !areaLayers.polygons.length));
+  const cqlFilter = useMemo(() => {
+    if (isTempLayer || !nodeFilter) return null;
+    if (areaLayers.state === "ready")
+      return nodeFilterCqlWithLayers(nodeFilter, filterFields, areaLayers.polygons) ?? null;
+    return nodeFilterCql(nodeFilter, filterFields) ?? null;
+  }, [isTempLayer, nodeFilter, filterFields, areaLayers]);
 
   // Stringify CQL filter for stable comparison
   const cqlFilterString = useMemo(() => {
@@ -360,7 +373,7 @@ const WorkflowDataPanel: React.FC<WorkflowDataPanelProps> = ({
 
   // Regular layer data (from DuckLake)
   const { data: regularTableData } = useDatasetCollectionItems(
-    !isTempLayer && effectiveLayerId ? effectiveLayerId : "",
+    !isTempLayer && effectiveLayerId && !previewBlocked ? effectiveLayerId : "",
     dataQueryParams
   );
 
@@ -661,7 +674,8 @@ const WorkflowDataPanel: React.FC<WorkflowDataPanelProps> = ({
   // tiles (the result's id is a collection of its own).
   const { style: datasetStyle } = useDatasetStyle(!isTempLayer && layer ? layer.id : null);
   const tempGeometry = useMemo(() => {
-    const type = (tempTableData?.features?.[0] as { geometry?: { type?: string } } | undefined)?.geometry?.type;
+    const type = (tempTableData?.features?.[0] as { geometry?: { type?: string } } | undefined)?.geometry
+      ?.type;
     if (!type) return undefined;
     return type.includes("Point") ? "point" : type.includes("Line") ? "line" : "polygon";
   }, [tempTableData]);
@@ -679,7 +693,7 @@ const WorkflowDataPanel: React.FC<WorkflowDataPanelProps> = ({
         style: { document: tempStyle ?? defaultStyle(tempGeometry) },
       };
     }
-    if (!layer || !datasetStyle) return null;
+    if (!layer || !datasetStyle || previewBlocked) return null;
     return {
       ...layer,
       visible: true,
@@ -687,7 +701,17 @@ const WorkflowDataPanel: React.FC<WorkflowDataPanelProps> = ({
       style: datasetStyle,
       query: cqlFilter ? { cql: cqlFilter } : undefined,
     };
-  }, [hasGeometry, isTempLayer, tempLayerUuid, tempGeometry, tempStyle, layer, datasetStyle, cqlFilter]);
+  }, [
+    hasGeometry,
+    isTempLayer,
+    tempLayerUuid,
+    tempGeometry,
+    tempStyle,
+    layer,
+    datasetStyle,
+    cqlFilter,
+    previewBlocked,
+  ]);
 
   // Don't render if no data available from any node
   if (!hasData) {

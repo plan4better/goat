@@ -9,8 +9,10 @@ import {
   type AreaCondition,
   type AreaPiece,
   type FilterArea,
+  type PolygonCoords,
   areaGeometry,
   areaNotes,
+  pointCount,
   readArea,
   readAreaNotes,
 } from "@/lib/filter/area";
@@ -340,6 +342,49 @@ export function nodeHasFilter(filter: unknown): boolean {
 /** The CQL the step's filter filters by, for its previews (feature count, table, map); undefined for none. */
 export function nodeFilterCql(filter: unknown, fields: Fields): JsonObject | undefined {
   return writeFilter(nodeFilterModel(filter, fields), fields).cql;
+}
+
+/** A layer whose features a step's area takes: its dataset and the stored condition on its features, if any. */
+export interface AreaLayerRef {
+  layerId: string;
+  filter?: unknown;
+}
+
+/** The layers a step's area takes features of. The run reads them; a preview has to draw them first. */
+export function areaLayerRefs(filter: unknown): AreaLayerRef[] {
+  if (storedAsCql(filter)) return [];
+  const row = (expressionsOf(filter) ?? []).find(isAreaRow);
+  return (row && Array.isArray(row.layers) ? row.layers : []).flatMap((entry) =>
+    isObject(entry) && typeof entry.layerId === "string" && entry.layerId
+      ? [{ layerId: entry.layerId, ...(entry.filter !== undefined && { filter: entry.filter }) }]
+      : []
+  );
+}
+
+/** The points of the area's own regions and shapes, beside which its layers' features have to fit the filter. */
+export function areaOwnPoints(filter: unknown): number {
+  const area = nodeFilterModel(filter, {}).area;
+  const own = area?.pieces.filter((p) => p.kind !== "features" || p.source === REGION) ?? [];
+  return pointCount(own.flatMap((p) => p.polygons));
+}
+
+/** The CQL a preview filters by with the area's layers drawn as `polygons` (the features they hold, for every layer
+ * together): what the run keeps, as a region. */
+export function nodeFilterCqlWithLayers(
+  filter: unknown,
+  fields: Fields,
+  polygons: PolygonCoords[]
+): JsonObject | undefined {
+  const model = nodeFilterModel(filter, fields);
+  if (!model.area) return writeFilter(model, fields).cql;
+  let placed = false;
+  const pieces = model.area.pieces.map((piece): AreaPiece => {
+    if (piece.kind !== "features" || piece.source === REGION) return piece;
+    const own = placed ? [] : polygons;
+    placed = true;
+    return { ...piece, polygons: own };
+  });
+  return writeFilter({ ...model, area: { ...model.area, pieces } }, fields).cql;
 }
 
 /** A project layer's filter copied onto a dataset step (its active rows; the layer's notes stay with the layer): the
