@@ -51,11 +51,12 @@ export function ScopePicker({ scope }: { scope: NonNullable<DraftEdit["scope"]> 
   const variant = variantShown(scope.line, drawing);
   const name = (level: ScopeLevel) => scopeName(level, scope.line, drawing, t);
   const option = (level: ScopeLevel) => scope.options?.find((o) => o.level === level);
-  // Every trip it changes, on any day: not the day's, as the panels count.
+  // Every trip it changes, on any day: not the day's, as the panels count;
+  // said as a count alone (the days are the edit's own, not a choice here).
   const trips = (level: ScopeLevel) => {
     const o = option(level);
     if (!o) return "…";
-    return o.none ? t(`explorer_scope_none_${o.none}`) : t("explorer_trips_all_days", { count: o.trips });
+    return o.none ? t(`explorer_scope_none_${o.none}`) : t("explorer_trips", { count: o.trips });
   };
   // GOAT's own selector, labelled above and the panel's full width, as the
   // Stops tab's direction is.

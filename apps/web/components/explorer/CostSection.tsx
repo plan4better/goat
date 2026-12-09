@@ -225,6 +225,7 @@ function Cost() {
 
   return (
     <Stack
+      data-tip="explorer-cost"
       sx={{
         px: PX,
         pt: 1.5,

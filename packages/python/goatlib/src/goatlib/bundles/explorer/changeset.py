@@ -409,9 +409,27 @@ _Parsed = Tuple[str, str, Tuple[Any, ...], Dict[str, Any], Optional[Tuple[Any, .
 
 
 def _squash(ops: Iterable[_Parsed]) -> Dict[str, Dict[Tuple[Any, ...], _Net]]:
-    """One net write per row, from the rows written in order."""
+    """One net write per row, from the rows written in order. A copy takes
+    its row as it was when copied, not as the change set leaves it: what the
+    change set wrote to it by then, over the bundle's row it comes from, if
+    any (a row made in the change set comes from none)."""
     out: Dict[str, Dict[Tuple[Any, ...], _Net]] = {}
+    # Each row written so far as a copy would take it: (the bundle's row
+    # under it, or None; the values written over it).
+    then: Dict[
+        Tuple[str, Tuple[Any, ...]], Tuple[Optional[Tuple[Any, ...]], Dict[str, Any]]
+    ] = {}
     for role, op, key, values, copy_of in ops:
+        if copy_of is not None:
+            under, over = then.get((role, copy_of), (copy_of, {}))
+            values, copy_of = {**over, **values}, under
+        if op == "insert":
+            then[(role, key)] = (copy_of, dict(values))
+        elif op == "update":
+            under, over = then.get((role, key), (key, {}))
+            then[(role, key)] = (under, {**over, **values})
+        # A row deleted is copied after as it was (a row replaced by a copy
+        # of itself).
         rows = out.setdefault(role, {})
         prev = rows.get(key)
         where = f"{role} {dict(zip(ROLE_KEYS[role], key))}"
@@ -1383,14 +1401,19 @@ def apply_changeset(
 
     _cascade_references(t, net, applied)
     _follow_headsigns(t, headsigns, applied)
-    unused = _drop_unused_shapes(t, freed, applied)
+    # Redrawn before the unused shapes go: a line redrawn and then deleted in
+    # one save needs its shape to redraw from, and goes all the same after,
+    # as does a copy redrawn for trips the save then deletes, or a new line's
+    # shape when the line is deleted in the same save.
+    reshaped = _reshape(t, *_reshapes_in_order(changeset))
+    made = {str(k[0]) for k, n in net.get("shapes", {}).items() if n.kind == "insert"}
+    unused = _drop_unused_shapes(t, freed | reshaped | made, applied)
     phase("references and shapes")
-    reshaped = _reshape(t, [op for op in changeset.ops if isinstance(op, ShapeReshape)])
-    if reshaped:
+    if reshaped - unused:
         counts = applied.rows.setdefault(
             "shapes", {"inserted": 0, "updated": 0, "deleted": 0}
         )
-        counts["updated"] += len(reshaped)
+        counts["updated"] += len(reshaped - unused)
     _real_lines(t, touched.ids("shapes", "shape_id") | reshaped | unused, derived)
     _chain_lines(t, chains_before, reach, derived)
     phase("lines")
@@ -1586,11 +1609,20 @@ def _write_rows(
     each time, and an edit of many trips took minutes. Updates and deletes
     first (never of the same row), then inserts: a replace is a delete and an
     insert, never an update of a row just inserted. The rows copied from are
-    read between the updates and the deletes (``RowOp.copy_of``)."""
+    read first (``RowOp.copy_of``): what the change set wrote to them before
+    the copy, the copy carries itself (``_squash``), what it wrote after is
+    not the copy's."""
     keys = ROLE_KEYS[role]
     table = t.name(role)
     _check_exists(role, rows, _existing(t, role, list(rows)))
     counts = {"inserted": 0, "updated": 0, "deleted": 0}
+
+    # The rows copied from, before an update or delete reaches one: each once.
+    sources: Dict[Tuple[Any, ...], int] = {}
+    for n in rows.values():
+        if n.kind in ("insert", "replace") and n.copy_of is not None:
+            sources.setdefault(n.copy_of, len(sources))
+    copied_from = _copy_sources(t, role, list(sources)) if sources else None
 
     # Updates, by the columns they set.
     updates: Dict[Tuple[str, ...], List[Tuple[Any, ...]]] = {}
@@ -1605,13 +1637,6 @@ def _write_rows(
         t.con.execute(
             f"UPDATE {table} SET {sets} FROM {staged} s WHERE {_matches(t, role, 's', table)}"
         )
-
-    # The rows copied from, before a delete takes one: each once.
-    sources: Dict[Tuple[Any, ...], int] = {}
-    for n in rows.values():
-        if n.kind in ("insert", "replace") and n.copy_of is not None:
-            sources.setdefault(n.copy_of, len(sources))
-    copied_from = _copy_sources(t, role, list(sources)) if sources else None
 
     gone = [key for key, n in rows.items() if n.kind in ("delete", "replace")]
     if gone:
@@ -1848,13 +1873,71 @@ def _redraw(
     return points, moved
 
 
-def _reshape(t: _Tables, ops: Sequence[ShapeReshape]) -> Set[str]:
+def _reshapes_in_order(
+    changeset: ChangeSet,
+) -> Tuple[List[ShapeReshape], Dict[Tuple[str, int], int]]:
+    """The change set's redraws, each as it happened among its rows, which
+    the save writes before any of them: its trips with those copied from
+    them after it (their distances copied as the trip had them before it),
+    and the stop times given a distance after the k-th redraw, measured on
+    the shapes as redrawn by then (``late``: their k), which the first k do
+    not move on."""
+    ops: List[ShapeReshape] = []
+    trips: List[Optional[Set[str]]] = []
+    late: Dict[Tuple[str, int], int] = {}
+    for op in changeset.ops:
+        if isinstance(op, ShapeReshape):
+            ops.append(op)
+            trips.append(None if op.trips is None else {str(x) for x in op.trips})
+        elif not isinstance(op, RowOp):
+            continue
+        elif op.role == "trips" and op.op == "insert" and op.copy_of is not None:
+            source, copy = str(op.copy_of["trip_id"]), str(op.key["trip_id"])
+            for named in trips:
+                if named is not None and source in named:
+                    named.add(copy)
+        elif op.role == "stop_times" and ops:
+            key = (
+                str(op.key["trip_id"]),
+                int(_typed("stop_times", "stop_sequence", op.key["stop_sequence"])),
+            )
+            if op.op == "delete":
+                late.pop(key, None)
+            elif "shape_dist_traveled" in op.values:
+                late[key] = len(ops)
+            elif op.copy_of is not None:
+                # Copied: measured when its row was.
+                of = (
+                    str(op.copy_of["trip_id"]),
+                    int(
+                        _typed(
+                            "stop_times", "stop_sequence", op.copy_of["stop_sequence"]
+                        )
+                    ),
+                )
+                if of in late:
+                    late[key] = late[of]
+    return (
+        [
+            op if named is None else op.model_copy(update={"trips": sorted(named)})
+            for op, named in zip(ops, trips)
+        ],
+        late,
+    )
+
+
+def _reshape(
+    t: _Tables,
+    ops: Sequence[ShapeReshape],
+    late: Optional[Mapping[Tuple[str, int], int]] = None,
+) -> Set[str]:
     """Write ``ops``' shapes (``_redraw``), in order, and move the stop times
     on them on; the shape ids written. A statement for all of them, not a
     few per shape (each a pass over the network's points or stop times, some
     0.5 s a shape on London): the shapes in one delete and one insert, the
     stop times in one update for as many redraws as share no trip, as a later
-    redraw of a trip moves on the distances an earlier one left."""
+    redraw of a trip moves on the distances an earlier one left. A stop time
+    ``late`` names was measured after its first k redraws, which leave it."""
     if not ops:
         return set()
     con = t.con
@@ -1904,9 +1987,20 @@ def _reshape(t: _Tables, ops: Sequence[ShapeReshape]) -> Set[str]:
 
     if not t.has("stop_times") or "shape_dist_traveled" not in t.columns("stop_times"):
         return set(written)
-    group: List[Tuple[List[str], str, Optional[str]]] = []
+    after = (
+        _stage(
+            t,
+            "stop_times",
+            ("trip_id", "stop_sequence"),
+            [key + (k,) for key, k in late.items()],
+            [("_cs_after", "INTEGER")],
+        )
+        if late
+        else None
+    )
+    group: List[Tuple[List[str], str, Optional[str], int]] = []
     taken: Set[str] = set()
-    for op, moved in moves:
+    for r, (op, moved) in enumerate(moves):
         # The trips the Explorer had on it, where it said; else those on it now.
         trips = (
             [str(x) for x in op.trips]
@@ -1920,20 +2014,23 @@ def _reshape(t: _Tables, ops: Sequence[ShapeReshape]) -> Set[str]:
             ]
         )
         if taken & set(trips):
-            _move_stop_times(t, group)
+            _move_stop_times(t, group, after)
             group, taken = [], set()
-        group.append((trips, moved, None if op.through is None else str(op.through)))
+        group.append((trips, moved, None if op.through is None else str(op.through), r))
         taken |= set(trips)
-    _move_stop_times(t, group)
+    _move_stop_times(t, group, after)
     return set(written)
 
 
 def _move_stop_times(
-    t: _Tables, group: Sequence[Tuple[List[str], str, Optional[str]]]
+    t: _Tables,
+    group: Sequence[Tuple[List[str], str, Optional[str], int]],
+    after: Optional[str] = None,
 ) -> None:
     """Move on the distances of the stop times of redrawn shapes, each
     redraw's trips (no trip in two) by its own expression (``_redraw``)
-    through its own stop, in one statement."""
+    through its own stop, in one statement; not those ``after`` (a staged
+    table) says were measured after the redraw (``_reshapes_in_order``)."""
     if not group:
         return
     times = t.name("stop_times")
@@ -1942,20 +2039,26 @@ def _move_stop_times(
         "stop_times",
         ("trip_id",),
         [
-            (trip_id, k, through)
-            for k, (trips, _, through) in enumerate(group)
+            (trip_id, k, through, r)
+            for k, (trips, _, through, r) in enumerate(group)
             for trip_id in dict.fromkeys(trips)
         ],
-        [("_cs_k", "INTEGER"), ("_cs_through", "VARCHAR")],
+        [("_cs_k", "INTEGER"), ("_cs_through", "VARCHAR"), ("_cs_r", "INTEGER")],
     )
-    moved = " ".join(f"WHEN {k} THEN ({sql})" for k, (_, sql, _) in enumerate(group))
+    moved = " ".join(f"WHEN {k} THEN ({sql})" for k, (_, sql, _, _) in enumerate(group))
+    measured_after = (
+        f"AND NOT EXISTS (SELECT 1 FROM {after} a "
+        f"WHERE {_matches(t, 'stop_times', 'a', times)} AND a._cs_after > x._cs_r)"
+        if after
+        else ""
+    )
     here = "CAST(stop_id AS VARCHAR) = _cs_through"
     t.con.execute(
         f"""
         UPDATE {times} SET shape_dist_traveled = x.nd FROM (
-            SELECT trip_id, stop_sequence, CASE _cs_k {moved} END AS nd
+            SELECT trip_id, stop_sequence, _cs_r, CASE _cs_k {moved} END AS nd
             FROM (
-                SELECT trip_id, stop_sequence, shape_dist_traveled, _cs_k,
+                SELECT trip_id, stop_sequence, shape_dist_traveled, _cs_k, _cs_r,
                        {here} AS here,
                        -- The k-th call here: one right after another here is
                        -- the same stretch, counted with it.
@@ -1969,7 +2072,7 @@ def _move_stop_times(
                        lead(shape_dist_traveled) OVER w AS nxt
                 FROM (
                     SELECT st.trip_id, st.stop_sequence, st.stop_id,
-                           st.shape_dist_traveled, r._cs_k, r._cs_through,
+                           st.shape_dist_traveled, r._cs_k, r._cs_through, r._cs_r,
                            CAST(lag(st.stop_id) OVER (
                                PARTITION BY st.trip_id ORDER BY st.stop_sequence)
                                AS VARCHAR) AS prev_stop
@@ -1980,7 +2083,7 @@ def _move_stop_times(
             )
         ) x
         WHERE {times}.trip_id = x.trip_id AND {times}.stop_sequence = x.stop_sequence
-          AND {times}.shape_dist_traveled IS NOT NULL
+          AND {times}.shape_dist_traveled IS NOT NULL {measured_after}
         """
     )
 

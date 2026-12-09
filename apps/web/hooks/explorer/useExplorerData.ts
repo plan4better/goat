@@ -102,19 +102,28 @@ export function useTripRouteIdx(db: SqlRunner | undefined, trip_idx: number | nu
   });
 }
 
-/** The services a direction's trips run on (its patterns'), for the service
- * dialog's linked patterns (headway.ts, dayTypeGroups). */
+/** The services a direction's trips run on (its patterns'), each with its
+ * trips a day there (a frequency-based trip by its runs), for the service
+ * dialog's patterns. */
 export function useDirectionServices(db: SqlRunner | undefined, route_idx: number, patterns: number[]) {
   return useQuery(
     patterns.length ? db : undefined,
     `direction-services:${route_idx}:${patterns.join(",")}`,
     async (d) =>
-      (
-        await d.all<{ service_idx: number }>(
-          `SELECT DISTINCT service_idx FROM trips WHERE route_idx = ${route_idx}
-           AND pattern_idx IN (${patterns.join(",")}) ORDER BY 1`
-        )
-      ).map((r) => r.service_idx)
+      new Map(
+        (
+          await d.all<{ service_idx: number; trips: number }>(
+            // A frequency-based trip counted by its runs, as the line's
+            // calendar counts them.
+            `SELECT t.service_idx, CAST(sum(COALESCE(f.runs, 1)) AS INTEGER) AS trips
+             FROM trips t LEFT JOIN (
+               SELECT trip_idx, sum(ceil((end_s - start_s) / headway_s)) AS runs FROM frequencies GROUP BY 1
+             ) f USING (trip_idx)
+             WHERE t.route_idx = ${route_idx} AND t.pattern_idx IN (${patterns.join(",")})
+             GROUP BY 1 ORDER BY 1`
+          )
+        ).map((r) => [r.service_idx, r.trips])
+      )
   );
 }
 

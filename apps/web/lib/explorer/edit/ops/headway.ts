@@ -58,7 +58,8 @@ export interface HeadwayPeriod {
 
 /** Patterns that share a service, edited together. */
 export interface DayTypeGroup {
-  /** Day type keys (`DayType.key`). */
+  /** Its patterns' keys (`DayType.key`: a service_idx, from serviceGroups;
+   * a day type's key, from dayTypeGroups). */
   types: string[];
   days: string[];
   /** The direction's services running on some day of the group, and those
@@ -69,6 +70,40 @@ export interface DayTypeGroup {
    * each set on days of its own (a feed's service per day or weekday);
    * empty where they overlap. */
   own: number[][];
+  /** Each service's days in the group (by service_idx), for which carry a
+   * period's departures (carriersAt); unset in drafts saved before it. */
+  serviceDays?: Record<string, string[]>;
+}
+
+/**
+ * The service patterns picked (each a service of the line, as a day type
+ * keyed by its service_idx: serviceDayTypes), as the groups an edit takes
+ * (decided 9 Dec 2026, in place of day types linked by shared trips): a
+ * pattern on days of its own is a group of its own; patterns running on
+ * some of the same days are one, changed together, as the line's figures
+ * count them together. Its services on all its days carry new departures,
+ * the others' trips in a period changed leave it (serviceUnits). Pure.
+ */
+export function serviceGroups(picked: DayType[]): DayTypeGroup[] {
+  const parent = picked.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const daysOf = picked.map((ty) => new Set(ty.days));
+  picked.forEach((_, i) => {
+    for (let j = i + 1; j < picked.length; j++)
+      if (picked[j].days.some((d) => daysOf[i].has(d))) parent[find(i)] = find(j);
+  });
+  const sets = new Map<number, number[]>();
+  picked.forEach((_, i) => sets.set(find(i), [...(sets.get(find(i)) ?? []), i]));
+  return [...sets.values()].map((members) => {
+    const days = [...new Set(members.flatMap((i) => picked[i].days))].sort();
+    const services = members.map((i) => Number(picked[i].key)).sort((a, b) => a - b);
+    const common = members
+      .filter((i) => days.every((d) => daysOf[i].has(d)))
+      .map((i) => Number(picked[i].key))
+      .sort((a, b) => a - b);
+    const serviceDays = Object.fromEntries(members.map((i) => [picked[i].key, picked[i].days]));
+    return { types: members.map((i) => picked[i].key), days, services, common, own: [], serviceDays };
+  });
 }
 
 /** Whether a group can be edited: a service on all its days, or services
@@ -115,7 +150,10 @@ export function dayTypeGroups(types: DayType[], days: CalendarDay[], services: n
     const distinct = [...keys.values()];
     const disjoint = distinct.flat().length === new Set(distinct.flat()).size;
     const own = !common.length && disjoint ? distinct : [];
-    return { types: group.map((ty) => ty.key), days: groupDays, services, common, own };
+    const serviceDays = Object.fromEntries(
+      services.map((sv) => [String(sv), groupDays.filter((d) => onDay.get(d)?.includes(sv))])
+    );
+    return { types: group.map((ty) => ty.key), days: groupDays, services, common, own, serviceDays };
   });
 }
 
@@ -204,6 +242,7 @@ export async function freshTripIds(db: SqlRunner, n: number, random: () => numbe
 export interface ServiceUnit {
   common: number[];
   services: number[];
+  serviceDays?: Record<string, string[]>;
 }
 
 /** The units of the groups picked; null where a group has neither (it
@@ -211,11 +250,28 @@ export interface ServiceUnit {
 export function serviceUnits(groups: DayTypeGroup[]): ServiceUnit[] | null {
   const units: ServiceUnit[] = [];
   for (const g of groups) {
-    if (g.common.length) units.push({ common: g.common, services: g.services });
-    else if (g.own.length) units.push(...g.own.map((set) => ({ common: set, services: set })));
+    const { serviceDays } = g;
+    if (g.common.length) units.push({ common: g.common, services: g.services, serviceDays });
+    else if (g.own.length) units.push(...g.own.map((set) => ({ common: set, services: set, serviceDays })));
     else return null;
   }
   return units;
+}
+
+/** The services that carry a unit's departures at a time of day: of those
+ * with trips then (`active`), the ones on every day any of them runs, as a
+ * unit's common are on all its days. A service with no trips then has no
+ * say (decided 9 Dec 2026: a Mon to Fri service of a few early trips, on a
+ * few more days than the line's main one, carried its whole day). With none
+ * then, or the days unknown, or none on all of them: the unit's common. */
+export function carriersAt(u: ServiceUnit, active: Set<number>): Set<number> {
+  const days = u.serviceDays;
+  const here = u.services.filter((sv) => active.has(sv));
+  if (!days || !here.length) return new Set(u.common);
+  const daysOf = new Map(here.map((sv) => [sv, new Set(days[String(sv)] ?? [])]));
+  const all = new Set(here.flatMap((sv) => [...(daysOf.get(sv) as Set<string>)]));
+  const carry = here.filter((sv) => [...all].every((d) => daysOf.get(sv)?.has(d)));
+  return new Set(carry.length ? carry : u.common);
 }
 
 /** What happens to the timetabled trips of one period. */
@@ -272,7 +328,7 @@ export async function setHeadways(
   /** The direction's patterns. */
   patterns: number[],
   periods: HeadwayPeriod[],
-  /** The groups picked, whole (dayTypeGroups). */
+  /** The service patterns picked, as their groups (serviceGroups). */
   groups: DayTypeGroup[],
   /** The Explorer's date: the day the Apply bar counts a group on, where it
    * is one of its days. */
@@ -327,7 +383,6 @@ export async function setHeadways(
   const units = serviceUnits(groups);
   if (!units) return refused("goat_headway_no_common_service");
   for (const g of units) {
-    const common = new Set(g.common);
     const onGroup = new Set(g.services);
     for (const p of periods) {
       const h = p.minutes * 60;
@@ -338,6 +393,8 @@ export async function setHeadways(
       const windowed = freqs.filter(
         (f) => onGroup.has(f.service_idx) && f.start_s < p.end_s && f.end_s > p.start_s
       );
+      // Those running in the period carry it.
+      const common = carriersAt(g, new Set([...timed, ...windowed].map((x) => x.service_idx)));
       if (windowed.some((f) => common.has(f.service_idx)) && timed.some((t) => common.has(t.service_idx)))
         return refused("goat_headway_mixed_frequencies", { period: p.key });
 

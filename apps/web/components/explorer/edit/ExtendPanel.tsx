@@ -41,7 +41,14 @@ import { HopLine } from "@/components/explorer/RouteStops";
 import { PX } from "@/components/explorer/SectionHeader";
 import { StopMarker } from "@/components/explorer/StopMarker";
 import { directionLabel } from "@/components/explorer/directionWords";
-import { FOCUS_NAME, HopDistance, RailEnd, STOP_ROW, StopLine } from "@/components/explorer/edit/LineRows";
+import {
+  FOCUS_NAME,
+  HopDistance,
+  MapPickNote,
+  RailEnd,
+  STOP_ROW,
+  StopLine,
+} from "@/components/explorer/edit/LineRows";
 import { NearestPicker, fieldSx } from "@/components/explorer/edit/StopDetails";
 import { SELECTOR_HEIGHT } from "@/components/map/panels/common/Selector";
 
@@ -165,6 +172,9 @@ export function ExtendPanel({ draft }: { draft: Extending }) {
         <Rail color={focus} top={atEnd} bottom={!atEnd} dashed />
       </Box>
       <Box sx={{ flex: 1, minWidth: 0, py: 0.5 }}>
+        {/* How stops are picked, till the first is, as a new line's: over
+            the field, the rail running on beside it. */}
+        {!draft.adds.length && <MapPickNote />}
         <NearestPicker
           // Empty again for the next stop, once one is added.
           key={draft.adds.length}

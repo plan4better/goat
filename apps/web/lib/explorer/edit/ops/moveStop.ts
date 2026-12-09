@@ -300,7 +300,9 @@ export async function moveStop(
     forked: 0,
     paths: [],
   };
-  if (stop.location_type !== 0)
+  // A station is where its platforms are; an entrance, node or boarding
+  // area is a point of its own, moved as a stop no line calls at.
+  if (stop.location_type === 1)
     return { ok: false, refused: { code: "goat_move_station", severity: "error" }, facts, checks: [] };
   const checks: Check[] = [];
   // Let go where it was picked up: nothing to change, no path redrawn.

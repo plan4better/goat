@@ -46,7 +46,12 @@ export function ApplyBar({
       {titled && edit.words && <ChangeRow words={edit.words} danger={!!bar?.danger && !impact} />}
       {/* How far an edit on a line reaches, then what it takes with it,
           where it has a card for it. */}
-      {edit.scope && <ScopePicker scope={edit.scope} />}
+      {/* Its tip where there is a choice to explain (ExplorerTips). */}
+      {edit.scope && (
+        <Box data-tip="explorer-apply">
+          <ScopePicker scope={edit.scope} />
+        </Box>
+      )}
       {(edit.building?.kind === "stop-move" || edit.building?.kind === "stop-delete") &&
         edit.building.built.facts &&
         edit.building.built.facts.trips > 0 && (

@@ -203,6 +203,45 @@ export async function routeCalendar(
   return { days, types: dayTypes(days) };
 }
 
+/** The weekdays a run of dates keeps (ISO, 1 = Monday): each it falls on on
+ * most of its dates within the run's span, two at least; one date is no
+ * weekly rule. `dates` sorted. */
+export function weekdaysOfDates(dates: string[]): number[] {
+  if (dates.length < 2) return [];
+  // Each date read once: its weekday from its days after the first (a
+  // network's thousands of services, each with a year of dates).
+  const ms = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  const t0 = ms(dates[0]);
+  const total = Math.round((ms(dates[dates.length - 1]) - t0) / 86_400_000) + 1;
+  const startW = isoWeekday(dates[0]);
+  const on = new Map<number, number>();
+  for (const d of dates) {
+    const w = ((startW - 1 + Math.round((ms(d) - t0) / 86_400_000)) % 7) + 1;
+    on.set(w, (on.get(w) ?? 0) + 1);
+  }
+  return [1, 2, 3, 4, 5, 6, 7].filter((w) => {
+    // That weekday's dates in the span: a week's worth each, and one more
+    // where the span's odd days reach it.
+    const all = Math.floor(total / 7) + ((w - startW + 7) % 7 < total % 7 ? 1 : 0);
+    const n = on.get(w) ?? 0;
+    return n >= 2 && n * 2 > all;
+  });
+}
+
+/** The dates on `weekdays` within the span of `dates` (sorted) that it does
+ * not run on. */
+function skipped(dates: string[], weekdays: Set<number>): string[] {
+  if (!weekdays.size || !dates.length) return [];
+  const runs = new Set(dates);
+  const out: string[] = [];
+  const end = Date.parse(`${dates[dates.length - 1]}T00:00:00Z`);
+  for (let t = Date.parse(`${dates[0]}T00:00:00Z`); t <= end; t += 86_400_000) {
+    const d = new Date(t).toISOString().slice(0, 10);
+    if (!runs.has(d) && weekdays.has(isoWeekday(d))) out.push(d);
+  }
+  return out;
+}
+
 /** Each of the network's services with trips, as a day type (the Scheduler's
  * patterns, decided 8 Dec 2026): the days it runs within `window`, its
  * weekdays (calendar.txt), the dates it drops on them or adds on others
@@ -246,8 +285,13 @@ export async function serviceDayTypes(db: SqlRunner, window: [string, string]): 
   const types = rows.flatMap((r): DayType[] => {
     const days = r.dates ? Array.from(r.dates) : [];
     if (!days.length) return [];
-    // Its weekdays, ISO (1 = Monday), from the calendar's days (Mon=1 … Sun=64).
-    const weekdays = [1, 2, 3, 4, 5, 6, 7].filter((w) => r.days !== null && (r.days >> (w - 1)) & 1);
+    // Its weekdays, ISO (1 = Monday), from the calendar's days (Mon=1 … Sun=64);
+    // a service of dates alone (calendar_dates only), from its dates, as the
+    // Schedule tab's day types have theirs (dayTypes): a weekday is its where
+    // it runs on most of that weekday's dates in its span, two at least.
+    const weekdays = r.days
+      ? [1, 2, 3, 4, 5, 6, 7].filter((w) => ((r.days as number) >> (w - 1)) & 1)
+      : weekdaysOfDates(days);
     const mine = new Set(weekdays);
     const [first, last] = [days[0], days[days.length - 1]];
     return [
@@ -256,9 +300,13 @@ export async function serviceDayTypes(db: SqlRunner, window: [string, string]): 
         days,
         trips: r.trips,
         weekdays,
-        except: (r.removed ? Array.from(r.removed) : []).filter(
-          (d) => d >= first && d <= last && mine.has(isoWeekday(d))
-        ),
+        // Its dates dropped on its weekdays: the calendar's removals, or
+        // for weekdays read from its dates, those it skips in its span.
+        except: r.days
+          ? (r.removed ? Array.from(r.removed) : []).filter(
+              (d) => d >= first && d <= last && mine.has(isoWeekday(d))
+            )
+          : skipped(days, mine),
         adds: days.filter((d) => !mine.has(isoWeekday(d))),
         lines: r.lines,
       },

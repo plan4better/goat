@@ -51,7 +51,7 @@ import { RouteBadge, routeName } from "@/components/explorer/RouteBadge";
 import { PatternRow } from "@/components/explorer/RouteCalendar";
 import { ICON_GAP, PX } from "@/components/explorer/SectionHeader";
 import { StopMarker } from "@/components/explorer/StopMarker";
-import { FOCUS_NAME, StopLine } from "@/components/explorer/edit/LineRows";
+import { FOCUS_NAME, MapPickNote, StopLine } from "@/components/explorer/edit/LineRows";
 import { ColourField } from "@/components/explorer/edit/RouteDetails";
 import { SchedulerDialog } from "@/components/explorer/edit/SchedulerDialog";
 import {
@@ -295,21 +295,8 @@ export function NewLinePanel({ draft }: { draft: Drawing }) {
         {/* As the edit panels draw a line (LineRows): its stops in its
             colour, the next to pick in the primary colour on a dashed rail. */}
         <Box sx={{ px: PX, pb: 2 }}>
-          {/* How stops are picked, till the first is: a map drawn above
-              the words, centred. */}
-          {!draft.stops.length && (
-            <Stack alignItems="center" spacing={2} sx={{ py: 2, mb: 1, textAlign: "center" }}>
-              <Icon
-                iconName={ICON_NAME.MAP}
-                style={{ fontSize: 32 }}
-                htmlColor="inherit"
-                sx={{ color: "text.disabled" }}
-              />
-              <Typography variant="caption" color="text.secondary">
-                {t("explorer_new_line_stops_note")}
-              </Typography>
-            </Stack>
-          )}
+          {/* How stops are picked, till the first is. */}
+          {!draft.stops.length && <MapPickNote />}
           {draft.stops.map((s, j) => (
             <StopLine
               key={`${s}:${j}`}

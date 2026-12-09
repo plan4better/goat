@@ -279,6 +279,7 @@ export function EditBar({
         alignItems="center"
         role="toolbar"
         aria-label={t("explorer_edit_tools")}
+        data-tip="explorer-edit-tools"
         sx={{
           height: BAR_H,
           px: `${INSET}px`,
@@ -331,6 +332,7 @@ export function EditBar({
         {/* The count: GOAT's dark grey once something changed, a quiet grey before. */}
         <ButtonBase
           ref={pill}
+          data-tip={count > 0 ? "explorer-edits" : undefined}
           aria-haspopup="dialog"
           aria-expanded={edit.listOpen}
           onClick={() => dispatch(setChangeListOpen(!edit.listOpen))}

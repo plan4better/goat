@@ -17,6 +17,7 @@
  */
 import { forget } from "@/lib/explorer/answers";
 import type { SqlRunner } from "@/lib/explorer/db/types";
+import { copiesBox } from "@/lib/explorer/edit/extent";
 import type { ChangeSummary, EditChange, GtfsRowOp, Touch } from "@/lib/explorer/edit/types";
 
 interface Applied {
@@ -140,12 +141,22 @@ export class EditSession {
       for (const [i, t] of change.touches.entries())
         await this.db.exec(`CREATE TEMP TABLE ${after[i]} AS SELECT * FROM ${t.table} WHERE ${t.where}`);
     });
+    // Where it is, for the edits list: from the copies just made, so
+    // nothing more is read from the network. Never in the way of applying.
+    const bbox = await copiesBox(
+      this.db,
+      change.touches.flatMap((t, i) => [
+        { table: t.table, name: before[i] },
+        { table: t.table, name: after[i] },
+      ])
+    ).catch(() => null);
     const summary: ChangeSummary = {
       id: change.id,
       kind: change.kind,
       label: change.label,
       impact: change.impact,
       cost: change.cost,
+      ...(bbox ? { bbox } : {}),
     };
     await this.drop(this.undone.splice(0));
     this.applied.push({
