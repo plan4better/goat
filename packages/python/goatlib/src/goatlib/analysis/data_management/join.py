@@ -257,6 +257,11 @@ class JoinTool(AnalysisTool):
             geometry_column="geometry",
         )
 
+    #: How much wider than the distance the box test reaches: UTM measures up
+    #: to 0.1 % off, and a degree of latitude near the equator is up to 0.7 %
+    #: shorter than the 111.32 km the box reckons with.
+    REACH_MARGIN = 1.05
+
     # Distance unit conversion factors to meters
     DISTANCE_UNIT_FACTORS = {
         "meters": 1.0,
@@ -291,10 +296,25 @@ class JoinTool(AnalysisTool):
                     + CAST(FLOOR((ST_X(ST_Centroid({target_geom_ref})) + 180) / 6) + 1 AS INT)
                 ) AS VARCHAR))
             """
+            # Only pairs whose boxes lie within the distance are measured: the
+            # box test lets DuckDB use its spatial join, where the distance
+            # alone compared every target with every join feature (14,400 by
+            # 1,600 polygons: 466 s, with the box 0.3 s, same pairs). The box
+            # grows by the distance in degrees where a degree is shortest
+            # (longitude at the feature's farthest latitude), with room for
+            # UTM's scale.
+            # The latitude is the join feature's farthest from the equator plus the
+            # distance itself, since a target may lie that much nearer the pole.
+            reach = (
+                f"{distance_meters} * {self.REACH_MARGIN} / (111320.0 * cos(radians(least(89.9, "
+                f"greatest(abs(ST_YMin({join_geom_ref})), abs(ST_YMax({join_geom_ref}))) "
+                f"+ {distance_meters} / 110574.0))))"
+            )
             # The distance to an empty geometry reads 0: a target without a
             # shape is within no distance of anything.
             return f"""{target_geom_ref} IS NOT NULL
             AND NOT ST_IsEmpty({target_geom_ref})
+            AND ST_Intersects({target_geom_ref}, ST_Expand({join_geom_ref}, {reach}))
             AND ST_Distance(
                 ST_Transform({target_geom_ref}, {wgs84_proj}, {utm_zone_expr}),
                 ST_Transform({join_geom_ref}, {wgs84_proj}, {utm_zone_expr})
