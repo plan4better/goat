@@ -592,8 +592,7 @@ for (const [keyName, colorScheme] of Object.entries(colorbrewer)) {
 
 export const COLOR_RANGES = colorRanges;
 
-// The focus color of a new layer (house style), as RGB; the same as DEFAULT_LAYER_COLOR in lib/style/defaults.ts.
-export const DEFAULT_COLOR = [211, 161, 116];
+export const DEFAULT_COLOR = [225, 49, 106];
 
 // The ramp of dashboard chart widgets that store no color_range. It is a stored default: changing it changes every
 // saved widget that relies on it, so it stays as it was.
@@ -602,12 +601,4 @@ export const DEFAULT_COLOR_RANGE = colorRanges.find(({ name }) => name === "Glob
   type: "SEQ",
   category: "Uber",
   colors: ["#5A1846", "#900C3F", "#C70039", "#E3611C", "#F1920E", "#FFC300"],
-};
-
-// One calm hue, light to dark (house style "daily needs" orange): the ramp for map styles only, never for widgets.
-export const DEFAULT_MAP_COLOR_RANGE: ColorRange = {
-  name: "Calm orange",
-  type: "SEQ",
-  category: "GOAT",
-  colors: ["#F6DCC3", "#F1D3BA", "#E9C29F", "#E8B587", "#D3A174"],
 };

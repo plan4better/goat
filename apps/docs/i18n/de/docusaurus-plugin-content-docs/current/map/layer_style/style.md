@@ -9,7 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # Stil
 
-**Das Stil-Panel legt fest, wie ein Layer auf der Karte aussieht.** GOAT gibt jedem neuen Layer einen ruhigen Stil, der zu seinen Daten passt: eine gedeckte Farbe, Flächen mit heller Füllung und dünner Umrandung, Punkte mit 6 px und kleine Kreise bei mehr als 1.000 Punkten. Im Panel ändern Sie Farben, Breiten, Symbole und Beschriftungen, gestalten sie nach Ihren Daten, legen mehrere Stile je Layer an und wechseln zwischen ihnen. Jede Änderung erscheint sofort auf der Karte und wird automatisch gespeichert. Rasterdateien und Kartendienste beschreibt [Raster-Layer](./raster.md).
+**Das Stil-Panel legt fest, wie ein Layer auf der Karte aussieht.** GOAT gibt jedem neuen Layer einen Stil, der zu seinen Daten passt: eine eigene Farbe, Flächen mit heller Füllung und dünner Umrandung, Punkte mit 6 px und kleine Kreise bei mehr als 1.000 Punkten. Im Panel ändern Sie Farben, Breiten, Symbole und Beschriftungen, gestalten sie nach Ihren Daten, legen mehrere Stile je Layer an und wechseln zwischen ihnen. Jede Änderung erscheint sofort auf der Karte und wird automatisch gespeichert. Rasterdateien und Kartendienste beschreibt [Raster-Layer](./raster.md).
 
 ## Das Stil-Panel öffnen {#open-the-style-panel}
 

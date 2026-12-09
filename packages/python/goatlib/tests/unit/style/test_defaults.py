@@ -4,7 +4,6 @@ import json
 import pytest
 from goatlib.style.context import DataContext
 from goatlib.style.defaults import default_style
-from goatlib.style.theme import active_theme
 from goatlib.style.validate import validate
 
 from .conftest import FIXTURES
@@ -29,9 +28,19 @@ def test_defaults_validate_and_are_stable(name: str, contexts: dict) -> None:
     assert default_style(contexts[name], seed="layer-1") == doc
 
 
-#: The calm house colors new layers take from, in order: the focus orange first,
-#: then muted blue, green, purple and grey (house style, no saturated hues).
-CALM = list(active_theme().cat)
+#: carto:Bold, the palette new layers take their color from, in its order.
+BOLD = [
+    "#7f3c8d",
+    "#11a579",
+    "#3969ac",
+    "#f2b701",
+    "#e73f74",
+    "#80ba5a",
+    "#e68310",
+    "#008695",
+    "#cf1c90",
+    "#f97b72",
+]
 
 
 def _color(doc: dict) -> str:
@@ -43,28 +52,16 @@ def _color(doc: dict) -> str:
     return part["color"]
 
 
-def test_the_seed_picks_one_of_the_calm_colors_and_all_are_reachable() -> None:
+def test_the_seed_picks_one_of_the_ten_bold_colors_and_all_ten_are_reachable() -> None:
     ctx = DataContext(kind="vector", geometry="polygon")
-    colors = {_color(default_style(ctx, seed=f"layer-{i}")) for i in range(200)}
-    assert colors == set(CALM)
-    assert _color(default_style(ctx)) == CALM[0]
-
-
-def test_no_new_layer_gets_a_saturated_color() -> None:
-    from goatlib.style.colors import hex_to_rgb
-
-    ctx = DataContext(kind="vector", geometry="polygon")
-    for i in range(200):
-        r, g, b = (
-            c / 255 for c in hex_to_rgb(_color(default_style(ctx, seed=str(i))))[:3]
-        )
-        mx, mn = max(r, g, b), min(r, g, b)
-        assert mx - mn < 0.45
+    colors = {_color(default_style(ctx, seed=f"layer-{i}")) for i in range(400)}
+    assert colors == set(BOLD)
+    assert _color(default_style(ctx)) == BOLD[0]
 
 
 def test_the_same_seed_gives_the_same_color_on_every_geometry() -> None:
     for seed in ("a", "layer-7", "0f9c2d6e-0000-4000-8000-000000000001"):
-        picked = CALM[hashlib.sha256(seed.encode()).digest()[0] % len(CALM)]
+        picked = BOLD[hashlib.sha256(seed.encode()).digest()[0] % len(BOLD)]
         for geometry in ("polygon", "line", "point"):
             doc = default_style(
                 DataContext(kind="vector", geometry=geometry), seed=seed

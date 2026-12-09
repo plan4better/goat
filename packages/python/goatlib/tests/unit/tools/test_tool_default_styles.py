@@ -1127,6 +1127,7 @@ def _category_cases() -> (
     cases: dict[
         str, tuple[CategoryBuild, str, str, str, str, dict[str, Any], list[Any]]
     ] = {}
+    mismatch = [("info", "palette_kind_mismatch")]
     cases["buffer constant"] = (
         lambda con, rel: runner_for(BufferToolRunner, con).get_layer_style(
             BufferToolParams(**IDS, input_layer_id=U, distances=[100, 200, 300]),
@@ -1139,22 +1140,19 @@ def _category_cases() -> (
         "(i % 3 + 1) * 100",
         "INTEGER",
         _plus(
-            _nearest_darkest(
-                tool_style.categories(
-                    "buffer_distance",
-                    [100, 200, 300],
-                    sample_colors(tool_style.CATCHMENT_ORANGE, 3),
-                    "polygon",
-                    symbol={"fill": {"opacity": 0.7}},
-                ),
-                "fill",
+            tool_style.categories(
+                "buffer_distance",
+                [100, 200, 300],
+                "colorbrewer:OrRd",
+                "polygon",
+                symbol={"fill": {"opacity": 0.7}},
             ),
             order=True,
             title="Buffer distance",
             unit="m",
             format={"decimals": 0},
         ),
-        [],
+        mismatch,
     )
     # Kilometers are stored as whole meters.
     cases["buffer constant km"] = (
@@ -1171,29 +1169,24 @@ def _category_cases() -> (
         "(i % 2 + 1) * 500",
         "INTEGER",
         _plus(
-            _nearest_darkest(
-                tool_style.categories(
-                    "buffer_distance",
-                    [500, 1000],
-                    sample_colors(tool_style.CATCHMENT_ORANGE, 2),
-                    "polygon",
-                    symbol={"fill": {"opacity": 0.7}},
-                ),
-                "fill",
+            tool_style.categories(
+                "buffer_distance",
+                [500, 1000],
+                "colorbrewer:OrRd",
+                "polygon",
+                symbol={"fill": {"opacity": 0.7}},
             ),
             order=True,
             title="Buffer distance",
             unit="m",
             format={"decimals": 0},
         ),
-        [],
+        mismatch,
     )
     for kind, geometry in CATCHMENT_GEOMETRY.items():
         for cost, (title, unit) in CATCHMENT_TITLE.items():
             step = 5 if cost == "time" else 500
-            symbol = {CATCHMENT_PART[kind]: {"opacity": 0.7}}
-            if kind == "network":
-                symbol["line"]["width"] = 3
+            symbol = {"line": {"width": 3}} if kind == "network" else None
             cases[f"catchment {kind} {cost}"] = (
                 lambda con, rel, kind=kind, cost=cost, geometry=geometry: runner_for(
                     CatchmentAreaV2ToolRunner, con
@@ -1209,7 +1202,7 @@ def _category_cases() -> (
                         tool_style.categories(
                             "cost_step",
                             [step, 2 * step, 3 * step],
-                            sample_colors(tool_style.CATCHMENT_ORANGE, 3),
+                            "colorbrewer:YlGn",
                             geometry,
                             symbol=symbol,
                         ),
@@ -1220,7 +1213,7 @@ def _category_cases() -> (
                     unit=unit,
                     format={"decimals": 0},
                 ),
-                [],
+                mismatch,
             )
     # The first runner names its cost type `measure_type`.
     for cost, (title, unit) in CATCHMENT_TITLE.items():
@@ -1240,9 +1233,8 @@ def _category_cases() -> (
                     tool_style.categories(
                         "cost_step",
                         [step, 2 * step, 3 * step],
-                        sample_colors(tool_style.CATCHMENT_ORANGE, 3),
+                        "colorbrewer:YlGn",
                         "polygon",
-                        symbol={"fill": {"opacity": 0.7}},
                     ),
                     "fill",
                 ),
@@ -1251,7 +1243,7 @@ def _category_cases() -> (
                 unit=unit,
                 format={"decimals": 0},
             ),
-            [],
+            mismatch,
         )
     clusters = MagicMock(nb_cluster=5)
     cases["spatial_clustering features"] = (
@@ -1447,8 +1439,8 @@ def test_catchment_bands_read_from_the_params_without_a_result(kind: str) -> Non
 
 
 def _ylgn_darkest(n: int) -> str:
-    """The darkest of `n` catchment colors, the end of the palette."""
-    return sample_colors(tool_style.CATCHMENT_ORANGE, n)[-1]
+    """The darkest of `n` YlGn colors, the end of the palette."""
+    return sample_colors("colorbrewer:YlGn", n)[-1]
 
 
 @pytest.mark.parametrize("kind", list(CATCHMENT_GEOMETRY))
@@ -1457,7 +1449,7 @@ def test_the_nearest_catchment_band_is_the_darkest(
     con: duckdb.DuckDBPyConnection, kind: str, steps: int
 ) -> None:
     """The bands take the colors the server and the style panel give `steps`
-    classes of the catchment orange with `reverse`, so a palette picked later keeps the
+    classes of YlGn with `reverse`, so a palette picked later keeps the
     direction; the first band, the nearest, takes the palette's end."""
     from goatlib.style.compute import _target_values
 
@@ -1476,26 +1468,24 @@ def test_the_nearest_catchment_band_is_the_darkest(
     [c] = intent["classify"]
     colors = [k[part]["color"] for k in c["classes"]]
     assert [k["values"] for k in c["classes"]] == [[5 * (i + 1)] for i in range(steps)]
-    orange = sample_colors(tool_style.CATCHMENT_ORANGE, steps)
-    assert colors == orange[::-1]
-    if 2 <= steps <= 12:
-        # An inline list of one color per band: the server reads it as the colors.
-        assert (c["palette"], c["reverse"]) == (orange, True)
-        assert colors == _target_values(c, geometry, steps)[1]
+    assert (c["palette"], c["reverse"]) == ("colorbrewer:YlGn", True)
+    assert colors == sample_colors("colorbrewer:YlGn", steps)[::-1]
+    assert colors == sample_colors("colorbrewer:YlGn", steps, reverse=True)
+    assert colors == _target_values(c, geometry, steps)[1]
     assert colors[0] == _ylgn_darkest(steps)
     assert intent["symbol"][part]["color"] == colors[steps // 2]
     # Fixed classes: computing the style keeps every color and adds no note.
     doc = _computed(con, intent, relation, geometry)
     assert [k[part]["color"] for k in doc["classify"][0]["classes"]] == colors
-    assert doc["classify"][0].get("reverse") is (2 <= steps <= 12 or None)
+    assert doc["classify"][0]["reverse"] is True
     # More than 12 bands is a warning of its own, in either direction.
     many = [("warning", "too_many_categories")] if steps > 12 else []
-    notes = many
+    notes = [*many, ("info", "palette_kind_mismatch")]
     assert _issue_codes(con, relation, intent, geometry) == notes
     assert _issue_codes(con, relation, doc, geometry) == notes
 
 
-def test_buffer_distances_draw_the_nearest_band_darkest() -> None:
+def test_buffer_distances_keep_the_light_to_dark_direction() -> None:
     doc = BufferToolRunner().get_layer_style(
         BufferToolParams(**IDS, input_layer_id=U, distances=[100, 200, 300, 400]),
         MagicMock(),
@@ -1503,9 +1493,9 @@ def test_buffer_distances_draw_the_nearest_band_darkest() -> None:
         "r",
     )
     [c] = doc["classify"]
-    assert c["reverse"] is True
+    assert "reverse" not in c
     assert [k["fill"]["color"] for k in c["classes"]] == sample_colors(
-        tool_style.CATCHMENT_ORANGE, 4, reverse=True
+        "colorbrewer:OrRd", 4
     )
 
 

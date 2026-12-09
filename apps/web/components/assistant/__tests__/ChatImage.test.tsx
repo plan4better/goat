@@ -45,4 +45,19 @@ describe("pictures in the chat", () => {
     act(() => rememberSnapshot("r9", new Blob(["jpeg"], { type: "image/jpeg" })));
     expect(screen.getByRole("img", { name: "assistant_map_snapshot" })).toBeTruthy();
   });
+
+  it("draws the map picture at the left of the answer, without the frame an attached picture has", async () => {
+    render(
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        <MapSnapshotImage requestId="r10" />
+        <AttachedImage conversationId="c1" documentId="d2" name="Foto.png" />
+      </div>
+    );
+    act(() => rememberSnapshot("r10", new Blob(["jpeg"], { type: "image/jpeg" })));
+    await screen.findByRole("img", { name: "Foto.png" });
+    const [map, photo] = screen.getAllByRole("button", { name: "assistant_image_open" });
+    expect(getComputedStyle(map.parentElement!).alignSelf).toBe("flex-start");
+    expect(getComputedStyle(map).borderStyle).toBe("none");
+    expect(getComputedStyle(photo).borderStyle).toBe("solid");
+  });
 });

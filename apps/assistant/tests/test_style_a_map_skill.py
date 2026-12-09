@@ -1539,8 +1539,6 @@ def test_the_house_values_in_the_skill_are_the_themes_values() -> None:
         theme.outline_color,
         theme.many_points_color,
         theme.no_data_color,
-        theme.topic_hues[theme.default_topic][0],
-        theme.topic_hues[theme.default_topic][-1],
     ):
         assert value in text, value
     assert f"opacity {theme.many_points_opacity}" in text
