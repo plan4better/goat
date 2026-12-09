@@ -11,8 +11,11 @@
  * (run the other way round) is drawn through the same points too. A path
  * shared with trips the scope does not take, that run the stretch, is not
  * bent for them: the trips rerouted get their own copy (`<id>_goat<n>`).
- * A path drawn through the stops (no shape in the feed) has no streets of
- * its own to leave: passed over, and said; refused where it is all there is.
+ * A path drawn through the stops (no shape in the feed; decided 9 Dec 2026)
+ * dragged becomes a shape of the feed's: the trips rerouted get a new one
+ * (`<route_id>_goat<n>`), the line through their stops with the stretch
+ * drawn anew, its points written whole, as a new line's are. Refused where
+ * the feed has no shapes at all, as the bundle then has nowhere to keep one.
  *
  * `direct` (a stop taken off a line, 8 Dec 2026): the stretch is drawn anew
  * with no point dragged, straight from one stop to the next or, for a line
@@ -81,8 +84,13 @@ export async function reroutePath(
   const names = await db.all<{ stop_idx: number; place: string }>(`
     SELECT s.stop_idx, COALESCE(p.name, s.name, s.stop_id) AS place
     FROM stops s LEFT JOIN stops p ON p.stop_idx = s.parent_idx WHERE s.stop_idx IN (${list([a, b])})`);
-  const [line] = await db.all<{ line: string; route_type: number | null; color: string | null }>(`
-    SELECT COALESCE(NULLIF(short_name, ''), long_name, route_id) AS line, route_type, color FROM routes
+  const [line] = await db.all<{
+    line: string;
+    route_id: string;
+    route_type: number | null;
+    color: string | null;
+  }>(`
+    SELECT COALESCE(NULLIF(short_name, ''), long_name, route_id) AS line, route_id, route_type, color FROM routes
     WHERE route_idx = ${sqlNumber(scope.route_idx)}`);
   const facts: RerouteFacts = {
     route_idx: scope.route_idx,
@@ -131,11 +139,15 @@ export async function reroutePath(
   const shapeIdxs = [...new Set(trips.flatMap((t) => (t.shape_idx === null ? [] : [t.shape_idx])))];
   const shapes = await db.all<{ shape_idx: number; shape_id: string }>(`
     SELECT shape_idx, shape_id FROM shapes_meta WHERE shape_idx IN (${list(shapeIdxs)})`);
-  // A path drawn through the stops is no street of the feed's to leave:
-  // passed over, and said; with nothing else, refused.
+  // A path drawn through the stops becomes a shape of the feed's, where
+  // the feed keeps shapes.
   const chained = shapes.filter((s) => s.shape_id.startsWith(STOP_CHAIN_PREFIX));
-  if (chained.length === shapes.length) return refuse("goat_reroute_chain");
-  if (chained.length) checks.push({ code: "goat_reroute_chain_skipped", severity: "notice" });
+  if (chained.length) {
+    const [{ n }] = await db.all<{ n: number }>(`
+      SELECT CAST(count(*) AS INTEGER) AS n FROM shapes_meta
+      WHERE NOT starts_with(shape_id, ${sqlText(STOP_CHAIN_PREFIX)})`);
+    if (!n) return refuse("goat_reroute_chain");
+  }
 
   const color = routeColor(line?.color ?? null, modeOf(line?.route_type ?? null));
   const routed = !!route && ROAD_MODES.has(modeOf(line?.route_type ?? null));
@@ -166,7 +178,10 @@ export async function reroutePath(
   let most = -1;
 
   for (const shape of shapes) {
-    if (chained.includes(shape)) continue;
+    const chain = chained.includes(shape);
+    // A stop taken off a line through its stops: its line stays the line
+    // through them (redrawn as such by the edit itself).
+    if (chain && opts.direct) continue;
     const s = shape.shape_idx;
     const sIdx = sqlNumber(s);
     const placed = await db.all<{ pattern_idx: number; i: number; d: number | null }>(`
@@ -223,7 +238,9 @@ export async function reroutePath(
     const rerouted = (g: { patterns: number[] }) =>
       trips.filter((t) => t.shape_idx === s && g.patterns.includes(t.pattern_idx));
     const ordered = [...groups.values()].sort((x, y) => rerouted(x).length - rerouted(y).length);
-    const keeper = crossing ? null : ordered[ordered.length - 1];
+    // A path through the stops is never redrawn in place: it is the line
+    // through them, whatever runs it; the trips rerouted leave it.
+    const keeper = crossing || chain ? null : ordered[ordered.length - 1];
     const leaving = new Set(
       ordered.filter((g) => g !== keeper).flatMap((g) => rerouted(g).map((t) => t.trip_idx))
     );
@@ -257,7 +274,7 @@ export async function reroutePath(
       if (!inPlace) {
         target = next++;
         facts.forked++;
-        targetId = await forkId(db, shape.shape_id, issued);
+        targetId = await forkId(db, chain ? (line?.route_id ?? shape.shape_id) : shape.shape_id, issued);
         sql.push(
           `INSERT INTO shapes_meta VALUES (${sqlNumber(target)}, ${sqlText(targetId)}, NULL)`,
           `INSERT INTO shape_route VALUES (${sqlNumber(target)}, ${sqlNumber(scope.route_idx)})`,
@@ -289,6 +306,8 @@ export async function reroutePath(
       // it lies; and the feed's distances with them, per call of each trip.
       const patterns = [...new Set(moving.map((t) => t.pattern_idx))];
       const shifts: string[] = [];
+      // How far each call moved on, by pattern and call: "p:k".
+      const shiftAt = new Map<string, number>();
       for (const p of patterns) {
         touchedPatterns.add(p);
         const rows = placed.filter((r) => r.pattern_idx === p).sort((x, y) => x.i - y.i);
@@ -311,7 +330,10 @@ export async function reroutePath(
         for (let k = 0; k < (callsOf.get(p) ?? 0); k++) {
           const d = placeOf(p, k);
           if (d !== null) shift = sp.map(d) - d;
-          if (Math.abs(shift) > 0.01) shifts.push(`(${sqlNumber(p)}, ${k}, ${sqlNumber(shift)})`);
+          if (Math.abs(shift) > 0.01) {
+            shifts.push(`(${sqlNumber(p)}, ${k}, ${sqlNumber(shift)})`);
+            shiftAt.set(`${p}:${k}`, shift);
+          }
         }
       }
       if (shifts.length)
@@ -327,23 +349,58 @@ export async function reroutePath(
             AND stop_times.shape_dist IS NOT NULL`);
 
       const length = pts[pts.length - 1].d;
-      gtfs.push({
-        role: "shapes",
-        op: "reshape",
-        key: { shape_id: targetId },
-        source: shape.shape_id,
-        trips: moving.map((t) => t.trip_id),
-        stretches: [...g.stretches]
-          .sort((x, y) => (x.a as number) - (y.a as number))
-          .map(
-            (x): ShapeStretch => ({
-              from: Math.max(0, (x.a as number) / length),
-              to: Math.min(1, (x.b as number) / length),
-              at: null,
-              points: x.via?.points ?? [],
+      if (chain) {
+        // A new shape, written whole: the bundle has no points to redraw
+        // from. The feed's distances its trips give follow it, as the
+        // server would move them on along a redrawn one.
+        gtfs.push(
+          ...sp.points.map(
+            (p, k): GtfsRowOp => ({
+              role: "shapes",
+              op: "insert",
+              key: { shape_id: targetId, shape_pt_sequence: k + 1 },
+              values: { shape_pt_lat: p.lat, shape_pt_lon: p.lon },
             })
-          ),
-      });
+          )
+        );
+        const measured = shiftAt.size
+          ? await db.all<{ trip_id: string; stop_sequence: number; d: number; key: string }>(`
+              SELECT trip_id, stop_sequence, d, key FROM (
+                SELECT t.trip_id, st.stop_sequence, st.shape_dist AS d,
+                       t.pattern_idx || ':' || (row_number() OVER (
+                         PARTITION BY st.trip_idx ORDER BY st.stop_sequence) - 1) AS key
+                FROM stop_times st JOIN trips t USING (trip_idx)
+                WHERE st.trip_idx IN (${list(moving.map((t) => t.trip_idx))})
+              ) WHERE d IS NOT NULL`)
+          : [];
+        for (const r of measured) {
+          const shift = shiftAt.get(r.key);
+          if (shift !== undefined)
+            gtfs.push({
+              role: "stop_times",
+              op: "update",
+              key: { trip_id: r.trip_id, stop_sequence: r.stop_sequence },
+              values: { shape_dist_traveled: r.d + shift },
+            });
+        }
+      } else
+        gtfs.push({
+          role: "shapes",
+          op: "reshape",
+          key: { shape_id: targetId },
+          source: shape.shape_id,
+          trips: moving.map((t) => t.trip_id),
+          stretches: [...g.stretches]
+            .sort((x, y) => (x.a as number) - (y.a as number))
+            .map(
+              (x): ShapeStretch => ({
+                from: Math.max(0, (x.a as number) / length),
+                to: Math.min(1, (x.b as number) / length),
+                at: null,
+                points: x.via?.points ?? [],
+              })
+            ),
+        });
       facts.paths.push({
         shape_idx: target,
         color,

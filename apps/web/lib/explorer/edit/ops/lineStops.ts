@@ -183,9 +183,7 @@ export async function removeFromLine(
         out.touches.push(...drawn.rows.touches);
         for (const s of drawn.rows.shapes ?? []) shapes.add(s);
         facts.paths.push(...drawn.facts.paths);
-        for (const c of drawn.checks)
-          if (!checks.some((x) => x.code === c.code) && c.code !== "goat_reroute_chain_skipped")
-            checks.push(c);
+        for (const c of drawn.checks) if (!checks.some((x) => x.code === c.code)) checks.push(c);
       }
       return { ok: true, facts, checks, rows: { ...rows, ...out, shapes: [...shapes] } };
     } finally {

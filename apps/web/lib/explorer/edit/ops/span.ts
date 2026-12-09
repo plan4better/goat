@@ -28,10 +28,14 @@
  */
 import type { SqlRunner } from "@/lib/explorer/db/types";
 import { gtfsTime } from "@/lib/explorer/edit/ops/deleteLine";
-import { type DayTypeGroup, freshTripIds, serviceUnits } from "@/lib/explorer/edit/ops/headway";
+import { type DayTypeGroup, carriersAt, freshTripIds, serviceUnits } from "@/lib/explorer/edit/ops/headway";
 import type { Built, Check } from "@/lib/explorer/edit/ops/types";
 import { sqlNumber, sqlText } from "@/lib/explorer/edit/sql";
 import type { GtfsRowOp, Touch } from "@/lib/explorer/edit/types";
+
+/** How near the line's first or last departure a service runs to carry
+ * that end of its day, in seconds. */
+const END_REACH_S = 3600;
 
 /** The new first and last departure; null leaves that end. */
 export interface ServiceSpan {
@@ -136,16 +140,34 @@ export async function setSpan(
   const windows: { row: FreqRow; next: { start_s: number; end_s: number } | null }[] = [];
 
   for (const u of units) {
-    const common = new Set(u.common);
     const onGroup = new Set(u.services);
     const timed = trips.filter((t) => !t.freq && onGroup.has(t.service_idx) && t.dep !== null);
-    const carriers = timed
-      .filter((t) => common.has(t.service_idx))
-      .sort((a, b) => (a.dep as number) - (b.dep as number) || a.trip_idx - b.trip_idx);
     const windowed = freqs.filter((f) => onGroup.has(f.service_idx));
-    const carrying = windowed.filter((f) => common.has(f.service_idx));
-    if (carrying.length && carriers.length) return refused("goat_span_mixed_frequencies");
-    const deps = carriers.map((t) => t.dep as number);
+    // Each end carried by the services running near it (carriersAt): a few
+    // early trips on more days do not carry the line's last departure.
+    const starts = [...timed.map((t) => t.dep as number), ...windowed.map((f) => f.start_s)];
+    const ends = [...timed.map((t) => t.dep as number), ...windowed.map((f) => f.end_s)];
+    const firstAt = Math.min(...starts);
+    const lastAt = Math.max(...ends);
+    const near = (at: number, start: number, end: number) =>
+      start <= at + END_REACH_S && end >= at - END_REACH_S;
+    const activeAt = (at: number) =>
+      new Set([
+        ...timed.filter((t) => near(at, t.dep as number, t.dep as number)).map((t) => t.service_idx),
+        ...windowed.filter((f) => near(at, f.start_s, f.end_s)).map((f) => f.service_idx),
+      ]);
+    const byDep = (a: TripRow, b: TripRow) =>
+      (a.dep as number) - (b.dep as number) || a.trip_idx - b.trip_idx;
+    const commonFirst = carriersAt(u, activeAt(firstAt));
+    const commonLast = carriersAt(u, activeAt(lastAt));
+    const carriersFirst = timed.filter((t) => commonFirst.has(t.service_idx)).sort(byDep);
+    const carriersLast = timed.filter((t) => commonLast.has(t.service_idx)).sort(byDep);
+    const carryingFirst = windowed.filter((f) => commonFirst.has(f.service_idx));
+    const carryingLast = windowed.filter((f) => commonLast.has(f.service_idx));
+    if ((carryingFirst.length && carriersFirst.length) || (carryingLast.length && carriersLast.length))
+      return refused("goat_span_mixed_frequencies");
+    const depsFirst = carriersFirst.map((t) => t.dep as number);
+    const deps = carriersLast.map((t) => t.dep as number);
     const added: number[] = [];
 
     // Timetabled trips: those outside the span go; the ends extend at the
@@ -154,19 +176,19 @@ export async function setSpan(
       const dep = t.dep as number;
       if ((first_s !== null && dep < first_s) || (last_s !== null && dep > last_s)) remove.add(t.trip_idx);
     }
-    if (first_s !== null && deps.length && first_s < deps[0]) {
-      const h = firstGap(deps);
+    if (first_s !== null && depsFirst.length && first_s < depsFirst[0]) {
+      const h = firstGap(depsFirst);
       if (h === null) return refused("goat_span_no_headway");
-      for (let dep = deps[0] - h; dep >= first_s; dep -= h)
+      for (let dep = depsFirst[0] - h; dep >= first_s; dep -= h)
         if (last_s === null || dep <= last_s) {
-          copies.push({ template: carriers[0].trip_idx, dep });
+          copies.push({ template: carriersFirst[0].trip_idx, dep });
           added.push(dep);
         }
     }
     if (last_s !== null && deps.length && last_s > deps[deps.length - 1]) {
       const h = firstGap([...deps].reverse().map((d) => -d));
       if (h === null) return refused("goat_span_no_headway");
-      const last = carriers[carriers.length - 1];
+      const last = carriersLast[carriersLast.length - 1];
       for (let dep = (last.dep as number) + h; dep <= last_s; dep += h)
         if (first_s === null || dep >= first_s) {
           copies.push({ template: last.trip_idx, dep });
@@ -176,8 +198,11 @@ export async function setSpan(
 
     // Frequency windows: cut to the span, the outermost carrying ones
     // stretched to it.
-    const earliest = carrying.reduce<FreqRow | null>((a, b) => (!a || b.start_s < a.start_s ? b : a), null);
-    const latest = carrying.reduce<FreqRow | null>((a, b) => (!a || b.end_s > a.end_s ? b : a), null);
+    const earliest = carryingFirst.reduce<FreqRow | null>(
+      (a, b) => (!a || b.start_s < a.start_s ? b : a),
+      null
+    );
+    const latest = carryingLast.reduce<FreqRow | null>((a, b) => (!a || b.end_s > a.end_s ? b : a), null);
     let left = 0;
     for (const f of windowed) {
       let start = f.start_s;

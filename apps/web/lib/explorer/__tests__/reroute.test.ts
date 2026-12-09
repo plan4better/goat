@@ -112,11 +112,36 @@ describe("1.2 reroute a path", () => {
     expect((await placesOn(db, "T1")).length).toBe(5);
   });
 
-  it("passes over the other direction's path drawn through its stops, and says so", async () => {
+  it("gives the other direction's path drawn through its stops a shape of its own", async () => {
     const built = await reroutePath(db, await idx(db, "S2"), await idx(db, "S3"), VIA, scope("line"));
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.facts.trips).toBe(4);
-    expect(built.checks.map((c) => c.code)).toContain("goat_reroute_chain_skipped");
+    await new EditSession(db).apply({ id: "r", label: "Rerouted", ...built.rows });
+    // T3 ran the line through its stops: now a shape of the feed's, through
+    // the points, written whole, and named for its line.
+    const [t3] = await db.all<{ shape_id: string; n: number }>(`
+      SELECT m.shape_id, (SELECT CAST(count(*) AS INTEGER) FROM shape_points p WHERE p.shape_idx = m.shape_idx) AS n
+      FROM trips t JOIN shapes_meta m USING (shape_idx) WHERE t.trip_id = 'T3'`);
+    expect(t3.shape_id).toBe("R1_goat1");
+    const rows = built.rows.gtfs.filter((r) => r.role === "shapes" && r.key.shape_id === "R1_goat1");
+    expect(rows.every((r) => r.op === "insert")).toBe(true);
+    expect(rows).toHaveLength(t3.n);
+    expect(built.rows.gtfs).toContainEqual({
+      role: "trips",
+      op: "update",
+      key: { trip_id: "T3" },
+      values: { shape_id: "R1_goat1" },
+    });
+    // No redraw of a shape the bundle does not have.
+    expect(built.rows.gtfs.some((r) => r.op === "reshape" && String(r.source).startsWith("stops-"))).toBe(
+      false
+    );
+  });
+
+  it("refuses a path through the stops where the feed has no shapes at all", async () => {
+    await db.exec("DELETE FROM shapes_meta WHERE NOT starts_with(shape_id, 'stops-')");
+    const built = await reroutePath(db, await idx(db, "S2"), await idx(db, "S3"), VIA, scope("line"));
+    expect(built.ok ? null : built.refused.code).toBe("goat_reroute_chain");
   });
 
   it("refuses where the trips call at the two stops not back to back", async () => {

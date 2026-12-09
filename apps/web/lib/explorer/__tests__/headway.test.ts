@@ -7,9 +7,11 @@ import { routeCalendar } from "@/lib/explorer/derive/serviceCalendar";
 import { gtfsTime } from "@/lib/explorer/edit/ops/deleteLine";
 import {
   type DayTypeGroup,
+  carriersAt,
   dayTypeGroups,
   respace,
   serviceGroups,
+  serviceUnits,
   setHeadways,
 } from "@/lib/explorer/edit/ops/headway";
 import { EditSession } from "@/lib/explorer/edit/session";
@@ -544,5 +546,19 @@ describe("the service patterns picked, as the groups an edit takes", () => {
     expect(week).toMatchObject({ types: ["1", "2"], services: [1, 2], common: [1] });
     expect(week.days).toEqual([...weekdays, "2026-01-10"]);
     expect(sunday).toMatchObject({ types: ["3"], services: [3], common: [3] });
+  });
+
+  it("lets the services running at a time of day carry it", () => {
+    const weekdays = ["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09"];
+    // The line's main service, and a few early trips on a holiday as well.
+    const [group] = serviceGroups([type("1", weekdays), type("2", [...weekdays, "2026-01-01"])]);
+    const [unit] = serviceUnits([group]) ?? [];
+    expect(unit.common).toEqual([2]);
+    // Midday, only the main one runs: it carries the period.
+    expect([...carriersAt(unit, new Set([1]))]).toEqual([1]);
+    // Early, both: the one on all their days.
+    expect([...carriersAt(unit, new Set([1, 2]))]).toEqual([2]);
+    // Neither: the group's own.
+    expect([...carriersAt(unit, new Set())]).toEqual([2]);
   });
 });
