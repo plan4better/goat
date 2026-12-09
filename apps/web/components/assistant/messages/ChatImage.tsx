@@ -10,22 +10,35 @@ import { snapshotPicture, subscribeSnapshots } from "@/lib/assistant/mapSnapshot
 
 import DocumentChip from "@/components/assistant/messages/DocumentChip";
 
-/** A picture in the chat: a thumbnail, and the whole picture in a dialog on a click. */
+/**
+ * A picture in the chat: a thumbnail at its own width (never stretched to the column, which would centre it), and
+ * the whole picture in a dialog on a click. `framed`: a thin border, for a picture the user attached.
+ */
 function Thumbnail({
   src,
   name,
   caption,
   onDelete,
+  framed = true,
 }: {
   src: string;
   name: string;
   caption?: string;
   onDelete?: () => void;
+  framed?: boolean;
 }) {
   const { t } = useTranslation("common");
   const [open, setOpen] = useState(false);
   return (
-    <Box sx={{ position: "relative", display: "inline-flex", flexDirection: "column", gap: "4px" }}>
+    <Box
+      sx={{
+        position: "relative",
+        display: "inline-flex",
+        flexDirection: "column",
+        alignItems: "flex-start",
+        alignSelf: "flex-start",
+        gap: "4px",
+      }}>
       <ButtonBase
         onClick={() => setOpen(true)}
         aria-label={t("assistant_image_open", { name })}
@@ -33,7 +46,7 @@ function Thumbnail({
         sx={(theme) => ({
           borderRadius: "8px",
           overflow: "hidden",
-          border: `1px solid ${theme.palette.divider}`,
+          border: framed ? `1px solid ${theme.palette.divider}` : "none",
           lineHeight: 0,
         })}>
         <Box
@@ -128,5 +141,12 @@ export function MapSnapshotImage({ requestId }: { requestId: string }) {
     () => undefined
   );
   if (!src) return null;
-  return <Thumbnail src={src} name={t("assistant_map_snapshot")} caption={t("assistant_map_snapshot")} />;
+  return (
+    <Thumbnail
+      src={src}
+      name={t("assistant_map_snapshot")}
+      caption={t("assistant_map_snapshot")}
+      framed={false}
+    />
+  );
 }
