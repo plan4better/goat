@@ -151,6 +151,13 @@ class ToolEnv:
     read_scans: (
         Callable[[list[tuple[int, bytes]]], Awaitable[dict[int, str]]] | None
     ) = None
+    #: Looks at an image with the answer's model (``assistant.documents.ocr.look``),
+    #: counted with the answer: (image, what to look for) to text. None over MCP.
+    look_at: Callable[[bytes, str], Awaitable[str]] | None = None
+    #: Asks the open map page for a picture of its map and waits for it
+    #: (``RunManager``): the image, or None when no map page answers in time.
+    #: None over MCP.
+    request_snapshot: Callable[[], Awaitable[bytes | None]] | None = None
     #: Emits a data part (a proposal) into the run; None over MCP.
     emit_data: EmitData | None = None
     #: Where the audit rows go; None writes none (unit tests).

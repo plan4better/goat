@@ -1,6 +1,7 @@
 """Registry invariants and the Pydantic AI adapter (spec §7.1, §7.3, §8.1, §8.3)."""
 
 import re
+from collections.abc import Iterable
 from typing import Any
 
 from pydantic_ai.messages import RetryPromptPart, ToolReturnPart
@@ -9,7 +10,14 @@ from assistant.agent import INSTRUCTIONS, RunDeps, build_agent
 from assistant.context import parse_context
 from assistant.prompt import SKILLS_INDEX, render_note
 from assistant.surfaces import SURFACES
-from assistant.tools.registry import ALL_TOOLS, BY_WIRE_NAME, MCP_TOOLS, tools_for
+from assistant.tools.registry import (
+    ALL_TOOLS,
+    BY_WIRE_NAME,
+    MCP_TOOLS,
+    offered_tools,
+    tools_for,
+)
+from assistant.tools.runtime import ToolSpec
 from assistant.tools.testing import (
     RecordingTransport,
     ScriptedModel,
@@ -116,23 +124,28 @@ def test_packs_per_surface_follow_the_spec() -> None:
     address = {"map_find_address"}
     # The lookup script (where the sandbox is set up) is on every page.
     lookup = {"lookup_script"}
+    # Loading OpenStreetMap, Overture and the public transport network (with
+    # the skill load-data) on the pages that build on data.
+    fetch = {"project_fetch_features", "project_fetch_pt_network"}
     expected = {
         "catalog": core | catalog | lookup,
         "none": core | catalog | project_read | address | lookup,
         "project.map": core
         | catalog
         | project_read
-        | {"map_update", "style_catalog", "style_get", "style_update"}
+        | {"map_update", "map_screenshot", "style_catalog", "style_get", "style_update"}
         | {"project_create_layer"}
         | workflows
         | undo
         | address
-        | lookup,
+        | lookup
+        | fetch,
         "project.workflows": core
         | catalog
         | project_read
         | workflows
         | undo
+        | fetch
         | address
         | lookup,
         "project.layouts": core | catalog | project_read | address | lookup,
@@ -142,22 +155,25 @@ def test_packs_per_surface_follow_the_spec() -> None:
     for surface, wire_names in expected.items():
         assert names(surface) == wire_names, surface
     for surface in SURFACES:
-        # The spec's target is 10-20 per page (§7.3); the map and Workflows pages
-        # carry the workflows pack (with runs, edits and both add tools), the
-        # card, the skills and the user docs, and the map its style and map
-        # tools, counted with the tools a skill brings (``SKILL_TOOLS``): 40
-        # elsewhere, and 43 on the map with the address search (asked for by
-        # Elias for Bonn, 19.11.2026) and creating a layer from rows (asked for
-        # by Elias, 19.11.2026). Raising this again is a decision, not a fix.
-        # A tool offered only in a conversation with attached files
-        # (document_read) costs the others nothing.
-        # Nor the lookup script, offered only where nsjail is set up.
-        offered = [
-            s
-            for s in tools_for(surface)
-            if not s.only_with_documents and not s.only_with_sandbox
-        ]
-        assert len(offered) <= (43 if surface == "project.map" else 40)
+        # The spec's target is 10-20 per page (§7.3). Every request carries
+        # the definitions of the tools it offers, so a tool only some answers
+        # need comes with a skill (``SKILL_TOOLS``) and the cap counts what a
+        # request offers before any skill is loaded: 40 (Elias, 09.12.2026).
+        # Every tool of a page together stays at 48 on the map and 42
+        # elsewhere. Raising either is a decision, not a fix. A tool offered
+        # only in a conversation with attached files (document_read) or where
+        # nsjail is set up (the lookup script) costs the others nothing.
+        def counted(specs: Iterable[ToolSpec[Any, Any]]) -> list[str]:
+            return [
+                s.wire_name
+                for s in specs
+                if not s.only_with_documents and not s.only_with_sandbox
+            ]
+
+        assert len(counted(offered_tools(surface, set()))) <= 40, surface
+        assert len(counted(tools_for(surface))) <= (
+            48 if surface == "project.map" else 42
+        ), surface
         assert [s.wire_name for s in tools_for(surface)] == sorted(
             s.wire_name for s in tools_for(surface)
         )
@@ -184,6 +200,8 @@ WRITE_TOOLS = {
     "project_add_catalog_layer",
     "project_add_dataset",
     "project_create_layer",
+    "project_fetch_features",
+    "project_fetch_pt_network",
     "style_update",
     "undo_changes",
     "workflow_create",

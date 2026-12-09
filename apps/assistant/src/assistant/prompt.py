@@ -333,11 +333,12 @@ _OPEN_PROJECT = "Project tools read the open project when project_id is left out
 #: On the map: the skill that holds how to style and how to filter, named
 #: where the tools are.
 _MAP_STYLES = (
-    "On this page style_update changes a layer's style and map_update the map "
-    "itself. Load the skill style-a-map with skills_load before you style a "
-    "layer, change a style or change a layer's filter, and follow it; hiding, "
-    "showing, renaming or reordering layers, the basemap and the view need no "
-    "skill. Always, also without it: edit the layer's active style in place; a new "
+    "On this page map_update changes the map itself; the style tools "
+    "(style_update, style_get) come with the skill style-a-map. Load it with "
+    "skills_load before you style a layer, change a style or change a layer's "
+    "filter, and follow it; hiding, showing, renaming or reordering layers, the "
+    "basemap and the view need no skill, nor does map_screenshot, which shows the "
+    "map as the user sees it. Always: edit the layer's active style in place; a new "
     "style or options only when the user asks for one in words; after a change, "
     "answer in at most three short sentences, about 50 words in all: what changed "
     "and at most one thing worth knowing, with no class limits, counts or "

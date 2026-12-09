@@ -1620,7 +1620,12 @@ async def test_the_variants_task_can_pass_through_the_tools(
     model = TurnModel(
         [
             (
-                [("style_update", classes), ("style_update", ramp), ("ask_user", card)],
+                [
+                    ("skills_load", {"name": "style-a-map"}),
+                    ("style_update", classes),
+                    ("style_update", ramp),
+                    ("ask_user", card),
+                ],
                 "Two looks for the districts are ready.",
             ),
             ([("map_update", pick)], "The smooth ramp is the active style now."),
@@ -1656,7 +1661,9 @@ async def test_a_new_style_the_eval_user_did_not_ask_for_is_refused(
         },
         "operations": [{"op": "set", "path": "/opacity", "value": 0.7}],
     }
-    model = TurnModel([([("style_update", call)], "Done.")])
+    model = TurnModel(
+        [([("skills_load", {"name": "style-a-map"}), ("style_update", call)], "Done.")]
+    )
     transcript = await run_task(task, model.model, backends, settings)
     [made] = [c for c in transcript.tool_calls if c.name == "style_update"]
     assert made.failed and ASKED_NOT_SAID in str(made.result)
@@ -1760,6 +1767,7 @@ async def test_a_finished_run_puts_its_result_on_the_map_with_the_tools_look(
     task = _map_task("map-34")
     model = _built_and_run(
         ("project_get_layers", {}),
+        ("skills_load", {"name": "style-a-map"}),
         ("style_get", {"layer_project_id": RESULT}),
         answer="The catchment areas are on the map.",
     )
@@ -1768,7 +1776,7 @@ async def test_a_finished_run_puts_its_result_on_the_map_with_the_tools_look(
     assert not any(call.failed for call in transcript.tool_calls), [
         (call.name, call.result) for call in transcript.tool_calls if call.failed
     ]
-    _, create, run, layers, style = (call.result for call in transcript.tool_calls)
+    _, create, run, layers, _, style = (call.result for call in transcript.tool_calls)
     assert [row["project_id"] for row in transcript.saved] == [MAP_PROJECT_ID]
     assert run["status"] == "succeeded", run
     [saved] = run["saved"]
@@ -1800,6 +1808,7 @@ async def test_the_chained_task_can_pass_through_the_tools(
     style edited in place."""
     task = _map_task("map-33")
     model = _built_and_run(
+        ("skills_load", {"name": "style-a-map"}),
         ("style_update", HALF_TRANSPARENT),
         answer="The catchments are half transparent now, with a thin dark outline.",
     )

@@ -1375,7 +1375,10 @@ async def test_the_eval_users_undo_brings_the_styles_back(
     task_id: str, call: dict[str, Any], backends: Backends, settings: Any
 ) -> None:
     task = next(t for t in load_tasks("map") if t.id == task_id)
-    model = ScriptedModel(calls=[("style_update", call)], answer="Done.")
+    model = ScriptedModel(
+        calls=[("skills_load", {"name": "style-a-map"}), ("style_update", call)],
+        answer="Done.",
+    )
     transcript = await run_task(task, model.model, backends, settings)
     assert transcript.error is None, transcript.error
     assert transcript.undo == "undone"

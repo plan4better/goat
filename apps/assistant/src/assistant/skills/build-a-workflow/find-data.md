@@ -20,6 +20,11 @@
   before the pick (an add before it is refused).
 - After about eight look-ups in all, decide: use what fits, or ask once with
   the candidates you have. More searches with other words rarely find more.
+- When neither the catalog nor the user's data has the features a role needs
+  (playgrounds, bus stops, cycle paths), load the skill load-data and call
+  project_fetch_features: its answer names a value; offer it on the role's
+  option in the one card ("Spielplätze aus OpenStreetMap, etwa 400"), so the
+  pick loads them with no second card.
 - Before you use a dataset for a role, read what its fields mean in its
   catalog record (catalog_get_record): a field's description says what it
   holds. Never guess a field's meaning from its name.

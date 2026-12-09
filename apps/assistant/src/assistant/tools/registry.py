@@ -19,13 +19,16 @@ from assistant.tools.catalog import CATALOG_TOOLS
 from assistant.tools.core import CORE_TOOLS
 from assistant.tools.docs import DOCS_READ
 from assistant.tools.documents import DOCUMENT_READ
+from assistant.tools.fetch import FETCH_TOOLS
 from assistant.tools.layers import CREATE_LAYER
 from assistant.tools.lookup_script import LOOKUP_SCRIPT
 from assistant.tools.map_edits import MAP_TOOLS
 from assistant.tools.project import PROJECT_TOOLS
 from assistant.tools.runtime import ToolSpec
+from assistant.tools.screenshot import SCREENSHOT
 from assistant.tools.skills import SKILLS_LOAD
-from assistant.tools.styles import STYLE_TOOLS
+from assistant.tools.styles import CATALOG as STYLE_CATALOG
+from assistant.tools.styles import GET_STYLE, STYLE_TOOLS, UPDATE_STYLE
 from assistant.tools.undo import UNDO_TOOLS
 from assistant.tools.workflow_edits import UPDATE, WORKFLOW_EDIT_TOOLS
 from assistant.tools.workflow_runs import RUN, WORKFLOW_RUN_TOOLS
@@ -50,9 +53,11 @@ ALL_TOOLS: tuple[ToolSpec[Any, Any], ...] = tuple(
             CREATE_LAYER,
             LOOKUP_SCRIPT,
             *CATALOG_TOOLS,
+            *FETCH_TOOLS,
             *PROJECT_TOOLS,
             *STYLE_TOOLS,
             *MAP_TOOLS,
+            SCREENSHOT,
             *TOOL_CATALOG_TOOLS,
             *WORKFLOW_TOOLS,
             *WORKFLOW_RUN_TOOLS,
@@ -75,12 +80,21 @@ def tools_for(surface: Surface) -> tuple[ToolSpec[Any, Any], ...]:
 
 
 #: The tools a page offers only once the conversation loaded a skill, by
-#: surface and skill. On the map page the tools that build, check, change and
-#: run workflows come with ``build-a-workflow``, which says how to use them;
-#: the reads of workflows (``project_get_workflows``, ``workflow_get``,
-#: ``workflow_last_run``, ``workflow_describe_tool`` for what a run's result
-#: fields mean) stay, since they answer questions without building anything.
-#: The Workflows page offers them all from the start.
+#: surface and skill: every request carries the definitions of the tools it
+#: offers, so a tool only some answers need costs the others nothing until a
+#: skill brings it (Elias, 09.12.2026). On the map page the tools that build,
+#: check, change and run workflows come with ``build-a-workflow``, which says
+#: how to use them; the reads of workflows (``project_get_workflows``,
+#: ``workflow_get``, ``workflow_last_run``, ``workflow_describe_tool`` for
+#: what a run's result fields mean) stay, since they answer questions without
+#: building anything. The style tools come with ``style-a-map``, which
+#: style_update already asked for (``styles.SKILL_FIRST``); map_update stays
+#: for showing, hiding and framing layers without it, and map_screenshot for a
+#: look at the map, which a question about how the map reads asks for without
+#: styling anything (live, 09.12.2026). The tools that load
+#: OpenStreetMap, Overture and the public transport network come with
+#: ``load-data``. The Workflows page offers its workflow tools from the start.
+_LOAD_DATA = frozenset(spec.wire_name for spec in FETCH_TOOLS)
 SKILL_TOOLS: Mapping[Surface, Mapping[str, frozenset[str]]] = {
     "project.map": {
         "build-a-workflow": frozenset(
@@ -95,7 +109,12 @@ SKILL_TOOLS: Mapping[Surface, Mapping[str, frozenset[str]]] = {
                 WORKFLOW_TOOL_LIST,
             )
         ),
+        "style-a-map": frozenset(
+            spec.wire_name for spec in (STYLE_CATALOG, GET_STYLE, UPDATE_STYLE)
+        ),
+        "load-data": _LOAD_DATA,
     },
+    "project.workflows": {"load-data": _LOAD_DATA},
 }
 
 

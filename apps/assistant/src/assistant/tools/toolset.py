@@ -57,6 +57,7 @@ from assistant.tools.runtime import (
     execute,
     refuse,
 )
+from assistant.tools.screenshot import SCREENSHOT
 from assistant.tools.styles import UPDATE_STYLE
 from assistant.tools.undo import UNDO_CHANGES
 from assistant.tools.workflow_edits import UPDATE
@@ -159,6 +160,8 @@ RESULT_READ_TOOLS = frozenset(
     [
         *(spec.wire_name for spec in PROJECT_TOOLS if spec.risk == "read"),
         DESCRIBE_TOOL.wire_name,
+        # The look at the composed map before the answer.
+        SCREENSHOT.wire_name,
     ]
 )
 

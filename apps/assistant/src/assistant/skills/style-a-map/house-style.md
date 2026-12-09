@@ -70,6 +70,10 @@ Before the first edit on a map with several layers, decide:
    "Intermediate results"), hidden and collapsed: `add_group`, `move` each
    layer into `new:<index>`, then `set_group` `visible` false and `expanded`
    false. The layer list then shows the answer first.
+10. **Look at it** once, after the map of a run's result is composed, or when
+   the user asks how the map looks: map_screenshot shows it as the user sees
+   it. Fix what it reports while a change is still possible; else name it in
+   the answer in one sentence.
 
 A context layer as an outline, and a POI layer out of the way, in the call that
 styles the result:
@@ -115,6 +119,10 @@ point at some of them in the answer or with the residents in them. A categorical
 - Shape is a second channel: filled against hollow (`"fill": false`) for
   existing against candidates, a diamond for candidates, colour for the
   magnitude or the type. Beyond 4 colours vary the shape too.
+- To highlight points (a class, some features, a layer), keep their colour and
+  size and give them a ring: `/symbol/outline` 1.5 to 2 px, `#1f2328` on a
+  light basemap, white on a dark one, or grey out the rest. One change, not
+  size and colour together; those only when the user asks for them.
 - A POI catalog layer (shops, amenities) is context: hide it, or draw small
   grey dots, unless it is what the user asked about. Never set `fit`.
 - Start points and destinations of a result: small dark dots

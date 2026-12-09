@@ -1351,7 +1351,7 @@ def test_the_map_pages_note_carries_the_three_rules_without_the_skill() -> None:
     from assistant.prompt import _MAP_STYLES
 
     flat = " ".join(_MAP_STYLES.split())
-    rules = flat.split("need no skill.")[1]
+    rules = flat.split("as the user sees it.")[1]
     assert "edit the layer's active style in place" in rules
     assert "a new style or options only when the user asks for one in words" in rules
     assert (

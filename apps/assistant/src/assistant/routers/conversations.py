@@ -753,6 +753,54 @@ async def resume_stream(
     return _sse_response(_stream_run(_services(request), run_id, after=after))
 
 
+#: The largest picture of the map a page may hand over: a JPEG of the map at
+#: up to 1280 pixels is well under it.
+MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024
+
+
+@router.post("/{conversation_id}/runs/{run_id}/snapshots/{request_id}")
+async def deliver_snapshot(
+    conversation_id: UUID,
+    run_id: UUID,
+    request_id: str,
+    request: Request,
+    unavailable: bool = False,
+    principal: Principal = Depends(get_principal),
+) -> Response:
+    """The map page's picture of its map, which the run's ``map.screenshot``
+    asked for: a JPEG or PNG as the body, or ``unavailable`` when the page has
+    no map drawn. Only for the owner's conversation and its running answer;
+    it is handed to that run and stored nowhere."""
+    await _owned(request, conversation_id, principal)
+    services = _services(request)
+    active = await services.repo.active_run(conversation_id)
+    if active is None or active["id"] != run_id:
+        raise _refusal(404, "run_not_found", "Run not found")
+    if len(request_id) > 64 or not request_id.isalnum():
+        raise _refusal(422, "snapshot_invalid", "Not a picture request")
+    image: bytes | None = None
+    if not unavailable:
+        declared = request.headers.get("content-length")
+        if declared is not None and (
+            not declared.isdigit() or int(declared) > MAX_SNAPSHOT_BYTES
+        ):
+            raise _refusal(
+                413, "snapshot_too_large", "The picture is empty or too large"
+            )
+        body = await request.body()
+        if not body or len(body) > MAX_SNAPSHOT_BYTES:
+            raise _refusal(
+                413, "snapshot_too_large", "The picture is empty or too large"
+            )
+        if not (
+            body.startswith(b"\xff\xd8\xff") or body.startswith(b"\x89PNG\r\n\x1a\n")
+        ):
+            raise _refusal(415, "snapshot_unsupported", "The picture is no JPEG or PNG")
+        image = body
+    await services.runs.deliver_snapshot(run_id, request_id, image)
+    return Response(status_code=202)
+
+
 @router.post("/{conversation_id}/cancel")
 async def cancel_run(
     conversation_id: UUID,

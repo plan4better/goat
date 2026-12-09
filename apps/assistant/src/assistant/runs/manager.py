@@ -11,13 +11,15 @@ only the caller that won it emits the final ``RunEnded``.
 """
 
 import asyncio
+import base64
+import binascii
 import logging
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import asyncpg
 from pydantic import ValidationError
@@ -54,7 +56,7 @@ from assistant.context import NO_PAGE, PageContext, dump_context, parse_context
 from assistant.credits import AiCredits, answer_steps, charged
 from assistant.documents.attach import RETENTION as DOCUMENT_RETENTION
 from assistant.documents.attach import ReadScans
-from assistant.documents.ocr import transcribe
+from assistant.documents.ocr import look, transcribe
 from assistant.events import (
     EVENT_ADAPTER,
     RunEnded,
@@ -113,6 +115,14 @@ TITLE_TIMEOUT_SECONDS = 30.0
 #: Scanned pages of an attached file read at once, and how long one may take.
 OCR_CONCURRENCY = 4
 OCR_TIMEOUT_SECONDS = 120
+#: How long a run waits for the map page's picture of its map (``map.screenshot``):
+#: the page takes it in well under a second; a page that does not answer in
+#: this time has no map drawn.
+SNAPSHOT_WAIT_SECONDS = 15.0
+#: How long a page's "no picture" waits for another tab's picture.
+UNAVAILABLE_GRACE_SECONDS = 1.5
+#: The data part that asks the open map page for a picture of its map.
+SNAPSHOT_PART = "map-snapshot"
 
 SHUTTING_DOWN = "The assistant is shutting down."
 
@@ -434,6 +444,8 @@ class RunManager:
         #: machinery's own tests). The app always passes them.
         self.tool_services = tool_services
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
+        #: The pictures of the map a run waits for, by run and request.
+        self._snapshots: dict[tuple[UUID, str], asyncio.Future[bytes | None]] = {}
         #: Runs whose agent part is over and whose end is being recorded. Cancelling
         #: them again would abort the bookkeeping, so cancel requests skip them.
         self._ending: set[UUID] = set()
@@ -641,6 +653,71 @@ class RunManager:
             CONTROL_CHANNEL, {"action": "cancel", "run_id": str(run_id)}
         )
 
+    async def _request_snapshot(
+        self, run_id: UUID, emit: Any, project_id: Any = None
+    ) -> bytes | None:
+        """Asks the open map page for a picture of its map (a data part the
+        dock answers, ``deliver_snapshot``) and waits for it; None when no page
+        answers in time or the page has no map drawn."""
+        request_id = uuid4().hex
+        waiting: asyncio.Future[bytes | None] = (
+            asyncio.get_running_loop().create_future()
+        )
+        self._snapshots[(run_id, request_id)] = waiting
+        try:
+            await emit(
+                SNAPSHOT_PART,
+                {
+                    "request_id": request_id,
+                    "run_id": str(run_id),
+                    # Only the map page of the run's project answers.
+                    "project_id": None if project_id is None else str(project_id),
+                },
+                part_id=f"{SNAPSHOT_PART}:{request_id}",
+            )
+            return await asyncio.wait_for(waiting, SNAPSHOT_WAIT_SECONDS)
+        except TimeoutError:
+            return None
+        finally:
+            self._snapshots.pop((run_id, request_id), None)
+
+    def _deliver_local(
+        self, run_id: UUID, request_id: str, image: bytes | None
+    ) -> bool:
+        waiting = self._snapshots.get((run_id, request_id))
+        if waiting is None:
+            return False
+        if waiting.done():
+            return True
+        if image is not None:
+            waiting.set_result(image)
+        else:
+            # Each open tab of the user answers: one without the map drawn must
+            # not win over one with it, so "no picture" waits a moment.
+            asyncio.get_running_loop().call_later(
+                UNAVAILABLE_GRACE_SECONDS,
+                lambda: None if waiting.done() else waiting.set_result(None),
+            )
+        return True
+
+    async def deliver_snapshot(
+        self, run_id: UUID, request_id: str, image: bytes | None
+    ) -> None:
+        """Hands the page's picture to the run waiting for it, here or on the
+        replica that runs it (``CONTROL_CHANNEL``); None: the page has no map
+        drawn. Nothing waits for a request no run made, and it is dropped."""
+        if self._deliver_local(run_id, request_id, image):
+            return
+        await self.bus.publish(
+            CONTROL_CHANNEL,
+            {
+                "action": "snapshot",
+                "run_id": str(run_id),
+                "request_id": request_id,
+                "image": None if image is None else base64.b64encode(image).decode(),
+            },
+        )
+
     async def wait(self, run_id: UUID) -> None:
         task = self._tasks.get(run_id)
         if task is not None:
@@ -708,6 +785,8 @@ class RunManager:
             deps.earlier_results.update(setup.earlier_writes)
             clock = AnswerClock(self.settings.run_wait_max_seconds)
             if self.tool_services is not None:
+                emit_part = deps.emit_data
+                page_project = getattr(setup.page, "project_id", None)
                 deps.env = ToolEnv(
                     services=self.tool_services,
                     login=setup.login,
@@ -726,6 +805,9 @@ class RunManager:
                     clock=clock,
                     runs=setup.runs,
                     stopping=lambda: self._stopping or run_id in self._lost,
+                    request_snapshot=lambda: self._request_snapshot(
+                        run_id, emit_part, page_project
+                    ),
                 )
             targets = [resolution.main]
             if resolution.fallback is not None:
@@ -962,6 +1044,7 @@ class RunManager:
         async with self._models(target) as models:
             if deps.env is not None:
                 deps.env.read_scans = self._scan_reader(models.main, target, ocr_usage)
+                deps.env.look_at = self._looker(models.main, ocr_usage)
             agent = self.agent_factory(models.main)
             translator = EventTranslator(part_ids, deps.response_texts)
             limits = self._budget().usage_limits()
@@ -1069,6 +1152,22 @@ class RunManager:
                 await self.repo.set_title_if_empty(conversation_id, title)
         except Exception:
             logger.exception("Run %s: storing the conversation title failed", run_id)
+
+    @staticmethod
+    def _looker(model: Model, usage: RunUsage) -> Callable[[bytes, str], Any]:
+        """Looks at an image with the answer's model (``assistant.documents.ocr.look``),
+        adding the tokens to ``usage``, recorded with the answer's OCR."""
+
+        async def look_at(image: bytes, instructions: str) -> str:
+            own = RunUsage()
+            try:
+                return await asyncio.wait_for(
+                    look(model, image, instructions, usage=own), OCR_TIMEOUT_SECONDS
+                )
+            finally:
+                usage.incr(own)
+
+        return look_at
 
     @staticmethod
     def _scan_reader(model: Model, target: Target, usage: RunUsage) -> ReadScans:
@@ -1337,11 +1436,25 @@ class RunManager:
             await asyncio.sleep(CONTROL_RESUBSCRIBE_DELAY)
 
     def _handle_control(self, message: dict[str, Any]) -> None:
-        if message.get("action") != "cancel":
+        action = message.get("action")
+        if action not in ("cancel", "snapshot"):
             return
         try:
             run_id = UUID(str(message["run_id"]))
         except (KeyError, ValueError):
             logger.warning("Ignoring malformed control message: %r", message)
             return
-        self._cancel_local(run_id)
+        if action == "cancel":
+            self._cancel_local(run_id)
+            return
+        image = message.get("image")
+        try:
+            data = (
+                base64.b64decode(image, validate=True)
+                if isinstance(image, str)
+                else None
+            )
+        except (binascii.Error, ValueError):
+            logger.warning("Ignoring a malformed map picture for run %s", run_id)
+            return
+        self._deliver_local(run_id, str(message.get("request_id")), data)

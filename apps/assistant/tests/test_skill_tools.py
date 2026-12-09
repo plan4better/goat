@@ -44,13 +44,17 @@ DEFERRED = {
     "workflow_tools",
     "workflow_update",
 }
-#: The bound on the definitions a map page request offers before the skill
-#: is loaded, in characters of name, description and JSON schema: 78,000,
-#: and 500 more for creating a layer from rows (asked for by Elias,
-#: 19.11.2026). The tools offered only with attached files or a geocoder
-#: (``ToolSpec.only_with_documents``, ``only_with_geocoder``,
-#: ``only_with_sandbox``) are not counted: the test pages have none of them.
-REDUCED_CHARS = 78_500
+#: The tools style-a-map and load-data bring on the map page.
+STYLE_TOOLS_OF_SKILL = {"style_catalog", "style_get", "style_update"}
+FETCH_TOOLS_OF_SKILL = {"project_fetch_features", "project_fetch_pt_network"}
+#: The bound on the definitions a map page request offers before a skill is
+#: loaded, in characters of name, description and JSON schema: 78,500 until
+#: the style tools came with style-a-map and the tools that load data with
+#: load-data (Elias, 09.12.2026), 66,500 since. The tools offered only with
+#: attached files or a geocoder (``ToolSpec.only_with_documents``,
+#: ``only_with_geocoder``, ``only_with_sandbox``) are not counted: the test
+#: pages have none of them.
+REDUCED_CHARS = 66_500
 
 
 def _chars(names: list[str]) -> int:
@@ -87,10 +91,13 @@ def _names(surface: Any, skills: set[str] | None) -> list[str]:
 
 
 def test_the_map_page_offers_the_workflow_builders_only_with_the_skill() -> None:
-    assert SKILL_TOOLS == {"project.map": {SKILL: frozenset(DEFERRED)}}
+    assert SKILL_TOOLS["project.map"][SKILL] == frozenset(DEFERRED)
     full = _unconditional(tools_for("project.map"))
     reduced = _names("project.map", set())
-    assert set(full) - set(reduced) == DEFERRED
+    assert (
+        set(full) - set(reduced)
+        == DEFERRED | STYLE_TOOLS_OF_SKILL | FETCH_TOOLS_OF_SKILL
+    )
     assert _chars(reduced) < REDUCED_CHARS < _chars(full)
     # The reads of workflows stay: listing, reading one, its latest run, and
     # what a tool's result fields mean.
@@ -104,11 +111,14 @@ def test_the_map_page_offers_the_workflow_builders_only_with_the_skill() -> None
     # definitions before them stay the same when the skill loads.
     loaded = _names("project.map", {SKILL})
     assert loaded[: len(reduced)] == reduced
-    assert sorted(loaded) == sorted(full)
     assert loaded[len(reduced) :] == sorted(DEFERRED)
-    assert reduced == [name for name in full if name not in DEFERRED]
-    # Another skill brings none of them.
-    assert _names("project.map", {"style-a-map"}) == reduced
+    assert reduced == [name for name in full if name in reduced]
+    # Another skill brings none of them, only its own.
+    styled = _names("project.map", {"style-a-map"})
+    assert styled[len(reduced) :] == sorted(STYLE_TOOLS_OF_SKILL)
+    assert sorted(_names("project.map", {SKILL, "style-a-map", "load-data"})) == sorted(
+        full
+    )
 
 
 def test_unknown_skills_and_other_pages_offer_every_tool_of_the_page() -> None:
@@ -120,7 +130,10 @@ def test_unknown_skills_and_other_pages_offer_every_tool_of_the_page() -> None:
     for surface in SURFACES:
         if surface == "project.map":
             continue
-        assert _names(surface, set()) == _unconditional(tools_for(surface))
+        withheld = FETCH_TOOLS_OF_SKILL if surface == "project.workflows" else set()
+        assert _names(surface, set()) == [
+            name for name in _unconditional(tools_for(surface)) if name not in withheld
+        ]
     # The MCP endpoint lists its own fixed set.
     assert {spec.wire_name for spec in MCP_TOOLS} == {
         "catalog_search",
@@ -178,7 +191,12 @@ async def test_the_workflows_page_offers_its_tools_without_the_skill() -> None:
     script = ScriptedModel(answer="ok")
     deps = _deps(WORKFLOWS_PAGE, set())
     await build_agent(script.model).run(with_note(deps.prompt_note, "hi"), deps=deps)
-    assert _offered(script, 0) == _unconditional(tools_for("project.workflows"))
+    # All but the tools that load data, which come with load-data.
+    assert _offered(script, 0) == [
+        name
+        for name in _unconditional(tools_for("project.workflows"))
+        if name not in FETCH_TOOLS_OF_SKILL
+    ]
 
 
 async def test_a_withheld_tool_named_anyway_is_refused_with_the_skill_to_load() -> None:
@@ -231,8 +249,13 @@ def test_the_step_that_answers_offers_only_the_changes_the_page_offers() -> None
     """The note that offers the change names workflow_update only once the
     skill brought it."""
     for skills, expected in (
-        (set(), ["style_update", "map_update", "undo_changes"]),
-        ({SKILL}, ["style_update", "map_update", "workflow_update", "undo_changes"]),
+        (set(), ["map_update", "undo_changes"]),
+        ({"style-a-map"}, ["style_update", "map_update", "undo_changes"]),
+        ({SKILL}, ["map_update", "workflow_update", "undo_changes"]),
+        (
+            {SKILL, "style-a-map"},
+            ["style_update", "map_update", "workflow_update", "undo_changes"],
+        ),
     ):
         deps = _deps(MAP_PAGE, skills)
         deps.run_room["r1"] = 3
@@ -240,20 +263,24 @@ def test_the_step_that_answers_offers_only_the_changes_the_page_offers() -> None
         assert answer_writes(ctx) == expected
 
 
-def test_the_map_page_offers_at_most_forty_three_tools_in_all() -> None:
-    # 41, and the address search and creating a layer (asked for by Elias,
-    # 19.11.2026); document_read only in a conversation with attached files.
-    assert (
-        len(
+def test_the_map_page_offers_at_most_forty_tools_before_a_skill() -> None:
+    # What every request carries (Elias, 09.12.2026): the tools a skill brings
+    # come with it. document_read only in a conversation with attached files,
+    # the lookup script only where nsjail is set up.
+    def counted(skills: set[str]) -> int:
+        return len(
             [
                 s
-                for s in tools_for("project.map")
+                for s in offered_tools("project.map", skills)
                 if not s.only_with_documents and not s.only_with_sandbox
             ]
         )
-        <= 43
-    )
-    assert len(offered_tools("project.map", {SKILL})) == len(tools_for("project.map"))
+
+    assert counted(set()) <= 40
+    assert counted({SKILL, "style-a-map", "load-data"}) <= 48
+    assert len(
+        offered_tools("project.map", {SKILL, "style-a-map", "load-data"})
+    ) == len(tools_for("project.map"))
 
 
 def test_the_map_note_says_the_workflow_tools_come_with_the_skill() -> None:

@@ -114,7 +114,10 @@ dataset the answer found (its title, or a part of the title that is a name of it
 of it lets no tool add one is refused with that dataset's id (`asks.unadded_dataset`): such options left the next
 answer without the user's consent to add the data, and a second card asked only for that. The match is narrow, so an
 ordinary choice ("Bezirke", "ÖV-Güteklassen") beside a dataset of such words passes; an option whose value is a
-layer of the project or the dataset's own id needs no `adds`. An id the model then passes to another tool is streamed
+layer of the project or the dataset's own id needs no `adds`. Two more refusals in `tools/ask.py` saved a second card
+for the data: a question that offers data a workflow reads beside a map service or a raster (`_maps_beside_data`), and
+an option that picks another project's layer by its id (`_layer_of_another_project`; no tool uses it in the open
+project), which names the dataset to put in `adds` instead. An id the model then passes to another tool is streamed
 with that call, as any argument is. The card is not on `/mcp`: its clients cannot show one.
 
 **Write tools.** Next to read tools and proposals there is a third risk class, `write` (`ToolSpec.risk` in
@@ -461,7 +464,34 @@ otherwise see two misses in a row, take them as a provider without a cache, and 
 loading the skill. The run's tool
 manager keeps them, so a model that names one anyway is told which skill to load (`toolset.skill_first`) rather than
 that the tool is unknown. Where the skills are not known (over `/mcp`, which lists its own tools) nothing is left
-out, and the Workflows page offers its workflow tools from the start.
+out, and the Workflows page offers its workflow tools from the start. The style tools (`style_get`, `style_update`,
+`style_catalog`) come with `style-a-map` the same way, a sixth of the Map page's definitions: `style_update` had
+asked for the skill in a note before, and answers without styling sent them for nothing; `map_update` stays, since
+showing, hiding and framing layers need no skill. The tools that load data (below) come with `load-data` on the Map
+and Workflows pages. So the cap of tools a page counts what a request offers before any skill is loaded: 40, and 48
+on the Map page with every skill's tools (Elias, 09.12.2026; `test_tool_registry`).
+
+**Loading data.** `project_fetch_features` loads OpenStreetMap or Overture features of one kind for a region (the
+catalog's boundary of a nuts_id) or the map view into the open project, filtered by tags or, for Overture, by the
+type's attributes (`goatlib.io.fetch.mirror.overture.OVERTURE_FIELDS`); `project_fetch_pt_network` cuts GOAT's
+public transport network to such an area as a GTFS bundle in the project's folder (`tools/fetch.py`). Both run the
+processes jobs the Add layer dialog runs (`fetch_data`, `fetch_pt_network`) and wait for them like
+`project_create_layer`. Both write, so each first answers what it would load and the card value that allows it
+(`fetch_data:` or `fetch_pt_network:` and a digest of the call's arguments, in `asks.CONSENT_PREFIXES`): only the
+user's pick of that value lets the same call run, so a pick allows the load the card described and no other. A
+feature load is counted first (`mirror-values` with `size_only`), so the card states how many features it brings and
+a load far over a job's cap is refused before anyone is asked. The skill `load-data` holds the tags for common
+requests and when to offer a load rather than a catalog dataset.
+
+**A look at the map.** `map_screenshot` lets the model see the map as the user does, to check a composed map before
+it answers (`tools/screenshot.py`). Only the page draws the map, so the run asks the open map page for a picture: a
+`data-map-snapshot` part naming the request, which the dock answers by taking the map's canvas in the frame it is
+drawn (a JPEG of at most 1280 pixels) and posting it to `POST /conversations/{id}/runs/{run_id}/snapshots/{request_id}`
+(only the owner's running answer; a JPEG or PNG of at most 4 MiB, or `unavailable` when the map is not drawn). The
+route hands it to the run waiting for it (`RunManager.deliver_snapshot`), on another replica over the control channel
+that carries a Stop; the run waits 15 s at most. The answer's model then looks at the picture in a call of its own
+(`documents.ocr.look`, counted with the answer's OCR), and the tool returns only what it saw, as text: no image goes
+into the conversation's history or is stored anywhere. One per answer; it takes about two seconds.
 
 **Attached files.** A user can attach PDFs and images (PNG, JPEG, WebP, GIF) to a conversation
 (`POST /conversations/{id}/documents`, up to 50 MiB and 10 files a conversation; `assistant.documents`). The type is
@@ -576,7 +606,9 @@ files. Its only way out is newline-delimited JSON on stdin and stdout: a bootstr
 keeps the real stdout for the protocol, collects `print` output in a buffer and sends each `goat` call as a line; the
 service answers with the result or the refusal. Each call goes through `execute` like a direct one, so it carries the
 user's sign-in, the page's permission check and its own `assistant.tool_call` row. Limits (module constants): 30
-calls, 25 s wall clock (the jail is killed), capped output and line sizes; protocol garbage ends the run. The script
+calls, 25 s wall clock (the jail is killed), capped output and line sizes; protocol garbage ends the run. A script
+counts as one call in the run's budget and stages, however many reads it makes: those limits and the 8,000 characters
+of output it returns hold it instead. The script
 never runs without nsjail: the tool is offered only where `ASSISTANT_SANDBOX_NSJAIL` names an executable
 (`ASSISTANT_SANDBOX_LIBRARY_PATH` for the binary's `LD_LIBRARY_PATH`, `ASSISTANT_SANDBOX_PYTHON` for the interpreter
 inside the jail; `config.py`). nsjail separates by namespaces on the service's own kernel, so like the file sandbox
@@ -588,7 +620,7 @@ the geocoding step of workflows already uses, read from the same two settings (`
 `GEOCODING_AUTHORIZATION`), else Mapbox with the web app's place search token (`NEXT_PUBLIC_MAPBOX_TOKEN`;
 `config.py`). The geocoder is the one service outside GOAT a tool may call: a fifth client in `tools.http`, sent its
 own key (Pelias' Authorization header, Mapbox's `access_token`) and never the user's token. With neither the tool is
-not offered (`ToolSpec.only_with_geocoder`), and where it is, it counts toward the cap of tools a page (43 on the map, with creating layers).
+not offered (`ToolSpec.only_with_geocoder`), and where it is, it counts toward the cap of tools a page (see above).
 On the map the view's centre ranks the hits. The tool only finds: showing a hit is `map.update`'s job (a `set_view`), so a
 place found by address is shown like any other view. The Mapbox token the service sends must not be restricted to
 the web app's URLs, since a request from the service carries no Referer; `ASSISTANT_MAPBOX_TOKEN` can hold one of its
@@ -770,7 +802,9 @@ message, English or German (`agent.wrong_language`): the instructions and the no
 already, and still some answers came in the language of the data or of the interface. More wording did not help.
 It reads both languages from grammar words and the verbs a request starts with (`assistant/language.py`, shared with
 the evals' language check), only prose (no code, bold names, quotes, table rows or titles in a list), and acts only
-when both are clear. A message of three words or more with no grammar word of either language (nouns, names, numbers)
+when both are clear. An answer's language is clear with five grammar words of one language and at most a fifth as many
+of the other, or with three and none of the other (`PURE_ANSWER_WORDS`): German answers of a sentence around a table
+went out to English questions. A message of three words or more with no grammar word of either language (nouns, names, numbers)
 shows none: the note names the interface language for it, as for a shorter one, and the check holds the answer to
 that language, unless a German answer follows nouns with German letters. A message under three words, a card's answer,
 a message that names a language or asks to translate, one with a few grammar words but no clear language, and an

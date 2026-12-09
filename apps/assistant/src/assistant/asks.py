@@ -684,14 +684,21 @@ def user_chose(history: AskHistory, value: str) -> bool:
 
 
 #: The option values a tool reads as the user's consent (``consented``):
-#: removing a layer, replacing a style whole, and taking an answer's changes
-#: back over what was changed since.
-CONSENT_PREFIXES = ("remove_layer:", "replace_style:", "undo_anyway:")
+#: removing a layer, replacing a style whole, taking an answer's changes back
+#: over what was changed since, and loading data (``tools.fetch``).
+CONSENT_PREFIXES = (
+    "remove_layer:",
+    "replace_style:",
+    "undo_anyway:",
+    "fetch_data:",
+    "fetch_pt_network:",
+)
 CONSENT_UNNAMED = (
-    "The option value {value} lets a tool remove a layer, replace a style or "
-    "undo over later changes, and no tool of this answer asked for it. Call "
-    "that tool first (map_update with remove_layer, style_update, or "
-    "undo_changes): its answer names the value to offer."
+    "The option value {value} lets a tool remove a layer, replace a style, "
+    "undo over later changes or load data, and no tool of this answer asked "
+    "for it. Call that tool first (map_update with remove_layer, style_update, "
+    "undo_changes, project_fetch_features or project_fetch_pt_network): its "
+    "answer names the value to offer."
 )
 CONSENT_TWICE = (
     "The value {value} is on more than one option of a question. Put it on the "
