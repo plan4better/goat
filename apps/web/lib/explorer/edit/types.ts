@@ -96,6 +96,9 @@ export interface ChangeSummary {
   impact?: string;
   /** The change in annual operating cost, ≈, in the settings' currency. */
   cost?: number;
+  /** Where it is on the map ([west, south, east, north]), for the edits
+   * list to fly to; none where it touches nothing placed. */
+  bbox?: [number, number, number, number];
 }
 
 /** One change, ready to apply. */

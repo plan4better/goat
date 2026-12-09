@@ -36,6 +36,7 @@ import { FloatingPanel } from "@/components/common/FloatingPanel";
 import { ExplorerBottomBar } from "@/components/explorer/ExplorerBottomBar";
 import { ExplorerProvider } from "@/components/explorer/ExplorerContext";
 import { EXPLORER_PANEL_WIDTH, ExplorerLeftPanel } from "@/components/explorer/ExplorerLeftPanel";
+import { ExplorerTips } from "@/components/explorer/ExplorerTips";
 import { CancelDraftDialog } from "@/components/explorer/edit/CancelDraftDialog";
 import { ExplorerEditing } from "@/components/explorer/edit/ExplorerEditing";
 import { ExplorerRightPanel } from "@/components/explorer/right/ExplorerRightPanel";
@@ -661,6 +662,8 @@ const DataProjectLayout = ({ project, onProjectUpdate }: DataProjectLayoutProps)
           <ExplorerRightPanel />
         </Box>
       )}
+      {/* The Explorer's one-off tips, each the first time its part shows. */}
+      {explorerActive && <ExplorerTips />}
       {explorerActive && (
         <Box
           sx={{

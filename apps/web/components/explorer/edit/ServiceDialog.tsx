@@ -27,18 +27,18 @@ import { useTranslation } from "react-i18next";
 
 import { ICON_NAME } from "@p4b/ui/components/Icon";
 
+import type { DayType } from "@/lib/explorer/derive/serviceCalendar";
 import { type ServiceDraft, type ServiceTarget, isServiceDraft } from "@/lib/explorer/edit/drafts";
 import {
-  type DayTypeGroup,
   HEADWAY_MAX,
   HEADWAY_MIN,
   type HeadwayPeriod,
-  dayTypeGroups,
   editableGroup,
+  serviceGroups,
 } from "@/lib/explorer/edit/ops/headway";
 import { HOP_MAX, HOP_MIN } from "@/lib/explorer/edit/ops/hopTime";
 import { SPEED_MAX, SPEED_MIN } from "@/lib/explorer/edit/ops/speed";
-import { clock, timeOf } from "@/lib/explorer/format";
+import { clock, dateSpan, timeOf } from "@/lib/explorer/format";
 import { modeOf, routeColor } from "@/lib/explorer/modes";
 import { patternColors } from "@/lib/explorer/patternColors";
 import { periodName } from "@/lib/explorer/settings";
@@ -46,9 +46,9 @@ import { setEditDraft, setServiceDialog } from "@/lib/store/explorer/slice";
 
 import {
   useDirectionServices,
-  useRouteCalendar,
   useRouteSummary,
   useRoutes,
+  useServiceDayTypes,
   useStopsLine,
 } from "@/hooks/explorer/useExplorerData";
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
@@ -62,7 +62,7 @@ import { HopLine } from "@/components/explorer/RouteStops";
 import { CHECKBOX_SX, SectionHeader } from "@/components/explorer/SectionHeader";
 import { SegmentedSwitch } from "@/components/explorer/SegmentedSwitch";
 import { directionLabel } from "@/components/explorer/directionWords";
-import { HopDistance, StopLine } from "@/components/explorer/edit/LineRows";
+import { DialogTipAnchor, HopDistance, StopLine } from "@/components/explorer/edit/LineRows";
 import Selector from "@/components/map/panels/common/Selector";
 
 /** Minutes as typed: a whole number in range, else null. */
@@ -128,15 +128,9 @@ function Dialog({
   const route = useRoutes(db).data?.find((r) => r.route_idx === route_idx);
   // The headways now, as the Overview counts them.
   const summary = useRouteSummary(complete ? db : undefined, route, date, dataPeriod ?? window, settings);
-  // The patterns, as the Schedule tab has them.
-  // Asked once the line is known: asked before, with no trips, its empty
-  // answer would be remembered under the line's key.
-  const calendar = useRouteCalendar(
-    route ? db : undefined,
-    route ?? { trip_lo: null, trip_hi: null },
-    `route:${route_idx}`,
-    window
-  );
+  // The network's service patterns, as the Scheduler lists them: the line's
+  // own are picked from (its direction's services).
+  const serviceTypes = useServiceDayTypes(db, window).data;
   // Reopened from the Apply bar: what was set.
   const before = isServiceDraft(draft) && draft.route_idx === route_idx ? draft : null;
   const [what, setWhat] = useState<What>(before ? WHAT_OF[before.kind] : (open ?? "headway"));
@@ -223,38 +217,60 @@ function Dialog({
   });
   const invalid = settings.periods.some((p) => (typed[p.key] ?? "").trim() && !minutesOf(typed[p.key]));
 
-  const types = useMemo(() => calendar.data?.types ?? [], [calendar.data]);
-  const colors = useMemo(() => patternColors(types), [types]);
-  const groups = useMemo(
-    () => (calendar.data && services ? dayTypeGroups(types, calendar.data.days, services) : []),
-    [calendar.data, services, types]
+  // The direction's service patterns (decided 9 Dec 2026): each service its
+  // trips run on, as a pattern with its days and its trips a day here,
+  // picked freely; patterns on the same days are changed together
+  // (serviceGroups).
+  const types = useMemo(
+    () =>
+      services && serviceTypes
+        ? serviceTypes
+            .filter((ty) => services.has(Number(ty.key)))
+            .map((ty) => ({ ...ty, lines: undefined, trips: services.get(Number(ty.key)) ?? 0 }))
+        : [],
+    [services, serviceTypes]
   );
-  const groupOf = (key: string) => groups.find((g) => g.types.includes(key));
-  // Days the line runs at all, as the Schedule tab counts its service period.
-  const runningDays = useMemo(() => (calendar.data?.days ?? []).filter((d) => d.key).length, [calendar.data]);
+  const colors = useMemo(() => patternColors(types), [types]);
+  // Days any of them runs: what a row need not say again.
+  const runningDays = useMemo(() => new Set(types.flatMap((ty) => ty.days)).size, [types]);
   const [picked, setPicked] = useState<Set<string> | null>(
     before ? new Set(before.groups.flatMap((g) => g.types)) : null
   );
-  // Speed changes the trips there are: any group that runs will do.
-  const usableGroup = (g: DayTypeGroup) =>
-    g.services.length > 0 && (what === "speed" || what === "runtime" || editableGroup(g));
-  // To start with: the patterns the Explorer's date is on, where they can be
-  // changed.
-  const onDate = groups.find((g) => g.days.includes(date));
-  const chosen = picked ?? new Set(onDate && usableGroup(onDate) ? onDate.types : []);
-  const toggle = (g: DayTypeGroup) => {
+  // To start with: those running on the Explorer's date.
+  // To start with: those running on the date, the busiest first, each
+  // kept only where it can be changed with those before it (patterns on
+  // the same days need one running on all of them: serviceGroups).
+  const onDate = useMemo(() => {
+    const keep: DayType[] = [];
+    for (const ty of [...types].filter((x) => x.days.includes(date)).sort((a, b) => b.trips - a.trips))
+      if (serviceGroups([...keep, ty]).every(editableGroup)) keep.push(ty);
+    return new Set(keep.map((ty) => ty.key));
+  }, [types, date]);
+  const chosen = useMemo(() => picked ?? onDate, [picked, onDate]);
+  const toggle = (key: string) => {
     const next = new Set(chosen);
-    const on = g.types.every((k) => next.has(k));
-    for (const k of g.types)
-      if (on) next.delete(k);
-      else next.add(k);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
     setPicked(next);
   };
-  const chosenGroups = groups.filter((g) => g.types.every((k) => chosen.has(k)) && usableGroup(g));
+  const chosenGroups = useMemo(
+    () => serviceGroups(types.filter((ty) => chosen.has(ty.key))),
+    [types, chosen]
+  );
+  // A pattern by its days, and its dates where another has the same days:
+  // two "Mon to Fri" told apart.
   const nameOf = (key: string) => {
     const ty = types.find((x) => x.key === key);
-    return ty ? dayTypeName(ty, i18n.language, t) : key;
+    if (!ty) return key;
+    const name = dayTypeName(ty, i18n.language, t);
+    const alike = types.filter((x) => dayTypeName(x, i18n.language, t) === name).length > 1;
+    return alike && ty.days.length
+      ? `${name}, ${dateSpan(ty.days[0], ty.days[ty.days.length - 1], i18n.language, t("explorer_date_to"))}`
+      : name;
   };
+  // Headways and span need, of patterns on the same days, one running on all
+  // of them: said under the list, before Preview, not after.
+  const unchangeable = (what === "headway" || what === "span") && chosenGroups.some((g) => !editableGroup(g));
 
   const close = () => dispatch(setServiceDialog(null));
   const preview = () => {
@@ -329,7 +345,7 @@ function Dialog({
           cancelLabel={t("cancel")}
           onCancel={close}
           primaryLabel={step === 1 ? t("next") : t("explorer_preview")}
-          primaryDisabled={step === 1 ? !ready || !shown : !chosenGroups.length}
+          primaryDisabled={step === 1 ? !ready || !shown : !chosenGroups.length || unchangeable}
           onPrimary={step === 1 ? () => setStep(2) : preview}
         />
       }>
@@ -629,93 +645,66 @@ function Dialog({
             </Typography>
           )}
         </Stack>
-      ) : !calendar.data || !services ? (
-        // The line's day types are worked out over the feed's whole window.
+      ) : !serviceTypes || !services ? (
         <Typography variant="body2" color="text.secondary">
           {t("explorer_calculating")}
         </Typography>
       ) : (
-        // As the Schedule tab lists them: a heading, then each day type as
-        // its row there (swatch, name, facts, week), on dividers. What is
-        // picked is a group: day types sharing trips go under one box.
+        // As the Scheduler lists them: a heading, then each pattern as its
+        // row (swatch, name, days, dates, its trips a day here), picked and
+        // let go with a click.
         <>
+          <DialogTipAnchor tip="explorer-service-patterns" />
           {/* The header's own 40 px row, less the room it keeps above its
               title: the dialog's padding is room enough at the top. */}
           <Box sx={{ mt: -1.25 }}>
             <SectionHeader
               px={0}
               icon={ICON_NAME.CLOCK}
-              label={t("explorer_service_pattern_heading", { count: types.length })}
+              // As the Scheduler titles its patterns.
+              label={t("explorer_scheduler_patterns_heading")}
             />
           </Box>
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.5 }}>
-            {t("explorer_service_step_patterns")}
-          </Typography>
+          {!types.length && (
+            <Typography variant="body2" color="text.secondary">
+              {t("explorer_service_patterns_none")}
+            </Typography>
+          )}
           <Stack divider={<Divider flexItem />}>
-            {types.flatMap((ty) => {
-              const g = groupOf(ty.key);
-              // A group once, at its first day type.
-              if (g && g.types[0] !== ty.key) return [];
-              const members = g ? g.types : [ty.key];
-              const runs = !!g && g.services.length > 0;
-              const usable = runs && !!g && usableGroup(g);
-              const on = usable && members.every((k) => chosen.has(k));
-              const note = !runs
-                ? t("explorer_service_pattern_not_run")
-                : !usable
-                  ? t("explorer_check_goat_headway_no_common_service")
-                  : members.length > 1
-                    ? t("explorer_service_pattern_shares")
-                    : null;
-              return [
+            {types.map((ty, i) => {
+              const on = chosen.has(ty.key);
+              return (
                 <ButtonBase
                   key={ty.key}
-                  disabled={!usable}
-                  onClick={() => g && toggle(g)}
+                  onClick={() => toggle(ty.key)}
                   role="checkbox"
                   // Not a <button>: its pattern's date list holds a link.
                   component="div"
                   aria-checked={on}
-                  sx={{ ...pickRowSx(on), my: 0.5, "&.Mui-disabled": { opacity: 0.5 } }}>
+                  sx={{ ...pickRowSx(on), my: 0.5 }}>
                   <Checkbox
                     size="small"
                     checked={on}
-                    disabled={!usable}
                     tabIndex={-1}
                     disableRipple
                     // The row is the checkbox (role, state): this one only
                     // draws it.
                     inputProps={{ "aria-hidden": true }}
-                    // Centred on the day type's name, the row's first line.
+                    // Centred on the pattern's name, the row's first line.
                     sx={{ ...CHECKBOX_SX, mt: 1.5 }}
                   />
                   <Box sx={{ flex: 1, minWidth: 0 }}>
-                    {members.map((k) => {
-                      const at = types.findIndex((x) => x.key === k);
-                      return (
-                        <PatternRow
-                          key={k}
-                          type={types[at]}
-                          color={colors[at]}
-                          of="line"
-                          period={{ days: runningDays }}
-                        />
-                      );
-                    })}
-                    {note && (
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        display="block"
-                        sx={{ pb: 1, lineHeight: 1.45 }}>
-                        {note}
-                      </Typography>
-                    )}
+                    <PatternRow type={ty} color={colors[i]} of="line" period={{ days: runningDays }} framed />
                   </Box>
-                </ButtonBase>,
-              ];
+                </ButtonBase>
+              );
             })}
           </Stack>
+          {unchangeable && (
+            <Typography variant="caption" color="error" display="block" sx={{ mt: 1 }}>
+              {t("explorer_service_patterns_overlap")}
+            </Typography>
+          )}
         </>
       )}
     </AppDialog>

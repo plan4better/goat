@@ -85,7 +85,7 @@ export async function setSpan(
   /** The direction's patterns. */
   patterns: number[],
   span: ServiceSpan,
-  /** The groups picked, whole (dayTypeGroups). */
+  /** The service patterns picked, as their groups (serviceGroups). */
   groups: DayTypeGroup[],
   /** The Explorer's date: the day the Apply bar counts a group on, where it
    * is one of its days. */

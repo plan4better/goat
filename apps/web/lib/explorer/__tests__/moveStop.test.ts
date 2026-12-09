@@ -371,4 +371,16 @@ describe("2.2 move stop", () => {
     await new EditSession(db).apply({ id: "m", label: "Moved", ...built.rows });
     expect(await db.all("SELECT lat FROM stops WHERE stop_id = 'X'")).toEqual([{ lat: 52.61 }]);
   });
+
+  it("moves an entrance, and refuses a station, which is where its platforms are", async () => {
+    const p = await idx(db, "P");
+    await db.exec(`INSERT INTO stops (stop_idx, stop_id, name, lat, lon, location_type, parent_idx)
+      VALUES (920, 'E9', 'Entrance', 52.5, 13.4, 2, ${p})`);
+    const built = await moveStop(db, 920, [13.401, 52.501]);
+    if (!built.ok) throw new Error(built.refused.code);
+    await new EditSession(db).apply({ id: "m", label: "Moved", ...built.rows });
+    expect(await db.all("SELECT lat FROM stops WHERE stop_id = 'E9'")).toEqual([{ lat: 52.501 }]);
+    const station = await moveStop(db, p, [13.401, 52.501]);
+    expect(station.ok ? null : station.refused.code).toBe("goat_move_station");
+  });
 });

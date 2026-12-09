@@ -163,6 +163,7 @@ function BottomBar({ compact = false }: { compact?: boolean }) {
         <Tooltip title={memory.ok ? "" : t(`explorer_playback_memory_${memory.reason}`)}>
           <span style={{ marginRight: END_ROOM }}>
             <IconButton
+              data-tip="explorer-play"
               aria-label={playing ? t("explorer_pause") : t("explorer_play")}
               disabled={!ready || (!memory.ok && !playing)}
               onClick={() => dispatch(setPlaying(!playing))}

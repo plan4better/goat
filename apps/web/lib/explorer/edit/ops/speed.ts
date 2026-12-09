@@ -65,7 +65,7 @@ export async function adjustSpeed(
   patterns: number[],
   /** Faster (+) or slower (-), in percent of the speed. */
   percent: number,
-  /** The groups picked, whole (dayTypeGroups). */
+  /** The service patterns picked, as their groups (serviceGroups). */
   groups: DayTypeGroup[],
   /** The Explorer's date: the day the Apply bar counts a group on, where it
    * is one of its days. */

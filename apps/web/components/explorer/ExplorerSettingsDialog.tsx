@@ -8,10 +8,11 @@
 import BedtimeOutlinedIcon from "@mui/icons-material/BedtimeOutlined";
 import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
 import NightsStayOutlinedIcon from "@mui/icons-material/NightsStayOutlined";
+import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import UTurnLeftIcon from "@mui/icons-material/UTurnLeft";
 import WbTwilightIcon from "@mui/icons-material/WbTwilight";
-import { Box, InputAdornment, Stack, TextField, Typography } from "@mui/material";
+import { Box, Button, InputAdornment, Stack, TextField, Typography } from "@mui/material";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -34,6 +35,7 @@ import {
   ratesByKind,
   settingsProblems,
 } from "@/lib/explorer/settings";
+import { onTipsChange, resetTips, seenTips } from "@/lib/explorer/tips";
 import { type ExplorerSettingsTab, openExplorerSettings } from "@/lib/store/explorer/slice";
 
 import { useRoutes } from "@/hooks/explorer/useExplorerData";
@@ -578,6 +580,13 @@ export function ExplorerSettingsDialog() {
   const { settings, setSettings } = useExplorer();
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings));
   const [saveFailed, setSaveFailed] = useState(false);
+  // Whether any tip was dismissed: only then is there one to show again.
+  const [tipsSeen, setTipsSeen] = useState(() => seenTips().size > 0);
+  const opened = tab !== null;
+  useEffect(() => {
+    setTipsSeen(seenTips().size > 0);
+    return onTipsChange(() => setTipsSeen(seenTips().size > 0));
+  }, [opened]);
 
   // Each opening starts from what is saved.
   useEffect(() => {
@@ -619,9 +628,38 @@ export function ExplorerSettingsDialog() {
             else setSaveFailed(true);
           }}
           extra={
-            <Typography variant="caption" color="text.secondary">
-              {t("explorer_settings_where")}
-            </Typography>
+            <Stack direction="row" alignItems="center" spacing={2}>
+              <Typography variant="caption" color="text.secondary">
+                {t("explorer_settings_where")}
+              </Typography>
+              {tipsSeen && (
+                // Darker than the divider colour, as the cost card's foot
+                // has it between its two figures.
+                <Box aria-hidden sx={{ width: "1px", height: 14, bgcolor: "text.disabled", flexShrink: 0 }} />
+              )}
+              {/* The one-off tips, offered again from the next part shown;
+                  gone once they are, or while none was dismissed. */}
+              {tipsSeen && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={resetTips}
+                  startIcon={<RestartAltIcon sx={{ fontSize: 12 }} />}
+                  sx={{
+                    textTransform: "none",
+                    fontSize: 11,
+                    py: 0,
+                    px: 1,
+                    minHeight: 0,
+                    lineHeight: 1.5,
+                    // MUI sizes the start icon itself (18 px), over the icon's own.
+                    "& .MuiButton-startIcon": { mr: 0.5, ml: 0 },
+                    "& .MuiButton-startIcon > *:nth-of-type(1)": { fontSize: 14 },
+                  }}>
+                  {t("explorer_tips_reset")}
+                </Button>
+              )}
+            </Stack>
           }
         />
       }>

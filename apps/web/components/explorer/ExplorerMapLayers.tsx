@@ -957,6 +957,22 @@ export function ExplorerMapLayers() {
     }),
     [drawing?.stops]
   );
+  // An edit picked in the edits list: shown, clear of the panels, close in
+  // as a stop is, a long one whole.
+  const fitTo = useAppSelector((s) => (s.explorer.active ? s.explorer.fitTo : null));
+  useEffect(() => {
+    if (!map || !fitTo) return;
+    const [w, s, e, n] = fitTo.bbox;
+    map.fitBounds(
+      [
+        [w, s],
+        [e, n],
+      ],
+      { padding: fitPadding(map, clearOf(map, { rightPanel: panelOpen, bar }, FIT_ROOM)), maxZoom: STOP_ZOOM }
+    );
+    // Only when asked: not as the panels or the bar change after.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, fitTo]);
   // Fit the view to the network on opening, clear of the left panel and the
   // bottom bar.
   const bounds = useAppSelector((s) => (s.explorer.active ? s.explorer.bounds : null));

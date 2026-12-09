@@ -16,7 +16,7 @@ import { useTranslation } from "react-i18next";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
-import { setChangeListOpen } from "@/lib/store/explorer/slice";
+import { fitExplorerTo, setChangeListOpen } from "@/lib/store/explorer/slice";
 
 import { useEditActions } from "@/hooks/explorer/useEditActions";
 import { useExplorerSave } from "@/hooks/explorer/useExplorerSave";
@@ -38,6 +38,12 @@ export function ChangeList({ anchor, undo }: { anchor: HTMLElement | null; undo:
   const open = useAppSelector((s) => s.explorer.edit.listOpen);
   const changes = useAppSelector((s) => s.explorer.edit.changes);
   const newest = [...changes].reverse();
+  // An edit shown on the map: the list, over the map under the bar, goes,
+  // so what it flies to is not under it.
+  const show = (bbox: [number, number, number, number]) => {
+    dispatch(fitExplorerTo(bbox));
+    dispatch(setChangeListOpen(false));
+  };
   const costs = changes.filter((c) => c.cost !== undefined);
   const total = costs.reduce((sum, c) => sum + (c.cost ?? 0), 0);
   const cost = (value: number) => costChange(value, i18n.language, settings.currency, t);
@@ -103,7 +109,26 @@ export function ChangeList({ anchor, undo }: { anchor: HTMLElement | null; undo:
                 direction="row"
                 spacing={1.5}
                 alignItems="center"
-                sx={{ px: PX, py: 1.75, borderTop: 1, borderColor: "divider" }}>
+                // Where it is on the map, shown when picked.
+                role={c.bbox ? "button" : undefined}
+                tabIndex={c.bbox ? 0 : undefined}
+                title={c.bbox ? t("explorer_change_show") : undefined}
+                onClick={() => c.bbox && show(c.bbox)}
+                onKeyDown={(e) => {
+                  // The row's own keys: not those of its Undo, which are Undo's.
+                  if (e.target !== e.currentTarget) return;
+                  if (c.bbox && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    show(c.bbox);
+                  }
+                }}
+                sx={{
+                  px: PX,
+                  py: 1.75,
+                  borderTop: 1,
+                  borderColor: "divider",
+                  ...(c.bbox ? { cursor: "pointer", "&:hover": { bgcolor: "action.hover" } } : {}),
+                }}>
                 <Box sx={{ flex: 1, minWidth: 0 }}>
                   <Typography variant="body2" fontWeight={600} color="text.primary" noWrap title={c.label}>
                     {c.label}
@@ -125,7 +150,11 @@ export function ChangeList({ anchor, undo }: { anchor: HTMLElement | null; undo:
                     size="small"
                     variant="text"
                     color="inherit"
-                    onClick={() => void undo()}
+                    onClick={(e) => {
+                      // Undo, not a flight to where it was.
+                      e.stopPropagation();
+                      void undo();
+                    }}
                     startIcon={
                       <Icon iconName={ICON_NAME.UNDO} style={{ fontSize: 10 }} htmlColor="inherit" />
                     }

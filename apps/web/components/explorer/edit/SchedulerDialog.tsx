@@ -56,6 +56,7 @@ import {
   pickRowSx,
 } from "@/components/explorer/RouteCalendar";
 import { CHECKBOX_SX, SectionHeader } from "@/components/explorer/SectionHeader";
+import { DialogTipAnchor } from "@/components/explorer/edit/LineRows";
 
 type Existing = LineSchedule & { service: { service_idx: number } };
 
@@ -183,6 +184,7 @@ export function SchedulerDialog({
       }>
       {step === 1 ? (
         <>
+          <DialogTipAnchor tip="explorer-scheduler" />
           {/* As the service dialog's patterns: a heading, then each service
               as a row, picked on a pale ground. The heading first in the
               body: the dialog's padding is the room above it. */}

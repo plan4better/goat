@@ -243,6 +243,9 @@ export interface ExplorerState {
    * in the trip strip); `n` counts the asks, so the same run can be asked
    * for again. */
   focus: { trip_idx: number; run_dep_s: number; n: number } | null;
+  /** A place the map is asked to show (an edit in the edits list), clear of
+   * the panels; `n` counts the asks, the same place asked again too. */
+  fitTo: { bbox: [number, number, number, number]; n: number } | null;
   /** The shapes a click on the map found the selected route by: once its
    * drawing is in, the direction they are of is picked (setExplorerDrawing),
    * so the route opens the way it was clicked, not in its first direction. */
@@ -331,6 +334,7 @@ const initialState: ExplorerState = {
   time_s: null,
   scrub: null,
   focus: null,
+  fitTo: null,
   clickedShapes: null,
   path: null,
   edit: NO_EDITS,
@@ -578,6 +582,10 @@ const explorerSlice = createSlice({
     setEditSnap: (state, action: PayloadAction<boolean>) => {
       state.edit.snap = action.payload;
     },
+    /** Show a place on the map (an edit picked in the edits list). */
+    fitExplorerTo: (state, action: PayloadAction<[number, number, number, number]>) => {
+      state.fitTo = { bbox: action.payload, n: (state.fitTo?.n ?? 0) + 1 };
+    },
     /** A change applied: it joins the list, and what was undone and its draft
      * are gone. */
     editApplied: (state, action: PayloadAction<ChangeSummary>) => {
@@ -688,6 +696,7 @@ export const {
   placeStop,
   presetNewStopId,
   editApplied,
+  fitExplorerTo,
   editsSaved,
   editsDiscarded,
   editUndone,

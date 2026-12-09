@@ -58,7 +58,8 @@ export interface HeadwayPeriod {
 
 /** Patterns that share a service, edited together. */
 export interface DayTypeGroup {
-  /** Day type keys (`DayType.key`). */
+  /** Its patterns' keys (`DayType.key`: a service_idx, from serviceGroups;
+   * a day type's key, from dayTypeGroups). */
   types: string[];
   days: string[];
   /** The direction's services running on some day of the group, and those
@@ -69,6 +70,36 @@ export interface DayTypeGroup {
    * each set on days of its own (a feed's service per day or weekday);
    * empty where they overlap. */
   own: number[][];
+}
+
+/**
+ * The service patterns picked (each a service of the line, as a day type
+ * keyed by its service_idx: serviceDayTypes), as the groups an edit takes
+ * (decided 9 Dec 2026, in place of day types linked by shared trips): a
+ * pattern on days of its own is a group of its own; patterns running on
+ * some of the same days are one, changed together, as the line's figures
+ * count them together. Its services on all its days carry new departures,
+ * the others' trips in a period changed leave it (serviceUnits). Pure.
+ */
+export function serviceGroups(picked: DayType[]): DayTypeGroup[] {
+  const parent = picked.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const daysOf = picked.map((ty) => new Set(ty.days));
+  picked.forEach((_, i) => {
+    for (let j = i + 1; j < picked.length; j++)
+      if (picked[j].days.some((d) => daysOf[i].has(d))) parent[find(i)] = find(j);
+  });
+  const sets = new Map<number, number[]>();
+  picked.forEach((_, i) => sets.set(find(i), [...(sets.get(find(i)) ?? []), i]));
+  return [...sets.values()].map((members) => {
+    const days = [...new Set(members.flatMap((i) => picked[i].days))].sort();
+    const services = members.map((i) => Number(picked[i].key)).sort((a, b) => a - b);
+    const common = members
+      .filter((i) => days.every((d) => daysOf[i].has(d)))
+      .map((i) => Number(picked[i].key))
+      .sort((a, b) => a - b);
+    return { types: members.map((i) => picked[i].key), days, services, common, own: [] };
+  });
 }
 
 /** Whether a group can be edited: a service on all its days, or services
@@ -272,7 +303,7 @@ export async function setHeadways(
   /** The direction's patterns. */
   patterns: number[],
   periods: HeadwayPeriod[],
-  /** The groups picked, whole (dayTypeGroups). */
+  /** The service patterns picked, as their groups (serviceGroups). */
   groups: DayTypeGroup[],
   /** The Explorer's date: the day the Apply bar counts a group on, where it
    * is one of its days. */

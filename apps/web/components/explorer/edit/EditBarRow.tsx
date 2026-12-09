@@ -31,9 +31,10 @@ const ROW_H = 40;
 const ITEM_H = 32;
 const LABEL = { fontSize: 12, fontWeight: 700 } as const;
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function Row({ label, tip, children }: { label: string; tip?: string; children: ReactNode }) {
   return (
     <Stack
+      data-tip={tip}
       direction="row"
       alignItems="center"
       role="toolbar"
@@ -78,6 +79,7 @@ function ModeRow({
   return (
     <Row label={name}>
       <Stack
+        data-tip={`explorer-line-mode-${kind}`}
         direction="row"
         alignItems="center"
         spacing={ICON_GAP}
@@ -130,7 +132,10 @@ function SelectionRow({ compact }: { compact: boolean }) {
   const selection = useSelectionActions();
   if (!selection) return null;
   return (
-    <Row label={t("explorer_selection_actions", { name: selection.name })}>
+    <Row
+      label={t("explorer_selection_actions", { name: selection.name })}
+      // A line's actions, the first time one is picked: where its edits are.
+      tip={selection.kind === "line" ? "explorer-line-actions" : undefined}>
       {/* A line by its badge, as everywhere else; a stop or trip by name. */}
       {selection.route ? (
         <RouteBadge route={selection.route} small />

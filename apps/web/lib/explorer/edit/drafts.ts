@@ -13,7 +13,7 @@ import type { StopTimeInput } from "@/lib/explorer/edit/ops/trips";
 
 /** What a service edit (4.1, 4.2, 5.2) is made on, as the service dialog
  * picks it: one direction's patterns, on the service patterns picked
- * (`groups`, whole: patterns sharing a service go together), seen on
+ * (`groups`: the service patterns picked, those on the same days together), seen on
  * `date`. `direction` and `group_names` name them for the Apply bar. */
 export interface ServiceTarget {
   route_idx: number;
@@ -182,7 +182,7 @@ export type EditDraft =
   /** 5.1: a trip's times as typed. */
   | { kind: "trip-times"; trip_idx: number; times: StopTimeInput[] };
 
-/** The service dialog's edits: on a direction, for groups of day types. */
+/** The service dialog's edits: on a direction, for the service patterns picked. */
 export type ServiceDraft = Extract<
   EditDraft,
   { kind: "line-headway" | "line-span" | "line-speed" | "line-runtime" }
