@@ -193,9 +193,8 @@ def _drawn(
 def _large_enough(image: pdfium.PdfImage) -> bool:
     """Whether the image is large enough on the page to hold scanned text."""
     left, bottom, right, top = image.get_pos()
-    return (right - left) * (top - bottom) * _MM_PER_POINT**2 / 100 >= (
-        TEXT_IMAGE_MIN_CM2
-    )
+    area = (right - left) * (top - bottom) * _MM_PER_POINT**2 / 100
+    return bool(area >= TEXT_IMAGE_MIN_CM2)
 
 
 def _is_text_image(page: pdfium.PdfPage, image: pdfium.PdfImage) -> bool:

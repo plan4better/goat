@@ -400,3 +400,15 @@ async def test_the_run_manager_hands_the_message_to_the_check(
     assert ENGLISH_ANSWER in history
     assert GERMAN_ANSWER not in history
     assert retry not in history
+
+
+def test_the_prose_after_a_table_shows_the_language() -> None:
+    """A table took the rest of the answer with it, so a German answer after
+    a table read as no language and went out to an English question (evals,
+    09.12.2026)."""
+    answer = (
+        "Ergebnis:\n\n| | Kinder |\n|---|---|\n| Mitte | 259 |\n\n"
+        "Der Anteil bezieht sich auf die Kinder des Rasters, und die Zahlen "
+        "sind nur geschätzt."
+    )
+    assert clear_language(answer, 5) == "de"

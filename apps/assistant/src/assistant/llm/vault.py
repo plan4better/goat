@@ -18,7 +18,8 @@ import asyncio
 import logging
 import sys
 
-from goatlib.secrets import CredentialsUnreadable
+# goatlib ships no type information (no py.typed): its names are Any here.
+from goatlib.secrets import CredentialsUnreadable as CredentialsUnreadable
 from goatlib.secrets import SecretBox as _SecretBox
 
 from assistant.config import AssistantSettings
@@ -27,12 +28,13 @@ from assistant.db import Database
 logger = logging.getLogger(__name__)
 
 
-class SecretBox(_SecretBox):
+class SecretBox(_SecretBox):  # type: ignore[misc]
     """goatlib's ``SecretBox`` keyed from the assistant's settings."""
 
     @classmethod
     def from_settings(cls, settings: AssistantSettings) -> "SecretBox | None":
-        return cls.from_keys(settings.secrets_keys())
+        box: SecretBox | None = cls.from_keys(settings.secrets_keys())
+        return box
 
 
 async def rotate_all(db: Database, box: SecretBox) -> tuple[int, int]:
