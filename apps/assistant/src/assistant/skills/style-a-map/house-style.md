@@ -41,11 +41,14 @@ Before the first edit on a map with several layers, decide:
    neutral grey or is hidden. Never put the weight on the well-served areas.
    **A limit the question names** (10 minutes, 500 m) is a class limit
    (`manual` classes, a colour on every class): within it one light grey
-   class (`#d9d9d9`), beyond it the classes of one warm hue, darker with
-   distance, and what nothing reaches (`no_data`) the darkest of that hue, so
+   class (`#d9d9d9`), beyond it the classes of one warm palette (such as
+   `colorbrewer:OrRd`), darker with distance, and what nothing reaches
+   (`no_data`) the darkest of that palette, so
    the map shows the answer and not a quantile break at 7 or 13 minutes.
 4. **One palette family per map**: one hue for the result, lightness carries
-   the magnitude. Never a different saturated colour per layer.
+   the magnitude. Never a different saturated colour per layer. Every ramp is
+   a palette GOAT has (a tool's own, or one style_catalog lists); no ramp of
+   hex colours of your own unless the user names the colours.
 5. **Visible against everything**: the result is not covered by another layer
    of the same geometry (order it above, thin the other one out), its lowest
    class does not vanish into the basemap (start the palette darker, raise the
@@ -97,7 +100,7 @@ focus layer's style and fields. Do not read the context layers' data. Call
 | Role | Look |
 |---|---|
 | Result areas, classes | one hue, 5 classes (7 at most), light low and dark high, fill opacity 0.6 to 0.75, no outline wider than 0.5 px |
-| Accessibility results | the topic hue, nearest darkest, 5 classes, opacity 0.65, no outline: daily needs `#f6dcc3` to `#d3a174`, children and education purple, leisure and nature green, mobility blue |
+| Accessibility results | the tool's own palette, which the result already has: catchments `colorbrewer:YlGn` with the nearest darkest, buffers `colorbrewer:OrRd`; fill opacity 0.6 to 0.75, no outline |
 | Quality classes (ÖV A to F) | always their standard colours, A to F in order (the check's `standard_colors` lists them), opacity 0.6 to 0.75, no outline; never greyed or merged, also when the question is about some classes |
 | Residents joined to a result | the main layer when the question is about people: points 4 to 5 px in the result's colours (the ÖV standard colours by class, empty class `#4a4a4a`) with a thin dark outline (`#4a4a4a`, 0.5 px) so light classes show, above the result areas, which keep their classes and colours at fill opacity 0.3, never an outline only |
 | Grids and hexagons | single hue like a choropleth, opacity 0.6 to 0.75, no outline, one cell size per map |

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_COLOR_RANGE, DEFAULT_MAP_COLOR_RANGE } from "@/lib/constants/color";
+import { DEFAULT_COLOR_RANGE } from "@/lib/constants/color";
 import { categoriesChartConfigSchema, pieChartConfigSchema } from "@/lib/validations/widget";
 
 describe("default color ranges", () => {
@@ -21,10 +21,5 @@ describe("default color ranges", () => {
       const options = schema.shape.options.parse({}) as { color_range?: { name: string } };
       expect(options.color_range?.name).toBe("Global Warming");
     }
-  });
-
-  it("has a separate calm range for map styles", () => {
-    expect(DEFAULT_MAP_COLOR_RANGE.name).toBe("Calm orange");
-    expect(DEFAULT_MAP_COLOR_RANGE).not.toBe(DEFAULT_COLOR_RANGE);
   });
 });

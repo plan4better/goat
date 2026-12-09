@@ -9,7 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # Style
 
-**The style panel sets how a layer looks on the map.** GOAT gives every new layer a calm style that fits its data: a muted color, polygons with a light fill and a thin outline, points of 6 px, and small circles for a layer of more than 1,000 points. In the panel you change colors, widths, symbols and labels, base them on your data, keep several styles per layer and switch between them. Every change shows on the map at once and is saved automatically. Raster files and map services are described in [Raster layers](./raster.md).
+**The style panel sets how a layer looks on the map.** GOAT gives every new layer a style that fits its data: a color of its own, polygons with a light fill and a thin outline, points of 6 px, and small circles for a layer of more than 1,000 points. In the panel you change colors, widths, symbols and labels, base them on your data, keep several styles per layer and switch between them. Every change shows on the map at once and is saved automatically. Raster files and map services are described in [Raster layers](./raster.md).
 
 ## Open the style panel
 

@@ -152,7 +152,10 @@ READMEs means section N of that file.
 - **Defaults live in one map theme** (`style/theme.py`, `MapTheme`): the calm
   house style (palettes `seq`, `div` and `cat` as in a Studio design kit, the
   context and outline colours, fill opacity per layer role, the look of a layer
-  with many points, the no-data colour, one hue per accessibility topic). New
+  with many points, the no-data colour). Its palettes are ids of palettes GOAT
+  already has, never colours of the theme's own: new layers take `carto:Bold`
+  and tool results keep their own palettes (YlGn, OrRd), so only the opacity
+  makes them lighter than before. New
   layers (`defaults.py`), tool results (`tools/style.py`), the house style check
   and the assistant's skill read from it; the skill's text is kept equal to it by
   a test. `active_theme(project_id)` is the one place that decides which theme

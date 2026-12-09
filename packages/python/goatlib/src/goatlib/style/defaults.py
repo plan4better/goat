@@ -3,6 +3,7 @@
 import hashlib
 from typing import Any
 
+from goatlib.style.catalog import palette_colors
 from goatlib.style.context import DataContext
 from goatlib.style.theme import MapTheme, active_theme
 
@@ -135,18 +136,19 @@ RASTER_POPUP_ON_BY_DEFAULT = ("continuous", "categorical", "hillshade")
 
 
 def _color(seed: str | None, theme: MapTheme) -> str:
+    colors = palette_colors(theme.cat) or ["#2bb381"]
     if seed is None:
-        return theme.focus_color
-    return theme.cat[hashlib.sha256(seed.encode()).digest()[0] % len(theme.cat)]
+        return colors[0]
+    return colors[hashlib.sha256(seed.encode()).digest()[0] % len(colors)]
 
 
 def default_style(
     ctx: DataContext, *, seed: str | None = None, theme: MapTheme | None = None
 ) -> dict[str, Any]:
     """A minimal valid document for a dataset; `seed` (the layer id) picks the
-    color from the theme's categorical colours (calm by default), so a map of
-    several new layers stays quiet and the same layer always gets the same color.
-    A point layer with many points starts as small muted circles."""
+    color from the theme's categorical palette, so the same layer always gets
+    the same color. A point layer with many points starts as small muted
+    circles."""
     theme = theme or active_theme()
     if ctx.kind == "raster":
         # Files and map services draw at full opacity, so the colors on the map match the legend.

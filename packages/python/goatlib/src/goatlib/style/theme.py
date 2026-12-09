@@ -20,11 +20,13 @@ FILL_ROLES = ("result", "catchment", "choropleth", "grid", "quality", "context")
 class MapTheme:
     id: str
     name: str
-    #: Palette ids, as in a design kit: sequential, diverging; and the categorical colours,
-    #: which new layers take their color from (the first is the focus color).
+    #: Palette ids from GOAT's catalog, as in a design kit: sequential,
+    #: diverging and categorical. A new layer takes its color from `cat`,
+    #: picked by the layer id. Only palettes GOAT already has, no colours of
+    #: the theme's own.
     seq: str = "colorbrewer:Blues"
     div: str = "colorbrewer:PuOr"
-    cat: tuple[str, ...] = ("#d3a174", "#4a79a8", "#5c846c", "#a278a6", "#9aa0a6")
+    cat: str = "carto:Bold"
     #: The most categories a map keeps in colour before it highlights a few and greys the rest.
     cat_max: int = 5
     #: The most numeric legend entries (classes).
@@ -48,11 +50,10 @@ class MapTheme:
             "context": (0.35, 0.5),
         }
     )
-    #: The opacity a new polygon layer, and an accessibility result, start with.
+    #: The opacity a new polygon layer starts with.
     new_fill_opacity: float = 0.5
     #: The fill opacity of a tool's result areas (inside the "result" range).
     result_fill_opacity: float = 0.7
-    catchment_opacity: float = 0.7
     #: A point layer with more points than `many_points` starts small and muted.
     many_points: int = 1000
     many_points_color: str = "#44546a"
@@ -66,30 +67,6 @@ class MapTheme:
     icon_size: float = 18
     line_width: float = 1.5
     no_data_color: str = "#f2f2f2"
-    #: Hue per accessibility topic, light to dark (nearest is darkest).
-    topic_hues: Mapping[str, tuple[str, ...]] = field(
-        default_factory=lambda: {
-            "daily_needs": ("#f6dcc3", "#f1d3ba", "#e9c29f", "#e8b587", "#d3a174"),
-            "children_education": (
-                "#d6c6e0",
-                "#bda4cb",
-                "#b795c1",
-                "#a278a6",
-                "#705678",
-            ),
-            "leisure_nature": ("#d6ecd6", "#afd9b1", "#9bc9a3", "#88ba96", "#5c846c"),
-            "mobility_sharing": ("#cfe2ee", "#b3d1e3", "#92c0db", "#679dc6", "#4a79a8"),
-        }
-    )
-    default_topic: str = "daily_needs"
-
-    @property
-    def focus_color(self) -> str:
-        return self.cat[0]
-
-    @property
-    def catchment_hue(self) -> list[str]:
-        return list(self.topic_hues[self.default_topic])
 
 
 CALM = MapTheme(id="calm", name="Calm (house style)")

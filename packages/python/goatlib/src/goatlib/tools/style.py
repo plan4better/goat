@@ -565,35 +565,6 @@ def bands(
     return doc
 
 
-#: The house hue of accessibility results (the theme's default topic, light to
-#: dark) and the opacity they are drawn with, so the basemap shows through.
-CATCHMENT_ORANGE = active_theme().catchment_hue
-CATCHMENT_OPACITY = active_theme().catchment_opacity
-
-
-def catchment_bands(
-    field: str,
-    steps: list[int],
-    geometry: str | None,
-    title: str,
-    unit: str,
-    *,
-    symbol: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """`bands` in the house orange, the nearest step darkest, at `CATCHMENT_OPACITY`.
-
-    The palette is the orange sampled to one color per step, so the server, which
-    reads an inline list on categories as the colors themselves, gives a class
-    added later the same colors and the same direction."""
-    part = _part(geometry)
-    parts = {**(symbol or {})}
-    parts[part] = {"opacity": CATCHMENT_OPACITY, **parts.get(part, {})}
-    palette = sample_colors(CATCHMENT_ORANGE, len(steps))
-    return bands(
-        field, steps, palette, geometry, title, unit, symbol=parts, reverse=True
-    )
-
-
 #: A network's bulk: mid grey, so it reads as the backdrop it is and whatever is
 #: analysed on top of it keeps the colour. `#717171` is the same neutral the PT
 #: service palette uses for "no service", so the two greys in the app are one
