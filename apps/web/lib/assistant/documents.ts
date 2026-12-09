@@ -89,3 +89,35 @@ export function attachErrorKey(code: string | undefined): string {
       return "assistant_document_failed";
   }
 }
+
+/** The pictures of attached images shown in the chat, by document: read once per tab. */
+const imageUrls = new Map<string, Promise<string | null>>();
+
+/**
+ * An attached image as the chat shows it (`GET .../documents/{id}/image`, the owner's own), as an object URL; null
+ * when it cannot be read. The request carries the user's sign-in, so an `<img>` cannot fetch it itself.
+ */
+export function documentImageUrl(conversationId: string, documentId: string): Promise<string | null> {
+  const known = imageUrls.get(documentId);
+  if (known) return known;
+  const loading = (async () => {
+    try {
+      const response = await fetch(
+        assistantUrl(`/conversations/${conversationId}/documents/${documentId}/image`),
+        {
+          headers: await authHeaders(),
+        }
+      );
+      if (!response.ok) return null;
+      return URL.createObjectURL(await response.blob());
+    } catch {
+      return null;
+    }
+  })();
+  imageUrls.set(documentId, loading);
+  // A failed read is tried again the next time the image is shown.
+  void loading.then((url) => {
+    if (url === null) imageUrls.delete(documentId);
+  });
+  return loading;
+}

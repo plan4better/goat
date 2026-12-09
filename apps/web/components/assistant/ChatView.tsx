@@ -1062,6 +1062,7 @@ export default function ChatView(props: ChatViewProps) {
                     </Button>
                   )}
                   <Composer
+                    conversationId={conversationId}
                     draft={draft}
                     onDraftChange={changeDraft}
                     busy={busy}

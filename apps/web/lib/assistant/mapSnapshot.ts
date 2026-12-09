@@ -85,3 +85,21 @@ export async function sendSnapshot(conversationId: string, request: SnapshotRequ
     console.error("Sending the picture of the map failed", error);
   }
 }
+
+/** The pictures this tab took for the runs' asks, by request: shown under the answer, never stored. */
+const takenPictures = new Map<string, string>();
+const listeners = new Set<() => void>();
+
+/** Keeps a picture taken for an ask, for the answer to show it. */
+export function rememberSnapshot(requestId: string, blob: Blob): void {
+  takenPictures.set(requestId, URL.createObjectURL(blob));
+  listeners.forEach((listener) => listener());
+}
+
+/** The picture taken for an ask in this tab, as an object URL; none after a reload or in another tab. */
+export const snapshotPicture = (requestId: string): string | undefined => takenPictures.get(requestId);
+
+export function subscribeSnapshots(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}

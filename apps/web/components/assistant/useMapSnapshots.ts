@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 
 import { getMapBridge } from "@/lib/assistant/mapBridge";
-import { sendSnapshot, snapshotRequests } from "@/lib/assistant/mapSnapshot";
+import { rememberSnapshot, sendSnapshot, snapshotRequests } from "@/lib/assistant/mapSnapshot";
 import type { AssistantMessage } from "@/lib/assistant/types";
 
 /** The asks this tab answered, by request: a chat mounts again when the dock expands, and a running answer replays. */
@@ -35,6 +35,7 @@ export function useMapSnapshots(
       const bridge = getMapBridge(request.projectId ?? undefined);
       void (async () => {
         const blob = bridge ? await bridge.snapshot().catch(() => null) : null;
+        if (blob) rememberSnapshot(request.requestId, blob);
         await sendSnapshot(conversationId, request, blob);
       })();
     }
