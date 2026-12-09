@@ -671,7 +671,7 @@ async function build(
     case "trip-times":
       return {
         kind: draft.kind,
-        built: await setStopTimes(db, draft.trip_idx, draft.times, draft.follow),
+        built: await setStopTimes(db, draft.trip_idx, draft.times),
       };
   }
 }

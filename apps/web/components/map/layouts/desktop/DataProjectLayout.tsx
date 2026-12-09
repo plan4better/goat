@@ -1,5 +1,5 @@
 import { Box, Stack, useMediaQuery } from "@mui/material";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
 
@@ -17,7 +17,7 @@ import {
 } from "@/lib/api/projects";
 import { SYSTEM_LAYERS_IDS } from "@/lib/constants";
 import { DEFAULT_BASEMAP } from "@/lib/constants/basemaps";
-import { closeExplorer } from "@/lib/store/explorer/slice";
+import { closeExplorer, closeExplorerPanel, hasUnsavedEdits, panelItem } from "@/lib/store/explorer/slice";
 import { setSelectedLayers } from "@/lib/store/layer/slice";
 import { setActiveRightPanel } from "@/lib/store/map/slice";
 import type { CustomBasemap, Project, ProjectLayerTreeUpdate } from "@/lib/validations/project";
@@ -36,6 +36,7 @@ import { FloatingPanel } from "@/components/common/FloatingPanel";
 import { ExplorerBottomBar } from "@/components/explorer/ExplorerBottomBar";
 import { ExplorerProvider } from "@/components/explorer/ExplorerContext";
 import { EXPLORER_PANEL_WIDTH, ExplorerLeftPanel } from "@/components/explorer/ExplorerLeftPanel";
+import { CancelDraftDialog } from "@/components/explorer/edit/CancelDraftDialog";
 import { ExplorerEditing } from "@/components/explorer/edit/ExplorerEditing";
 import { ExplorerRightPanel } from "@/components/explorer/right/ExplorerRightPanel";
 import { EXPLORER_RIGHT_PANEL_WIDTH, useRightPanelWidth } from "@/components/explorer/right/panelSize";
@@ -141,6 +142,7 @@ const DataProjectLayout = ({ project, onProjectUpdate }: DataProjectLayoutProps)
   const activeRight = useAppSelector((state) => state.map.activeRightPanel);
   // The PT network Explorer takes over the panels (docs/pt-network-editor).
   const explorerActive = useAppSelector((state) => state.explorer.active);
+  const unsavedEdits = useAppSelector((state) => hasUnsavedEdits(state.explorer));
   const explorerBundleId = useAppSelector((state) => state.explorer.bundleId);
   // The Explorer belongs to the project it was opened in. Left any way (the
   // browser's back button, a link to another project, not only GOAT's home
@@ -154,13 +156,68 @@ const DataProjectLayout = ({ project, onProjectUpdate }: DataProjectLayoutProps)
     [projectId, dispatch]
   );
   const leftWidth = explorerActive ? EXPLORER_PANEL_WIDTH : panelWidth;
+  // The right side holds one panel, what was asked for last: a layer's
+  // panel or the toolbox closes the Explorer's right panel, and something
+  // opened in the Explorer (a line, a stop, a draft) closes the layer's.
   // The Explorer's right panel (or its rail) takes the map's right edge; the
   // map controls and the bottom bar move left of it.
-  const explorerRight = useRightPanelWidth();
+  const explorerAsked = useRightPanelWidth();
+  // A layer's panel asked for over an edit being made in the Explorer's
+  // panel: held, not shown, till the user answers (CancelDraftDialog); the
+  // Explorer's panel stays as it is meanwhile, its fields as typed.
+  const drafting = useAppSelector((state) => !!state.explorer.edit.draft);
+  const overDraft = explorerActive && !!activeRight && drafting && !!explorerAsked;
+  const layerPanelOver = explorerActive && !!activeRight && !overDraft;
+  const explorerRight = layerPanelOver ? 0 : explorerAsked;
   const explorerRightRoom = explorerRight ? explorerRight + GAP_SIZE : 0;
+  // What the bottom bar keeps clear of on the right: either panel.
+  const barRightRoom = explorerRightRoom + (layerPanelOver ? panelWidth + GAP_SIZE : 0);
+  // Something asked of the Explorer's right panel (a line, a stop, a draft
+  // opened): it shows, the layer's panel over it closed.
+  const explorerAsk = useAppSelector((state) =>
+    state.explorer.active
+      ? `${JSON.stringify(panelItem(state.explorer))}|${state.explorer.edit.draft?.kind ?? ""}`
+      : null
+  );
+  const lastExplorerAsk = useRef(explorerAsk);
+  const lastActiveRight = useRef(activeRight);
+  // An edit being made in the Explorer's panel is cancelled with it: asked
+  // first (CancelDraftDialog), the panel asked for held till then. Kept
+  // Editing, the click that asked is undone too: the layers selected as
+  // they were before it.
+  const [heldRight, setHeldRight] = useState<MapSidebarItemID | undefined>(undefined);
+  const selectedBefore = useRef<number[]>([]);
+  const heldSelection = useRef<number[]>([]);
+  useLayoutEffect(() => {
+    if (activeRight === lastActiveRight.current) return;
+    lastActiveRight.current = activeRight;
+    if (!activeRight || !explorerAsked) return;
+    if (drafting) {
+      setHeldRight(activeRight);
+      heldSelection.current = selectedBefore.current;
+      lastActiveRight.current = undefined;
+      dispatch(setActiveRightPanel(undefined));
+      return;
+    }
+    dispatch(closeExplorerPanel());
+    // Only a layer's panel newly opened closes the Explorer's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRight]);
+  // Edits not saved yet: the toolbox, already open from before, closes too,
+  // as its button is off (tools read the bundle as saved).
+  useEffect(() => {
+    if (unsavedEdits && activeRight === MapSidebarItemID.TOOLBOX) dispatch(setActiveRightPanel(undefined));
+  }, [unsavedEdits, activeRight, dispatch]);
+  useEffect(() => {
+    if (explorerAsk === lastExplorerAsk.current) return;
+    lastExplorerAsk.current = explorerAsk;
+    if (explorerAsk && explorerAsked && activeRight) dispatch(setActiveRightPanel(undefined));
+    // Only a new ask closes it: not the layer's panel opening.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [explorerAsk]);
   // The edit bar shows its tools as icons only on a map under 1000 px wide.
   const editBarCompact = useMediaQuery(
-    `(max-width: ${1000 + leftWidth + GAP_SIZE + 10 + MAP_CONTROLS_WIDTH + 20 + explorerRightRoom}px)`
+    `(max-width: ${1000 + leftWidth + GAP_SIZE + 10 + MAP_CONTROLS_WIDTH + 20 + barRightRoom}px)`
   );
   const featureEditorActive = useAppSelector((state) => state.featureEditor.activeLayerId);
   const selectedBundleId = useAppSelector((state) => state.layers.selectedBundleId);
@@ -194,6 +251,10 @@ const DataProjectLayout = ({ project, onProjectUpdate }: DataProjectLayoutProps)
   // 1. Redux Global Selection
   // Assume array of IDs (number/string)
   const selectedLayerIds = useAppSelector((state) => state.layers.selectedLayerIds || []);
+  // As they were before this render's click: what Keep editing goes back to.
+  useEffect(() => {
+    selectedBefore.current = selectedLayerIds;
+  });
 
   const handleLayerDuplicate = async (layerId: string) => {
     try {
@@ -346,7 +407,7 @@ const DataProjectLayout = ({ project, onProjectUpdate }: DataProjectLayoutProps)
   const rightInsets = rightStackInsets({
     measureCard,
     featureEdit: showFeatureEditPanel,
-    rightPanel: !!activeRight,
+    rightPanel: !!activeRight && !overDraft,
     explorerActive,
     explorerRightRoom,
   });
@@ -369,8 +430,10 @@ const DataProjectLayout = ({ project, onProjectUpdate }: DataProjectLayoutProps)
       projectOwnerId={project.owned_by?.id}
     />
   );
-  // The right-hand panels belong to the data view, not the Explorer.
-  const rightComponent = explorerActive ? undefined : activeRightComponent;
+  // A layer's panels and the toolbox with the Explorer open too, in the
+  // place of its right panel; editing a layer's features does not (one
+  // layer edited at a time, and the Explorer edits its bundle).
+  const rightComponent = overDraft ? undefined : activeRightComponent;
   const showFeaturePanel = !explorerActive && showFeatureEditPanel;
 
   const layout = (
@@ -433,8 +496,15 @@ const DataProjectLayout = ({ project, onProjectUpdate }: DataProjectLayoutProps)
               buttons below it step aside while it is open. */}
           {!searchPanelOpen && (
             <>
-              {isProjectEditor && !explorerActive && (
-                <ToolboxCtrl onToggle={handleToolboxToggle} open={activeRight === MapSidebarItemID.TOOLBOX} />
+              {/* With the Explorer open too: tools read the bundle as saved,
+                  so only edits not saved yet hold them back. Opened, it
+                  takes the right side as a layer's panel does. */}
+              {isProjectEditor && (
+                <ToolboxCtrl
+                  onToggle={handleToolboxToggle}
+                  open={activeRight === MapSidebarItemID.TOOLBOX}
+                  disabledReason={unsavedEdits ? t("explorer_toolbox_unsaved") : undefined}
+                />
               )}
               <MeasureButton {...measureTool} />
             </>
@@ -527,7 +597,11 @@ const DataProjectLayout = ({ project, onProjectUpdate }: DataProjectLayoutProps)
           sx={{
             position: "absolute",
             top: toolbarHeight + 10,
-            height: `calc(100% - ${toolbarHeight + 20}px - var(${DATA_PANEL_HEIGHT_VAR}, 0px))`,
+            // With the Explorer, as high as its own right panel: down to the
+            // foot of its bottom bar.
+            ...(explorerActive
+              ? { bottom: 10 + EXPLORER_FOOT }
+              : { height: `calc(100% - ${toolbarHeight + 20}px - var(${DATA_PANEL_HEIGHT_VAR}, 0px))` }),
             right: 10 + (explorerActive ? explorerRightRoom : 0),
             zIndex: (theme) => theme.zIndex.drawer + 1,
             pointerEvents: "none",
@@ -596,16 +670,28 @@ const DataProjectLayout = ({ project, onProjectUpdate }: DataProjectLayoutProps)
             left: leftWidth + EXPLORER_BAR_GAP + 10,
             // To the map controls' column, the map's usual gap from it: the
             // bar spans the map (board 3).
-            right: 10 + MAP_CONTROLS_WIDTH + GAP_SIZE + explorerRightRoom,
+            right: 10 + MAP_CONTROLS_WIDTH + GAP_SIZE + barRightRoom,
             zIndex: (theme) => theme.zIndex.drawer + 1,
             // Making room for the right panel eases in (spec › Motion).
             transition: "right 180ms ease-out",
             "@media (prefers-reduced-motion: reduce)": { transition: "none" },
           }}>
           {/* Squeezed by the right panel, the bar goes compact (spec). */}
-          <ExplorerBottomBar compact={explorerRight === EXPLORER_RIGHT_PANEL_WIDTH} />
+          <ExplorerBottomBar compact={explorerRight === EXPLORER_RIGHT_PANEL_WIDTH || layerPanelOver} />
         </Box>
       )}
+      <CancelDraftDialog
+        open={!!heldRight}
+        onKeep={() => {
+          dispatch(setSelectedLayers(heldSelection.current));
+          setHeldRight(undefined);
+        }}
+        onCancelEdit={() => {
+          dispatch(closeExplorerPanel());
+          dispatch(setActiveRightPanel(heldRight));
+          setHeldRight(undefined);
+        }}
+      />
       <CustomBasemapDialog
         open={dialogOpen}
         initial={editing}

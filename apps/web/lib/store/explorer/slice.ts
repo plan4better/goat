@@ -80,8 +80,7 @@ export type ExplorerEditMode = "stops" | "path";
 export type ExplorerEditDialog =
   | { kind: "line"; route_idx: number }
   | { kind: "stop"; stop_idx: number }
-  | { kind: "trip-times"; trip_idx: number }
-  | { kind: "trip-shift"; trip_idx: number }
+  | { kind: "trip-service"; trip_idx: number }
   | { kind: "trip-duplicate"; trip_idx: number; dep_s: number };
 
 /** Editing, for a user who may write the bundle. The changes themselves are
@@ -358,12 +357,12 @@ const explorerSlice = createSlice({
       // it hid stays hidden (its eye is off now, so the menu passes none).
       const hidden = state.active ? state.hiddenGroupId : null;
       const same = state.active && state.bundleId === action.payload.bundleId;
-      // The tab the user chose stays for the session; switched to another
-      // bundle (from the Layers tab, where its menu is), the new bundle's
-      // Explorer shows, not the layer tree it was opened from.
+      // The tabs are sticky: nothing else switches them. Opening a bundle in
+      // the Explorer (its menu's Explorer) is asking for it, so its tab
+      // shows, whichever was on before, a bundle open or not.
       return {
         ...initialState,
-        leftTab: state.active && !same ? "explorer" : state.leftTab,
+        leftTab: "explorer",
         strip: stickyStrip(state.strip),
         edit: freshEdit(state.edit),
         active: true,

@@ -296,13 +296,20 @@ function Cost() {
             bgcolor: "action.hover",
             minWidth: 0,
           }}>
-          <Typography variant="caption" fontWeight={600} noWrap>
+          {/* Short of room, this gives way (cut short, whole on hover): the
+              period the figures are counted from is what must show. */}
+          <Typography
+            variant="caption"
+            fontWeight={600}
+            noWrap
+            title={t("explorer_cost_annual")}
+            sx={{ minWidth: 0, flexShrink: 1 }}>
             {t("explorer_cost_annual")}
           </Typography>
           {/* Darker than the divider colour, which barely shows on the bar's
               tint. */}
           <Box aria-hidden sx={{ width: "1px", height: 14, bgcolor: "text.disabled", flexShrink: 0 }} />
-          <Typography variant="caption" color="text.secondary" noWrap>
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ flexShrink: 0 }}>
             {t("explorer_cost_based_on", {
               span: monthSpan(year.from, year.to, lang),
             })}

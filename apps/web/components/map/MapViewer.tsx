@@ -4,10 +4,33 @@ import centroid from "@turf/centroid";
 import type { MapGeoJSONFeature, Map as MaplibreMap, PaddingOptions, StyleSpecification } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Map, type MapLayerMouseEvent, type MapLayerTouchEvent, type MapRef, type ViewState } from "react-map-gl/maplibre";
+import {
+  Map,
+  type MapLayerMouseEvent,
+  type MapLayerTouchEvent,
+  type MapRef,
+  type ViewState,
+} from "react-map-gl/maplibre";
 import type { ViewStateChangeEvent } from "react-map-gl/maplibre";
 import { v4 } from "uuid";
 
+import { getFeature } from "@/lib/api/layers";
+import { BUILDINGS_TILES_URL, TERRAIN_TILES_URL } from "@/lib/constants";
+import { BASEMAPS, DEFAULT_BASEMAP } from "@/lib/constants/basemaps";
+import { explorerTakes } from "@/lib/explorer/mapPick";
+import { type Tone, isImageryBasemap, toneOf } from "@/lib/scene/auto";
+import { buildingsAnchor } from "@/lib/scene/compile";
+import { keepGlobeDepth } from "@/lib/scene/depth";
+import { SPACE_STYLE, followGlobe, haloOf } from "@/lib/scene/space";
+import {
+  ENTER_3D,
+  MAX_PITCH_3D,
+  type ViewMode,
+  cameraFor,
+  maxPitchAtZoom,
+  viewModeOf,
+} from "@/lib/scene/view";
+import { GLOBE_UNTIL_ZOOM } from "@/lib/scene/visibility";
 import {
   setClickedFeatureForFilter,
   setCurrentZoom,
@@ -15,20 +38,12 @@ import {
   setPopupInfo,
   setPopupPreview,
 } from "@/lib/store/map/slice";
-import { HEXAGON_PART, hexagonPopup, hexagonValues, isHexagon } from "@/lib/style/h3Popup";
-import { type InfoRecord, infoSourceOf } from "@/lib/style/popup/infoSources";
-import { opensOn, rasterPopupLayers, rasterPopupOf } from "@/lib/style/raster/popup";
-import { BUILDINGS_TILES_URL, TERRAIN_TILES_URL } from "@/lib/constants";
-import { BASEMAPS, DEFAULT_BASEMAP } from "@/lib/constants/basemaps";
-import { type Tone, isImageryBasemap, toneOf } from "@/lib/scene/auto";
-import { buildingsAnchor } from "@/lib/scene/compile";
-import { keepGlobeDepth } from "@/lib/scene/depth";
-import { SPACE_STYLE, followGlobe, haloOf } from "@/lib/scene/space";
-import { ENTER_3D, MAX_PITCH_3D, type ViewMode, cameraFor, maxPitchAtZoom, viewModeOf } from "@/lib/scene/view";
-import { GLOBE_UNTIL_ZOOM } from "@/lib/scene/visibility";
 import { extrudes } from "@/lib/style/compile/polygons";
 import type { Scene } from "@/lib/style/generated/types";
+import { HEXAGON_PART, hexagonPopup, hexagonValues, isHexagon } from "@/lib/style/h3Popup";
 import type { JsonObject } from "@/lib/style/json";
+import { type InfoRecord, infoSourceOf } from "@/lib/style/popup/infoSources";
+import { opensOn, rasterPopupLayers, rasterPopupOf } from "@/lib/style/raster/popup";
 import { carryProjectLayers, mapLayerIdsOf, projectLayerOf } from "@/lib/style/render/mapLayers";
 import {
   INTERACTIVE_PARTS,
@@ -38,19 +53,19 @@ import {
   topFeature,
   zoomToCluster,
 } from "@/lib/style/render/viewLayers";
-import { getFeature } from "@/lib/api/layers";
 import { MAP_SCOPE } from "@/lib/style/render/viewPresence";
-import { applyMapLanguage } from "@/hooks/map/MapHooks";
 import { MAPLIBRE_MAP_OPTIONS } from "@/lib/utils/map/maplibre";
-import type { Basemap } from "@/types/map/common";
-import createPulsingDot from "@/lib/utils/map/pulsing-dot-image";
 import { type PopupTrigger, splitPopupProperties } from "@/lib/utils/map/popupProperties";
+import createPulsingDot from "@/lib/utils/map/pulsing-dot-image";
 
+import type { Basemap } from "@/types/map/common";
+
+import { applyMapLanguage } from "@/hooks/map/MapHooks";
+import { useFeatureEditor } from "@/hooks/map/useFeatureEditor";
+import { useRenderLayers } from "@/hooks/map/useRenderLayers";
+import { useScene } from "@/hooks/map/useScene";
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
-import { useFeatureEditor } from "@/hooks/map/useFeatureEditor";
-import { useScene } from "@/hooks/map/useScene";
-import { useRenderLayers } from "@/hooks/map/useRenderLayers";
 import { ExplorerMapLayers } from "@/components/explorer/ExplorerMapLayers";
 import FilterAreaLayer from "@/components/map/FilterAreaLayer";
 import GeocoderLayer from "@/components/map/GeocoderLayer";
@@ -59,7 +74,6 @@ import ToolboxLayers from "@/components/map/ToolboxLayers";
 import UserLocationLayer from "@/components/map/UserLocationLayer";
 import DrawControl from "@/components/map/controls/Draw";
 import FeatureEditToolbar from "@/components/map/controls/FeatureEditToolbar";
-import ConfirmModal from "@/components/modals/Confirm";
 import MapPopoverEditor from "@/components/map/controls/PopoverEditor";
 import { MeasureLabels } from "@/components/map/controls/measure";
 import { featureSwatchIcon } from "@/components/map/legend/StyleLegend";
@@ -74,6 +88,7 @@ import {
   shouldClosePopupForHiddenLayer,
   shouldHighlightActivePopupFeature,
 } from "@/components/map/popover/popupVisibility";
+import ConfirmModal from "@/components/modals/Confirm";
 
 interface MapProps {
   mapRef: React.RefObject<MapRef | null> | null;
@@ -190,9 +205,8 @@ const MapViewer: React.FC<MapProps> = ({
   const handleMapError = useCallback((event: { target: unknown; error: Error }) => {
     if (event.target === null) setCannotStart(true);
     const message = event.error?.message ?? "";
-    const missingSourceLayer = /^Source layer ".*" does not exist on source "(.*)" as specified by style layer/.exec(
-      message
-    );
+    const missingSourceLayer =
+      /^Source layer ".*" does not exist on source "(.*)" as specified by style layer/.exec(message);
     if (missingSourceLayer && !missingSourceLayer[1].startsWith("src-")) {
       if (!loggedBasemapNotices.current.has(message)) {
         loggedBasemapNotices.current.add(message);
@@ -205,7 +219,8 @@ const MapViewer: React.FC<MapProps> = ({
   useEffect(() => {
     if (!loadedMap) return;
     // MapLibre restores a lost context itself when the browser gives it back; a lost one is worth a line in the log.
-    const onLost = () => console.warn("The map's WebGL context was lost; it redraws when the browser restores it.");
+    const onLost = () =>
+      console.warn("The map's WebGL context was lost; it redraws when the browser restores it.");
     loadedMap.on("webglcontextlost", onLost);
     return () => {
       loadedMap.off("webglcontextlost", onLost);
@@ -266,15 +281,15 @@ const MapViewer: React.FC<MapProps> = ({
   const clickedPopupLayer = useLiveLayer(
     useMemo(
       () => findPopupLayer(popupInfo?.layerId, layers, popupInfo?.projectLayerId),
-      [popupInfo?.layerId, popupInfo?.projectLayerId, layers],
+      [popupInfo?.layerId, popupInfo?.projectLayerId, layers]
     ),
-    editing,
+    editing
   );
 
   // The popup is the style's (spec 7.4) in today's popup configuration; a raster file's labels in the map's language.
   const activePopupConfig = useMemo(
     () => popupInfo?.popup ?? layerPopup(clickedPopupLayer, popupInfo?.featureProperties, { t }),
-    [clickedPopupLayer, popupInfo?.popup, popupInfo?.featureProperties, t],
+    [clickedPopupLayer, popupInfo?.popup, popupInfo?.featureProperties, t]
   );
 
   // Same lookup pattern as `clickedPopupLayer` above, but for the live-preview
@@ -283,11 +298,7 @@ const MapViewer: React.FC<MapProps> = ({
   const storedPreviewLayer = useMemo(() => {
     if (!popupPreview?.layerId || !layers) return undefined;
     const target = popupPreview.layerId;
-    return layers.find(
-      (l) =>
-        (l as { layer_id?: string }).layer_id === target ||
-        l.id.toString() === target,
-    );
+    return layers.find((l) => (l as { layer_id?: string }).layer_id === target || l.id.toString() === target);
   }, [popupPreview?.layerId, layers]);
 
   const previewLayer = useLiveLayer(storedPreviewLayer, editing);
@@ -302,11 +313,11 @@ const MapViewer: React.FC<MapProps> = ({
     popupInfo?.properties) as Record<string, unknown> | undefined;
   const clickedPopupLayerIcon = useMemo(
     () => featureSwatchIcon(clickedPopupLayer, clickedFeatureProperties),
-    [clickedPopupLayer, clickedFeatureProperties],
+    [clickedPopupLayer, clickedFeatureProperties]
   );
   const previewLayerIcon = useMemo(
     () => featureSwatchIcon(previewLayer, popupPreview?.feature?.properties ?? undefined),
-    [previewLayer, popupPreview?.feature?.properties],
+    [previewLayer, popupPreview?.feature?.properties]
   );
 
   // Centroid of the preview feature, used both for the popover anchor and the
@@ -337,7 +348,7 @@ const MapViewer: React.FC<MapProps> = ({
     if (!map) return [];
     const keys = new Set(drawnLayerIds.map((id) => projectLayerOf(map, id)));
     return [...keys].flatMap((key) =>
-      key === undefined ? [] : mapLayerIdsOf(map, key, { kinds: [...INTERACTIVE_PARTS, HEXAGON_PART] }),
+      key === undefined ? [] : mapLayerIdsOf(map, key, { kinds: [...INTERACTIVE_PARTS, HEXAGON_PART] })
     );
   }, [drawnLayerIds, mapRef]);
 
@@ -371,7 +382,7 @@ const MapViewer: React.FC<MapProps> = ({
     map: MaplibreMap,
     lngLat: { lng: number; lat: number },
     trigger: "click" | "hover",
-    onFirst?: (layer: ViewLayer, record: InfoRecord) => void,
+    onFirst?: (layer: ViewLayer, record: InfoRecord) => void
   ) => {
     // By layer id (`Map` here is the map component).
     const reads: Record<string, Promise<InfoRecord | null>> = {};
@@ -385,10 +396,14 @@ const MapViewer: React.FC<MapProps> = ({
     });
     const readOf = (layer: ViewLayer) =>
       (reads[String(layer.id)] ??=
-        infoSourceOf(layer)?.at(layer, lngLat, ctx(layer)).catch(() => null) ?? Promise.resolve(null));
+        infoSourceOf(layer)
+          ?.at(layer, lngLat, ctx(layer))
+          .catch(() => null) ?? Promise.resolve(null));
     const paintsOf = (layer: ViewLayer) =>
       (paints[String(layer.id)] ??=
-        infoSourceOf(layer)?.paints(layer, lngLat, ctx(layer)).catch(() => false) ?? Promise.resolve(false));
+        infoSourceOf(layer)
+          ?.paints(layer, lngLat, ctx(layer))
+          .catch(() => false) ?? Promise.resolve(false));
     return {
       /** The first file with a value there, and its record. */
       first: async (candidates: ViewLayer[]): Promise<{ layer: ViewLayer; record: InfoRecord } | null> => {
@@ -413,7 +428,7 @@ const MapViewer: React.FC<MapProps> = ({
     layer: ViewLayer,
     record: InfoRecord,
     lngLat: { lng: number; lat: number },
-    trigger: "click" | "hover",
+    trigger: "click" | "hover"
   ) =>
     dispatch(
       setPopupInfo({
@@ -425,14 +440,14 @@ const MapViewer: React.FC<MapProps> = ({
         layerId: datasetOf(layer),
         projectLayerId: layer.id.toString(),
         onClose: handlePopoverClose,
-      }),
+      })
     );
   /** A click on the files: false when none opens a popup on click. Where none has a value, the popup closes. With
    * `only` (an open hover popup's own file) that file alone is asked, and without a value of it `otherwise` runs. */
   const openRasterPopup = (
     lngLat: { lng: number; lat: number },
     only?: ViewLayer,
-    otherwise?: () => void,
+    otherwise?: () => void
   ): boolean => {
     const map = mapRef?.current?.getMap();
     const candidates = map ? rasterPopupLayers(only ? [only] : rasterLayers(true), "click") : [];
@@ -474,7 +489,7 @@ const MapViewer: React.FC<MapProps> = ({
     features: MapGeoJSONFeature[] | undefined,
     rasters: ViewLayer[],
     read: number,
-    cells: ReturnType<typeof rasterCells> | undefined,
+    cells: ReturnType<typeof rasterCells> | undefined
   ) => {
     // This is a hack to change the cursor to a pointer when hovering over a feature
     // It's not recommended to change the state of a component through internal methods
@@ -526,8 +541,15 @@ const MapViewer: React.FC<MapProps> = ({
       layers: interactiveLayerIds.filter((id) => map.getLayer(id)),
     }) as MapGeoJSONFeature[];
     const read = ++rasterReadRef.current;
-    const rasters = isGetInfoActive && !popupInteractionsBlocked ? rasterLayers() : [];
-    updateCursor(map, features, rasters, read, rasterCells(map, map.unproject(point), "hover"));
+    const explorers = explorerActive && (explorerTab || explorerTakes({ x: point[0], y: point[1] }));
+    const rasters = isGetInfoActive && !popupInteractionsBlocked && !explorers ? rasterLayers() : [];
+    updateCursor(
+      map,
+      explorers ? [] : features,
+      rasters,
+      read,
+      explorers ? undefined : rasterCells(map, map.unproject(point), "hover")
+    );
   };
   // The pointer left the map (onto a panel or a control over it): a hover popup closes, a click's stays. A feature's
   // hover popup takes the pointer (its buttons and links): moving into it is no leaving.
@@ -535,7 +557,8 @@ const MapViewer: React.FC<MapProps> = ({
     rasterReadRef.current += 1;
     if (hoverPopupKeyRef.current === undefined || popupInfo?.triggeredBy !== "hover") return;
     const to = e?.originalEvent?.relatedTarget;
-    if (to instanceof Element && to.closest(".goat-feature-popup") && !to.closest(".goat-popup-passive")) return;
+    if (to instanceof Element && to.closest(".goat-feature-popup") && !to.closest(".goat-popup-passive"))
+      return;
     hoverPopupKeyRef.current = undefined;
     dispatch(setPopupInfo(undefined));
     dispatch(setHighlightedFeature(undefined));
@@ -555,7 +578,7 @@ const MapViewer: React.FC<MapProps> = ({
     layer: ViewLayer,
     feature: MapGeoJSONFeature,
     lngLat: { lng: number; lat: number },
-    trigger: "click" | "hover",
+    trigger: "click" | "hover"
   ) => {
     dispatch(setHighlightedFeature(undefined));
     dispatch(
@@ -568,7 +591,7 @@ const MapViewer: React.FC<MapProps> = ({
         popup: hexagonPopup(layerPopup(layer), layer.style?.document, t),
         triggeredBy: trigger,
         onClose: handlePopoverClose,
-      }),
+      })
     );
   };
 
@@ -580,10 +603,7 @@ const MapViewer: React.FC<MapProps> = ({
   // pinned popup rendered by MapFixedPopupSlot, and the mobile bottom sheet),
   // which all read the same popupInfo.
   useEffect(() => {
-    if (
-      popupInfo &&
-      shouldClosePopupForHiddenLayer(popupInfo.layerId, layers, popupInfo.projectLayerId)
-    ) {
+    if (popupInfo && shouldClosePopupForHiddenLayer(popupInfo.layerId, layers, popupInfo.projectLayerId)) {
       popupInfo.onClose();
     }
   }, [popupInfo, layers]);
@@ -608,13 +628,35 @@ const MapViewer: React.FC<MapProps> = ({
   // the measure/edit/draw UX with stray popups.
   const activeMeasureTool = useAppSelector((s) => s.map.activeMeasureTool);
   const editorActiveLayerId = useAppSelector((s) => s.featureEditor.activeLayerId);
-  const popupInteractionsBlocked = Boolean(activeMeasureTool) || Boolean(editorActiveLayerId);
+  // The Explorer lies on top of the layers: on its tab it takes every click
+  // (the layers' popups are off); on the Layers tab, what is its own under
+  // the pointer (explorerTakes).
+  // (A store without the Explorer, as a widget's or a test's: never open.)
+  const explorerTab = useAppSelector((s) => !!s.explorer?.active && s.explorer.leftTab === "explorer");
+  const explorerActive = useAppSelector((s) => !!s.explorer?.active);
+  const popupInteractionsBlocked = Boolean(activeMeasureTool) || Boolean(editorActiveLayerId) || explorerTab;
+  // Switched to the Explorer's tab, a layer's popup and highlight left open
+  // go: the layers take no clicks there.
+  useEffect(() => {
+    if (!explorerTab) return;
+    hoverPopupKeyRef.current = undefined;
+    dispatch(setPopupInfo(undefined));
+    dispatch(setHighlightedFeature(undefined));
+  }, [explorerTab, dispatch]);
 
   const handleMapClick = (e: MapLayerMouseEvent) => {
     // Skip all popup logic while a measure / draw / edit tool owns the
     // click — those tools have their own click handlers and a stray
     // popup would fight the UX.
     if (popupInteractionsBlocked) return;
+    // On the Explorer's stops, lines or vehicles (or a tool of its picking):
+    // the Explorer's, drawn above the layers. A layer's popup open goes.
+    if (explorerActive && explorerTakes(e.point)) {
+      hoverPopupKeyRef.current = undefined;
+      dispatch(setPopupInfo(undefined));
+      dispatch(setHighlightedFeature(undefined));
+      return;
+    }
     // A click wins over the raster reads of earlier clicks and moves.
     clickReadRef.current += 1;
     clicksRef.current += 1;
@@ -664,7 +706,8 @@ const MapViewer: React.FC<MapProps> = ({
     };
     // A click under a hover popup pins the popup being read: where that popup's own layer opens on click too and
     // has a feature under the click (a file: a value), its popup opens, before a layer drawn above it.
-    const hoveredId = isGetInfoActive && popupInfo?.triggeredBy === "hover" ? popupInfo.projectLayerId : undefined;
+    const hoveredId =
+      isGetInfoActive && popupInfo?.triggeredBy === "hover" ? popupInfo.projectLayerId : undefined;
     const ofHovered = (layer: ViewLayer) => hoveredId !== undefined && String(layer.id) === hoveredId;
 
     /** Opens the popup of what is under the click; whether it highlighted a feature. */
@@ -682,7 +725,7 @@ const MapViewer: React.FC<MapProps> = ({
             map,
             features,
             layers,
-            (layer) => opensOnClick(layer) && (!activeLayerId || datasetOf(layer) === activeLayerId),
+            (layer) => opensOnClick(layer) && (!activeLayerId || datasetOf(layer) === activeLayerId)
           );
         // A click always supersedes any hover-driven popup state.
         hoverPopupKeyRef.current = undefined;
@@ -723,7 +766,7 @@ const MapViewer: React.FC<MapProps> = ({
                 layerId: datasetOf(interactiveLayer),
                 projectLayerId: interactiveLayer.id.toString(),
                 onClose: handlePopoverClose,
-              }),
+              })
             );
           });
           return true;
@@ -747,7 +790,7 @@ const MapViewer: React.FC<MapProps> = ({
             map,
             features?.filter((f) => !isHexagon(f)),
             layers,
-            () => true,
+            () => true
           )
         : undefined;
     /** Highlights the feature a click filters by, unless the popup block already highlighted one (`didHighlight`). */
@@ -823,11 +866,25 @@ const MapViewer: React.FC<MapProps> = ({
     const read = ++rasterReadRef.current;
     const clicked = clicksRef.current;
     const pointerMap = mapRef?.current?.getMap();
+    // Over what the Explorer takes, nothing of the layers' is pointed at (no
+    // feature, no file's cell): the Explorer sets its own pointer, and a
+    // layer's hover popup goes, as the pointer left that layer.
+    const explorers = explorerActive && (explorerTab || explorerTakes(e.point));
     const rasters =
-      pointerMap && isGetInfoActive && !popupInteractionsBlocked && !mapMovingRef.current ? rasterLayers() : [];
+      pointerMap && isGetInfoActive && !popupInteractionsBlocked && !mapMovingRef.current && !explorers
+        ? rasterLayers()
+        : [];
     // One read of each file's cell serves the pointer and the hover popup.
-    const cells = pointerMap ? rasterCells(pointerMap, e.lngLat, "hover") : undefined;
-    if (pointerMap) updateCursor(pointerMap, features, rasters, read, cells);
+    const cells = pointerMap && !explorers ? rasterCells(pointerMap, e.lngLat, "hover") : undefined;
+    if (pointerMap) updateCursor(pointerMap, explorers ? [] : features, rasters, read, cells);
+    if (explorers) {
+      if (popupInfo?.triggeredBy === "hover") {
+        hoverPopupKeyRef.current = undefined;
+        dispatch(setPopupInfo(undefined));
+        dispatch(setHighlightedFeature(undefined));
+      }
+      return;
+    }
 
     if (!isGetInfoActive) return;
     // Don't fire hover popups while another tool owns the interaction
@@ -921,7 +978,7 @@ const MapViewer: React.FC<MapProps> = ({
             properties: full as Record<string, string>,
             triggeredBy: "hover",
             onClose: handlePopoverClose,
-          }),
+          })
         );
       });
     } else if (hoverPopupKeyRef.current !== undefined) {
@@ -960,7 +1017,7 @@ const MapViewer: React.FC<MapProps> = ({
           duration: 1800, // slower expansion
           idleTime: 400, // a touch more breathing room between rings
         }),
-        { pixelRatio: 2 },
+        { pixelRatio: 2 }
       );
 
       // Static (non-pulsing) variant of the popup-active dot. Used for
@@ -976,7 +1033,7 @@ const MapViewer: React.FC<MapProps> = ({
           innerRatio: 0.18,
           staticOnly: true,
         }),
-        { pixelRatio: 2 },
+        { pixelRatio: 2 }
       );
 
       // set current zoom (to a tenth, as storedZoom keeps it)
@@ -1047,7 +1104,7 @@ const MapViewer: React.FC<MapProps> = ({
   // data table, the geocoder) are unaffected.
   const highlighted = shouldHighlightActivePopupFeature(
     Boolean(popupInfo && activePopupConfig),
-    activePopupConfig?.highlight_active_feature,
+    activePopupConfig?.highlight_active_feature
   )
     ? highlightedFeature
     : undefined;
@@ -1097,7 +1154,7 @@ const MapViewer: React.FC<MapProps> = ({
     basemap ?? activeBasemap ?? BASEMAPS.find((b) => b.value === DEFAULT_BASEMAP) ?? BASEMAPS[0];
   const projectExtrudes = useMemo(
     () => layers.some((l) => l.visible && l.style && extrudes(l.style.document as unknown as JsonObject)),
-    [layers],
+    [layers]
   );
   // A 3D globe tilts back as it zooms out (flat at zoom 3, the full 85 from zoom 7), so it stays in the middle of the
   // view; the limit only lowers the tilt, and moves with the zoom without stopping a gesture.

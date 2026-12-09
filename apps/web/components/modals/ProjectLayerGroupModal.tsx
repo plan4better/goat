@@ -20,7 +20,9 @@ interface ProjectLayerGroupModalProps {
   projectId: string;
   existingGroup?: ProjectLayerTreeNode;
   layerTree?: ProjectLayerTreeNode[];
-  onSubmit?: (data: { name?: string; groupId?: number }) => Promise<void>;
+  /** Resolving `false`: nothing was done after all (the user stopped it
+   * further on), so no success is said. */
+  onSubmit?: (data: { name?: string; groupId?: number }) => Promise<void | boolean>;
 }
 
 const ProjectLayerGroupModal = ({
@@ -62,8 +64,9 @@ const ProjectLayerGroupModal = ({
         data.groupId = existingGroup.id;
       }
 
-      if (onSubmit) {
-        await onSubmit(data);
+      if (onSubmit && (await onSubmit(data)) === false) {
+        handleClose();
+        return;
       }
 
       const successMessage =

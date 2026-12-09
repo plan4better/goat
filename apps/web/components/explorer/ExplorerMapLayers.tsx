@@ -22,6 +22,7 @@ import { Layer, Popup, Source, useMap } from "react-map-gl/maplibre";
 import { toast } from "react-toastify";
 
 import { GEOAPI_BASE_URL } from "@/lib/constants";
+import { dayRunsStore } from "@/lib/explorer/dayRunsStore";
 import { vehicleFrame } from "@/lib/explorer/derive/vehicles";
 import { directionsOnShapes } from "@/lib/explorer/directionChoice";
 import { previewedStore } from "@/lib/explorer/edit/draftStore";
@@ -29,6 +30,7 @@ import { NO_LINE_VALUES } from "@/lib/explorer/edit/drafts";
 import { routeMatches } from "@/lib/explorer/filters";
 import { highlightStore } from "@/lib/explorer/highlightStore";
 import { mapColor, mapPalette } from "@/lib/explorer/mapPalette";
+import { setExplorerPicker } from "@/lib/explorer/mapPick";
 import { tint } from "@/lib/explorer/modes";
 import { networkStore, shapeColorExpression } from "@/lib/explorer/network";
 import { playbackClock } from "@/lib/explorer/playback";
@@ -288,6 +290,13 @@ export function ExplorerMapLayers() {
     networkStore.getSnapshot,
     networkStore.getSnapshot
   );
+  // Each route's runs on the date, from the Explorer tab: a route with none
+  // is dimmed in the lines-here menu.
+  const dayRuns = useSyncExternalStore(dayRunsStore.subscribe, dayRunsStore.getSnapshot, () => null);
+  const idleRoute = (routeId: string) => {
+    const idx = network.routes.get(routeId)?.route_idx;
+    return !!dayRuns && idx !== undefined && !dayRuns.has(idx);
+  };
   const { current: map } = useMap();
   // A stop or station just picked on the map itself: the map stays where it
   // is for it, as it is in view where it was clicked (02-panel-behaviour-spec
@@ -325,6 +334,14 @@ export function ExplorerMapLayers() {
   patternNow.current = pattern;
   // A tool other than Select owns the map's clicks (ExplorerEditLayers).
   const tool = useAppSelector((s) => s.explorer.edit.tool);
+  const leftTab = useAppSelector((s) => s.explorer.leftTab);
+  const leftTabNow = useRef(leftTab);
+  leftTabNow.current = leftTab;
+  // A tool of GOAT's holding the map's cursor (the toolbox picking its
+  // starting points): its clicks are its own, the Explorer's not, unless one
+  // of the Explorer's own tools or edits is the one picking.
+  const mapCursor = useAppSelector((s) => s.map.mapCursor);
+  const othersPick = useRef(false);
   const toolNow = useRef(tool);
   toolNow.current = tool;
   const editing = useAppSelector((s) => s.explorer.edit.enabled);
@@ -340,6 +357,7 @@ export function ExplorerMapLayers() {
   const draftNow = useRef(draft);
   draftNow.current = draft;
   adding.current = draft?.kind === "line-stop-add" || draft?.kind === "line-extend" ? draft : null;
+  othersPick.current = !!mapCursor && tool === "select" && !mode && !adding.current;
   // The path pointed at in a line mode, drawn over the route
   // (EditModeLayers).
   const selection = useSyncExternalStore(selectionStore.subscribe, selectionStore.getSnapshot, () => null);
@@ -541,6 +559,7 @@ export function ExplorerMapLayers() {
       return null;
     };
     const onClick = (e: MapLayerMouseEvent) => {
+      if (othersPick.current) return;
       // The Route tool: each stop clicked is the line's next (1.1).
       if (toolNow.current === "route") {
         const next = stopPicked(e.point);
@@ -660,6 +679,9 @@ export function ExplorerMapLayers() {
     // chooser, then the right panel's stop or trip, then the selected route.
     // A tool holding the cursor (measuring) owns its clicks.
     const dismiss = () => {
+      // On the Layers tab a click off the Explorer's lines and stops is the
+      // layers' (their popups): nothing is let go.
+      if (leftTabNow.current !== "explorer") return;
       const cursor = map.getCanvas().style.cursor;
       if (cursor !== "" && cursor !== "pointer") return;
       if (open.current.choice) return; // the popup closes itself
@@ -724,10 +746,25 @@ export function ExplorerMapLayers() {
       }
       dispatch(openExplorerLineMenu({ ...at, stop_idx: null, selection: true }));
     };
+    // What the map viewer's popups leave to the Explorer, as it lies on top
+    // of the layers: on the Explorer tab every click (one off its lines and
+    // stops lets go of what is open); on the Layers tab its own vehicles,
+    // stops and lines, and anything while a tool or an edit picks on the map.
+    setExplorerPicker(
+      (point) =>
+        !othersPick.current &&
+        (leftTabNow.current === "explorer" ||
+          toolNow.current !== "select" ||
+          !!modeNow.current ||
+          !!adding.current ||
+          !!vehicleAt(point) ||
+          pickable(point))
+    );
     map.on("click", onClick);
     map.on("mousemove", onMove);
     map.on("contextmenu", onContext);
     return () => {
+      setExplorerPicker(null);
       map.off("click", onClick);
       map.off("mousemove", onMove);
       map.off("contextmenu", onContext);
@@ -1432,25 +1469,31 @@ export function ExplorerMapLayers() {
               sx={{ px: 1.5, pb: 0.5 }}>
               {t("explorer_lines_here", { count: choice.routeIds.length })}
             </Typography>
-            {choice.routeIds.map((id) => {
-              const r = network.routes.get(id);
-              if (!r) return null;
-              return (
-                <ListItemButton
-                  key={id}
-                  dense
-                  onClick={() => {
-                    dispatch(selectExplorerRouteAt({ routeId: id, shapeIds: choice.shapeIds ?? [] }));
-                    setChoice(null);
-                  }}
-                  sx={{ px: 1.5, gap: 1.25, minHeight: 34 }}>
-                  <RouteBadge route={r as unknown as RouteRow} small />
-                  <Typography variant="body2" noWrap>
-                    {r.long_name || r.short_name || r.route_id}
-                  </Typography>
-                </ListItemButton>
-              );
-            })}
+            {/* Those running on the date first; the others dimmed, as the
+                Explorer tab's list has them. */}
+            {[...choice.routeIds]
+              .sort((a, b) => Number(idleRoute(a)) - Number(idleRoute(b)))
+              .map((id) => {
+                const r = network.routes.get(id);
+                if (!r) return null;
+                const idle = idleRoute(id);
+                return (
+                  <ListItemButton
+                    key={id}
+                    dense
+                    title={idle ? t("explorer_route_no_trips_on_date") : undefined}
+                    onClick={() => {
+                      dispatch(selectExplorerRouteAt({ routeId: id, shapeIds: choice.shapeIds ?? [] }));
+                      setChoice(null);
+                    }}
+                    sx={{ px: 1.5, gap: 1.25, minHeight: 34, opacity: idle ? 0.5 : 1 }}>
+                    <RouteBadge route={r as unknown as RouteRow} small />
+                    <Typography variant="body2" noWrap>
+                      {r.long_name || r.short_name || r.route_id}
+                    </Typography>
+                  </ListItemButton>
+                );
+              })}
           </Box>
         </Popup>
       )}

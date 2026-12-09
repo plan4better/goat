@@ -484,6 +484,16 @@ export interface TripCall {
   arrival_s: number | null;
   departure_s: number | null;
 }
+/** A trip's line, for its colour where it is drawn. */
+export function useTripRoute(db: SqlRunner | undefined, trip_idx: number) {
+  return useQuery(db, `trip-route:${trip_idx}`, async (d) => {
+    const [r] = await d.all<{ route_idx: number; color: string | null; route_type: number | null }>(`
+      SELECT r.route_idx, r.color, r.route_type FROM trips t JOIN routes r USING (route_idx)
+      WHERE t.trip_idx = ${Number(trip_idx)}`);
+    return r ?? null;
+  });
+}
+
 export function useTripCalls(db: SqlRunner | undefined, trip_idx: number) {
   return useQuery(db, `trip-calls:${trip_idx}`, (d) =>
     d.all<TripCall>(`

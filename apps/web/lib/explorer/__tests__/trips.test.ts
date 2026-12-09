@@ -280,15 +280,10 @@ describe("5.1 edit stop times", () => {
   it("sets the times typed and keeps the trip's ends in step, and undo takes it back", async () => {
     const t1 = await idx(db, "T1");
     const built = ok(
-      await setStopTimes(
-        db,
-        t1,
-        [
-          { stop_sequence: 3, arrival_s: at(8, 5), departure_s: at(8, 6) },
-          { stop_sequence: 5, arrival_s: at(8, 10), departure_s: at(8, 10) },
-        ],
-        false
-      )
+      await setStopTimes(db, t1, [
+        { stop_sequence: 3, arrival_s: at(8, 5), departure_s: at(8, 6) },
+        { stop_sequence: 5, arrival_s: at(8, 10), departure_s: at(8, 10) },
+      ])
     );
     expect(built.facts).toMatchObject({ line: "1", trips: 1, stops: 2, trip_idxs: [t1] });
     await applyUndo(db, built, async () => {
@@ -317,66 +312,41 @@ describe("5.1 edit stop times", () => {
     ]);
   });
 
-  it("moves the later stops by as much as the last stop typed, when asked", async () => {
-    const t1 = await idx(db, "T1");
-    const built = ok(
-      await setStopTimes(db, t1, [{ stop_sequence: 2, arrival_s: at(8, 3), departure_s: at(8, 4) }], true)
-    );
-    expect(built.facts).toMatchObject({ stops: 4, by_s: 120 });
-    await applyUndo(db, built, async () => {
-      expect((await times(db, "T1")).map((t) => t.departure_s)).toEqual([
-        at(8, 0),
-        at(8, 4),
-        at(8, 6),
-        at(8, 8),
-        at(8, 10),
-      ]);
-      expect(await trip(db, "T1")).toMatchObject({ first_dep_s: at(8, 0), last_arr_s: at(8, 10) });
-    });
-  });
-
   it("refuses times going backwards, an end left untimed and a change of nothing", async () => {
     const t1 = await idx(db, "T1");
     expect(
-      refused(
-        await setStopTimes(db, t1, [{ stop_sequence: 2, arrival_s: at(8, 5), departure_s: at(8, 5) }], false)
-      )
+      refused(await setStopTimes(db, t1, [{ stop_sequence: 2, arrival_s: at(8, 5), departure_s: at(8, 5) }]))
     ).toEqual({
       code: "stop_time_with_arrival_before_previous_departure_time",
       severity: "error",
       params: { stop_sequence: 3, stop: "Third" },
     });
     expect(
-      refused(await setStopTimes(db, t1, [{ stop_sequence: 1, arrival_s: null, departure_s: null }], false))
+      refused(await setStopTimes(db, t1, [{ stop_sequence: 1, arrival_s: null, departure_s: null }]))
     ).toMatchObject({ code: "goat_trip_end_untimed", params: { stop_sequence: 1 } });
     expect(
-      refused(
-        await setStopTimes(db, t1, [{ stop_sequence: 3, arrival_s: at(8, 5), departure_s: at(8, 4) }], false)
-      )?.code
+      refused(await setStopTimes(db, t1, [{ stop_sequence: 3, arrival_s: at(8, 5), departure_s: at(8, 4) }]))
+        ?.code
     ).toBe("stop_time_with_departure_before_arrival_time");
     // A departure before the day's midnight, not only an arrival.
     expect(
-      refused(await setStopTimes(db, t1, [{ stop_sequence: 1, arrival_s: 0, departure_s: -60 }], false))
+      refused(await setStopTimes(db, t1, [{ stop_sequence: 1, arrival_s: 0, departure_s: -60 }]))
     ).toMatchObject({ code: "goat_shift_before_day", params: { stop_sequence: 1 } });
     expect(
-      refused(
-        await setStopTimes(db, t1, [{ stop_sequence: 3, arrival_s: at(8, 4), departure_s: at(8, 4) }], false)
-      )?.code
+      refused(await setStopTimes(db, t1, [{ stop_sequence: 3, arrival_s: at(8, 4), departure_s: at(8, 4) }]))
+        ?.code
     ).toBe("goat_stop_times_unchanged");
     // A stop in between may be left untimed.
-    expect(
-      (await setStopTimes(db, t1, [{ stop_sequence: 3, arrival_s: null, departure_s: null }], false)).ok
-    ).toBe(true);
+    expect((await setStopTimes(db, t1, [{ stop_sequence: 3, arrival_s: null, departure_s: null }])).ok).toBe(
+      true
+    );
   });
 
   it("notes a re-timed trip overlapping the next of its block", async () => {
     const built = ok(
-      await setStopTimes(
-        db,
-        await idx(db, "U1"),
-        [{ stop_sequence: 2, arrival_s: at(24, 25), departure_s: at(24, 25) }],
-        false
-      )
+      await setStopTimes(db, await idx(db, "U1"), [
+        { stop_sequence: 2, arrival_s: at(24, 25), departure_s: at(24, 25) },
+      ])
     );
     expect(built.checks.map((c) => c.code)).toEqual(["goat_block_overlap"]);
   });

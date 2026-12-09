@@ -48,13 +48,19 @@ describe("explorer slice", () => {
     expect(state).toMatchObject({ active: true, bundleId: "b1", bundleName: "Feed", selectedRouteId: null });
   });
 
-  it("keeps the tab the user chose for the session", () => {
+  it("keeps the tab the user chose, but shows the Explorer's when a bundle is opened", () => {
     let state = open();
     state = explorerReducer(state, setExplorerLeftTab("layers"));
-    state = explorerReducer(state, closeExplorer());
-    state = open(state);
+    // Selecting, editing: the Layers tab stays.
+    state = explorerReducer(state, selectExplorerRoute("R1"));
     expect(state.leftTab).toBe("layers");
+    // Closed from the Layers tab and opened again: asked for, it shows.
+    state = explorerReducer(state, closeExplorer());
+    expect(state.leftTab).toBe("layers");
+    state = open(state);
+    expect(state.leftTab).toBe("explorer");
     // Another bundle opened from the Layers tab: its Explorer shows.
+    state = explorerReducer(state, setExplorerLeftTab("layers"));
     state = explorerReducer(state, openExplorer({ bundleId: "b2", bundleName: "Other" }));
     expect(state.leftTab).toBe("explorer");
   });

@@ -179,9 +179,8 @@ export type EditDraft =
   | { kind: "trip-duplicate"; trip_idx: number; dep_s: number }
   /** 4.3: trips deleted. */
   | { kind: "trip-delete"; trip_idxs: number[] }
-  /** 5.1: a trip's times as typed, the stops after the last typed one moved
-   * with it if `follow`. */
-  | { kind: "trip-times"; trip_idx: number; times: StopTimeInput[]; follow: boolean };
+  /** 5.1: a trip's times as typed. */
+  | { kind: "trip-times"; trip_idx: number; times: StopTimeInput[] };
 
 /** The service dialog's edits: on a direction, for groups of day types. */
 export type ServiceDraft = Extract<

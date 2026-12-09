@@ -75,7 +75,7 @@ function minutesOf(text: string): number | null {
 
 /** A percentage as typed, signed or not: a whole number in range and not
  * zero, else null. */
-function percentOf(text: string): number | null {
+export function percentOf(text: string): number | null {
   const t = text.trim().replace(/%$/, "").trim();
   if (!/^[+-]?\d+$/.test(t)) return null;
   const n = Number(t);
@@ -85,8 +85,8 @@ function percentOf(text: string): number | null {
 type What = "headway" | "span" | "speed" | "runtime";
 
 /** The running times' Now and New columns, as the headways' have them. */
-const NOW_W = 48;
-const NEW_W = 72;
+export const HOP_NOW_W = 48;
+export const HOP_NEW_W = 72;
 const WHAT_OF: Record<ServiceDraft["kind"], What> = {
   "line-headway": "headway",
   "line-span": "span",
@@ -469,7 +469,7 @@ function Dialog({
                           // name centred in it, room enough.
                           pt: 1,
                           ...(i
-                            ? { textAlign: "right", width: i === 2 ? NEW_W : NOW_W, flexShrink: 0 }
+                            ? { textAlign: "right", width: i === 2 ? HOP_NEW_W : HOP_NOW_W, flexShrink: 0 }
                             : { flex: 1, minWidth: 0 }),
                         }}>
                         {h}
@@ -498,7 +498,7 @@ function Dialog({
                               variant="body2"
                               color={s.next_min === null ? "text.secondary" : "text.primary"}
                               sx={{
-                                width: NOW_W,
+                                width: HOP_NOW_W,
                                 flexShrink: 0,
                                 textAlign: "right",
                                 fontVariantNumeric: "tabular-nums",
@@ -529,7 +529,7 @@ function Dialog({
                                   </Typography>
                                 ),
                               }}
-                              sx={{ width: NEW_W, flexShrink: 0 }}
+                              sx={{ width: HOP_NEW_W, flexShrink: 0 }}
                             />
                           </Stack>
                         </HopLine>
@@ -724,7 +724,9 @@ function Dialog({
 
 /** The span's two rows, as the headways' table has its periods: what it is
  * now, and a field for the new time. */
-function SpanFields({
+/** A span's times, as the dialog's tables: each row's now, and a field for
+ * the new (the trip's departure too, TripDialogs). */
+export function SpanFields({
   rows,
   problem,
 }: {
