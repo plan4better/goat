@@ -52,6 +52,9 @@ def test_a_query_cannot_read_or_write_files(tmp_path: Path) -> None:
 
 
 def test_an_expensive_query_is_stopped() -> None:
+    # The first prediction installs spatial, which a fresh CI runner
+    # downloads: the time measured is the interrupt's alone.
+    predict("SELECT 1 AS warm FROM input_1")
     started = time.monotonic()
 
     predicted = predict("SELECT sha256(repeat('a', 900000000)) FROM input_1")

@@ -1027,7 +1027,9 @@ def test_long_crs_list_in_every_feature_type() -> None:
     d, seconds = timed_parse(wfs_document(types))
     assert all(len(layer.crs) == CRS_LIST_MAX for layer in d.layers)
     assert json_size(d) < 1_000_000
-    assert seconds < 5
+    # Linear in the document: a few seconds even on a busy CI runner (5.9 s
+    # seen); a parse that grows with the square of it takes minutes.
+    assert seconds < 15
 
 
 def test_output_formats_cap() -> None:

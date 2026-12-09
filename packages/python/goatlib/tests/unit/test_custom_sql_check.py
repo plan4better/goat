@@ -129,6 +129,9 @@ def test_a_query_cannot_read_or_write_files(tmp_path: Path) -> None:
 
 
 def test_an_expensive_query_is_stopped_and_not_judged() -> None:
+    # The first check installs spatial, which a fresh CI runner downloads: the
+    # time measured is the interrupt's alone.
+    check("SELECT 1 AS warm FROM input_1")
     started = time.monotonic()
 
     message = check("SELECT sha256(repeat('a', 900000000)) FROM input_1")
