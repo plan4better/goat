@@ -747,6 +747,21 @@ def test_a_cut_field_list_keeps_the_fields_the_run_added_first() -> None:
     assert first_added(["a", "join_b"], frozenset()) == ["join_b", "a"]
 
 
+def test_fields_carried_under_original_names_lead_a_cut_list() -> None:
+    from assistant.workflows.runs import _result_names
+
+    config = {
+        "field_naming": "original",
+        "join_fields": ["population"],
+        "join_fields_prefix": "j_",
+    }
+    added = _result_names(config)
+    assert added == {"j_population"}
+    names = ["a", "b", "j_population", "j_population_2"]
+    assert first_added(names, added) == ["j_population", "j_population_2", "a", "b"]
+    assert _result_names({"overlay_fields": ["x"]}) == {"x"}
+
+
 def test_a_refused_run_lists_its_issues() -> None:
     summary = refused_summary(WF, [{"message": "Walk: bad band edges."}, {"code": "x"}])
     assert summary.status == "refused" and summary.job_id is None
@@ -904,8 +919,12 @@ def test_a_workflow_built_here_runs_without_asking() -> None:
     assert run_permission(runs, AskHistory(), WF, CONFIG, "j1") == (True, None)
 
 
-def test_a_run_of_the_users_or_an_overwriting_export_needs_a_card() -> None:
-    runs = ConversationRuns(created={WF})
+def test_a_run_of_the_users_needs_a_card_an_own_overwriting_run_does_not() -> None:
+    """A run after the user's own run needs a card. An export that overwrites
+    replaces only what this conversation's runs saved while the latest run is
+    its own, so it runs without one (Kita, 07.12.2026: a second run without
+    overwriting showed every result twice)."""
+    runs = ConversationRuns(created={WF}, started={"ours"})
     assert run_permission(runs, AskHistory(), WF, CONFIG, "theirs") == (False, None)
     overwriting = {
         "nodes": [
@@ -919,7 +938,12 @@ def test_a_run_of_the_users_or_an_overwriting_export_needs_a_card() -> None:
         "edges": [],
     }
     assert overwrites(overwriting)
-    assert run_permission(runs, AskHistory(), WF, overwriting, None) == (False, None)
+    assert run_permission(runs, AskHistory(), WF, overwriting, None) == (True, None)
+    assert run_permission(runs, AskHistory(), WF, overwriting, "ours") == (True, None)
+    assert run_permission(runs, AskHistory(), WF, overwriting, "theirs") == (
+        False,
+        None,
+    )
 
 
 def test_an_overwrite_flag_counts_as_the_runner_reads_it() -> None:

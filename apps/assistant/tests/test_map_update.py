@@ -58,7 +58,7 @@ from assistant.tools.map_edits import (
     stored,
 )
 from assistant.tools.project import GET_LAYERS, STILL_COPYING
-from assistant.tools.registry import BY_WIRE_NAME, tools_for
+from assistant.tools.registry import BY_WIRE_NAME, offered_tools, tools_for
 from assistant.tools.runtime import Creates, InputInvalid, ToolEnv, Undoes, execute
 from assistant.tools.testing import (
     Recorder,
@@ -576,7 +576,9 @@ async def test_an_unknown_layer_fails_the_whole_call_with_nothing_written() -> N
     assert services.writes() == []
 
 
-async def test_a_locked_layer_is_refused_before_any_write() -> None:
+async def test_a_locked_layer_is_refused_where_its_data_is_read_before_any_write() -> (
+    None
+):
     state = MapState()
     core = map_core(state)
 
@@ -592,11 +594,16 @@ async def test_a_locked_layer_is_refused_before_any_write() -> None:
         return response
 
     services = _Services(state, core=_Proxy(rows))
+    # Naming one of its styles reads its data: refused before any write.
     with pytest.raises(ToolFailed, match="no access to its data"):
         await _update(
             services,
             {"op": "set_layer", "layer_project_id": 32, "visible": False},
-            {"op": "set_layer", "layer_project_id": 33, "visible": False},
+            {
+                "op": "set_layer",
+                "layer_project_id": 33,
+                "active_style_id": state.active_style_id(31),
+            },
         )
     assert services.writes() == []
     # Its data is not read for a view either.
@@ -1421,7 +1428,9 @@ async def test_move_sends_the_whole_tree_with_orders_from_zero() -> None:
         31,
         None,
     )
-    assert applied.summary == "'Districts' is now first in the group 'Transport'."
+    assert (
+        applied.summary == "'Districts' is now first (on top) in the group 'Transport'."
+    )
     assert result.undo() == {
         "kind": "map",
         "project_id": MAP_PROJECT_ID,
@@ -1455,9 +1464,9 @@ async def test_a_move_places_an_item_after_another_or_at_the_top_level() -> None
     assert top == [32, 1, 35, 2, 39, 37, 38]
     assert [i["id"] for i in _tree(state) if i["parent_id"] == 2] == [40, 41, 33]
     assert [op.summary for op in result.applied] == [
-        "'Old boundaries' is now after 'Transport' at the top level.",
-        "'Base data' is now after 'Points of interest' at the top level.",
-        "'Cycling network' is now after 'Stations' in the group 'Transport'.",
+        "'Old boundaries' is now right below 'Transport' (drawn under it) at the top level.",
+        "'Base data' is now right below 'Points of interest' (drawn under it) at the top level.",
+        "'Cycling network' is now right below 'Stations' (drawn under it) in the group 'Transport'.",
     ]
     assert [(op.layer_project_id, op.group_id) for op in result.applied] == [
         (39, None),
@@ -1535,7 +1544,7 @@ async def test_a_group_can_be_added_and_a_layer_moved_into_it_in_the_same_call()
     assert [op.group_id for op in result.applied] == [3, None, 3]
     assert result.applied[0].summary == "Added the group 'Elections' at the top level."
     assert result.applied[1].summary == (
-        "'Polling stations' is now first in the group 'Elections'."
+        "'Polling stations' is now first (on top) in the group 'Elections'."
     )
     undo = result.undo()
     assert undo is not None
@@ -2261,7 +2270,7 @@ async def test_a_viewer_can_set_the_view_and_nothing_else() -> None:
         with pytest.raises(ToolFailed) as raised:
             await _update(services, {"op": "set_view", "zoom": 12}, operation)
         assert raised.value.message == VIEWER, operation
-    assert VIEWER == "The user can view this project but not change it."
+    assert "ask the owner" in VIEWER and "may be the owner" in VIEWER
     assert state.snapshot() == before
     statuses = {(w[0], w[1]) for w in services.writes()}
     assert ("PATCH", "/layer/31/map-state") in statuses
@@ -2540,10 +2549,11 @@ async def test_a_write_that_landed_without_an_answer_is_read_back() -> None:
     # The group core added is found by its name and parent.
     assert [op.group_id for op in result.applied if op.op == "add_group"] == [6]
     assert state.layers[35]["layer_project_group_id"] == 6
-    # Each write without an answer is followed by one read of the map.
+    # Each write without an answer is followed by one read of the map, and
+    # the move one more read at the end (places hidden under a result).
     writes = len(services.writes())
     assert writes == 11
-    assert len(services.reads()) == 4 + 4 * writes + 2
+    assert len(services.reads()) == 4 + 4 * writes + 2 + 4
 
 
 @pytest.mark.parametrize("status", [502, 503, 504])
@@ -2744,19 +2754,21 @@ async def test_plan_decides_everything_and_apply_only_sends() -> None:
         ("POST", "/group"),
         ("PUT", "/layer-tree"),
     ]
-    assert result.applied[2].summary == "'Buses' is now first in the group 'New'."
+    assert (
+        result.applied[2].summary == "'Buses' is now first (on top) in the group 'New'."
+    )
     assert result.view == ViewTarget(camera={"zoom": 11.0})
 
 
 # ---- the registry, repeats and what a change makes stale -------------------------
 
 
-def test_map_propose_view_is_gone_and_the_map_page_has_forty_three_tools() -> None:
+def test_map_propose_view_is_gone_and_map_update_needs_no_skill() -> None:
     assert "map_propose_view" not in BY_WIRE_NAME
     assert BY_WIRE_NAME["map_update"] is MAP_UPDATE
-    # With the address search and creating a layer; document_read is offered
-    # only in a conversation with attached files.
-    assert len([s for s in tools_for("project.map") if not s.only_with_documents]) == 43
+    # Showing, hiding and framing layers needs no skill: map_update is offered
+    # before any (the style tools come with style-a-map).
+    assert "map_update" in {s.wire_name for s in offered_tools("project.map", set())}
     assert MAP_UPDATE.name == "map.update"
     assert (MAP_UPDATE.risk, MAP_UPDATE.scope) == ("write", "goat:write")
     assert MAP_UPDATE.surfaces == MAP_SURFACES == frozenset({"project.map"})
@@ -3346,3 +3358,90 @@ async def test_the_hide_task_is_met_by_the_tool(map_backends: Backends) -> None:
         "I hid Old boundaries; it stays in the project.",
     )
     await _passes("map-26", transcript, map_backends)
+
+
+# ---- a view the page already shows is not sent again -----------------------------
+
+
+async def test_the_same_view_twice_in_an_answer_is_sent_once() -> None:
+    services = _Services(MapState())
+    first = await _run(services, {"op": "set_view", "zoom": 11.3})
+    assert first.view == ViewTarget(camera={"zoom": 11.3})
+    again = await _run(services, {"op": "set_view", "zoom": 11.3})
+    assert again.view is None
+    assert [op.op for op in again.applied] == ["set_view"]
+    assert "already" in again.applied[0].summary
+    assert again.note is not None and "Do not call set_view again" in again.note
+    # Another view is sent, and the one before it can be sent again after it.
+    other = await _run(services, {"op": "set_view", "zoom": 9})
+    assert other.view == ViewTarget(camera={"zoom": 9.0})
+    back = await _run(services, {"op": "set_view", "zoom": 11.3})
+    assert back.view == ViewTarget(camera={"zoom": 11.3})
+
+
+async def test_a_repeated_view_inside_one_call_is_sent_once() -> None:
+    services = _Services(MapState())
+    result = await _run(
+        services,
+        {"op": "set_view", "fit_layer_project_id": 31},
+        {"op": "set_view", "fit_layer_project_id": 31},
+    )
+    assert result.view is not None and result.view.bbox is not None
+    assert "already" in result.applied[1].summary
+
+
+async def test_a_call_with_a_view_and_other_changes_still_applies_the_changes() -> None:
+    services = _Services(MapState())
+    await _run(services, {"op": "set_view", "zoom": 12})
+    result = await _run(
+        services,
+        {"op": "set_layer", "layer_project_id": 31, "visible": False},
+        {"op": "set_view", "zoom": 12},
+    )
+    assert result.view is None
+    assert result.applied[0].op == "set_layer"
+    assert result.note is None or "Do not call set_view again" not in result.note
+
+
+async def test_a_layer_the_user_cannot_read_can_still_be_hidden() -> None:
+    """Hiding is map state, no read of the layer's data: the assistant must not
+    say it cannot hide a layer because the user has no access to its data."""
+    state = MapState()
+    core = map_core(state)
+
+    def rows(request: httpx.Request) -> httpx.Response:
+        response = core.answer(request)
+        assert response is not None
+        if request.url.path.endswith("/layer") and request.method == "GET":
+            listed = response.json()
+            for row in listed:
+                if row["id"] == 33:
+                    row["locked"] = True
+            return httpx.Response(200, json=listed)
+        return response
+
+    services = _Services(state, core=_Proxy(rows))
+    result = await _run(
+        services, {"op": "set_layer", "layer_project_id": 33, "visible": False}
+    )
+    assert result.failed is None and [op.op for op in result.applied] == ["set_layer"]
+    assert [w[0] for w in services.writes()] == ["PATCH"]
+
+
+def test_empty_and_repeated_camera_changes_are_dropped_not_refused() -> None:
+    """A model's output repeated set_view dozens of times, half of them
+    empty, and the whole call was refused: the empty ones repeat the one
+    before, the repeats past the limit are cut, and every index stays."""
+    from assistant.maps.operations import MAX_OPERATIONS
+
+    repeated = [{"op": "set_view", "zoom": 10.5}, {"op": "set_view", "zoom": None}] * 40
+    parsed = _parse(
+        {"op": "set_layer", "layer_project_id": 31, "visible": False}, *repeated
+    )
+    ops = [op.model_dump(exclude_none=True) for op in parsed.operations]
+    assert len(ops) == MAX_OPERATIONS
+    assert ops[0]["op"] == "set_layer"
+    assert all(op == {"op": "set_view", "zoom": 10.5} for op in ops[1:])
+    # Only an empty camera change: still refused with what set_view takes.
+    with pytest.raises(ValidationError, match="set_view takes at least one"):
+        _parse({"op": "set_view"})

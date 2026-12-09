@@ -14,6 +14,7 @@ from goatlib.style.catalog import icon_libraries, icon_names, palettes
 from goatlib.style.context import BandInfo, DataContext, FieldInfo, raster_fields
 from goatlib.style.defaults import default_style
 from goatlib.style.edit import Edit, apply_edits
+from goatlib.style.house_check import HOUSE_CODES
 from goatlib.style.ids import assign_ids
 from goatlib.style.issues import CODES
 from goatlib.style.models.classify import NUMERIC_METHODS
@@ -35,7 +36,14 @@ from assistant.tools.styles import UPDATE_STYLE, StyleGetInput, StyleView
 from assistant.workflows.runs import RunStatus
 
 NAME = "style-a-map"
-FILES = {"rasters.md", "looks-and-analyses.md", "popups.md"}
+FILES = {
+    "rasters.md",
+    "looks-and-analyses.md",
+    "popups.md",
+    "house-style.md",
+    "options.md",
+    "map.md",
+}
 PROJECT = UUID("00000000-0000-0000-0000-0000000005e9")
 TOOL_NAME = re.compile(
     r"\b(?:workflow|project|catalog|core|map|style|ask|skills)_[a-z_]+\b"
@@ -51,15 +59,7 @@ SECTIONS = [
     "Which form for which data",
     "Palettes",
     "Classes",
-    "Sizes",
-    "Icons and emoji",
-    "Labels",
-    "Popups",
-    "Legend texts",
-    "Heights and 3D",
-    "Zoom ranges",
     "Reading the legend numbers",
-    "A new style or variants",
     "Changing the map",
     "What you cannot do",
     "Mistakes the check answers with a fix",
@@ -141,13 +141,26 @@ def _texts() -> dict[str, str]:
     return {"SKILL.md": skill.instructions, **skill.files} if skill else {}
 
 
+def _map_text() -> str:
+    """The map tool's rules: the section in SKILL.md and its longer part in map.md."""
+    return (
+        _section("Changing the map")
+        + "\n"
+        + _section("Filters, areas, groups and the view")
+    )
+
+
 def _plain(text: str) -> str:
     """The text on one line, without Markdown's code marks."""
     return " ".join(text.split()).replace("`", "")
 
 
 def _section(heading: str) -> str:
-    return _skill().instructions.split(f"## {heading}\n")[1].split("\n## ")[0]
+    """A section of SKILL.md, or of the reference file that holds it."""
+    for text in _texts().values():
+        if f"## {heading}\n" in text:
+            return text.split(f"## {heading}\n")[1].split("\n## ")[0]
+    raise KeyError(heading)
 
 
 @dataclass(frozen=True)
@@ -306,7 +319,14 @@ def _vocabulary() -> set[str]:
         MapUpdated,
     ):
         known |= _words(model.model_json_schema(), set())
-    return known | set(CODES) | set(get_args(RunStatus)) | POINTER_WORDS | OTHER_WORDS
+    return (
+        known
+        | set(CODES)
+        | set(HOUSE_CODES)
+        | set(get_args(RunStatus))
+        | POINTER_WORDS
+        | OTHER_WORDS
+    )
 
 
 # -- the skill and its files -----------------------------------------------------
@@ -333,8 +353,10 @@ def test_the_sections_come_in_the_order_the_model_works() -> None:
     assert re.findall(r"^## (.+)$", _skill().instructions, re.M) == SECTIONS
 
 
-def test_skill_md_stays_within_thirty_five_thousand_one_hundred_fifty_bytes() -> None:
-    assert len((SKILLS_DIR / NAME / "SKILL.md").read_bytes()) <= 35_150
+def test_skill_md_stays_compact_and_the_detail_lives_in_the_reference_files() -> None:
+    size = len((SKILLS_DIR / NAME / "SKILL.md").read_bytes())
+    assert size <= 23_750, size
+    assert len((SKILLS_DIR / NAME / "SKILL.md").read_text().splitlines()) < 450
 
 
 def test_no_dashes_inside_sentences() -> None:
@@ -580,7 +602,12 @@ def test_every_map_update_example_is_a_call_the_tool_reads(example: Example) -> 
 
 def test_the_map_examples_cover_what_the_section_teaches() -> None:
     examples = _calls("map_update")
-    assert {example.source for example in examples} == {"SKILL.md"}
+    assert {example.source for example in examples} == {
+        "SKILL.md",
+        "map.md",
+        "options.md",
+        "house-style.md",
+    }
     operations = [
         operation for example in examples for operation in example.call["operations"]
     ]
@@ -657,18 +684,20 @@ def test_one_request_takes_one_style_update_and_no_counting_by_hand() -> None:
 
 
 def test_a_filtered_layer_is_classed_by_what_the_map_draws() -> None:
-    """A computed method classes the whole dataset: for a layer with a saved
-    filter, the statistics as drawn give the breaks, written as manual
-    classes in the one style change."""
+    """Computed classes cover the features the layer's saved filter keeps and
+    are stored with the filter's mark: no manual classes are needed for a
+    filtered layer, and the statistics as drawn still give the numbers."""
     steps = _plain(_section("How to work"))
     assert "pass as_drawn true" in steps
     classes = _plain(_section("Classes"))
-    assert "A computed method classes the whole dataset" in classes
-    assert "read with as_drawn true as manual classes" in classes
-    assert "the classes follow the features the filter keeps" in classes
-    legend = _plain(_section("Reading the legend numbers"))
-    assert "a filtered layer: manual classes from its numbers as drawn" in legend
+    assert (
+        "Computed classes cover the features the layer's saved filter keeps" in classes
+    )
+    assert "Interactive and dashboard filters never change a style" in classes
+    assert "manual classes are never recomputed" in classes
     assert "as_drawn" in StatisticsInput.model_json_schema()["properties"]
+    mistakes = _plain(_section("Mistakes the check answers with a fix"))
+    assert "filter_changed" in mistakes and "mention it once" in mistakes
 
 
 def test_a_computed_classification_is_colored_by_its_palette() -> None:
@@ -743,7 +772,7 @@ def test_the_answer_after_a_change_is_short() -> None:
     for judging the result, not for the answer. One example of about 40
     words."""
     steps = _plain(_section("How to work"))
-    answer = steps.split("8. **Answer**")[1]
+    answer = steps.split("9. **Answer**")[1]
     assert "in at most three short sentences, about 50 words" in answer
     assert "at most one thing worth knowing" in answer
     assert (
@@ -782,7 +811,7 @@ def test_nothing_tells_it_to_create_a_style_or_variants_unasked() -> None:
     creating = [e.call for e in _style_calls() if "new_style" in e.call]
     assert creating and all(call in asked for call in creating)
     for example in _style_calls():
-        if example.source != "SKILL.md":
+        if example.source not in ("SKILL.md", "map.md"):
             assert StyleUpdateInput.model_validate(example.call).mode() == "edit"
 
 
@@ -816,7 +845,7 @@ def test_the_house_examples_section_is_empty_and_says_what_goes_there() -> None:
 
 
 def test_changing_the_map_says_which_operation_and_hides_before_it_removes() -> None:
-    section = _plain(_section("Changing the map"))
+    section = _plain(_map_text())
     assert "map_update" in section and "map_propose_view" not in section
     for operation in (
         "set_layer",
@@ -832,7 +861,7 @@ def test_changing_the_map_says_which_operation_and_hides_before_it_removes() -> 
         "remove_layer",
     ):
         assert operation in section, operation
-    assert "One call takes several operations" in section
+    assert "several operations in one call" in section
     # Out of sight is hidden; removed is only what the user calls removed.
     assert "Hide, do not remove" in section
     assert "visible false" in section
@@ -853,7 +882,7 @@ def test_changing_the_map_says_which_operation_and_hides_before_it_removes() -> 
 
 
 def test_filters_are_changed_row_by_row_and_read_again() -> None:
-    section = _plain(_section("Changing the map"))
+    section = _plain(_map_text())
     assert "one filter operation per layer" in section
     for word in ("add", "replace", "remove", "set_match", "clear"):
         assert word in section, word
@@ -868,7 +897,7 @@ def test_filters_are_changed_row_by_row_and_read_again() -> None:
 
 
 def test_areas_come_from_regions_layers_or_the_view_never_coordinates() -> None:
-    section = _plain(_section("Changing the map"))
+    section = _plain(_map_text())
     for word in ("area", "rows", "regions", "features_of", "view", "outside", "add"):
         assert word in section, word
     assert "set_area" not in section and "clear_area" not in section
@@ -897,7 +926,7 @@ def test_areas_come_from_regions_layers_or_the_view_never_coordinates() -> None:
 
 
 def test_the_view_is_the_users_own_and_never_a_substitute() -> None:
-    section = _plain(_section("Changing the map"))
+    section = _plain(_map_text())
     assert "fit_layer_project_id" in section
     assert "The view is the user's own" in section
     assert "the dock's undo button does not take it back" in section
@@ -1141,11 +1170,19 @@ def test_auto_none_and_transparency_replace_hand_picked_colors() -> None:
     assert "one set per key" in writing and "/symbol/outline/color" in writing
     assert "never reset the part first" in writing
     assert "turns it on" in writing and "set the part whole" not in writing
-    [outline] = [e for e in _style_calls() if "/symbol/outline" in json.dumps(e.call)]
+    [outline] = [
+        e
+        for e in _style_calls()
+        if e.source == "SKILL.md" and "/symbol/outline" in json.dumps(e.call)
+    ]
     paths = [o["path"] for o in outline.call["operations"]]
     assert paths == ["/symbol/outline/color", "/symbol/outline/width"]
     assert "on any basemap" in auto
-    [against] = [line for line in palettes.split("- ") if "Against the basemap" in line]
+    [against] = [
+        line
+        for line in _plain(_section("Palette rules")).split("- ")
+        if "Against the basemap" in line
+    ]
     assert "a fixed outline light" in against and "light outlines" not in against
     assert "white" not in against
     assert "palette_kind_mismatch" in palettes
@@ -1181,14 +1218,9 @@ def _popup_calls() -> list[Example]:
 
 
 def test_popups_md_is_loaded_for_more_than_a_list_of_fields() -> None:
-    popups = _plain(_section("Popups"))
-    assert (
-        "load popups.md before you write a popup that is more than a list of fields"
-        in popups.lower()
-    )
-    assert "field_list" in popups and "attributes" in popups
+    listed = _plain(_section("Reference files"))
+    assert "popups.md: popup blocks, HTML, layouts, hover, switching it off" in listed
     # The rest is in the reference file.
-    assert "click_and_hover" not in popups
     assert len((SKILLS_DIR / NAME / "popups.md").read_bytes()) <= 6000
 
 
@@ -1319,7 +1351,7 @@ def test_the_map_pages_note_carries_the_three_rules_without_the_skill() -> None:
     from assistant.prompt import _MAP_STYLES
 
     flat = " ".join(_MAP_STYLES.split())
-    rules = flat.split("need no skill.")[1]
+    rules = flat.split("as the user sees it.")[1]
     assert "edit the layer's active style in place" in rules
     assert "a new style or options only when the user asks for one in words" in rules
     assert (
@@ -1398,3 +1430,118 @@ def test_the_map_pages_note_names_the_skill_to_load_before_styling() -> None:
         {"surface": "project.layouts", "project_id": str(PROJECT)},
     ):
         assert _MAP_STYLES not in render_note(parse_context(raw), None, "en")
+
+
+# -- the house style, the compose step and the tool problems of the 19 map test -----
+
+
+def test_the_skill_composes_the_map_first_and_names_the_house_rules() -> None:
+    steps = _plain(_section("How to work"))
+    assert "Compose the map first" in steps
+    for phrase in (
+        "the focus layer is the result",
+        "an outline, grey at 0.5 opacity or less, or hidden",
+        "one palette family per map",
+        "clearly visible against the basemap",
+    ):
+        assert phrase in steps, phrase
+    house = _plain(_skill().files["house-style.md"])
+    for heading in ("Compose the map first", "Colour blind readers", "Legends"):
+        assert f"## {heading}" in _skill().files["house-style.md"], heading
+    assert "hide, do not remove" in house.lower()
+
+
+def test_hiding_a_layer_is_never_left_to_the_user() -> None:
+    steps = _plain(_section("How to work"))
+    assert "Never tell the user to do by hand what a tool does" in steps
+    assert (
+        "showing or hiding a layer is set_layer visible, also for a layer the user cannot read"
+        in steps
+    )
+    for name, text in _texts().items():
+        assert "switch it on to see it" not in text, name
+        assert "switch the layer off by hand" not in text, name
+
+
+def test_a_refused_write_never_sends_the_owner_to_the_owner() -> None:
+    steps = _plain(_section("How to work"))
+    assert "do not tell the user to ask the owner for edit rights" in steps
+    assert "they may be the owner" in steps
+
+
+def test_the_skill_calls_set_view_at_most_once_and_never_empty() -> None:
+    section = _plain(_map_text())
+    assert "at most once per answer, never empty, never the same view again" in section
+
+
+def test_a_marker_has_no_outline_key() -> None:
+    writing = _plain(_section("Writing the change"))
+    assert (
+        "A marker has no outline key: its ring is the part /symbol/outline" in writing
+    )
+    options = _plain(_skill().files["options.md"])
+    assert "A marker has no outline key: its ring is /symbol/outline" in options
+
+
+def test_the_colour_blind_behaviour_is_one_sentence_once() -> None:
+    text = _plain(_skill().files["house-style.md"])
+    assert (
+        "Say once, in one sentence, that colour blind readers cannot tell these colours apart"
+        in text
+    )
+    for safe in ("orange to blue", "purple to green", "PuOr", "BrBG"):
+        assert safe in text, safe
+    assert "Do not refuse and do not repeat the warning" in text
+    assert "lightness steps in order (monotonic), labelled classes" in text
+    palettes = _plain(_section("Palettes"))
+    assert "red to green" in palettes.lower()
+    assert "Not colorbrewer:RdYlGn" not in palettes
+
+
+def test_the_legend_rules_name_rounding_units_formats_and_methods() -> None:
+    text = _plain(_section("Legends"))
+    for phrase in (
+        '"round": true',
+        "3 to 7 numeric classes",
+        "quantile, natural_breaks, heads_and_tails or a log ramp",
+        "a ramp or a size by a field takes unit and format too",
+        "filter_changed",
+    ):
+        assert phrase in text, phrase
+    classes = _plain(_section("Classes"))
+    assert '"round": true' in classes
+
+
+def test_the_underused_options_are_taught_with_when_to_use_them() -> None:
+    text = _plain(_section("Options and when they help"))
+    for option in (
+        "Patterns and hatching",
+        "Dashes",
+        "Arrows and offsets on lines",
+        "Marker shapes and hollow markers",
+        "Labels",
+        "Legend",
+        "Clusters with values",
+        "No data",
+        "Rasters",
+    ):
+        assert option in text, option
+    assert "second channel" in text
+
+
+def test_the_house_values_in_the_skill_are_the_themes_values() -> None:
+    from goatlib.style.theme import active_theme
+
+    theme = active_theme()
+    text = _skill().files["house-style.md"]
+    for value in (
+        theme.context_color,
+        theme.outline_color,
+        theme.many_points_color,
+        theme.no_data_color,
+        theme.topic_hues[theme.default_topic][0],
+        theme.topic_hues[theme.default_topic][-1],
+    ):
+        assert value in text, value
+    assert f"opacity {theme.many_points_opacity}" in text
+    assert f"{theme.many_points_size:g} px" in text

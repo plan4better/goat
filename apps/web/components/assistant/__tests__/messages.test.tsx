@@ -331,6 +331,47 @@ describe("assistant messages", () => {
     expect(writeText).toHaveBeenCalledWith("The answer in English.");
   });
 
+  it("copies an answer as formatted text and as its Markdown, and a table as cells", async () => {
+    const write = vi.fn(() => Promise.resolve());
+    const writeText = vi.fn(() => Promise.resolve());
+    const items: Record<string, Blob>[] = [];
+    class FakeClipboardItem {
+      constructor(data: Record<string, Blob>) {
+        items.push(data);
+      }
+    }
+    vi.stubGlobal("ClipboardItem", FakeClipboardItem);
+    Object.assign(navigator, { clipboard: { write, writeText } });
+    const markdown = "**Ergebnis**\n\n| Klasse | Einwohner |\n|---|---|\n| A | 2760 |";
+    render(
+      <DockActionsContext.Provider value={actions}>
+        <MessageList
+          messages={[
+            { id: "a0", role: "assistant", parts: [{ type: "text", text: markdown, state: "done" }] },
+          ]}
+          busy={false}
+          conversationId="c1"
+          conversationProjectId={null}
+          projectName={null}
+          readOnly={false}
+        />
+      </DockActionsContext.Provider>
+    );
+    fireEvent.click(screen.getByLabelText("assistant_copy_answer"));
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+    const [answerItem] = items;
+    expect(await answerItem["text/plain"].text()).toBe(markdown);
+    const html = await answerItem["text/html"].text();
+    expect(html).toContain("<strong>Ergebnis</strong>");
+    expect(html).toContain("<table>");
+    // The table's own button is no part of what the answer copies.
+    expect(html).not.toContain("assistant_copy_table");
+    fireEvent.click(screen.getByLabelText("assistant_copy_table"));
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    expect(await items[1]["text/plain"].text()).toBe("Klasse\tEinwohner\nA\t2760");
+    vi.unstubAllGlobals();
+  });
+
   it("shows no cards for search results the answer did not recommend", () => {
     render(
       <DockActionsContext.Provider value={actions}>

@@ -808,6 +808,49 @@ async def test_breakdown_by_layer_names_it_and_its_owner(client, db_session):
 
 
 @pytest.mark.asyncio
+async def test_breakdown_by_layer_names_traffic_of_no_layer_by_its_action(
+    client, db_session
+):
+    """A connection's preview has no layer (traffic_rollup books it with
+    layer_id null): its traffic is a row of its own, named by its action in
+    `service`, apart from a workflow's export, which has no layer either."""
+    from uuid import uuid4
+
+    org, user = await org_with_default_user(db_session)
+    layer_id = str(uuid4())
+    when = _at("2026-10-02T12:00:00")
+
+    def egress(cost, action, **payload):
+        return {**_ledger_row(user, cost, when, "egress", **payload), "action": action}
+
+    await _add_rows(
+        db_session,
+        org,
+        user,
+        [
+            {
+                **egress(3, "connections", layer_id=None, request_count=7),
+                "user_id": None,
+            },
+            {
+                **egress(2, "connections", layer_id=None, request_count=2),
+                "user_id": None,
+            },
+            egress(1, "downloads", export="buffer"),
+            egress(4, "connections", layer_id=layer_id, request_count=5),
+        ],
+    )
+    url = f"{settings.API_V2_STR}/credits/breakdown"
+    everything = {"group_by": "layer", "since": "2000-01-01T00:00:00Z"}
+    rows = (await client.get(url, params=everything)).json()["rows"]
+    assert [(r["key"], r["service"], r["credits"], r["requests"]) for r in rows] == [
+        (None, "connections", 5, 9),
+        (layer_id, None, 4, 5),
+        (None, "downloads", 1, 1),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_breakdown_sort_by_name_ascending(client, db_session):
     from uuid import uuid4
 

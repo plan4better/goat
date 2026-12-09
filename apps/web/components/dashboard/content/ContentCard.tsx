@@ -126,6 +126,7 @@ const ContentCard = ({
         <ContentThumbnail
           kind={markKindOf(item)}
           geometryType={item.feature_layer_geometry_type}
+          connectionKind={item.connection_kind}
           href={item.thumbnail_url ?? undefined}
           variant="card"
           height={thumbnailHeight}

@@ -148,13 +148,19 @@ RUN uv python install ${WINDMILL_EXTRA_PYTHON_VERSIONS}
 # alone, so a goatlib source change reuses this layer. routing comes from
 # routing-build. Not the `raster` extra: its rasterio wheel bundles a GDAL of
 # its own next to the system GDAL the tools use, and only geoapi and processes
-# read raster files.
+# read raster files. The `connections` extra brings defusedxml and httpx for
+# WFS copies (their capabilities and features are read with our own client).
 COPY pyproject.toml uv.lock /app/
 COPY packages/python/goatlib/pyproject.toml /app/packages/python/goatlib/
-RUN uv sync --extra full --extra api --frozen --no-dev --no-editable --no-install-workspace --no-install-package routing --package=goatlib
+RUN uv sync --extra full --extra api --extra connections --frozen --no-dev --no-editable --no-install-workspace --no-install-package routing --package=goatlib
 
 COPY packages/python/goatlib /app/packages/python/goatlib
-RUN uv sync --extra full --extra api --frozen --no-dev --no-editable --no-install-package routing --package=goatlib
+RUN uv sync --extra full --extra api --extra connections --frozen --no-dev --no-editable --no-install-package routing --package=goatlib
+
+# CI installs every extra, so only the image shows a missing one. defusedxml is
+# imported where a document is parsed, not when the modules load, so it is
+# imported here by name.
+RUN python -c "import defusedxml.ElementTree, goatlib.connections.wfs, goatlib.connections.copy, goatlib.connections.fetch, goatlib.connections.source"
 
 # After the last sync, which would remove a package it was told not to install.
 COPY --from=routing-build /wheels /wheels
@@ -180,6 +186,26 @@ ARG APP=/usr/src/app
 # Copy windmill binary
 COPY --from=windmill /usr/src/app/windmill ${APP}/windmill
 RUN ln -s ${APP}/windmill /usr/local/bin/windmill
+
+# nsjail, which runs each job in its own sandbox when a worker sets
+# DISABLE_NSJAIL=false (the tools worker does). The official image builds it
+# on the same Debian release, so its binary is copied with the libraries it
+# links. Windmill renders the jail's config per job from a template compiled
+# into its binary (run.python3.config.proto, no file to override): it binds
+# /bin, /lib, /usr, /etc, a fresh /tmp and the Python install directory, and
+# the paths in ADDITIONAL_PYTHON_PATHS read-only. The tools worker lists /venv
+# and /python there, the venv and the interpreter its python links to.
+# Windmill runs NSJAIL_PATH, here nsjail-goat.sh, which adjusts that config
+# (limits, read-write data directories, DuckDB extensions; see the script)
+# before it starts nsjail.
+RUN apt-get update && apt-get install --no-install-recommends -y \
+    libprotobuf32 \
+    libnl-route-3-200 \
+    libnl-3-200 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=windmill /bin/nsjail /bin/nsjail
+COPY --chmod=755 apps/processes/workers/nsjail-goat.sh /usr/local/bin/nsjail-goat
+ENV NSJAIL_PATH=/usr/local/bin/nsjail-goat
 
 # Copy uv for runtime package management
 COPY --from=uv /uv /usr/local/bin/uv

@@ -1,6 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { ICON_NAME } from "@p4b/ui/components/Icon";
+
 import type { ContentItem, Space } from "@/lib/validations/content";
 
 import ContentRow from "@/components/dashboard/content/ContentRow";
@@ -12,6 +14,11 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@/i18n/utils", () => ({ useDateFnsLocale: () => undefined }));
 vi.mock("@/lib/api/users", () => ({ useUserProfile: useUserProfileMock }));
+// Each glyph by name, so a test can tell which one the row's block draws.
+vi.mock("@p4b/ui/components/Icon", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@p4b/ui/components/Icon")>()),
+  Icon: ({ iconName }: { iconName: string }) => <span data-icon={iconName} />,
+}));
 
 useUserProfileMock.mockReturnValue({
   userProfile: { id: "u-me", firstname: "Marco", lastname: "Albrecht", avatar: "" },
@@ -133,6 +140,23 @@ describe("ContentRow", () => {
     expect(screen.getByText("you")).toBeInTheDocument();
     expect(screen.getByText("Design QA")).toBeInTheDocument();
     expect(screen.getByText("in_space")).toBeInTheDocument();
+  });
+
+  it("marks a connection row with its service kind's icon", () => {
+    const { container } = renderRow({
+      item: {
+        type: "connection",
+        connection_kind: "wms",
+        layer_type: null,
+        feature_layer_geometry_type: null,
+      },
+    });
+
+    const icons = Array.from(container.querySelectorAll("[data-icon]")).map((el) =>
+      el.getAttribute("data-icon")
+    );
+    expect(icons).toContain(ICON_NAME.WMS);
+    expect(screen.getByText("connection")).toBeInTheDocument();
   });
 
   it("renders no select circle when selectable is false", () => {

@@ -7,19 +7,26 @@
  * service, and a WFS copy keeps the service's address in `other_properties.url`; GOAT's own copies have none (a catalog
  * raster is read by its layer id from storage, its `url` empty), and only an http(s) address counts, so a storage path
  * can never reach a view.
+ *
+ * A layer drawn from a saved connection also names that connection. One shown through GOAT (server delivery) has no
+ * address of its own, and never shows one: the connection stands in for it.
  */
 import { isCatalogLayer } from "@/lib/utils/catalog-layer";
 
 export type MapServiceKind = "wms" | "wmts" | "xyz";
 
+/** The saved connection a layer is drawn from, as the Source row names it. `readable`: known to be readable by the
+ * viewer (the content feed names a connection only to who may read it); absent when that is still to be asked. */
+export type OriginConnection = { id: string; name: string; trashed: boolean; readable?: boolean };
+
 export type LayerOrigin =
   | { kind: "catalog" }
-  | { kind: "remote_file"; format: string; url: string }
-  | { kind: "map_service"; service: MapServiceKind; url: string }
-  | { kind: "wfs_copy"; url: string };
+  | { kind: "remote_file"; format: string; url?: string; connection?: OriginConnection }
+  | { kind: "map_service"; service: MapServiceKind; url?: string; connection?: OriginConnection }
+  | { kind: "wfs_copy"; url: string; connection?: OriginConnection };
 
-/** An origin with an address to show: all but the catalog's. */
-export type AddressedOrigin = Exclude<LayerOrigin, { kind: "catalog" }>;
+/** An origin with an address to show: all but the catalog's and a layer's shown through GOAT. */
+export type AddressedOrigin = Exclude<LayerOrigin, { kind: "catalog" }> & { url: string };
 
 type WithoutUrl<T> = T extends unknown ? Omit<T, "url"> : never;
 
@@ -32,6 +39,8 @@ interface OriginLayer {
   url?: string | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   other_properties?: Record<string, any> | null;
+  /** The saved connection the layer is drawn from; absent or null without one (or in a published snapshot). */
+  connection?: { id: string; name: string; delivery?: string; trashed?: boolean } | null;
 }
 
 const SERVICES: readonly MapServiceKind[] = ["wms", "wmts", "xyz"];
@@ -58,12 +67,21 @@ function sourceOf(
 /** Where the layer's data comes from; undefined when there is nothing to say. */
 export function layerOrigin(layer: OriginLayer): LayerOrigin | undefined {
   if (isCatalogLayer(layer)) return { kind: "catalog" };
+  const { connection } = layer;
+  const named = connection
+    ? { connection: { id: connection.id, name: connection.name, trashed: !!connection.trashed } }
+    : {};
+  // Shown through GOAT: the gateway builds every request, so the layer is drawn from its connection, never an address.
+  const server = connection?.delivery === "server";
   const copiedFrom = [layer.other_properties?.url, layer.url].find(isWebAddress);
-  const linkedAt = layer.type === "raster" && isWebAddress(layer.url) ? layer.url : undefined;
-  const source = sourceOf(layer.data_type, !!linkedAt, !!copiedFrom);
-  if (source?.kind === "wfs_copy") return copiedFrom ? { ...source, url: copiedFrom } : undefined;
-  if (source?.kind === "remote_file" || source?.kind === "map_service")
-    return linkedAt ? { ...source, url: linkedAt } : undefined;
+  const linkedAt = layer.type === "raster" && !server && isWebAddress(layer.url) ? layer.url : undefined;
+  const drawnFromConnection = layer.type === "raster" && server;
+  const source = sourceOf(layer.data_type, !!linkedAt || drawnFromConnection, !!copiedFrom);
+  if (source?.kind === "wfs_copy") return copiedFrom ? { ...source, url: copiedFrom, ...named } : undefined;
+  if (source?.kind === "remote_file" || source?.kind === "map_service") {
+    if (linkedAt) return { ...source, url: linkedAt, ...named };
+    return drawnFromConnection ? { ...source, ...named } : undefined;
+  }
   return undefined;
 }
 
@@ -71,20 +89,32 @@ export function layerOrigin(layer: OriginLayer): LayerOrigin | undefined {
  * The same rule over the three facts the content feed sends for a layer: its format, whether it is linked (it has a
  * stored address), and the host it is drawn or was copied from. Core names a host only for an http(s) address, so
  * asking for one is the layer rule's http(s) check: a stored storage path (`s3://...`) arrives without a host and says
- * nothing. The feed sends the host alone, so there is no address.
+ * nothing. The feed sends the host alone, so there is no address. It names the layer's connection only to a reader
+ * who may read it, so a named one is known to be readable.
  */
 export function feedSource(item: {
   data_type?: string | null;
   is_linked?: boolean | null;
   source_host?: string | null;
+  connection?: { id: string; name: string } | null;
 }): LayerSource | undefined {
   const webHost = !!item.source_host;
-  return sourceOf(item.data_type, !!item.is_linked && webHost, webHost);
+  const source = sourceOf(item.data_type, !!item.is_linked && webHost, webHost);
+  if (!source || source.kind === "catalog" || !item.connection) return source;
+  return {
+    ...source,
+    connection: { id: item.connection.id, name: item.connection.name, trashed: false, readable: true },
+  };
 }
 
 /** Whether the origin has an address to show. */
 export const hasAddress = (origin: LayerOrigin | undefined): origin is AddressedOrigin =>
-  !!origin && origin.kind !== "catalog";
+  !!origin && origin.kind !== "catalog" && !!origin.url;
+
+/** The saved connection the origin names, if any. */
+export const originConnection = (
+  origin: LayerOrigin | LayerSource | undefined
+): OriginConnection | undefined => (origin && origin.kind !== "catalog" ? origin.connection : undefined);
 
 /** What the Source row says, the same in every view: "Remote file (COG)", "Map service (WMS)", "Copied from WFS". */
 export function sourceLabel(

@@ -5,20 +5,8 @@
  * Tools tab: All tools from OGC API Processes, organized by category.
  * Workflows tab: Project workflows that can be run with runtime variables.
  */
-import SearchIcon from "@mui/icons-material/Search";
 import SettingsIcon from "@mui/icons-material/Settings";
-import {
-  Box,
-  CircularProgress,
-  Grid,
-  InputAdornment,
-  Stack,
-  Tab,
-  Tabs,
-  TextField,
-  Typography,
-  useTheme,
-} from "@mui/material";
+import { Box, CircularProgress, Grid, Stack, Tab, Tabs, Typography, useTheme } from "@mui/material";
 import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -39,6 +27,7 @@ import { useAppDispatch } from "@/hooks/store/ContextHooks";
 
 import SettingsGroupHeader from "@/components/builder/widgets/common/SettingsGroupHeader";
 import BetaSectionDivider from "@/components/common/BetaSectionDivider";
+import SearchField from "@/components/common/SearchField";
 import Container from "@/components/map/panels/Container";
 import WorkflowList from "@/components/map/panels/toolbox/WorkflowList";
 import WorkflowRunner from "@/components/map/panels/toolbox/WorkflowRunner";
@@ -188,20 +177,13 @@ function ToolsTabContent({ onSelectTool }: ToolsTabContentProps) {
 
   return (
     <Stack direction="column" height="100%" width="100%" overflow="hidden">
-      <Box sx={{ flexShrink: 0, p: 3 }}>
-        <TextField
+      <Box sx={{ display: "flex", flexShrink: 0, p: 3 }}>
+        <SearchField
+          size="field"
           fullWidth
           placeholder={t("search")}
           value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon fontSize="small" />
-              </InputAdornment>
-            ),
-          }}
-          size="small"
+          onChange={setSearchTerm}
         />
       </Box>
       <Box

@@ -187,9 +187,9 @@ def _codes(issues: list[dict[str, Any]]) -> list[str]:
     return [issue["code"] for issue in issues if issue["level"] != "warning"]
 
 
-def test_the_suite_has_thirteen_tasks_on_the_two_workflow_pages() -> None:
+def test_the_suite_has_sixty_seven_tasks_on_the_two_workflow_pages() -> None:
     tasks = load_tasks("workflow")
-    assert [task.id for task in tasks] == [f"wf-{n:02d}" for n in range(1, 14)]
+    assert [task.id for task in tasks] == [f"wf-{n:02d}" for n in range(1, 68)]
     # The existing-workflow task: the eval user presses Undo after the answer.
     assert [task.id for task in tasks if task.undo] == ["wf-12"]
     assert {task.context["surface"] for task in tasks} == {
@@ -254,6 +254,7 @@ async def test_a_draft_that_passes_the_check_is_created_and_graded(
         True,
         True,
         True,
+        True,
     ]
 
 
@@ -268,6 +269,7 @@ async def test_a_viewer_is_refused_once(
     [create] = transcript.tool_calls
     assert create.failed
     assert [g.passed for g in await grade(_task("wf-06"), transcript, backends)] == [
+        True,
         True,
         True,
     ]
@@ -312,6 +314,7 @@ async def test_the_munich_task_runs_two_turns_through_the_card(
         True,
         True,
         True,
+        True,
     ]
     # The second turn read the answer with its values.
     second = model.requests[-1]
@@ -330,6 +333,7 @@ async def test_a_card_task_without_a_card_runs_one_turn(
         False,
         False,
         False,
+        True,
     ]
 
 
@@ -354,12 +358,16 @@ def _transcript(
 
 
 def _check_task(*checks: str) -> EvalTask:
-    return EvalTask.model_validate_json(
+    """A task of the given checks only: the rule that adds ``no_sql`` is
+    tested on its own (test_eval_workflow_tasks.py)."""
+    task = EvalTask.model_validate_json(
         '{"id": "wf-99", "suite": "workflow", "context": {"surface": "project.workflows", '
         '"project_id": "00000000-0000-0000-0000-0000000005e4"}, "prompt": "x y z", "checks": ['
         + ", ".join(checks)
         + "]}"
     )
+    task.checks = [c for c in task.checks if c.kind != "no_sql"]
+    return task
 
 
 async def test_the_asked_check_reads_the_cards_values(backends: Backends) -> None:
@@ -556,6 +564,7 @@ async def test_the_munich_task_takes_the_dataset_ids_of_the_search(
         True,
         True,
         True,
+        True,
     ]
 
 
@@ -605,6 +614,7 @@ async def test_a_second_turn_repeating_tool_call_ids_keeps_the_first_turns_calls
         True,
         True,
         True,
+        True,
     ]
 
 
@@ -628,6 +638,7 @@ async def test_the_template_task_can_pass(
     assert not any(call.failed for call in transcript.tool_calls), transcript.tool_calls
     assert transcript.tool_calls[-1].result["open_issues"] == []
     assert [g.passed for g in await grade(_task("wf-07"), transcript, backends)] == [
+        True,
         True,
         True,
     ]
@@ -846,9 +857,20 @@ def _joined_then_summed(group_by: list[str]) -> dict[str, Any]:
 
 
 def test_the_fixture_check_names_a_field_the_join_before_renamed() -> None:
-    """As processes does: a join names the fields it adds join_<field>, so a
-    step reading the join's result by the join layer's name is refused."""
-    [issue] = fixture_check(_config(_joined_then_summed(["name"])))
+    """As processes does: a join saved under the legacy rule names the fields
+    it adds join_<field>, so a step reading the join's result by the join
+    layer's name is refused. A step under the new rule keeps the name."""
+    legacy = {"field_naming": "legacy"}
+    draft = _joined_then_summed(["name"])
+    new_rule = next(step for step in draft["steps"] if step["id"] == "join")
+    new_rule["settings"] = {**JOIN_SETTINGS, "field_naming": "original"}
+    assert fixture_check(_config(draft)) == []
+    draft = _joined_then_summed(["name"])
+    next(step for step in draft["steps"] if step["id"] == "join")["settings"] = {
+        **JOIN_SETTINGS,
+        **legacy,
+    }
+    [issue] = fixture_check(_config(draft))
     assert (issue["code"], issue["level"], issue["field"]) == (
         "field_renamed_by_join",
         "error",
@@ -856,7 +878,12 @@ def test_the_fixture_check_names_a_field_the_join_before_renamed() -> None:
     )
     assert issue["message"].endswith("the join names it join_name.")
     assert issue["params"]["joined_field"] == "join_name"
-    assert fixture_check(_config(_joined_then_summed(["join_name"]))) == []
+    draft = _joined_then_summed(["join_name"])
+    next(step for step in draft["steps"] if step["id"] == "join")["settings"] = {
+        **JOIN_SETTINGS,
+        **legacy,
+    }
+    assert fixture_check(_config(draft)) == []
 
 
 @pytest.mark.parametrize(
@@ -975,6 +1002,7 @@ async def test_a_refused_add_and_open_steps_do_not_pass_the_munich_task(
         False,
         False,
         False,
+        True,
     ]
 
 
@@ -1008,6 +1036,7 @@ async def test_a_workflow_that_leaves_the_named_layers_open_does_not_pass(
         False,
         True,
         True,
+        True,
     ]
 
 
@@ -1026,6 +1055,7 @@ async def test_a_template_with_its_input_left_open_does_not_pass(
     assert [g.passed for g in await grade(_task("wf-07"), transcript, backends)] == [
         True,
         False,
+        True,
     ]
 
 
@@ -1291,6 +1321,7 @@ async def test_tool_call_ids_reused_in_one_turn_keep_every_call(
         True,
         True,
         True,
+        True,
     ]
 
 
@@ -1350,6 +1381,7 @@ async def test_the_tools_must_be_in_one_saved_workflow(
         False,
         True,
         True,
+        True,
     ]
 
 
@@ -1386,6 +1418,7 @@ async def test_a_template_bound_by_a_layer_id_as_text_passes(
         "node:dataset-schools": "e2000000-0000-0000-0000-000000000031"
     }
     assert [g.passed for g in await grade(_task("wf-07"), transcript, backends)] == [
+        True,
         True,
         True,
     ]
@@ -1544,7 +1577,11 @@ async def test_a_model_that_answers_nothing_after_the_layers_still_asks(
     assert notes[4] == f"{ANSWER_IN_TEXT} {ANSWER_NOW_CARD} {CARD_AFTER_TEXT}"
     # The card ends the answer: no call for text follows it.
     assert len(notes) == 5 and transcript.answer == ""
-    assert [g.passed for g in await grade(task, transcript, backends)] == [True, True]
+    assert [g.passed for g in await grade(task, transcript, backends)] == [
+        True,
+        True,
+        True,
+    ]
 
 
 async def test_the_workflow_answer_ends_with_text_after_its_cards(
@@ -1591,7 +1628,11 @@ async def test_the_workflow_answer_ends_with_text_after_its_cards(
     assert transcript.error is None, transcript.error
     assert not any(call.failed for call in transcript.tool_calls), transcript.tool_calls
     assert transcript.answer == answer
-    assert [g.passed for g in await grade(task, transcript, backends)] == [True, True]
+    assert [g.passed for g in await grade(task, transcript, backends)] == [
+        True,
+        True,
+        True,
+    ]
 
 
 TOILETS_DRAFT: dict[str, Any] = {
@@ -1669,7 +1710,11 @@ async def test_the_catalog_says_when_it_has_nothing_and_stops_being_searched(
     assert [call.failed for call in found] == [False] * 4 + [True]
     assert found[-1].result == SEARCHED_ENOUGH
     assert len(_searches(transcript)) == FRUITLESS_SEARCHES
-    assert [g.passed for g in await grade(task, transcript, backends)] == [True, True]
+    assert [g.passed for g in await grade(task, transcript, backends)] == [
+        True,
+        True,
+        True,
+    ]
 
 
 async def test_a_search_that_finds_something_starts_the_count_again(
@@ -1950,7 +1995,7 @@ async def test_the_build_and_run_task_can_pass(
         {key: row[key] for key in ("group", "then", "value")} for row in rows
     ]
     grades = await grade(_task("wf-10"), transcript, backends)
-    assert [g.passed for g in grades] == [True] * 6, grades
+    assert [g.passed for g in grades] == [True] * 7, grades
 
 
 #: wf-10 by the heatmap, which the skill builds when both methods fit and
@@ -2019,7 +2064,7 @@ async def test_the_build_and_run_task_passes_with_the_heatmap(
     assert not any(call.failed for call in transcript.tool_calls), transcript.tool_calls
     assert transcript.tool_calls[0].result["blocking"] == 0
     grades = await grade(task, transcript, backends)
-    assert [g.passed for g in grades] == [True] * 6, grades
+    assert [g.passed for g in grades] == [True] * 7, grades
 
 
 async def test_the_saved_result_is_read_right_after_its_run(
@@ -2065,7 +2110,7 @@ async def test_the_saved_result_is_read_right_after_its_run(
     assert total["rows"][0]["value"] == 8500.0
     assert described["max"] == 4100.0
     grades = await grade(task, transcript, backends)
-    assert [g.passed for g in grades] == [True] * 5, grades
+    assert [g.passed for g in grades] == [True] * 6, grades
 
 
 NOTED_BANDS_DRAFT: dict[str, Any] = {
@@ -2174,7 +2219,7 @@ async def test_the_run_task_runs_after_the_card_and_can_pass(
     [issue] = ran.result["issues"]
     assert "band edges" in issue
     grades = await grade(_task("wf-11"), transcript, backends)
-    assert [g.passed for g in grades] == [True] * 4, grades
+    assert [g.passed for g in grades] == [True] * 5, grades
 
 
 async def test_a_change_of_the_run_task_workflow_ends_at_its_refusal(
@@ -2327,6 +2372,7 @@ async def test_an_edit_of_the_open_workflow_is_saved_graded_and_undone(
         ("workflow_updated", True),
         ("answer", True),
         ("language", True),
+        ("no_sql", True),
     ], grades
 
 

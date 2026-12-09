@@ -25,8 +25,8 @@ import type { EditorStore, Path, Scope } from "@/lib/style/editor/store";
 import type { LayerStyle } from "@/lib/style/generated/types";
 import { type RasterInfo, type ValueSample, sampleOf } from "@/lib/style/raster/metadata";
 import type { Tone } from "@/lib/style/tone";
-import type { ServiceStyle } from "@/lib/utils/externalService";
 import type { UploadedAsset } from "@/lib/validations/assets";
+import type { OfferedStyle } from "@/lib/validations/connection";
 
 import type { LegendLayer } from "@/hooks/style/useLegendPresence";
 
@@ -59,9 +59,6 @@ export const EMPTY_PROFILES: ProfileSource = {
   subscribe: () => () => undefined,
 };
 
-/** A style the service offers (WMS `Style`, WMTS `Style`), from its capabilities. */
-export type { ServiceStyle } from "@/lib/utils/externalService";
-
 /** What the panel knows about the layer's data. Histograms and value lists come from their hooks with `layerId`. */
 export interface StyleData {
   layerId: string;
@@ -77,13 +74,15 @@ export interface StyleData {
   /** A raster file: its dataset and, once the raster service answered, its bands, no data, color table and band
    * statistics, or why it could not read the file. */
   raster?: { dataset: string; info?: RasterInfo; error?: RasterError };
-  /** A map service: how many of its layers this layer draws, the styles it offers, its legend image. */
+  /** A map service: how many of its layers this layer draws, the styles it offers, its legend image. `server`: drawn
+   * through GOAT, whose legends are asked for with the chosen style (no `url` of its own then). */
   service?: {
     kind: "wms" | "wmts" | "xyz";
     url: string;
+    server?: boolean;
     layers: number;
     layerNames: string[];
-    styles: ServiceStyle[];
+    styles: OfferedStyle[];
     legendUrl?: string;
   };
   /** The first feature's properties, for previews. */

@@ -48,6 +48,7 @@ from assistant.language import (
     clear_language,
     may_be_german,
     names_a_language,
+    pure_language,
     shows_no_language,
 )
 from assistant.prompt import (
@@ -56,6 +57,7 @@ from assistant.prompt import (
     ANSWER_NOW,
     ANSWER_NOW_CARD,
     CARD_AFTER_TEXT,
+    COMPOSE_THE_MAP,
     INSTRUCTIONS,
     NO_ANSWER_TEXT,
     RUN_WHAT_YOU_BUILT,
@@ -74,6 +76,7 @@ from assistant.tools.toolset import (
     answer_step,
     answer_writes,
     card_failed,
+    compose_writes,
     goat_toolset,
     pickable_datasets,
     prepared_stage,
@@ -209,6 +212,16 @@ class RunDeps:
     #: or make the change the user asked for and answer after it
     #: (``assistant.tools.toolset.answer_writes``).
     run_room: dict[str | None, int] = field(default_factory=dict)
+    #: By run id: the latest step prepared to read a run's result while that
+    #: run left a map to compose (``ToolEnv.compose_left``), decided with the
+    #: stage: the step may also make those style and map writes, for which
+    #: the budget kept room (``assistant.budget.COMPOSE_CALLS``). Without it a
+    #: long answer read its result and ended with every saved layer in its
+    #: default style (Landsberg, 07.12.2026).
+    compose_room: dict[str | None, int] = field(default_factory=dict)
+    #: By run id: the step of ``compose_room`` and the style and map writes
+    #: it made so far, held to ``toolset.MAX_COMPOSE_WRITES``.
+    compose_made: dict[str | None, tuple[int, int]] = field(default_factory=dict)
     #: By run id: the workflows this answer started a run of, each with its
     #: step, whatever came of the run (``assistant.tools.toolset._note_run``).
     run_attempts: dict[str | None, dict[str, int]] = field(default_factory=dict)
@@ -315,6 +328,8 @@ def stage_note(ctx: RunContext[RunDeps]) -> str:
         return ""
     if stage in ("read or ask", "read"):
         lead = read_the_result(read_allowance_of(ctx))
+        if compose_writes(ctx):
+            lead = f"{lead} {COMPOSE_THE_MAP}"
     elif silent_responses(ctx.messages, ctx.run_id) >= SILENT_RESPONSES:
         lead = ANSWER_IN_TEXT
     else:
@@ -490,6 +505,11 @@ class SkillTools(AbstractCapability[RunDeps]):
 #: The grammar words (``assistant.language.clear_language``) an answer needs
 #: at the least for its language to count.
 ANSWER_LANGUAGE_WORDS = 5
+#: Fewer count when the answer's prose holds none of the other language
+#: (``assistant.language.pure_language``): German answers of a sentence around
+#: a table, with four German grammar words and no English one, went out to
+#: English questions (evals, 08.12.2026).
+PURE_ANSWER_WORDS = 3
 
 
 def wrong_language(deps: RunDeps, output: str) -> str | None:
@@ -509,7 +529,9 @@ def wrong_language(deps: RunDeps, output: str) -> str | None:
         or names_a_language(message)
     ):
         return None
-    answered = clear_language(output, ANSWER_LANGUAGE_WORDS)
+    answered = clear_language(output, ANSWER_LANGUAGE_WORDS) or pure_language(
+        output, PURE_ANSWER_WORDS
+    )
     if answered is None:
         return None
     if not shows_no_language(message):

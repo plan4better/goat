@@ -21,10 +21,11 @@ import type { AppDispatch } from "@/lib/store";
 import { selectNodes } from "@/lib/store/workflow/selectors";
 import { addNode, removeNodes, selectNode } from "@/lib/store/workflow/slice";
 import { currentDatasetType, isRasterDataset } from "@/lib/utils/workflowDatasets";
-import { nodeFilterCql, nodeHasFilter } from "@/lib/utils/workflowFilter";
+import { nodeFilterCql, nodeFilterCqlWithLayers, nodeHasFilter } from "@/lib/utils/workflowFilter";
 import type { DatasetNodeData } from "@/lib/validations/workflow";
 
 import { useFilterFields } from "@/hooks/map/useFilterFields";
+import { useAreaLayerPolygons } from "@/hooks/workflows/useAreaLayerPolygons";
 
 import StepIssueBadge from "@/components/workflows/issues/StepIssueBadge";
 import { useStepIssues } from "@/components/workflows/issues/WorkflowIssuesContext";
@@ -155,8 +156,20 @@ const DatasetNode: React.FC<DatasetNodeProps> = ({ id, data, selected }) => {
     return byProjectLayerId?.name ?? byLayerId?.name ?? data.label;
   }, [data.layerId, data.projectLayerId, data.label, projectLayers, t]);
 
+  // The features of the layers the step's area takes, which only the run reads: drawn here, else the count would be
+  // the whole dataset's.
+  const areaLayers = useAreaLayerPolygons(data.filter);
   // The CQL of the step's own filter (stored as `{op, expressions}`, or CQL on older steps)
-  const cqlFilter = useMemo(() => nodeFilterCql(data.filter, filterFields), [data.filter, filterFields]);
+  const cqlFilter = useMemo(
+    () =>
+      areaLayers.state === "ready"
+        ? nodeFilterCqlWithLayers(data.filter, filterFields, areaLayers.polygons)
+        : nodeFilterCql(data.filter, filterFields),
+    [data.filter, filterFields, areaLayers]
+  );
+  // An area whose layers hold no feature keeps nothing; one they cannot be drawn for is counted when the run reads it.
+  const areaEmpty = areaLayers.state === "ready" && !areaLayers.polygons.length;
+  const countable = areaLayers.state === "none" || (areaLayers.state === "ready" && !areaEmpty);
 
   // Check if filter is applied
   const hasFilter = useMemo(() => nodeHasFilter(data.filter), [data.filter]);
@@ -173,7 +186,7 @@ const DatasetNode: React.FC<DatasetNodeProps> = ({ id, data, selected }) => {
     return params;
   }, [cqlFilter]);
 
-  const { data: collectionData } = useDatasetCollectionItems(vectorId, queryParams);
+  const { data: collectionData } = useDatasetCollectionItems(countable ? vectorId : "", queryParams);
 
   // Format feature count with thousands separator
   const formatCount = (count: number) => {
@@ -280,7 +293,7 @@ const DatasetNode: React.FC<DatasetNodeProps> = ({ id, data, selected }) => {
         </NodeHeader>
 
         {/* Feature info - only show when layer is selected */}
-        {data.layerId && collectionData && (
+        {data.layerId && !needsLayer && (collectionData || areaEmpty || areaLayers.state === "unknown") && (
           <NodeParamsSection>
             <Stack spacing={0.5}>
               <InfoRow>
@@ -293,9 +306,27 @@ const DatasetNode: React.FC<DatasetNodeProps> = ({ id, data, selected }) => {
                       <FilterIcon sx={{ fontSize: 12, color: "primary.main" }} />
                     </Tooltip>
                   )}
-                  <Typography variant="caption" sx={{ fontSize: 11 }}>
-                    {formatCount(collectionData.numberMatched)}
-                  </Typography>
+                  {areaLayers.state === "unknown" ? (
+                    <Tooltip title={t("area_layers_counted_on_run")} placement="top" arrow>
+                      <Typography variant="caption" sx={{ fontSize: 11 }}>
+                        {t("counted_on_run")}
+                      </Typography>
+                    </Tooltip>
+                  ) : (
+                    <Tooltip
+                      title={
+                        areaLayers.state === "ready" && areaLayers.simplified
+                          ? t("area_layers_simplified")
+                          : ""
+                      }
+                      placement="top"
+                      arrow>
+                      <Typography variant="caption" sx={{ fontSize: 11 }}>
+                        {areaLayers.state === "ready" && areaLayers.simplified ? "≈ " : ""}
+                        {formatCount(areaEmpty ? 0 : (collectionData?.numberMatched ?? 0))}
+                      </Typography>
+                    </Tooltip>
+                  )}
                 </Stack>
               </InfoRow>
             </Stack>

@@ -87,3 +87,21 @@ def test_json_types_are_strict() -> None:
     assert codes(Fill, {"opacity": float("nan")}) == ["invalid_value"]
     assert codes(Marker, {"size": float("inf")}) == ["invalid_value"]
     assert codes(ZoomStops, {"zoom": [["10", 1], ["14", 3]]}) != []
+
+
+def test_value_forms_take_a_unit_and_a_number_format_for_the_legend() -> None:
+    from goatlib.style.models.values import ByAttributeColor, ByAttributeNumber
+
+    color = ByAttributeColor.model_validate(
+        {
+            "field": "x",
+            "palette": "d3:viridis",
+            "unit": "min",
+            "format": {"decimals": 0, "thousands_separator": False},
+        }
+    )
+    assert color.unit == "min" and color.format is not None
+    number = ByAttributeNumber.model_validate(
+        {"field": "x", "range": [4, 20], "unit": "%", "format": {"percent": True}}
+    )
+    assert number.unit == "%" and number.format is not None and number.format.percent

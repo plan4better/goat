@@ -210,6 +210,7 @@ async def style_check(
     access_token: str,
     compute: bool = True,
     stored: bool = False,
+    filter_cql: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """processes' `style-check`: the document checked against the layer's
     data, with its computed values filled when `compute` (spec 12). Returns
@@ -227,6 +228,9 @@ async def style_check(
         "stored": stored,
         "fingerprint": fingerprint,
     }
+    if filter_cql:
+        # The project layer's saved filter: classes are computed over the features it keeps.
+        inputs["filter"] = filter_cql
     try:
         async with aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=STYLE_CHECK_TIMEOUT_S)

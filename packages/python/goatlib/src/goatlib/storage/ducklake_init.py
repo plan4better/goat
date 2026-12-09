@@ -31,6 +31,11 @@ from goatlib.config.postgres import (
     DUCKLAKE_INIT_APPLICATION_NAME,
     ducklake_postgres_endpoint,
 )
+from goatlib.io.config import (
+    PARQUET_COMPRESSION,
+    PARQUET_ROW_GROUP_SIZE,
+    PARQUET_VERSION,
+)
 from goatlib.storage.ducklake import (
     REQUIRED_DUCKDB_EXTENSIONS,
     catalog_libpq,
@@ -126,6 +131,16 @@ def bootstrap_from_env() -> None:
         f"  METADATA_SCHEMA '{catalog_schema}'"
         f")"
     )
+
+    # The parquet options every writer uses (tools/base.py), stored here by
+    # the catalog's owner: a tools job's own login only reads the catalog's
+    # metadata, so it cannot store them and writes with what is stored.
+    for key, value in (
+        ("parquet_compression", PARQUET_COMPRESSION),
+        ("parquet_version", PARQUET_VERSION),
+        ("parquet_row_group_size", str(PARQUET_ROW_GROUP_SIZE)),
+    ):
+        con.execute(f"CALL lake.set_option('{key}', '{value}')")
 
     print("DuckLake initialized successfully!")
     print(f"  Catalog: {catalog_schema}")

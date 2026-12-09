@@ -67,6 +67,10 @@ class AddressHit(BaseModel):
     postal_code: str | None = None
     town: str | None = None
     district: str | None = None
+    #: Pelias' house number and name of what it found, to tell a hit from
+    #: what was asked (``tools.layers``); not part of the tool's answer.
+    housenumber: str | None = Field(default=None, exclude=True)
+    name: str | None = Field(default=None, exclude=True)
 
 
 class FindAddressResult(BaseModel):
@@ -107,7 +111,13 @@ def _pelias_hit(feature: Any) -> AddressHit | None:
         postal_code=props.get("postalcode"),
         town=props.get("locality") or props.get("localadmin") or props.get("county"),
         district=props.get("borough") or props.get("neighbourhood"),
+        housenumber=_text(props.get("housenumber")),
+        name=_text(props.get("name")),
     )
+
+
+def _text(value: Any) -> str | None:
+    return str(value) if isinstance(value, (str, int)) and str(value) else None
 
 
 def _mapbox_hit(feature: Any) -> AddressHit | None:

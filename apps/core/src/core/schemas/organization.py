@@ -51,12 +51,16 @@ class OrganizationUpdateMemberRole(SQLModel):
 
 class FeaturesRead(BaseModel):
     """Which SaaS integrations this installation runs. Both are off on a
-    self-hosted install, and the web app shows none of their pages then."""
+    self-hosted install, and the web app shows none of their pages then.
+    `connection_secrets` is whether saved connections can hold a sign-in."""
 
     # Support tickets (Odoo Helpdesk).
     support: bool
     # Trials, credits and usage, quotas pushed by the billing system.
     billing: bool
+    # CONNECTION_SECRETS_KEY is set: a connection can have a sign-in and be
+    # shown through GOAT. Off, the web hides the sign-in control.
+    connection_secrets: bool
 
 
 class OrganizationCreationRead(BaseModel):

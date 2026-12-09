@@ -4,6 +4,7 @@ Computes catchment areas (isochrones) for various transport modes via routing se
 """
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Self
 
@@ -47,7 +48,7 @@ from goatlib.models.io import DatasetMetadata
 from goatlib.tools._routing_limits import speed_default_by_field
 from goatlib.tools.base import BaseToolRunner, drops_unrecorded_tables
 from goatlib.tools.schemas import ToolInputBase, get_default_layer_name
-from goatlib.tools.style import bands, starting_points_style, style_title
+from goatlib.tools.style import catchment_bands, starting_points_style, style_title
 from goatlib.utils.container_memory import JOB_WORK_MEMORY_SHARE, set_memory_share
 
 logger = logging.getLogger(__name__)
@@ -437,6 +438,11 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
     # The reference field's column type on the layer, so a result without
     # points still types its origin as the field. None without a field.
     _starting_point_reference_type: str | None = None
+    # The starting points' fields a run carries into its result (name, type,
+    # one value per point, in the order the coordinates were read); empty
+    # without any. The types stay with no point left, so a result without rows
+    # still has the columns.
+    _starting_point_carried: "list[tuple[str, str, list[Any]]]" = []
 
     @classmethod
     def predict_output_schema(
@@ -528,24 +534,20 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
             title, unit = style_title("travel_time", params.language), "min"
 
         if params.catchment_area_type == CatchmentAreaType.network:
-            return bands(
+            return catchment_bands(
                 color_field,
                 unique_values,
-                "colorbrewer:YlGn",
                 "line",
                 title,
                 unit,
                 symbol={"line": {"width": 3}},
-                reverse=True,
             )
-        return bands(
+        return catchment_bands(
             color_field,
             unique_values,
-            "colorbrewer:YlGn",
             "point" if geometry == "point" else "polygon",
             title,
             unit,
-            reverse=True,
         )
 
     @staticmethod
@@ -577,6 +579,7 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
         user_id: str,
         cql_filter: dict[str, Any] | None = None,
         reference_field: str | None = None,
+        carry: Callable[[dict[str, str]], list[tuple[str, str]]] | None = None,
     ) -> tuple[list[float], list[float]]:
         """Extract lat/lon coordinates from a layer.
 
@@ -590,15 +593,23 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
                 engine addresses starting points by position: a second query
                 could order its rows differently and silently shift every
                 identifier by one.
+            carry: Given the layer's column types, the fields (name, type) to
+                read along for the result; they are left on
+                ``self._starting_point_carried``, from the same query for the
+                same reason.
 
         Returns:
             Tuple of (latitudes, longitudes) lists
         """
         self._starting_point_references = None
         self._starting_point_reference_type = None
+        from goatlib.filter.area_layers import contains_area_node
+
+        # A filter with an area of other layers is applied by the exporter too.
+        self._starting_point_carried = []
         is_temp_layer = ":" in layer_id
-        if is_temp_layer:
-            # export_layer_to_parquet resolves temp layers
+        if is_temp_layer or contains_area_node(cql_filter):
+            # export_layer_to_parquet resolves temp layers and areas
             temp_parquet = self.export_layer_to_parquet(
                 layer_id=layer_id,
                 user_id=user_id,
@@ -618,6 +629,10 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
                 reference_field, list(column_types), layer_id
             )
             ref_select = f', "{ref_col}" as ref' if ref_col else ""
+            carried = carry(column_types) if carry else []
+            ref_select += "".join(
+                f', "{name}" as carried_{i}' for i, (name, _) in enumerate(carried)
+            )
 
             # Read coordinates from the merged parquet
             result = self.duckdb_con.execute(f"""
@@ -676,6 +691,10 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
                 reference_field, column_names, layer_id
             )
             ref_select = f', "{ref_col}" as ref' if ref_col else ""
+            carried = carry(column_types) if carry else []
+            ref_select += "".join(
+                f', "{name}" as carried_{i}' for i, (name, _) in enumerate(carried)
+            )
 
             # Query centroids of all geometries
             query = f"""
@@ -690,9 +709,14 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
 
         if ref_col:
             self._starting_point_reference_type = column_types[ref_col]
+        carried_start = 2 + (1 if ref_col else 0)
+        carried_values: list[list[Any]] = [[] for _ in carried]
 
         # No point left after the filter: the caller decides what that means.
         if not result:
+            self._starting_point_carried = [
+                (name, dtype, []) for name, dtype in carried
+            ]
             return [], []
 
         # One pass: a row dropped for a null coordinate has to take its
@@ -705,10 +729,16 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
                 continue
             latitudes.append(row[0])
             longitudes.append(row[1])
-            if len(row) > 2:
+            if ref_col:
                 references.append(row[2])
+            for values, value in zip(carried_values, row[carried_start:]):
+                values.append(value)
         if references:
             self._starting_point_references = references
+        self._starting_point_carried = [
+            (name, dtype, values)
+            for (name, dtype), values in zip(carried, carried_values)
+        ]
 
         logger.info(
             "Extracted %d starting points from layer %s",
@@ -723,6 +753,7 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
         starting_points: StartingPoints,
         user_id: str,
         reference_field: str | None = None,
+        carry: Callable[[dict[str, str]], list[tuple[str, str]]] | None = None,
     ) -> tuple[list[float], list[float]]:
         """Get latitude/longitude coordinates from starting points.
 
@@ -740,6 +771,7 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
             # numbers them from 1, so position already is the identifier.
             self._starting_point_references = None
             self._starting_point_reference_type = None
+            self._starting_point_carried = []
             return starting_points.latitude, starting_points.longitude
         elif isinstance(starting_points, StartingPointsLayer):
             # Extract from existing layer - don't create duplicate starting points layer
@@ -749,6 +781,7 @@ class CatchmentAreaToolRunner(BaseToolRunner[CatchmentAreaWindmillParams]):
                 user_id,
                 cql_filter=starting_points.layer_filter,
                 reference_field=reference_field,
+                carry=carry,
             )
         else:
             raise ValueError(f"Invalid starting_points type: {type(starting_points)}")

@@ -25,6 +25,7 @@ _TABLES: dict[str, str] = {
     "folder": "folder",
     "bundle": "bundle",
     "template": "template",
+    "connection": "connection",
 }
 
 

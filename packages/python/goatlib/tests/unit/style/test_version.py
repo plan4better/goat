@@ -50,18 +50,18 @@ def test_parse_version_reads_semver_and_the_old_integer() -> None:
 
 
 def test_spec_and_base_versions() -> None:
-    assert SPEC_VERSION == BASE_VERSION == "1.0.0"
-    assert set(RELEASES) == {"1.0.0"}
+    assert SPEC_VERSION == "1.1.0" and BASE_VERSION == "1.0.0"
+    assert set(RELEASES) == {"1.0.0", "1.1.0"}
 
 
 def test_newer_minor_is_an_error_naming_versions_and_release() -> None:
-    issues = check_version({"version": "1.1.0", "kind": "vector"})
+    issues = check_version({"version": "1.2.0", "kind": "vector"})
     assert [(i.code, i.level, i.path) for i in issues] == [
         ("newer_version", "error", "/version")
     ]
     assert issues[0].message == (
-        "This document needs GOAT Style 1.1.0 (a newer GOAT); "
-        "this server reads up to 1.0.0."
+        "This document needs GOAT Style 1.2.0 (a newer GOAT); "
+        "this server reads up to 1.1.0."
     )
 
 
@@ -70,18 +70,18 @@ def test_newer_major_is_an_error() -> None:
 
 
 def test_a_known_release_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(version, "RELEASES", {**RELEASES, "1.1.0": "GOAT 3.4 or newer"})
-    (issue,) = check_version({"version": "1.1.0"})
-    assert "1.1.0 (GOAT 3.4 or newer)" in issue.message
+    monkeypatch.setattr(version, "RELEASES", {**RELEASES, "1.2.0": "GOAT 3.4 or newer"})
+    (issue,) = check_version({"version": "1.2.0"})
+    assert "1.2.0 (GOAT 3.4 or newer)" in issue.message
 
 
 def test_newer_patch_is_a_warning_and_reading_goes_on(contexts: dict) -> None:
-    doc = {"version": "1.0.1", "kind": "vector"}
+    doc = {"version": "1.1.1", "kind": "vector"}
     issues = check_version(doc)
     assert [(i.code, i.level) for i in issues] == [("newer_patch", "warning")]
     assert issues[0].message == (
-        "This document is written for GOAT Style 1.0.1; this server reads up to "
-        "1.0.0 and may draw small differences."
+        "This document is written for GOAT Style 1.1.1; this server reads up to "
+        "1.1.0 and may draw small differences."
     )
     model, issues = parse_for_write(doc)
     assert model is not None
@@ -92,14 +92,14 @@ def test_newer_patch_is_a_warning_and_reading_goes_on(contexts: dict) -> None:
 def test_newer_patch_map_document_is_read() -> None:
     from goatlib.style.context import MapContext
 
-    doc = {"version": "1.0.1", "locale": "de-DE"}
+    doc = {"version": "1.1.1", "locale": "de-DE"}
     model, issues = parse_map_document(doc)
     assert model is not None and [i.code for i in issues] == ["newer_patch"]
     assert [i.code for i in validate_map(doc, MapContext(layers={}))] == ["newer_patch"]
 
 
 def test_newer_minor_is_refused_before_the_rest_is_read(contexts: dict) -> None:
-    doc = {"version": "1.1.0", "kind": "vector", "no_such_key": 1}
+    doc = {"version": "1.2.0", "kind": "vector", "no_such_key": 1}
     assert parse_for_write(doc) == (None, check_version(doc))
     assert [i.code for i in validate(doc, contexts["districts"])] == ["newer_version"]
 
@@ -146,7 +146,7 @@ def test_current_documents_are_returned_as_they_are(contexts: dict) -> None:
 
 
 def test_documents_not_read_come_back_as_they_are(contexts: dict) -> None:
-    for raw in ("1.1.0", "2.0.0", "0.9.0", "x", 2):
+    for raw in ("1.2.0", "2.0.0", "0.9.0", "x", 2):
         doc = {"version": raw, "kind": "vector"}
         r = upgrade(doc, contexts["districts"])
         assert (r.document, r.version_from, r.lossy) == (doc, -1, ()), raw
@@ -357,7 +357,7 @@ def test_blend_belongs_to_1_0_0() -> None:
 def test_map_document_carries_the_same_version() -> None:
     model, issues = parse_map_document({"version": "1.0.0", "locale": "de-DE"})
     assert issues == [] and model.version == "1.0.0"
-    assert [i.code for i in parse_map_document({"version": "1.1.0"})[1]] == [
+    assert [i.code for i in parse_map_document({"version": "1.2.0"})[1]] == [
         "newer_version"
     ]
 
@@ -399,3 +399,44 @@ def test_as_read_gives_the_integer_one_as_three_numbers() -> None:
     }
     for doc in ({"version": "1.0.0"}, {"version": 2}, {"kind": "vector"}, [1]):
         assert as_read(doc) == doc
+
+
+def test_a_document_with_a_new_key_is_stamped_1_1_0_and_an_old_one_stays_1_0_0() -> (
+    None
+):
+    old = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {"fill": {"color": "#ff0000"}},
+    }
+    assert version.stamp(old)["version"] == "1.0.0"
+    rounded = {
+        **old,
+        "classify": [
+            {"id": "d", "field": "d", "method": "quantile", "count": 3, "round": True}
+        ],
+    }
+    assert version.stamp(rounded)["version"] == "1.1.0"
+    unit = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {
+            "fill": {
+                "color": {"field": "d", "palette": "colorbrewer:Blues", "unit": "km"}
+            }
+        },
+    }
+    assert version.stamp(unit)["version"] == "1.1.0"
+
+
+def test_a_document_written_by_1_0_0_validates_and_a_1_1_0_one_does_too(
+    contexts: dict,
+) -> None:
+    for v in ("1.0.0", "1.1.0"):
+        assert check_version({"version": v, "kind": "vector"}) == []
+    doc = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {"fill": {"color": "#ff0000"}},
+    }
+    assert validate(doc, contexts["districts"]) == []

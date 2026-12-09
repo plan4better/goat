@@ -15,7 +15,6 @@ import { defaultResolveIcon } from "@/lib/style/compile/images";
 import { SQUARE_RADIUS } from "@/lib/style/compile/markerImage";
 import { type PatternKind, patternTile } from "@/lib/style/compile/patternImage";
 import type { Geometry } from "@/lib/style/compile/types";
-import { formatNumberText } from "@/lib/style/editor/labels";
 import { SCENE_DEFAULTS } from "@/lib/style/generated/scene";
 import type { JsonObject } from "@/lib/style/json";
 import {
@@ -23,6 +22,7 @@ import {
   type Legend,
   type LegendEntry,
   type LegendSection,
+  type RangeFormat,
   type Swatch,
   classOf,
   iconSwatch,
@@ -30,6 +30,7 @@ import {
   valuesText,
 } from "@/lib/style/legend";
 import { MARKER_SHAPES, markerShapeOf } from "@/lib/style/markerShapes";
+import { formatNumberText } from "@/lib/style/numberFormat";
 
 import { CheckerPattern } from "@/components/map/common/CheckerPattern";
 
@@ -812,6 +813,8 @@ export function StyleLegend({
   };
   const lang = locale ?? i18n.language;
   const number = (n: number) => formatNumberText(n, {}, lang);
+  // The end values and samples of a value form read with its number format, as labels and popups do.
+  const numberWith = (format?: RangeFormat) => (n: number) => formatNumberText(n, format ?? {}, lang);
   const text = (key: string, value: string, noWrap = false) =>
     renderText ? (
       renderText(key, value)
@@ -1023,7 +1026,9 @@ export function StyleLegend({
                     <Fragment key={end}>
                       {end === 1 && section.middle !== undefined && (
                         // On a sqrt or log scale the middle of the ramp is not the middle of the values.
-                        <Box data-legend-middle>{text(`${section.id}_middle`, number(section.middle))}</Box>
+                        <Box data-legend-middle>
+                          {text(`${section.id}_middle`, numberWith(section.format)(section.middle))}
+                        </Box>
                       )}
                       <Box>
                         {text(
@@ -1031,7 +1036,7 @@ export function StyleLegend({
                           section.labels?.[end] ??
                             (section.ends === "low_high"
                               ? t(end === 0 ? "style_editor.legend_low" : "style_editor.legend_high")
-                              : `${number(section.domain[end])}${section.unit ? ` ${section.unit}` : ""}`)
+                              : `${numberWith(section.format)(section.domain[end])}${section.unit ? ` ${section.unit}` : ""}`)
                         )}
                       </Box>
                     </Fragment>
@@ -1070,7 +1075,10 @@ export function StyleLegend({
                         ) + 4
                       )}
                     />
-                    {text(`${section.id}_${sample.value}`, number(sample.value))}
+                    {text(
+                      `${section.id}_${sample.value}`,
+                      `${numberWith(section.format)(sample.value)}${section.unit ? ` ${section.unit}` : ""}`
+                    )}
                   </Box>
                 ))}
               </Box>

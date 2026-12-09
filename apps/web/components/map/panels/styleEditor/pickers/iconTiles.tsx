@@ -1,20 +1,10 @@
 "use client";
 
 // The pieces the icon picker's tabs share: square tiles in a grid, group headings, the search field.
-import {
-  Box,
-  InputAdornment,
-  OutlinedInput,
-  type SxProps,
-  type Theme,
-  Typography,
-  alpha,
-} from "@mui/material";
+import { Box, type SxProps, type Theme, Typography, alpha } from "@mui/material";
 import { type ReactNode, memo, useLayoutEffect, useRef, useState } from "react";
 
-import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
-
-import { fieldSx } from "@/components/map/panels/styleEditor/rows/fieldBox";
+import SearchField from "@/components/common/SearchField";
 
 /** The height of a pane under the tabs: its search, its bars and its list. */
 export const PANE_HEIGHT = 360;
@@ -264,20 +254,7 @@ export function PaneSearch({
 }) {
   return (
     <Box sx={{ display: "flex", alignItems: "center", gap: 2, px: 3, pt: 2 }}>
-      <OutlinedInput
-        size="small"
-        fullWidth
-        value={value}
-        placeholder={label}
-        onChange={(event) => onChange(event.target.value)}
-        inputProps={{ "aria-label": label }}
-        startAdornment={
-          <InputAdornment position="start">
-            <Icon iconName={ICON_NAME.SEARCH} sx={{ fontSize: 14 }} />
-          </InputAdornment>
-        }
-        sx={fieldSx}
-      />
+      <SearchField size="compact" fullWidth value={value} placeholder={label} onChange={onChange} />
       {end}
     </Box>
   );

@@ -55,6 +55,8 @@ class DatabaseSessionManager:
             pool_recycle=300,  # Recycle connections every 5 minutes
             pool_size=settings.POSTGRES_POOL_SIZE,
             max_overflow=settings.POSTGRES_MAX_OVERFLOW,
+            # Else an error text carries every bound value (a sign-in token) into the logs
+            hide_parameters=True,
         )
         self._session_maker = async_sessionmaker(
             bind=self._engine,

@@ -46,6 +46,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from goatlib.connections.resources import web_legend_url
 from goatlib.style.compute import without_stamps
 from goatlib.style.defaults import default_style
 from goatlib.style.map_rows import GroupRow, LayerRow, build_map_document, drawn_layers
@@ -181,8 +182,124 @@ def _json(value: Any) -> Any:
 
 
 #: What the thumbnail page reads of a layer's `other_properties`: a map
-#: service's tile size and layer names.
-_SERVICE_KEYS = ("tile_size", "layers")
+#: service's tile size (its layer names travel in its url).
+_SERVICE_KEYS = ("tile_size",)
+
+#: What every layer query reads of the layer's saved connection, from the
+#: joins in `_LINK_JOINS` (layer alias `l`), for `_connection_fields`. As
+#: core's `layer_links`: a layer of a service of an OGC services entry keeps
+#: the service's id and kind and takes the entry's (`e`) name, delivery,
+#: "Can be shown in published projects" and trash state, and a sign-in the
+#: entry asks for. Of the resource only a vector tile layer's source layer.
+_LINK_COLUMNS = """
+                cl.layer_id AS link_layer_id,
+                cl.connection_id AS link_connection_id,
+                cl.state AS link_state,
+                cl.legend_urls AS link_legend_urls,
+                cl.styles::text AS link_styles,
+                CASE WHEN jsonb_typeof(cl.resource -> 'source_layer') = 'string'
+                     THEN cl.resource ->> 'source_layer' END AS link_source_layer,
+                c.id AS connection_summary_id,
+                e.name AS connection_name,
+                c.kind AS connection_kind,
+                CASE WHEN e.status = 'needs_sign_in' THEN e.status
+                     ELSE c.status END AS connection_status,
+                e.delivery AS connection_delivery,
+                e.allow_public AS connection_allow_public,
+                e.deleted_at IS NOT NULL AS connection_trashed"""
+
+_LINK_JOINS = """
+            LEFT JOIN customer.connection_layer cl ON cl.layer_id = l.id
+            LEFT JOIN customer.connection c ON c.id = cl.connection_id
+            LEFT JOIN customer.connection e ON e.id = COALESCE(c.parent_id, c.id)"""
+
+
+#: The connection kinds whose layers are vector tiles (`data_type` mvt), as
+#: core's `crud_connection.VECTOR_TILE_KINDS`: their payload names the source
+#: layer the page draws.
+_VECTOR_TILE_KINDS = frozenset({"vector_tiles", "ogcapi_tiles"})
+
+
+def _offered_style(entry: Any, browser: bool) -> dict[str, Any] | None:
+    """A stored style entry as a layer read shows it; its legend only for
+    browser delivery. None when it names no style."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+        return None
+    title = entry.get("title")
+    legend_url = entry.get("legend_url") if browser else None
+    return {
+        "name": entry["name"],
+        "title": title if isinstance(title, str) else None,
+        "legend_url": web_legend_url(legend_url),
+    }
+
+
+def _connection_fields(row: dict[str, Any]) -> dict[str, Any]:
+    """What a layer read says of the layer's saved connection, by the rules
+    core reads layers with: the connection's summary, whether the layer can be
+    drawn from it, its legends and offered styles (legend URLs only for
+    browser delivery: the gateway serves a server delivered layer's), and a
+    vector tile layer's source layer. Empty for a layer without a link, and
+    without the source layer key for every other linked layer, so their
+    payload and their thumbnail's hash stay as they were."""
+    if row.get("link_layer_id") is None:
+        return {}
+    summary = (
+        {
+            "id": str(row["connection_summary_id"]),
+            "name": row.get("connection_name"),
+            "kind": row.get("connection_kind"),
+            "status": row.get("connection_status"),
+            "delivery": row.get("connection_delivery"),
+            "allow_public": bool(row.get("connection_allow_public")),
+            "trashed": bool(row.get("connection_trashed")),
+        }
+        if row.get("connection_summary_id") is not None
+        else None
+    )
+    link_state = row.get("link_state")
+    if (
+        link_state == "source_missing"
+        or row.get("link_connection_id") is None
+        or summary is None
+        or summary["trashed"]
+    ):
+        state = "source_missing"
+    elif summary["status"] == "needs_sign_in":
+        state = "needs_sign_in"
+    elif link_state == "no_longer_offered":
+        state = "no_longer_offered"
+    else:
+        state = "ok"
+    browser = summary is not None and summary["delivery"] == "browser"
+    legend_urls = row.get("link_legend_urls")
+    styles = _json(row.get("link_styles"))
+    offered = (
+        [_offered_style(entry, browser) for entry in styles]
+        if isinstance(styles, list)
+        else None
+    )
+    vector_tiles = summary is not None and summary["kind"] in _VECTOR_TILE_KINDS
+    source_layer = (
+        {"connection_source_layer": row.get("link_source_layer")}
+        if vector_tiles
+        else {}
+    )
+    return {
+        "connection": summary,
+        "connection_state": state,
+        "connection_legend_urls": (
+            [url for url in legend_urls if web_legend_url(url)]
+            if browser and legend_urls is not None
+            else None
+        ),
+        "connection_styles": (
+            [style for style in offered if style is not None]
+            if offered is not None
+            else None
+        ),
+        **source_layer,
+    }
 
 
 def layer_payload(row: dict[str, Any]) -> dict[str, Any]:
@@ -199,6 +316,11 @@ def layer_payload(row: dict[str, Any]) -> dict[str, Any]:
             seed=str(row["layer_id"]),
         )
     other = _json(row.get("other_properties"))
+    connection = _connection_fields(row)
+    summary = connection.get("connection")
+    # A layer drawn through GOAT has no address of its own: the page asks the
+    # gateway for its signed paths.
+    server = summary is not None and summary["delivery"] == "server"
     folder_id = row.get("folder_id")
     # The page has no time slider: the stored step travels with the layer (none stored, every time shows).
     time_value = _json(row.get("time_value"))
@@ -209,11 +331,12 @@ def layer_payload(row: dict[str, Any]) -> dict[str, Any]:
         "name": row.get("name"),
         "type": row["type"],
         "feature_layer_geometry_type": row.get("feature_layer_geometry_type"),
-        "url": row.get("url"),
+        "url": None if server else row.get("url"),
         "data_type": row.get("data_type"),
         "other_properties": {
             k: other[k] for k in _SERVICE_KEYS if isinstance(other, dict) and k in other
         },
+        **connection,
         "extent": row.get("extent"),
         "folder_id": str(folder_id) if folder_id else None,
         "query": None,
@@ -706,7 +829,7 @@ class ThumbnailGeneratorTask:
             project_id,
         )
         rows = await conn.fetch(
-            """
+            f"""
             SELECT
                 lp.id AS layer_project_id,
                 lp.layer_id,
@@ -728,9 +851,9 @@ class ThumbnailGeneratorTask:
                           s.position, s.created_at
                  LIMIT 1) AS style,
                 (SELECT d.document::text FROM customer.layer_style d
-                 WHERE d.layer_id = l.id) AS default_style
+                 WHERE d.layer_id = l.id) AS default_style,{_LINK_COLUMNS}
             FROM customer.layer_project lp
-            JOIN customer.layer l ON lp.layer_id = l.id
+            JOIN customer.layer l ON lp.layer_id = l.id{_LINK_JOINS}
             WHERE lp.project_id = $1
             """,
             project_id,
@@ -749,7 +872,7 @@ class ThumbnailGeneratorTask:
         meant to be that map.
         """
         rows = await conn.fetch(
-            """
+            f"""
             SELECT
                 l.id,
                 l.name,
@@ -761,9 +884,9 @@ class ThumbnailGeneratorTask:
                 l.extent::text as extent,
                 l.folder_id,
                 (SELECT d.document::text FROM customer.layer_style d
-                 WHERE d.layer_id = l.id) AS default_style
+                 WHERE d.layer_id = l.id) AS default_style,{_LINK_COLUMNS}
             FROM customer.bundle_layer bl
-            JOIN customer.layer l ON l.id = bl.layer_id
+            JOIN customer.layer l ON l.id = bl.layer_id{_LINK_JOINS}
             WHERE bl.bundle_id = $1
               AND l.type IN ('feature', 'raster')
             ORDER BY
@@ -894,26 +1017,26 @@ class ThumbnailGeneratorTask:
             if layer_ids:
                 # Fetch specific layers by ID
                 rows = await conn.fetch(
-                    """
+                    f"""
                     SELECT
-                        id,
-                        name,
-                        type,
-                        feature_layer_geometry_type,
-                        url,
-                        data_type,
-                        other_properties::text AS other_properties,
+                        l.id,
+                        l.name,
+                        l.type,
+                        l.feature_layer_geometry_type,
+                        l.url,
+                        l.data_type,
+                        l.other_properties::text AS other_properties,
                         (SELECT d.document::text FROM customer.layer_style d
-                         WHERE d.layer_id = customer.layer.id) AS default_style,
-                        extent::text as extent,
-                        folder_id,
-                        updated_at,
-                        thumbnail_url
-                    FROM customer.layer
-                    WHERE id = ANY($1::uuid[])
-                      AND type IN ('feature', 'raster')
-                      AND (feature_layer_type IS NULL OR feature_layer_type != 'street_network')
-                    ORDER BY updated_at DESC
+                         WHERE d.layer_id = l.id) AS default_style,
+                        l.extent::text as extent,
+                        l.folder_id,
+                        l.updated_at,
+                        l.thumbnail_url,{_LINK_COLUMNS}
+                    FROM customer.layer l{_LINK_JOINS}
+                    WHERE l.id = ANY($1::uuid[])
+                      AND l.type IN ('feature', 'raster')
+                      AND (l.feature_layer_type IS NULL OR l.feature_layer_type != 'street_network')
+                    ORDER BY l.updated_at DESC
                     LIMIT $2
                     """,
                     layer_ids,
@@ -922,26 +1045,26 @@ class ThumbnailGeneratorTask:
             elif since:
                 # Fetch layers updated since the given time
                 rows = await conn.fetch(
-                    """
+                    f"""
                     SELECT
-                        id,
-                        name,
-                        type,
-                        feature_layer_geometry_type,
-                        url,
-                        data_type,
-                        other_properties::text AS other_properties,
+                        l.id,
+                        l.name,
+                        l.type,
+                        l.feature_layer_geometry_type,
+                        l.url,
+                        l.data_type,
+                        l.other_properties::text AS other_properties,
                         (SELECT d.document::text FROM customer.layer_style d
-                         WHERE d.layer_id = customer.layer.id) AS default_style,
-                        extent::text as extent,
-                        folder_id,
-                        updated_at,
-                        thumbnail_url
-                    FROM customer.layer
-                    WHERE updated_at > $1
-                      AND type IN ('feature', 'raster')
-                      AND (feature_layer_type IS NULL OR feature_layer_type != 'street_network')
-                    ORDER BY updated_at DESC
+                         WHERE d.layer_id = l.id) AS default_style,
+                        l.extent::text as extent,
+                        l.folder_id,
+                        l.updated_at,
+                        l.thumbnail_url,{_LINK_COLUMNS}
+                    FROM customer.layer l{_LINK_JOINS}
+                    WHERE l.updated_at > $1
+                      AND l.type IN ('feature', 'raster')
+                      AND (l.feature_layer_type IS NULL OR l.feature_layer_type != 'street_network')
+                    ORDER BY l.updated_at DESC
                     LIMIT $2
                     """,
                     since,
@@ -950,25 +1073,25 @@ class ThumbnailGeneratorTask:
             else:
                 # Fetch all layers (hash comparison determines what needs updating)
                 rows = await conn.fetch(
-                    """
+                    f"""
                     SELECT
-                        id,
-                        name,
-                        type,
-                        feature_layer_geometry_type,
-                        url,
-                        data_type,
-                        other_properties::text AS other_properties,
+                        l.id,
+                        l.name,
+                        l.type,
+                        l.feature_layer_geometry_type,
+                        l.url,
+                        l.data_type,
+                        l.other_properties::text AS other_properties,
                         (SELECT d.document::text FROM customer.layer_style d
-                         WHERE d.layer_id = customer.layer.id) AS default_style,
-                        extent::text as extent,
-                        folder_id,
-                        updated_at,
-                        thumbnail_url
-                    FROM customer.layer
-                    WHERE type IN ('feature', 'raster')
-                      AND (feature_layer_type IS NULL OR feature_layer_type != 'street_network')
-                    ORDER BY updated_at DESC
+                         WHERE d.layer_id = l.id) AS default_style,
+                        l.extent::text as extent,
+                        l.folder_id,
+                        l.updated_at,
+                        l.thumbnail_url,{_LINK_COLUMNS}
+                    FROM customer.layer l{_LINK_JOINS}
+                    WHERE l.type IN ('feature', 'raster')
+                      AND (l.feature_layer_type IS NULL OR l.feature_layer_type != 'street_network')
+                    ORDER BY l.updated_at DESC
                     LIMIT $1
                     """,
                     limit,

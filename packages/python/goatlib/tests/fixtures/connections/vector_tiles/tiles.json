@@ -1,0 +1,282 @@
+{
+  "tilejson": "3.0.0",
+  "name": "Basiskarte",
+  "attribution": "Fixture data",
+  "scheme": "xyz",
+  "tiles": [
+    "https://t.example.org/basiskarte/{z}/{x}/{y}.pbf"
+  ],
+  "minzoom": 0,
+  "maxzoom": 14,
+  "bounds": [
+    11.558716,
+    48.1375,
+    11.578491,
+    48.150607
+  ],
+  "center": [
+    11.568604,
+    48.144053,
+    14
+  ],
+  "vector_layers": [
+    {
+      "id": "buildings",
+      "description": "",
+      "minzoom": 0,
+      "maxzoom": 14,
+      "fields": {
+        "height": "Number"
+      }
+    },
+    {
+      "id": "roads",
+      "description": "",
+      "minzoom": 0,
+      "maxzoom": 14,
+      "fields": {
+        "class": "String",
+        "name": "String"
+      }
+    },
+    {
+      "id": "pois",
+      "description": "",
+      "minzoom": 0,
+      "maxzoom": 14,
+      "fields": {
+        "name": "String"
+      }
+    }
+  ],
+  "tilestats": {
+    "layerCount": 3,
+    "layers": [
+      {
+        "layer": "buildings",
+        "count": 900,
+        "geometry": "Polygon",
+        "attributeCount": 1,
+        "attributes": [
+          {
+            "attribute": "height",
+            "count": 40,
+            "type": "number",
+            "values": [
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24,
+              25,
+              26,
+              27,
+              28,
+              29,
+              3,
+              30,
+              31,
+              32,
+              33,
+              34,
+              35,
+              36,
+              37,
+              38,
+              39,
+              4,
+              40,
+              41,
+              42,
+              5,
+              6,
+              7,
+              8,
+              9
+            ],
+            "min": 3,
+            "max": 42
+          }
+        ]
+      },
+      {
+        "layer": "roads",
+        "count": 30,
+        "geometry": "LineString",
+        "attributeCount": 2,
+        "attributes": [
+          {
+            "attribute": "class",
+            "count": 1,
+            "type": "string",
+            "values": [
+              "primary"
+            ]
+          },
+          {
+            "attribute": "name",
+            "count": 30,
+            "type": "string",
+            "values": [
+              "Strasse 0",
+              "Strasse 1",
+              "Strasse 10",
+              "Strasse 11",
+              "Strasse 12",
+              "Strasse 13",
+              "Strasse 14",
+              "Strasse 15",
+              "Strasse 16",
+              "Strasse 17",
+              "Strasse 18",
+              "Strasse 19",
+              "Strasse 2",
+              "Strasse 20",
+              "Strasse 21",
+              "Strasse 22",
+              "Strasse 23",
+              "Strasse 24",
+              "Strasse 25",
+              "Strasse 26",
+              "Strasse 27",
+              "Strasse 28",
+              "Strasse 29",
+              "Strasse 3",
+              "Strasse 4",
+              "Strasse 5",
+              "Strasse 6",
+              "Strasse 7",
+              "Strasse 8",
+              "Strasse 9"
+            ]
+          }
+        ]
+      },
+      {
+        "layer": "pois",
+        "count": 225,
+        "geometry": "Point",
+        "attributeCount": 1,
+        "attributes": [
+          {
+            "attribute": "name",
+            "count": 225,
+            "type": "string",
+            "values": [
+              "Ort 0-0",
+              "Ort 0-10",
+              "Ort 0-12",
+              "Ort 0-14",
+              "Ort 0-16",
+              "Ort 0-18",
+              "Ort 0-2",
+              "Ort 0-20",
+              "Ort 0-22",
+              "Ort 0-24",
+              "Ort 0-26",
+              "Ort 0-28",
+              "Ort 0-4",
+              "Ort 0-6",
+              "Ort 0-8",
+              "Ort 10-0",
+              "Ort 10-10",
+              "Ort 10-12",
+              "Ort 10-14",
+              "Ort 10-16",
+              "Ort 10-18",
+              "Ort 10-2",
+              "Ort 10-20",
+              "Ort 10-22",
+              "Ort 10-24",
+              "Ort 10-26",
+              "Ort 10-28",
+              "Ort 10-4",
+              "Ort 10-6",
+              "Ort 10-8",
+              "Ort 12-0",
+              "Ort 12-10",
+              "Ort 12-12",
+              "Ort 12-14",
+              "Ort 12-16",
+              "Ort 12-18",
+              "Ort 12-2",
+              "Ort 12-20",
+              "Ort 12-22",
+              "Ort 12-24",
+              "Ort 12-26",
+              "Ort 12-28",
+              "Ort 12-4",
+              "Ort 12-6",
+              "Ort 12-8",
+              "Ort 14-0",
+              "Ort 14-10",
+              "Ort 14-12",
+              "Ort 14-14",
+              "Ort 14-16",
+              "Ort 14-18",
+              "Ort 14-2",
+              "Ort 14-20",
+              "Ort 14-22",
+              "Ort 14-24",
+              "Ort 14-26",
+              "Ort 14-28",
+              "Ort 14-4",
+              "Ort 14-6",
+              "Ort 14-8",
+              "Ort 16-0",
+              "Ort 16-10",
+              "Ort 16-12",
+              "Ort 16-14",
+              "Ort 16-16",
+              "Ort 16-18",
+              "Ort 16-2",
+              "Ort 16-20",
+              "Ort 16-22",
+              "Ort 16-24",
+              "Ort 16-26",
+              "Ort 16-28",
+              "Ort 16-4",
+              "Ort 16-6",
+              "Ort 16-8",
+              "Ort 18-0",
+              "Ort 18-10",
+              "Ort 18-12",
+              "Ort 18-14",
+              "Ort 18-16",
+              "Ort 18-18",
+              "Ort 18-2",
+              "Ort 18-20",
+              "Ort 18-22",
+              "Ort 18-24",
+              "Ort 18-26",
+              "Ort 18-28",
+              "Ort 18-4",
+              "Ort 18-6",
+              "Ort 18-8",
+              "Ort 2-0",
+              "Ort 2-10",
+              "Ort 2-12",
+              "Ort 2-14",
+              "Ort 2-16",
+              "Ort 2-18",
+              "Ort 2-2",
+              "Ort 2-20",
+              "Ort 2-22",
+              "Ort 2-24"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

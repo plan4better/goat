@@ -4,6 +4,7 @@ import json
 import pytest
 from goatlib.style.context import DataContext
 from goatlib.style.defaults import default_style
+from goatlib.style.theme import active_theme
 from goatlib.style.validate import validate
 
 from .conftest import FIXTURES
@@ -28,62 +29,88 @@ def test_defaults_validate_and_are_stable(name: str, contexts: dict) -> None:
     assert default_style(contexts[name], seed="layer-1") == doc
 
 
-#: carto:Bold, the palette new layers take their color from, in its order.
-BOLD = [
-    "#7f3c8d",
-    "#11a579",
-    "#3969ac",
-    "#f2b701",
-    "#e73f74",
-    "#80ba5a",
-    "#e68310",
-    "#008695",
-    "#cf1c90",
-    "#f97b72",
-]
+#: The calm house colors new layers take from, in order: the focus orange first,
+#: then muted blue, green, purple and grey (house style, no saturated hues).
+CALM = list(active_theme().cat)
 
 
-def test_the_seed_picks_one_of_the_ten_bold_colors_and_all_ten_are_reachable() -> None:
+def _color(doc: dict) -> str:
+    part = (
+        doc["symbol"].get("fill")
+        or doc["symbol"].get("line")
+        or doc["symbol"]["marker"]
+    )
+    return part["color"]
+
+
+def test_the_seed_picks_one_of_the_calm_colors_and_all_are_reachable() -> None:
     ctx = DataContext(kind="vector", geometry="polygon")
-    colors = {
-        default_style(ctx, seed=f"layer-{i}")["symbol"]["fill"]["color"]
-        for i in range(400)
-    }
-    assert colors == set(BOLD)
-    assert default_style(ctx)["symbol"]["fill"]["color"] == BOLD[0]
+    colors = {_color(default_style(ctx, seed=f"layer-{i}")) for i in range(200)}
+    assert colors == set(CALM)
+    assert _color(default_style(ctx)) == CALM[0]
+
+
+def test_no_new_layer_gets_a_saturated_color() -> None:
+    from goatlib.style.colors import hex_to_rgb
+
+    ctx = DataContext(kind="vector", geometry="polygon")
+    for i in range(200):
+        r, g, b = (
+            c / 255 for c in hex_to_rgb(_color(default_style(ctx, seed=str(i))))[:3]
+        )
+        mx, mn = max(r, g, b), min(r, g, b)
+        assert mx - mn < 0.45
 
 
 def test_the_same_seed_gives_the_same_color_on_every_geometry() -> None:
-    def color(geometry: str, seed: str) -> str:
-        symbol = default_style(
-            DataContext(kind="vector", geometry=geometry), seed=seed
-        )["symbol"]
-        part = symbol.get("fill") or symbol.get("line") or symbol["marker"]
-        return part["color"]
-
     for seed in ("a", "layer-7", "0f9c2d6e-0000-4000-8000-000000000001"):
-        # The first byte of the seed's SHA-256 picks the color, on every call.
-        picked = BOLD[hashlib.sha256(seed.encode()).digest()[0] % len(BOLD)]
-        assert color("polygon", seed) == picked
-        assert color("polygon", seed) == color("line", seed) == color("point", seed)
+        picked = CALM[hashlib.sha256(seed.encode()).digest()[0] % len(CALM)]
+        for geometry in ("polygon", "line", "point"):
+            doc = default_style(
+                DataContext(kind="vector", geometry=geometry), seed=seed
+            )
+            assert _color(doc) == picked
 
 
-def test_a_new_polygon_has_a_thin_outline_in_a_darker_shade_of_its_fill() -> None:
+def test_a_new_polygon_is_a_light_fill_with_a_thin_outline_in_a_darker_shade() -> None:
     doc = default_style(DataContext(kind="vector", geometry="polygon"), seed="layer-1")
     assert doc["symbol"] == {
-        "fill": {"color": doc["symbol"]["fill"]["color"], "opacity": 0.8},
+        "fill": {"color": _color(doc), "opacity": 0.5},
         "outline": {"color": "auto", "width": 1},
     }
 
 
-def test_new_points_and_lines_keep_their_shape() -> None:
+def test_new_points_and_lines_are_small_and_calm() -> None:
     point = default_style(DataContext(kind="vector", geometry="point"), seed="s")
     line = default_style(DataContext(kind="vector", geometry="line"), seed="s")
-    color = point["symbol"]["marker"]["color"]
-    assert point["symbol"] == {
-        "marker": {"shape": "circle", "color": color, "size": 10}
+    color = _color(point)
+    assert point["symbol"] == {"marker": {"shape": "circle", "color": color, "size": 6}}
+    assert line["symbol"] == {"line": {"color": color, "width": 1.5}}
+
+
+@pytest.mark.parametrize("count", [1001, 250_000])
+def test_a_layer_with_many_points_gets_small_muted_circles(count: int) -> None:
+    doc = default_style(
+        DataContext(kind="vector", geometry="point", feature_count=count), seed="s"
+    )
+    assert doc["symbol"] == {
+        "marker": {"shape": "circle", "color": "#44546a", "size": 4, "opacity": 0.6}
     }
-    assert line["symbol"] == {"line": {"color": color, "width": 2}}
+
+
+def test_a_layer_with_up_to_1000_points_keeps_the_ordinary_marker() -> None:
+    doc = default_style(
+        DataContext(kind="vector", geometry="point", feature_count=1000), seed="s"
+    )
+    assert doc["symbol"]["marker"]["size"] == 6
+
+
+def test_many_points_do_not_change_other_geometries() -> None:
+    few = default_style(DataContext(kind="vector", geometry="line"), seed="s")
+    many = default_style(
+        DataContext(kind="vector", geometry="line", feature_count=10**6), seed="s"
+    )
+    assert few == many
 
 
 def test_the_web_mirror_reads_the_same_documents() -> None:

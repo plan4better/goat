@@ -168,6 +168,22 @@ async def test_a_german_answer_in_a_list_is_asked_for_again() -> None:
     assert answers.retries() == [answer_in_language("en", "de")]
 
 
+async def test_a_short_german_answer_around_a_table_is_asked_for_again() -> None:
+    """wf-48 (08.12.2026): one German sentence, four grammar words and no
+    English one, and a table of districts went out to an English question."""
+    table = (
+        "Acht Bezirke haben Anteile an der Hochwasserzone (Zone 1), zwei nicht: "
+        "**Südost** und **Südwest** liegen vollständig außerhalb.\n\n"
+        "| Bezirk | Fläche |\n|---|---|\n| Mitte | 1.892,6 ha |"
+    )
+    answers = Answers(table, ENGLISH_ANSWER)
+    result = await build_agent(answers.model).run(
+        ENGLISH_QUESTION, deps=_deps(ENGLISH_QUESTION)
+    )
+    assert result.output == ENGLISH_ANSWER
+    assert answers.retries() == [answer_in_language("en", "de")]
+
+
 async def test_an_answer_in_the_message_language_is_not_asked_for_again() -> None:
     answers = Answers(ENGLISH_ANSWER, GERMAN_ANSWER)
     result = await build_agent(answers.model).run(
@@ -384,3 +400,15 @@ async def test_the_run_manager_hands_the_message_to_the_check(
     assert ENGLISH_ANSWER in history
     assert GERMAN_ANSWER not in history
     assert retry not in history
+
+
+def test_the_prose_after_a_table_shows_the_language() -> None:
+    """A table took the rest of the answer with it, so a German answer after
+    a table read as no language and went out to an English question (evals,
+    09.12.2026)."""
+    answer = (
+        "Ergebnis:\n\n| | Kinder |\n|---|---|\n| Mitte | 259 |\n\n"
+        "Der Anteil bezieht sich auf die Kinder des Rasters, und die Zahlen "
+        "sind nur geschätzt."
+    )
+    assert clear_language(answer, 5) == "de"

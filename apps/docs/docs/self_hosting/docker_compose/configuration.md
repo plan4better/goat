@@ -29,7 +29,7 @@ Apply changes with `docker compose up -d`.
 | `GOAT_ACME_EMAIL` | empty | Optional contact for Let's Encrypt expiry notices (`auto` only) |
 | `GOAT_TRUSTED_PROXIES` | `private_ranges` | Addresses allowed to set `X-Forwarded-*` headers (your load balancer), as CIDRs separated by spaces |
 | `GOAT_ADMIN_ALLOW_CIDRS` | `0.0.0.0/0 ::/0` | Networks allowed to open the Keycloak admin console under `/keycloak/admin` |
-| `GOAT_CA_BUNDLE` | empty | Path inside the containers of extra CA certificates (PEM) in `./certs`, e.g. your company CA for your load balancer, Keycloak, SMTP relay, the model server of the AI assistant or a host of raster files; set by setup.sh in `internal` mode. See [Company CA](./https.md#company-ca). |
+| `GOAT_CA_BUNDLE` | empty | Path inside the containers of extra CA certificates (PEM) in `./certs`, e.g. your company CA for your load balancer, Keycloak, SMTP relay, the model server of the AI assistant, a host of raster files or the services of saved connections; set by setup.sh in `internal` mode. See [Company CA](./https.md#company-ca). |
 | `GOAT_HTTP_PORT` | `80` | Port for HTTP; set by setup.sh from the URL or `--http-port` |
 | `GOAT_HTTPS_PORT` | `443` | Port for HTTPS; set by setup.sh from the URL |
 | `GOAT_HOSTNAME`, `GOAT_NETWORK_ALIAS`, `GOAT_SITE_ADDRESS`, `GOAT_HTTPS_PUBLISH`, `GOAT_KEYCLOAK_SSL_REQUIRED` | | Derived; set by setup.sh |
@@ -63,6 +63,8 @@ Apply changes with `docker compose up -d`.
 |---|---|---|
 | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | set by setup.sh | Access key for the bundled Garage, or your own S3 key |
 | `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | set by setup.sh | Internal secrets of the bundled Garage |
+| `JOB_STORAGE_ADMIN_TOKEN` | set by setup.sh to `GARAGE_ADMIN_TOKEN` | The token processes will create storage keys of each analysis job's own with, through the store's admin API (not issued yet: jobs use `S3_ACCESS_KEY_ID`) |
+| `JOB_STORAGE_ISSUER`, `JOB_STORAGE_ADMIN_URL` | *(commented out)*: `garage`, `http://garage:3903` | The store that issues those keys and its admin API |
 | `S3_ENDPOINT_URL`, `S3_PUBLIC_ENDPOINT_URL`, `S3_REGION`, `S3_BUCKET_NAME`, `S3_FORCE_PATH_STYLE` | *(commented out)* | Your own S3; see [Your own S3 storage](./external_services.md#s3) |
 | `ASSETS_S3_ENDPOINT_URL`, `ASSETS_BUCKET_NAME`, `ASSETS_URL` | *(commented out)* | The publicly readable bucket for avatars and images on your own S3 |
 | `ASSETS_SERVED_BY_CORE` | `false` | `true`: images in the uploads bucket, served by GOAT, for S3 without a public bucket |
@@ -75,6 +77,7 @@ The memory defaults suit a 16 GB machine. As a rule of thumb, set `POSTGRES_SHAR
 |---|---|---|
 | `POSTGRES_PASSWORD` | set by setup.sh | Password of the GOAT database |
 | `WINDMILL_DB_PASSWORD` | set by setup.sh | Password of the Windmill database |
+| `JOB_ROLE_ADMIN_PASSWORD` | set by setup.sh | Password of `goat_job_admin`, the database login processes creates each analysis job's own login with; see [Jobs and their database logins](#job-logins) |
 | `POSTGRES_SHARED_BUFFERS` | `1GB` | PostgreSQL `shared_buffers` |
 | `POSTGRES_EFFECTIVE_CACHE_SIZE` | `3GB` | PostgreSQL `effective_cache_size` |
 | `POSTGRES_MAX_CONNECTIONS` | `200` | PostgreSQL `max_connections` |
@@ -83,12 +86,19 @@ The memory defaults suit a 16 GB machine. As a rule of thumb, set `POSTGRES_SHAR
 
 GOAT's services name their database sessions after themselves (`goat-core`, `goat-geoapi`, `goat-processes`, `goat-tools`, …), so `pg_stat_activity` shows which one holds a connection. On the Windmill database, sessions without a `goat-` name are Windmill's own. Windmill holds at most 10 connections to its database for the server and 3 for every worker (`DATABASE_CONNECTIONS` in `compose.yaml`).
 
+### Jobs and their database logins {#job-logins}
+
+The analysis worker (`windmill-worker-tools`) holds no database password. processes gives every analysis job a login of its own, `goat_job_<id>`, which only reaches what analyses need and stops working after the job's limit; `goat_job_admin` creates and drops these logins. `setup.sh` creates `goat_job_admin` (on a new install the database does it on its first start). If PostgreSQL was not running then, run `./setup.sh` again once it is, then `docker compose restart processes`. Scheduled tasks run on `windmill-worker-maintenance` with GOAT's own login.
+
+At every start processes grants the job logins their privileges and then checks what they can do. A database created before PostgreSQL 15 lets every login create objects in the `public` schema; there processes stops the grants and logs `goat_job_grants: goat_job can create objects in schema public; revoke CREATE there from PUBLIC`, and analyses fail until you run, as the database owner, `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` in the GOAT database and restart processes. A database created on PostgreSQL 15 or later, such as the bundle's, needs nothing.
+
 ## Jobs (Windmill) {#jobs}
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `WINDMILL_ADMIN_PASSWORD` | set by setup.sh | Password of `admin@windmill.dev` in the Windmill interface |
 | `GOAT_TOOLS_WORKERS` | `2` | Number of analysis jobs that run in parallel; each tools worker may use up to 4 GB of RAM |
+| `NSJAIL_RLIMIT_AS`, `NSJAIL_RLIMIT_CPU`, `NSJAIL_RLIMIT_FSIZE` | empty | Limits of each analysis job in its sandbox: address space (MiB), CPU time (seconds), largest file it writes (MiB); a number or `inf`. Empty means no limit beyond the worker's memory limit and the job timeout |
 | `WINDMILL_LOCAL_PORT` | `8110` | Port of the Windmill interface, bound to `127.0.0.1` only; see [Windmill](./operations.md#windmill) |
 | `GOAT_BASE_DATA_URL` | `https://goat-base-data.plan4better.de/` | Source of the routing and public transport base data; see [Routing base data](./operations.md#base-data) |
 
@@ -117,6 +127,7 @@ GOAT's services name their database sessions after themselves (`goat-core`, `goa
 | `OTEL_ENABLED` | `false` | Export traces, metrics and logs through OpenTelemetry |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | empty | Your OpenTelemetry (OTLP) endpoint |
 | `RASTER_PRIVATE_HOSTS` | empty | Hosts geoapi and processes may read raster layers' COG files from although they resolve to a private, loopback or link-local address, comma-separated: an object store on your own network. Every other host must resolve to public addresses, so a layer cannot make GOAT read from inside your network. If such a host has a certificate from your company CA, set `GOAT_CA_BUNDLE` too. |
+| `CONNECTION_PRIVATE_HOSTS` | empty | Hosts saved connections may reach although they resolve to a private, loopback or link-local address, comma-separated: a map server in your own network, such as an intranet WMS. A sign-in may then also use plain `http` to them; to every other host it needs `https`. Read by core, geoapi and the Windmill tools worker. A saved COG whose file is on such a host needs the host in both lists: in `RASTER_PRIVATE_HOSTS` for its tiles and here for its extent (zoom to layer). Separate from `RASTER_PRIVATE_HOSTS` on purpose: never list GOAT's own object store here, since every user who can create a connection could then reach it. See [Saved connections](./external_services.md#connections). |
 | `TERRAIN_TILES_URL` | `https://tiles.mapterhorn.com/{z}/{x}/{y}.webp` | Elevation tiles of the terrain in the map's 3D view (Terrarium-encoded, 512 px), from Mapterhorn by default. Viewers' browsers load them. Empty hides *Terrain*. See [3D view sources](./external_services.md#map-3d). |
 | `BUILDINGS_TILES_URL` | `https://tiles.openfreemap.org/planet` | TileJSON of a vector source in the OpenMapTiles schema for 3D buildings on basemaps without their own (raster, single color and custom basemaps), from OpenFreeMap by default. Viewers' browsers load it. Empty hides *3D buildings* on those basemaps. See [3D view sources](./external_services.md#map-3d). |
 | `GOAT_GEOAPI_URL` | *(commented out)*, `http://geoapi:8000` | Where core reaches geoapi: when a raster layer is added from a COG file or its file address changes, core asks geoapi for the file's bounds and stores them as the layer's extent. Change it only if geoapi runs outside the bundle. |
@@ -150,6 +161,7 @@ See [AI assistant](./external_services.md#assistant) for how these work together
 | `ASSISTANT_DEFAULT_API_KEY` | empty | Required for `anthropic`, `openai`, `mistral` and `azure_openai`; optional for `openai_compatible`; for `bedrock` an optional Bedrock API key |
 | `ASSISTANT_DEFAULT_REGION` | empty | AWS region (`bedrock`) or Google Cloud location (`vertex`) |
 | `ASSISTANT_DEFAULT_HOSTED_IN` | empty | Where GOAT AI's model is hosted, a region such as `EU`. The details of GOAT AI's answers name it, and organization admins see it on the AI settings page. Saved with each answer, so a later change leaves earlier answers as they were; empty names no place. |
+| `ASSISTANT_DEFAULT_REASONING_EFFORT` | empty | How much GOAT AI's model reasons before each step, on an OpenAI or OpenAI-compatible endpoint: `none`, `minimal`, `low`, `medium` or `high`. Empty keeps the model's own default; a lower effort answers sooner. |
 | `ASSISTANT_ALLOW_ORG_CONNECTIONS` | `true` | Organizations may add connections of their own |
 | `ASSISTANT_ALLOWED_PROVIDERS` | all seven types | Provider types organizations may use, comma-separated |
 | `ASSISTANT_ALLOW_PRIVATE_ENDPOINTS` | `false` | Lets organizations' connections reach private and internal addresses and plain `http` |
@@ -159,11 +171,22 @@ See [AI assistant](./external_services.md#assistant) for how these work together
 | `ASSISTANT_USER_MAX_CONCURRENT_RUNS` | *(commented out)*: `3` | Answers one user may have running at once |
 | `ASSISTANT_TOOL_TIMEOUT_SECONDS` | *(commented out)*: `30` | Seconds per request the assistant makes to the other services |
 | `ASSISTANT_DISABLED_SURFACES` | *(commented out)* | Pages where the assistant is off, comma-separated: `catalog`, `project.map`, `project.workflows`, `project.layouts`, `project.dashboard`, `none` (all other pages) |
+| `ASSISTANT_SANDBOX_NSJAIL`, `ASSISTANT_SANDBOX_LIBRARY_PATH`, `ASSISTANT_SANDBOX_PYTHON` | *(commented out)*, *(empty)*, `/usr/bin/python3` | Optional script tool of the assistant: it runs short read-only Python scripts that chain look-ups, in nsjail without network. Off while `ASSISTANT_SANDBOX_NSJAIL` (path of the nsjail binary) is empty. The standard assistant image has no nsjail and the container needs user namespaces, so this takes an image and container settings of your own. |
 | `ASSISTANT_ENABLE_MCP` | *(commented out)*: `true` | The MCP endpoint for external agents at `<GOAT_PUBLIC_URL>/assistant/mcp` |
 | `ASSISTANT_MCP_AUDIT_RETENTION_DAYS` | *(commented out)*: `30` | Days the records of tool calls made over MCP are kept (at least 1) |
 | `ASSISTANT_TOKEN_EXCHANGE_ENABLED`, `ASSISTANT_KEYCLOAK_CLIENT_ID`, `ASSISTANT_KEYCLOAK_CLIENT_SECRET` | *(commented out)*: `false` | Keycloak token exchange for long answers instead of refreshing the login with the web client. Needs Keycloak 26.2 or later; the bundled Keycloak is version 22. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `AWS_PROFILE`, `AWS_BEARER_TOKEN_BEDROCK`, `GOOGLE_APPLICATION_CREDENTIALS`, `ANTHROPIC_VERTEX_PROJECT_ID`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_ADMIN_KEY`, `OPENAI_CUSTOM_HEADERS`, `ANTHROPIC_CUSTOM_HEADERS` | not set; in `assistant.env` | The model SDKs' own settings. They apply to GOAT AI only, never to organizations' own connections. |
 | `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET` | see [Authentication](#authentication) | The assistant renews the login of long answers with this client of the web app. Its own names, `ASSISTANT_WEB_CLIENT_ID` and `ASSISTANT_WEB_CLIENT_SECRET`, override them; the bundle needs neither. |
+
+## Saved connections {#connections}
+
+See [Saved connections](./external_services.md#connections) for how these work together. The hosts in your own network that connections may reach are set in `CONNECTION_PRIVATE_HOSTS`, listed under [Optional integrations](#integrations) next to `RASTER_PRIVATE_HOSTS`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `CONNECTION_SECRETS_KEY` | set by setup.sh | Encrypts the user names, passwords and API keys of saved connections to WMS, WMTS, XYZ and WFS services; geoapi also signs the tile and legend addresses of the layers it shows for them with keys derived from it. One or more Fernet keys, comma-separated, newest first. Read by core, geoapi and processes, which seals a sign-in into the job that uses it; no Windmill worker holds it. Empty: no sign-in can be stored, and a service that browsers cannot load cannot be shown through GOAT; connections the browsers load, COG layers and WFS copies without a sign-in work as before. Keep it with your backups; see [The key of saved connections](./operations.md#connection-key). |
+| `CONNECTION_REFRESH_DISPATCH` | `true` | Scheduled refreshes of copies run in processes: once a minute it starts the WFS copies kept updated that are due, once across its replicas. Switch off only when two installs share one database, in all of them but one: an install switched off still clears expired job grants and logins, but starts no scheduled refresh. |
+| `TZ` | empty | Time zone for schedules set without a browser time zone; empty means UTC. An IANA name such as `Europe/Berlin`, set for core, processes and the Windmill tools worker, whose refresh job computes a copy's next refresh itself. A schedule saved with the browser's time zone keeps that zone. An unknown name counts as UTC and is logged. `TZ` is also the whole local time of these services, so their log timestamps, for example, follow it. |
 
 ## Backups {#backups}
 

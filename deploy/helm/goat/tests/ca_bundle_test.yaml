@@ -2,6 +2,8 @@ suite: company CA bundle (global.caBundle)
 templates:
   - core/configmap.yaml
   - core/deployment.yaml
+  - geoapi/configmap.yaml
+  - geoapi/deployment.yaml
   - web/configmap.yaml
   - web/deployment.yaml
   - windmill/worker-print/configmap.yaml
@@ -155,3 +157,83 @@ tests:
       - matchRegex:
           path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
           pattern: (^|,)GOAT_CA_BUNDLE(,|$)
+
+  - it: sets no CA variable in geoapi without a bundle
+    template: geoapi/configmap.yaml
+    asserts:
+      - notExists:
+          path: data.GOAT_CA_BUNDLE
+
+  - it: points geoapi at the bundle, for the map servers of saved connections
+    template: geoapi/configmap.yaml
+    set:
+      global.caBundle.existingConfigMap: corp-ca
+    asserts:
+      - equal:
+          path: data.GOAT_CA_BUNDLE
+          value: /etc/goat/ca/ca.pem
+
+  - it: a GOAT_CA_BUNDLE set in geoapi.config wins
+    template: geoapi/configmap.yaml
+    set:
+      global.caBundle.existingConfigMap: corp-ca
+      geoapi.config.GOAT_CA_BUNDLE: /etc/ssl/custom.pem
+    asserts:
+      - equal:
+          path: data.GOAT_CA_BUNDLE
+          value: /etc/ssl/custom.pem
+
+  - it: adds the bundle next to the data volume in geoapi
+    template: geoapi/deployment.yaml
+    set:
+      global.caBundle.existingConfigMap: corp-ca
+    asserts:
+      # The data volume, the bundle and the file GDAL and boto3 trust.
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 3
+      - equal:
+          path: spec.template.spec.volumes[0].name
+          value: goat-data
+      - contains:
+          path: spec.template.spec.volumes
+          content:
+            name: goat-ca-bundle
+            configMap:
+              name: corp-ca
+              items:
+                - key: ca.crt
+                  path: ca.pem
+      - contains:
+          path: spec.template.spec.containers[0].volumeMounts
+          content:
+            name: goat-ca-bundle
+            mountPath: /etc/goat/ca
+            readOnly: true
+
+  - it: mounts the bundle into geoapi without the data volume
+    template: geoapi/deployment.yaml
+    set:
+      data.enabled: false
+      global.caBundle.existingSecret: corp-ca
+    asserts:
+      # The bundle and the file GDAL and boto3 trust.
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 2
+      - equal:
+          path: spec.template.spec.volumes[0].secret.secretName
+          value: corp-ca
+      - equal:
+          path: spec.template.spec.containers[0].volumeMounts[0].mountPath
+          value: /etc/goat/ca
+
+  - it: mounts no CA volume into geoapi without a bundle
+    template: geoapi/deployment.yaml
+    asserts:
+      - lengthEqual:
+          path: spec.template.spec.volumes
+          count: 1
+      - equal:
+          path: spec.template.spec.volumes[0].name
+          value: goat-data

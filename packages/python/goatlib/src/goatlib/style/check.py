@@ -14,6 +14,7 @@ from goatlib.style.issues import Fix, Issue, make_issue
 from goatlib.style.models.classify import NUMERIC_METHODS
 from goatlib.style.models.parts import LABEL_PLACEMENTS, PARTS, PER_LAYER_KEYS
 from goatlib.style.models.values import Blend
+from goatlib.style.order import is_ranked
 from goatlib.style.pointer import item_key, to_pointer
 from goatlib.style.template import liquid_to_label, problems
 
@@ -269,6 +270,27 @@ def check_document(
                     )
                     issues.append(
                         make_issue("template_syntax", tpath, found[0], fix=fix)
+                    )
+                elif (
+                    ctx is not None
+                    and ctx.fields
+                    and "{" not in text
+                    and text.strip() in ctx.fields
+                ):
+                    # A field's bare name is text: every feature would show the word.
+                    # A warning, not an error: a label may be meant as that word.
+                    tpath = to_pointer(ppath + ["text"])
+                    name = text.strip()
+                    issues.append(
+                        make_issue(
+                            "template_syntax",
+                            tpath,
+                            f'"{name}" is the name of a field, written as plain text: '
+                            f'every feature would show the word "{name}". Write '
+                            f'"{{{name}}}" for its values; keep it only if the word is meant.',
+                            fix=Fix(op="set", path=tpath, value=f"{{{name}}}"),
+                            level="warning",
+                        )
                     )
             if part == "marker":
                 for ref in _strings(value.get("icon")):
@@ -588,7 +610,12 @@ def _palette_kind(issues: list[Issue], cpath: list[str], c: dict[str, Any]) -> N
     palette = palettes().get(ref) if isinstance(ref, str) else None
     if palette is None:
         return
-    if c.get("method") == "categories" and palette.kind != "qualitative":
+    if (
+        c.get("method") == "categories"
+        and palette.kind != "qualitative"
+        and not is_ranked(c)
+    ):
+        # Ordered classes (A to F, I to VII) take an ordered palette.
         issues.append(
             make_issue(
                 "palette_kind_mismatch",

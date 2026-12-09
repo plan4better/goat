@@ -13,7 +13,7 @@ Workflows page to build or change it there.
 
 ## Recipe files
 
-GOAT's common analysis chains are in four reference files of this skill, with
+GOAT's common analysis chains are in five reference files of this skill, with
 drafts that use real tool ids, inputs and settings. Load the one file the
 question needs with skills_load (name build-a-workflow, file its name), never
 all of them: a file loaded stays in the conversation and is sent again with
@@ -28,16 +28,23 @@ you use them.
 - `heatmap.md`: residents (or homes, jobs) within N minutes of the nearest of
   many places, for the whole place or per district, with the heatmap and its
   reference area; areas or cells counted per district; access to everyday
-  needs everywhere (a 15-minute city check, heatmap_gravity).
+  needs everywhere (a 15-minute city check, heatmap_gravity); places per
+  person against capacity within a travel time (Kita places per child
+  within 10 minutes, heatmap_2sfca; per district without one: a ratio).
 - `catchments.md`: catchment areas: the area reached and the residents inside
   it, from one or a few start points, in bands, per district or with a
   departure window by public transport; start points over the limit, run in
   parts.
 - `transit-service.md`: how well a place is served by public transport: the
   ÖV-Güteklassen per class and district, and the other measures its card offers.
+- `find-data.md`: how to search for the data a question needs, all of it in
+  one round; load it before the first search for data.
 - `joins-and-distances.md`: fields of one layer joined to another, by location
   or by a shared field; what lies within a straight-line distance of places
   (buffer).
+- `custom-sql.md`: a custom SQL step, the last resort: when SQL is right (scoring,
+  ranking, window functions, computed columns), when a standard tool does the
+  step, and how to write the query.
 
 ## Steps
 
@@ -80,14 +87,17 @@ you use them.
    template. An input with needs_binding that you leave
    unbound stays open for the user and comes back in `open_issues`. Then answer
    (step 7).
-3. **Find the data.** project_get_layers lists the project's layers. For a
+3. **Find the data.** Load find-data.md first: it searches all roles in one
+   round, with about eight look-ups at most. project_get_layers lists the
+   project's layers. For a
    dataset no project layer holds, look in the user's own datasets with core_find
    (kind dataset) and search the catalog for it once: find the place with
    catalog_find_region, then one catalog_search with its nuts and the topic's
    German and English words in q, separated by commas (`toilette,wc,toilet`).
    These searches decide: do not search for that dataset again with other words.
    For each dataset the workflow needs:
-   - exactly one layer fits: use it;
+   - exactly one project layer fits: use it (a dataset not in the project is
+     added only once the user picked it in the card, even when it alone fits);
    - several fit, or none fits but the searches found fitting datasets of the
      user's own or in the catalog: it is unclear;
    - nothing fits anywhere: the input is missing (Missing inputs, below).
@@ -118,12 +128,12 @@ you use them.
    checked.
    An option you have not checked, or that does not answer the question, is
    never the recommended option. Never say that a dataset lacks a field (an
-   income, a car count, a capacity) before you have read its field list:
-   project_get_fields for a project layer, and for a catalog dataset once it is
-   added. A catalog record lists at most 60 columns of a layer, so a field
-   missing from a list of 60 may still exist: until project_get_fields has read
-   the layer, say that the field is still to be checked, never that it is
-   missing. For one of the user's own result layers, check
+   income, a car count, a capacity) before you have read its full field list:
+   the `fields` an add or project_get_layers lists with a layer (`more_fields`
+   says how many it left out) or project_get_fields. A catalog record lists at
+   most 60 columns of a layer, so a field missing from a cut list may still
+   exist: until the full list is read, say that the field is still to be
+   checked, never that it is missing. For one of the user's own result layers, check
    how it was made before you reuse it. Its area comes from its `extent` and
    `feature_count` (project_get_layers, project_count_features) and from the
    datasets its workflow starts from (`inputs` in project_get_workflows); the
@@ -148,7 +158,9 @@ you use them.
    subset as the whole: "buses" only when every bus member is in.
 
    Three roles come up often:
-   - residents: census points with `aggregate_points` are the default. For a
+   - residents: census points are the default, joined onto the result (join,
+     left: each point gets its minutes or class, and the map shows where the
+     people reached live) or, per district, summed with `aggregate_points`. For a
      place in Germany, the first population source to try is the Zensus 2022
      grid (residents per 100 m cell, as census points): put `zensus` among the
      words of the catalog search. District or statistical-area tables come
@@ -221,20 +233,22 @@ you use them.
    check does not judge the fields of steps that read it. Write the draft from
    the columns catalog_get_record lists for that dataset (for a bundle, the
    `columns` of the member you use; it lists at most 60 columns of a layer).
-   Wait for the copy before you create the workflow: read the layer's fields
-   with project_get_fields; while it says the layer is still being copied,
-   read them again. When the field you need is not among the fields read, the
-   dataset has no such field: tell the user, or offer another dataset. Only
-   when the copy failed, leave that dataset step open, labelled with the
-   dataset's name, and say in the answer that the workflow needs the user's
-   choice of that layer before it can run. The copy failed when
-   project_get_fields cannot read the layer for another reason.
+   The add lists each layer's fields once its copy can be read. Without
+   `fields`, wait for the copy before you create the workflow: read them with
+   project_get_fields, again while it says the layer is still being copied.
+   When the field you need is not in the full list, the dataset has no such
+   field: tell the user, or offer another dataset. Only when the copy failed,
+   leave that dataset step open, labelled with the dataset's name, and say in
+   the answer that the workflow needs the user's choice of that layer before
+   it can run. The copy failed when project_get_fields cannot read the layer
+   for another reason.
 5. **Pick the tools.** workflow_tools lists the tools and their layer inputs. Read
    the settings of the ones you use with one workflow_describe_tool call. Use only
-   the tools, inputs and settings these list. A step they do not list, such as a
-   custom SQL step, does not go into your draft; the user can add it in the editor
-   later. The recipe file for the question (Recipe files) holds its common
-   chain; once loaded, it stays in the conversation.
+   the tools, inputs and settings these list. A custom SQL step (`custom_sql`) is
+   the last resort: use it only for a step no other tool in the list does, and
+   load custom-sql.md before you write any SQL. The recipe file for the question
+   (Recipe files) holds its common chain; once loaded, it stays in the
+   conversation.
 6. **Write, check, fix.** Write the draft, check it with workflow_check_draft, fix
    every issue you can (Reading issues) and check again, at most three times. Then
    create it with workflow_create. The same draft created again returns the first
@@ -259,7 +273,9 @@ workflow for it.
 3. workflow_update checks the changed workflow as workflow_create checks a draft. An
    edit that adds an issue that stops a run is not saved: fix the operations and
    send them again. When the workflow was changed elsewhere, read it again and send
-   the operations for what it holds now.
+   the operations for what it holds now. A SQL step you add needs an add_note or
+   set_note_text in the same edit that says why no standard tool does it; one you
+   rewrite gets the `sql_replaceable` warning as a new SQL step does (custom-sql.md).
 4. Then say what changed (each step and setting, before and after) and any issue
    left, and that the dock's undo button on the change's line takes it back. A
    rename shows on the canvas only on If steps; other steps show it in their
@@ -278,13 +294,26 @@ workflow for it.
   also when it shows issues or settings that look wrong: never offer a correction,
   change it or build another in its place unless the user asked for that in their
   own words. A refused run is answered as `refused` says, below.
-- Its summary has a `note`: do what it says.
+- Its summary has a `note`: do what it says. Its `checks` are the server's
+  plausibility findings on the saved layers (empty, no values, a share
+  outside 0 to 100 %, every row equal): each goes into the answer in one
+  sentence, and a number it doubts is not reported as fact. Without
+  findings, still compare with what you know (residents adding up to the
+  place's total, minutes within the limit asked) and say when one looks off.
 - `succeeded`: read each saved layer by its `layer_project_id` before you answer.
+  On the Map page, when the run saved layers, compose the map in the same
+  answer before you write it: load style-a-map with its house style, make
+  the layer that answers the question the focus, hide the inputs, put the
+  other saved layers into the intermediate group, keep the start points as
+  small dots and frame the result. The user should not see raw defaults.
   Shares and totals come from project_group_statistics: per group (per district
   and band: group_by the district's name field, then_by the band field), without
   group_by for one total, and `share_of` with its own filter for the denominator
-  (the residents in reach over all residents). The server computes them. Never
-  divide yourself, and never add up rows yourself. Read what an output means from
+  (the residents in reach over all residents); a share per area saved as a layer
+  (heatmap.md, Shares per district) is read from that layer. The server computes them. Never
+  divide yourself, and never add up rows yourself. Several sums or counts at
+  once (per class and per district, two layers) are one SQL query, where the
+  lookup script is offered: goat.query, one call instead of one per group. Read what an output means from
   the tool's description (rings or cumulative areas, cut pieces, upper
   estimates). A mean over pieces is the mean of the pieces:
   project_group_statistics counts each piece once, aggregate_polygon's
@@ -412,7 +441,9 @@ workflow for it.
   layer whose extent or feature count is far larger than the place gets
   `filter.area`. A layer of a whole country (census points, stops) always
   does, or gets a `where` on an official area code field: unfiltered, the
-  run reads the whole country and can fail on distance or memory.
+  run reads the whole country and can fail on distance or memory. A layer
+  with such a field (`ags`, `ags_gemeinde`) gets the `where` rather than an
+  area or `area_layer`: it reads fewer rows, and the canvas counts it.
   The people or places the question is about (residents) get the place
   itself. The places they walk or travel to (destinations: a heatmap's
   opportunities, a catchment's start points) are not cut at its border, since
@@ -426,11 +457,23 @@ workflow for it.
   out. A heatmap with a polygon of the place as its reference area (heatmap.md)
   needs no such fallback: it computes only the place's hexagons, and only the
   destinations within its reach count toward what the run takes.
+  "Only the features in an area" is the step's own area filter: `filter.area`
+  (a region) or `filter.area_layer` `{"layer": <layer_project_id>, "where":
+  [...]}` (the features of another polygon layer of the project, e.g. the
+  district named Mitte; one of the two, never a layer that is the step's own).
+  It needs no extra step, is faster and keeps each feature's original geometry,
+  and the layer's features are read when the workflow runs. Use clip only when
+  geometries must be cut at the boundary.
   `filter.where` keeps the features matching every condition, each
   `{field, op, value}` with op one of `=`, `!=`, `<`, `<=`, `>`, `>=`, `in`
   (a list) or `contains` (text), on fields from project_get_fields, which
   you read only for the layers the workflow uses. A layer's own filter on
   the map is not part of the workflow: restate it in `where` when it matters.
+  Data can be incomplete, unevenly from place to place, and its attributes
+  more so (crowd-sourced data such as OpenStreetMap in particular): a missing
+  value does not mean the feature lacks it. Do not narrow a selection by
+  attributes as if they were complete, and say in the answer when a result
+  depends on them.
 - tool: `tool` is an id from workflow_tools; `settings` by name, as
   workflow_describe_tool lists them; leave out settings whose default fits. A
   layer reaches a tool only through a connection: never name one of the tool's
@@ -449,7 +492,9 @@ workflow for it.
   centroid. Residents held only as polygons, when no points exist, take
   `weighted_by_intersecting_area` (catchments.md), labelled as an estimate.
 - export: `name` is the name the result is saved as. Every result the user wants
-  to keep ends in an export.
+  to keep ends in an export, and so does every layer the answer or the map
+  will use (the facilities with their places summed in a SQL step): a step
+  added after the run runs the whole workflow again, minutes for a heatmap.
 - connections: `from`, `to`, and `input`, the tool's layer input (layer_inputs); no
   input into an export; one connection per input.
 - notes: give every workflow you create one short note of at most three short
@@ -459,7 +504,8 @@ workflow for it.
   about 1.3 ha", "the areas end slightly short of 15 minutes"). State only
   what the steps fix: one row only after a dissolve (one per band when it
   dissolves by the band field), while a catchment alone can hold several rows
-  per band, one per separate area; a field a join added as `join_<field>`;
+  per band, one per separate area; a field a join added (under its own name,
+  `join_<field>` in older steps);
   classes and scales only as the tool's description defines them. Never put
   data values or personal data in a note, nor counts that come from the data
   (rows, classes or features). Shorten an over-long note yourself; never ask
@@ -472,6 +518,8 @@ workflow for it.
 - The workflow's `name`, the step labels and the export names are in the
   language of the user's message, as your answer is, also when the project's
   layers are named in another language; the names of layers stay as they are.
+  They keep the language's own letters: in German ä, ö, ü and ß ("Plätze je
+  Kind", "Fußweg"), never "Platze", "Plaetze" or "Fuss".
 - A setting with `visible_when` counts only when its condition holds: set the
   settings it depends on. Names starting with `_` in a condition are facts the
   editor knows, such as that the project has a street network. A setting shown
@@ -521,12 +569,12 @@ with the step's name.
   (project_get_fields).
 - `field_maybe_missing`: a warning; the step before may not produce that field:
   compare with what that step outputs.
-- `field_renamed_by_join`: a join names each field it adds `join_<field>`; use
-  the name the message gives.
+- `field_renamed_by_join`: this join names each field it adds `join_<field>` (a
+  step saved earlier); use the name the message gives.
 - `field_not_produced`: a join matches on a field the step before does not
   produce, and its run would fail. Match on one of the fields the message lists:
   tools write their ids under their own names (a travel-time matrix as `origin`
-  and `destination`, separated catchments the reference field as `origin`).
+  and `destination`, separated catchments the reference field as `origin`, which holds its value).
 - `too_many_destinations`: the heatmap's opportunity layers without a filter have
   more features than it takes. Give their dataset steps `filter.area`, the
   region one level up (The draft, dataset), or a `where`, or connect a polygon
@@ -555,6 +603,12 @@ with the step's name.
 - `too_many_matrix_pairs`: a travel cost matrix gets more origin and destination
   pairs than one run takes (at most 10,000); its message says how to use fewer,
   or a heatmap instead.
+- `sql_invalid`: the SQL does not run; the message is DuckDB's. Fix the query
+  (custom-sql.md, Writing the query).
+- `sql_note_missing`: name the SQL step in the `near` of a note that says why no
+  standard tool does the step.
+- `sql_replaceable`: a warning; a standard tool does this SQL step. Replace it
+  with the tool the message names (custom-sql.md, When a standard tool does it).
 - `more_than_one_note`: a warning; keep one note unless the user asked for more.
 - `catchment_bands_split`: a warning; replace those catchments with the one its message
   names (the largest budget, one band per budget) and connect the steps after it once.

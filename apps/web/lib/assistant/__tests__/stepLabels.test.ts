@@ -9,6 +9,7 @@ import {
   clip,
   foldRepeatedWrites,
   groupSummary,
+  recoveredSteps,
   staysVisible,
   stepFailed,
   stepLabel,
@@ -46,6 +47,37 @@ const label = (step: DynamicToolUIPart, steps: DynamicToolUIPart[] = [step]) =>
   stepLabel(step, stepNames(steps), enTranslate);
 
 describe("step labels", () => {
+  it("say what a load did: checked before the pick, loaded after it, or still loading", () => {
+    const input = { source: "osm", kind: "points", region: "DE126", name: "Spielplätze (OSM)" };
+    expect(label(call("project_fetch_features", input, { status: "ask" }))).toBe(
+      "Checked what “Spielplätze (OSM)” would load"
+    );
+    const loaded = call("project_fetch_features", input, {
+      status: "loaded",
+      name: "Spielplätze Mannheim (OSM)",
+      features: 166,
+    });
+    expect(label(loaded)).toBe("Loaded the layer “Spielplätze Mannheim (OSM)”");
+    expect(stepResult(loaded, enTranslate)).toBe("166 features");
+    expect(label(call("project_fetch_features", input, { status: "running" }))).toBe(
+      "“Spielplätze (OSM)” is still loading in the background"
+    );
+    expect(stepLabel(call("project_fetch_features", input), new Map(), enTranslate, true)).toBe(
+      "Loading “Spielplätze (OSM)”…"
+    );
+    expect(
+      stepLabel(
+        call("project_fetch_pt_network", { name: "ÖV Mannheim" }, { status: "ask" }),
+        new Map(),
+        deTranslate
+      )
+    ).toBe("Zuschnitt des ÖV-Netzes „ÖV Mannheim“ geprüft");
+    expect(label(call("lookup_script", { code: "print(1)" }, {}))).toBe("Looked up several things at once");
+    expect(stepLabel(call("lookup_script", { code: "print(1)" }), new Map(), deTranslate, true)).toBe(
+      "Schlägt mehreres auf einmal nach…"
+    );
+  });
+
   it("name what core_find searched for, and fall back to the plain label", () => {
     expect(label(call("core_find", { query: "bike" }))).toBe("Searched your content for “bike”");
     expect(label(call("core_find", { query: "bike", kind: "any" }))).toBe("Searched your content for “bike”");
@@ -1131,5 +1163,49 @@ describe("typed undo steps", () => {
     }
     const done = undo({ ...base, status: "undone", run_id: "r1" });
     expect(shape([first, done])).toEqual([[done.toolCallId, [first.toolCallId]]]);
+  });
+});
+
+describe("recoveredSteps", () => {
+  const step = (id: string, state: "output-available" | "output-error", toolName = "core_find") =>
+    ({ type: "dynamic-tool", toolName, toolCallId: id, state, input: {} }) as unknown as DynamicToolUIPart;
+
+  it("takes a failed read that a later step of any tool followed with a success", () => {
+    const answer = [step("a", "output-error"), step("b", "output-available", "catalog_search")];
+    expect([...recoveredSteps(answer)]).toEqual(["a"]);
+  });
+
+  it("takes a failed write only once a later call of its tool succeeded", () => {
+    const answer = [
+      step("a", "output-error", "map_update"),
+      step("b", "output-available", "project_get_layers"),
+      step("c", "output-available", "map_update"),
+    ];
+    expect([...recoveredSteps(answer)]).toEqual(["a"]);
+  });
+
+  it("leaves a failed write that only other tools followed", () => {
+    const answer = [
+      step("a", "output-error", "workflow_run"),
+      step("b", "output-available", "project_get_layers"),
+    ];
+    expect(recoveredSteps(answer).size).toBe(0);
+  });
+
+  it("leaves a failure with no success after it", () => {
+    expect(recoveredSteps([step("a", "output-available"), step("b", "output-error")]).size).toBe(0);
+  });
+
+  it("leaves all failures of an answer that ends on one", () => {
+    const answer = [step("a", "output-error"), step("b", "output-available"), step("c", "output-error")];
+    expect(recoveredSteps(answer).size).toBe(0);
+  });
+
+  it("counts a step still running as no success", () => {
+    const running = {
+      ...step("b", "output-available"),
+      state: "input-available",
+    } as unknown as DynamicToolUIPart;
+    expect(recoveredSteps([step("a", "output-error"), running]).size).toBe(0);
   });
 });

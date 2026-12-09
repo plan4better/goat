@@ -172,6 +172,25 @@ def test_a_broken_template_reports_its_syntax_not_unknown_fields(
     ) == {"template_syntax"}
 
 
+def test_a_field_name_as_plain_label_text_is_template_syntax(contexts: dict) -> None:
+    """Landsberg: the Kitas were labelled "name", the word, not their names."""
+    [issue] = [
+        i
+        for i in validate(
+            {**V, "symbol": {"label": {"text": "name"}}}, contexts["districts"]
+        )
+        if i.code == "template_syntax"
+    ]
+    assert issue.fix.value == "{name}" and '"{name}"' in issue.message
+    # A warning: the save goes through, the label may be meant as that word.
+    assert issue.level == "warning"
+    # Real text, a template and unknown fields stay as they are.
+    for text in ("Kita", "{name}", "Name: {name}"):
+        assert "template_syntax" not in codes(
+            {**V, "symbol": {"label": {"text": text}}}, contexts["districts"]
+        )
+
+
 def test_boolean_categories_compare_as_text(contexts: dict) -> None:
     doc = {
         **V,

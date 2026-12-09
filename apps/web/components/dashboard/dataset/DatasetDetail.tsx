@@ -8,7 +8,7 @@ import { ICON_NAME } from "@p4b/ui/components/Icon";
 
 import { useUserProfile } from "@/lib/api/users";
 import { layerTypeLabelKey } from "@/lib/utils/content";
-import { hasAddress, layerOrigin, sourceLabel } from "@/lib/utils/layerOrigin";
+import { hasAddress, layerOrigin } from "@/lib/utils/layerOrigin";
 import { canEditDataset } from "@/lib/utils/layerPermissions";
 import { DEFAULT_ROWS_PER_PAGE_OPTIONS } from "@/lib/utils/pagination";
 import type { Layer } from "@/lib/validations/layer";
@@ -17,6 +17,7 @@ import { useCatalogLabels } from "@/hooks/catalog/useCatalogLabels";
 import { useFeaturePage } from "@/hooks/useFeaturePage";
 
 import LayerAddress from "@/components/common/LayerAddress";
+import LayerSource from "@/components/common/LayerSource";
 import {
   DetailHeader,
   DetailTabs,
@@ -165,7 +166,11 @@ const DatasetDetail = ({ dataset, actions }: DatasetDetailProps) => {
       label: t("metadata.headings.type"),
       value: t(typeLabelKey),
     },
-    !!origin && { icon: ICON_NAME.GLOBE, label: t("source"), value: sourceLabel(origin, t) },
+    !!origin && {
+      icon: ICON_NAME.GLOBE,
+      label: t("source"),
+      value: <LayerSource origin={origin} />,
+    },
     hasAddress(origin) && {
       icon: ICON_NAME.LINK,
       label: t("address"),

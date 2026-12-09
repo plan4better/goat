@@ -80,6 +80,7 @@ describe("RunWatcher", () => {
       settle: vi.fn(async () => undefined),
       followMap,
       applyView: vi.fn(),
+      snapshot: vi.fn(async () => null),
     };
     const unregister = registerMapBridge(page);
     try {

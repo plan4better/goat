@@ -4,14 +4,17 @@ templates:
   - windmill/worker-tools/deployment.yaml
   - windmill/worker-workflows/deployment.yaml
   - windmill/worker-default/deployment.yaml
+  - windmill/worker-maintenance/deployment.yaml
   - windmill/worker-print/configmap.yaml
   - windmill/worker-tools/configmap.yaml
   - windmill/worker-workflows/configmap.yaml
   - windmill/worker-default/configmap.yaml
+  - windmill/worker-maintenance/configmap.yaml
 set:
   postgresql.cluster.enabled: false
   postgresql.external.host: "pg.example.com"
   postgresql.external.existingSecret: "pg-secret"
+  processes.jobCredentials.roleAdmin.existingSecret: goat-job-admin  # the tools worker needs it with an external Postgres
   windmill.db.reuseGoatConnection: false
   windmill.db.external.host: "pg.example.com"
   windmill.db.external.existingSecret: "windmill-pg-secret"
@@ -150,6 +153,293 @@ tests:
           path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
           pattern: (^|,)(DATABASE_URL|DATABASE_CONNECTIONS|MODE|WORKER_GROUP|_WMILL_DB_PASSWORD)(,|$)
 
+  # Saved connections: a tools job gets a stored sign-in sealed into its
+  # grant, which processes decrypts, so no worker holds the key. The tools
+  # jobs still check the hosts they reach against the private hosts.
+  - it: gives the tools worker the connections' private hosts, whitelisted, and never the key
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      connections.secretsKey.existingSecret: goat-connections
+      connections.privateHosts: [a.example.org, b.example.org]
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+          any: true
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+            value: a.example.org,b.example.org
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_SECRETS_KEY(,|$)
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_PRIVATE_HOSTS(,|$)
+
+  # global.timeZone: a copy's refresh job computes its next slot in that
+  # zone when its schedule has none, so the tools worker and its jobs get it.
+  # Empty (the default) renders nothing: UTC.
+  - it: gives the tools worker no time zone by default
+    template: windmill/worker-tools/deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TZ
+          any: true
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)TZ(,|$)
+
+  - it: gives the tools worker global.timeZone as TZ, whitelisted
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      global.timeZone: Europe/Berlin
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TZ
+            value: Europe/Berlin
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)TZ(,|$)
+
+  - it: leaves the time zone out of the print, workflows and maintenance workers
+    templates:
+      - windmill/worker-print/deployment.yaml
+      - windmill/worker-workflows/deployment.yaml
+      - windmill/worker-maintenance/deployment.yaml
+    set:
+      global.timeZone: Europe/Berlin
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: TZ
+          any: true
+
+  - it: leaves the connections' settings out of the print, workflows and maintenance workers and their jobs
+    templates:
+      - windmill/worker-print/deployment.yaml
+      - windmill/worker-workflows/deployment.yaml
+      - windmill/worker-maintenance/deployment.yaml
+    set:
+      connections.secretsKey.existingSecret: goat-connections
+      connections.privateHosts: [a.example.org, b.example.org]
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CONNECTION_(SECRETS_KEY|PRIVATE_HOSTS)(,|$)
+
+  # A tools job gets its own database login from its grant (processes
+  # creates it), so the worker holds no database password; the Keycloak
+  # client and the print address have no reader on the tools tag.
+  - it: gives the tools worker no database password, no Keycloak client and no print address
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      global.auth.enabled: true
+      global.auth.existingSecret: goat-keycloak
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_PASSWORD
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KEYCLOAK_CLIENT_SECRET
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KEYCLOAK_SERVER_URL
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PRINT_BASE_URL
+          any: true
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)(POSTGRES_PASSWORD|POSTGRES_DATABASE_URI|CONNECTION_SECRETS_KEY|KEYCLOAK_[A-Z_]+|REALM_NAME|PRINT_BASE_URL)(,|$)
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_USER
+            valueFrom:
+              secretKeyRef:
+                name: pg-secret
+                key: username
+
+  # Deliberately still there: the tools jobs read and write object storage
+  # with the worker's own key pairs until processes issues storage
+  # credentials per job (Task 7b of the connectors plan). That task removes
+  # the four names below from the tools worker and turns this test around.
+  - it: keeps the S3 and catalog key pairs on the tools worker until jobs get their own
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      global.s3.bucket: goat-uploads
+      global.s3.existingSecret: goat-s3
+      catalog.s3.bucket: goat-catalog
+      catalog.s3.existingSecret: catalog-s3
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_ACCESS_KEY_ID
+            valueFrom:
+              secretKeyRef:
+                name: goat-s3
+                key: access-key-id
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_SECRET_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: goat-s3
+                key: secret-access-key
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CATALOG_S3_ACCESS_KEY_ID
+            valueFrom:
+              secretKeyRef:
+                name: catalog-s3
+                key: access_key
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CATALOG_S3_SECRET_ACCESS_KEY
+            valueFrom:
+              secretKeyRef:
+                name: catalog-s3
+                key: secret_key
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)S3_ACCESS_KEY_ID(,|$)
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)S3_SECRET_ACCESS_KEY(,|$)
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CATALOG_S3_ACCESS_KEY_ID(,|$)
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)CATALOG_S3_SECRET_ACCESS_KEY(,|$)
+
+  - it: keeps the static login on the workflows and maintenance workers
+    templates:
+      - windmill/worker-workflows/deployment.yaml
+      - windmill/worker-maintenance/deployment.yaml
+    set:
+      global.auth.enabled: true
+      global.auth.existingSecret: goat-keycloak
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: POSTGRES_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                name: pg-secret
+                key: password
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: KEYCLOAK_CLIENT_SECRET
+            valueFrom:
+              secretKeyRef:
+                name: goat-keycloak
+                key: client-secret
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)POSTGRES_PASSWORD(,|$)
+
+  # A tools job redeems its grant and a workflow starts its steps through
+  # processes' internal routes, inside the cluster.
+  - it: tells the tools and workflows jobs where processes is, whitelisted
+    templates:
+      - windmill/worker-tools/deployment.yaml
+      - windmill/worker-workflows/deployment.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PROCESSES_INTERNAL_URL
+            value: http://RELEASE-NAME-goat-processes
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)PROCESSES_INTERNAL_URL(,|$)
+
+  - it: gives the print and maintenance workers no processes address
+    templates:
+      - windmill/worker-print/deployment.yaml
+      - windmill/worker-maintenance/deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PROCESSES_INTERNAL_URL
+          any: true
+
+  - it: has no processes address without the chart's processes
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      processes.enabled: false
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PROCESSES_INTERNAL_URL
+          any: true
+
+  - it: a PROCESSES_INTERNAL_URL in the worker's config wins and renders once
+    template: windmill/worker-tools/deployment.yaml
+    set:
+      windmill.workers.tools.config.PROCESSES_INTERNAL_URL: http://processes.other.svc
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: PROCESSES_INTERNAL_URL
+          any: true
+      - matchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "WHITELIST_ENVS")].value
+          pattern: (^|,)PROCESSES_INTERNAL_URL(,|$)
+
+  - it: leaves the connections' settings out of the default worker
+    template: windmill/worker-default/deployment.yaml
+    set:
+      connections.secretsKey.existingSecret: goat-connections
+      connections.privateHosts: [a.example.org]
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_PRIVATE_HOSTS
+          any: true
+
   - it: a WHITELIST_ENVS in the worker's config replaces the built list
     template: windmill/worker-tools/deployment.yaml
     set:
@@ -241,3 +531,31 @@ tests:
       - equal:
           path: data.DATABASE_CONNECTIONS
           value: "3"
+
+  - it: gives the maintenance worker the tasks' long timeout
+    template: windmill/worker-maintenance/configmap.yaml
+    asserts:
+      - equal:
+          path: data.JOB_DEFAULT_TIMEOUT
+          value: "2500"
+      - equal:
+          path: data.WORKER_TAGS
+          value: maintenance
+      - equal:
+          path: data.DATABASE_CONNECTIONS
+          value: "3"
+
+  # The jail is opt-in (windmill.workers.tools.sandbox); every GOAT worker
+  # says so explicitly instead of relying on Windmill's default.
+  - it: runs every GOAT worker without the jail by default
+    templates:
+      - windmill/worker-print/configmap.yaml
+      - windmill/worker-tools/configmap.yaml
+      - windmill/worker-workflows/configmap.yaml
+      - windmill/worker-maintenance/configmap.yaml
+    asserts:
+      - equal:
+          path: data.DISABLE_NSJAIL
+          value: "true"
+      - notExists:
+          path: data.DISABLE_NUSER

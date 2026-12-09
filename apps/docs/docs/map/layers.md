@@ -1,5 +1,5 @@
 ---
-description: "Add layers by file upload, drawing, a WFS, WMS, WMTS, XYZ or COG service, OpenStreetMap or Overture Maps data, your datasets or the Catalog, then reorder, hide, group and edit them."
+description: "Add layers by file upload, drawing, a saved connection to a WFS, WMS, WMTS, XYZ or COG service, OpenStreetMap or Overture Maps data, your datasets or the Catalog, then reorder, hide, group and edit them."
 sidebar_position: 2
 ---
 
@@ -32,7 +32,7 @@ You can add layers from [different sources](../data/dataset_types) to your map:
 
 - **Upload dataset**: a dataset from your device (GeoPackage, GeoJSON, Shapefile, KML, GML, CSV, XLSX, Parquet, and [GTFS](https://www.plan4better.de/en/glossary/gtfs) or [Overture](https://www.plan4better.de/en/glossary/overture-maps) archives)
 - **Create layer**: a new empty layer you draw into
-- **Fetch / Connect data**: a layer served by WFS, WMS, WMTS, XYZ Tiles or COG, added by URL, features from OpenStreetMap or Overture Maps for an area, or GOAT's street network or public transport network for an area as a bundle
+- **Connect data**: a layer from a saved [connection](../data/connections.md) to a WFS, WMS, WMTS, XYZ Tiles or COG service, features from OpenStreetMap or Overture Maps for an area, or GOAT's street network or public transport network for an area as a bundle
 
 **Existing data**
 
@@ -104,38 +104,48 @@ You can add layers from [different sources](../data/dataset_types) to your map:
 </div>
 
   </TabItem>
-  <TabItem value="External" label="Fetch / Connect data" className="tabItemBox">
+  <TabItem value="External" label="Connect data" className="tabItemBox">
 
 <div class="step">
   <div class="step-number">3</div>
-  <div class="content">Choose a source on the left:<ul><li>Under <code>Provided by GOAT</code>: <code>OpenStreetMap</code> or <code>Overture Maps</code> to add their features for an area, <code>Street network</code> to cut GOAT's routing network to an area, or <code>Public transport network</code> to cut GOAT's public transport network to an area.</li><li>Under <code>Connect a service</code>: <code>OGC services</code> to add a web service by its address.</li></ul></div>
+  <div class="content">Choose a source on the left:<ul><li>A saved connection under <code>Pinned</code> or <code>Recent</code>, <code>All connections</code> to see every one, or <code>New connection</code> to connect a service by its address.</li><li>Under <code>Provided by GOAT</code>: <code>OpenStreetMap</code> or <code>Overture Maps</code> to add their features for an area, <code>Street network</code> to cut GOAT's routing network to an area, or <code>Public transport network</code> to cut GOAT's public transport network to an area.</li></ul></div>
 </div>
 
 <Tabs>
-  <TabItem value="OGC" label="OGC services" default className="tabItemBox">
+  <TabItem value="Connections" label="Connections" default className="tabItemBox">
+
+A [connection](../data/connections.md) keeps the address of a WMS, WMTS, WFS, XYZ Tiles or COG service and, if it needs one, its sign-in, so you and the people you share it with add its layers without entering the address again.
 
 <div class="step">
   <div class="step-number">4</div>
-  <div class="content">Enter the <code>Service address</code> and press Enter or click <code>Connect</code>. GOAT works out the kind of service from the address.</div>
+  <div class="content">Open a connection. To create one, click <code>New connection</code>, paste the address under <code>Paste a link</code>, click <code>Detect</code>, choose a <code>Sign-in</code> if the service needs one, and click <code>Connect</code>. [Create a connection](../data/connections.md#create) explains each field.</div>
 </div>
 
 <div class="step">
   <div class="step-number">5</div>
-  <div class="content">Pick the layer to add, check the preview, and add it. What you can pick depends on the kind of service:</div>
+  <div class="content">Tick the layers you want. The preview shows the layer you click.</div>
 </div>
+
+<div class="step">
+  <div class="step-number">6</div>
+  <div class="content">Click the button that names how many layers you ticked, for example <code>Add 3 layers</code>.</div>
+</div>
+
+What to expect from each kind of service:
 
 <Tabs>
   <TabItem value="WFS" label="WFS" default className="tabItemBox">
 
-- Needs a **GetCapabilities** link.
+- Added by its **GetCapabilities** link.
 - Pick **one layer** at a time.
-- The layer is imported into GOAT as a copy: click <code>Import layer</code>.
+- Its features are **copied into GOAT** as a new dataset, which you can style, filter and analyse.
+- When a WMS server also runs a WFS at the same address, the form lets you choose between <code>Show live (WMS)</code> and <code>Import features (WFS)</code>.
 
 </TabItem>
   <TabItem value="WMS" label="WMS" className="tabItemBox">
 
-- Needs a **GetCapabilities** link.
-- You can pick several layers, but GOAT **merges them into one** map layer, drawn in the order you picked them.
+- Added by its **GetCapabilities** link.
+- You can pick several layers, but GOAT **draws them as one** map layer, in the order you picked them.
 
 </TabItem>
   <TabItem value="WMTS" label="WMTS" className="tabItemBox">
@@ -149,7 +159,7 @@ You can add layers from [different sources](../data/dataset_types) to your map:
 
 - Any tile URL with <code>&#123;z&#125;/&#123;x&#125;/&#123;y&#125;</code> placeholders is an **XYZ Tiles** layer.
 - For a service that counts its tile rows from the south (TMS), write <code>&#123;-y&#125;</code> instead of <code>&#123;y&#125;</code>.
-- <code>&#123;s&#125;</code> spreads the requests over the subdomains a, b and c; <code>&#123;switch:1,2,3&#125;</code> over the ones it names (16 at most).
+- <code>&#123;s&#125;</code> spreads the requests over the subdomains a, b and c; <code>&#123;switch:1,2,3&#125;</code> over the ones it names (16 at most). Layers shown through GOAT load every tile from the first of these subdomains; layers your browser loads spread their requests over all of them.
 - The address is the layer, so there is no list to pick from. Check that the preview shows what you expect.
 
 </TabItem>
@@ -157,6 +167,7 @@ You can add layers from [different sources](../data/dataset_types) to your map:
 
 - A **Cloud Optimized GeoTIFF (COG)** is added by a direct <code>.tif</code> or <code>.tiff</code> link.
 - The file is read in pieces straight from where it is stored, so nothing is uploaded to GOAT.
+- A COG has no sign-in.
 
 </TabItem>
 </Tabs>
@@ -189,7 +200,7 @@ GOAT keeps a copy of [OpenStreetMap](https://www.openstreetmap.org) and [Overtur
 
 :::info
 
-A layer holds up to 1,000,000 features. When the area holds more, or is too large to read, GOAT asks you to <code>Choose values for a filter, or a smaller area</code>. Values can make even a whole country fit, such as <code>shop</code> = <code>supermarket</code> for all supermarkets in Germany, or <code>category</code> = <code>grocery_store</code> in Overture Maps. <code>Add layer</code> waits while GOAT checks the size of the area.
+A layer holds up to 1,000,000 features. When the area holds more, or is too large to read, GOAT asks you to <code>Choose values for a filter, or a smaller area</code>. Values can make even a whole country fit, such as <code>shop</code> = <code>supermarket</code> for all supermarkets in Germany, or <code>category</code> = `grocery_store` in Overture Maps. <code>Add layer</code> waits while GOAT checks the size of the area.
 
 :::
 
@@ -275,11 +286,11 @@ Click the <img src={require('/img/icons/eye.png').default} alt="Add layers in GO
 
 ### Group Layers
 
-Click the <img src={require('/img/icons/layer.png').default} alt="Group layers" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> <code> Group Layers</code> button on top of the Layers Panel to **create layer groups** that help organize related datasets together. 
+Click the <img src={require('/img/icons/layer.png').default} alt="Group layers" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> <code>Create Group</code> button on top of the Layers Panel to **create layer groups** that help organize related datasets together. 
 
 <div class="step">
   <div class="step-number">1</div>
-  <div class="content">Click the <code>Group Layers</code> button <img src={require('/img/icons/layer.png').default} alt="Group layers" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> at the top of the Layers Panel.</div>
+  <div class="content">Click the <code>Create Group</code> button <img src={require('/img/icons/layer.png').default} alt="Group layers" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> at the top of the Layers Panel.</div>
 </div>
 
 <div class="step">
@@ -304,7 +315,7 @@ Click the <img src={require('/img/icons/layer.png').default} alt="Group layers" 
 
 ### Layer Options
 
-By clicking on <img src={require('/img/icons/3dots.png').default} alt="Options" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> <code>more options</code> icon next to each layer you have further options to <strong>manage and organize</strong> the selected layer.
+By clicking on <img src={require('/img/icons/3dots.png').default} alt="Options" style={{ maxHeight: "20px", maxWidth: "20px", objectFit: "cover"}}/> <code>More options</code> icon next to each layer you have further options to <strong>manage and organize</strong> the selected layer.
 
 <div style={{ display: 'flex', justifyContent: 'center' }}>
 <img src={require('/img/map/layers/layer_options.webp').default} alt="Layer Options" style={{ maxHeight: "auto", maxWidth: "420px", objectFit: "cover", alignItems: 'center'}}/>
@@ -321,7 +332,7 @@ Only want to visualize parts of your dataset? See [Filter](./filter).
 
 ### Bundles
 
-A [bundle](../data/dataset_types#datasets-made-of-several-layers) shows in a project as a group holding its layers. Its <code>more options</code> menu offers <code>Zoom to</code>, which shows all of its layers, <code>Rename</code> and <code>Remove bundle</code>; a public transport network also offers <code>Explorer</code> and <code>Download</code>.
+A [bundle](../data/dataset_types#datasets-made-of-several-layers) shows in a project as a group holding its layers. Its <code>More options</code> menu offers <code>Zoom to</code>, which shows all of its layers, <code>Rename</code> and <code>Remove bundle</code>; a public transport network also offers <code>Explorer</code> and <code>Download</code>.
 
 A street network or public transport network builds the data GOAT routes on from its layers, after an import and after an edit. While that runs, a spinner shows on the bundle's row; if it fails, a warning names the parts that could not be built, for example <code>Build failed: Stop connections</code>. Click either, or the row, to open the bundle's settings. Under <code>Metadata</code>, each part's status reads <code>Building</code>, <code>Build succeeded</code>, <code>Build failed</code> or <code>Build outdated</code>, and <code>Rebuild bundle</code> builds it again. A build that has not finished after an hour counts as failed. Routing tools use a bundle once its status reads <code>Build succeeded</code>.
 
@@ -331,7 +342,7 @@ A bundle deleted from your content leaves every project it is in, and comes back
 
 ### Edit Features
 
-Use <code>Edit features</code> from the layer's <code>more options</code> menu to update feature data directly on the map.
+Use <code>Edit features</code> from the layer's <code>More options</code> menu to update feature data directly on the map.
 
 <div class="step">
   <div class="step-number">1</div>

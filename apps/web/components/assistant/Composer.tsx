@@ -22,13 +22,19 @@ import { useTranslation } from "react-i18next";
 
 import { refreshAssistantStatus } from "@/lib/api/assistant";
 import type { ContextChip } from "@/lib/assistant/chips";
-import { DOCUMENT_ACCEPT, MAX_DOCUMENTS_PER_CONVERSATION, isImageType } from "@/lib/assistant/documents";
+import {
+  DOCUMENT_ACCEPT,
+  MAX_DOCUMENTS_PER_CONVERSATION,
+  isImageType,
+  pastedFiles,
+} from "@/lib/assistant/documents";
 import type { ConversationDocument, SourceRef } from "@/lib/assistant/types";
 
 import { useAiCredits } from "@/hooks/assistant/useAiCredits";
 
 import { AiCreditsRing, AiCreditsUsedUp } from "@/components/assistant/AiCreditsRing";
 import SourcePicker from "@/components/assistant/SourcePicker";
+import { AttachedImage } from "@/components/assistant/messages/ChatImage";
 import ContextChips, { chipSx } from "@/components/assistant/messages/ContextChips";
 import DocumentChip from "@/components/assistant/messages/DocumentChip";
 import { focusRing, mutedText } from "@/components/assistant/styles";
@@ -58,6 +64,8 @@ export interface ComposerProps {
   autoFocus?: boolean;
   /** A new value focuses the text with the caret at its end (a starter filled it). */
   focusRequest?: number;
+  /** The conversation the attached files belong to: its images show as pictures. */
+  conversationId?: string;
   /** Files attached for the next message; with `onAttach` the composer offers to attach PDFs and images. */
   documents?: ConversationDocument[];
   /** Files on their way to the service, by a key of their own, with their names. */
@@ -287,6 +295,14 @@ export default function Composer(props: ComposerProps) {
           placeholder={t("assistant_composer_placeholder")}
           inputProps={{ "aria-label": t("assistant_composer_placeholder"), maxLength: MAX_MESSAGE_CHARS }}
           onChange={(event) => props.onDraftChange(event.target.value)}
+          // A pasted image (a screenshot) is attached as the attach button would; pasted text stays text.
+          onPaste={(event) => {
+            if (!props.onAttach || props.disabled || props.documentsFull) return;
+            const files = pastedFiles(event.clipboardData);
+            if (!files.length) return;
+            event.preventDefault();
+            props.onAttach(files);
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -346,21 +362,31 @@ export default function Composer(props: ComposerProps) {
                 }}
               />
             )}
-            {documents.map((document) => (
-              <DocumentChip
-                key={document.id}
-                name={document.name}
-                pages={document.page_count}
-                mediaType={document.media_type}
-                // The scanned pages of a PDF, which OCR reads when needed.
-                note={
-                  document.scanned_pages && !isImageType(document.media_type)
-                    ? t("assistant_document_scanned", { count: document.scanned_pages })
-                    : undefined
-                }
-                onDelete={props.onRemoveDocument ? () => props.onRemoveDocument?.(document.id) : undefined}
-              />
-            ))}
+            {documents.map((document) =>
+              props.conversationId && isImageType(document.media_type) ? (
+                <AttachedImage
+                  key={document.id}
+                  conversationId={props.conversationId}
+                  documentId={document.id}
+                  name={document.name}
+                  onDelete={props.onRemoveDocument ? () => props.onRemoveDocument?.(document.id) : undefined}
+                />
+              ) : (
+                <DocumentChip
+                  key={document.id}
+                  name={document.name}
+                  pages={document.page_count}
+                  mediaType={document.media_type}
+                  // The scanned pages of a PDF, which OCR reads when needed.
+                  note={
+                    document.scanned_pages && !isImageType(document.media_type)
+                      ? t("assistant_document_scanned", { count: document.scanned_pages })
+                      : undefined
+                  }
+                  onDelete={props.onRemoveDocument ? () => props.onRemoveDocument?.(document.id) : undefined}
+                />
+              )
+            )}
             {uploading.map((upload) => (
               <Chip
                 key={upload.key}

@@ -2,21 +2,22 @@ import { ICON_NAME } from "@p4b/ui/components/Icon";
 
 import type { CatalogKind, ContentTone, MarkKind } from "@/lib/catalog/kind";
 import { markFor, toneFor } from "@/lib/catalog/kind";
-import type { ContentItem, Space } from "@/lib/validations/content";
+import type { ContentItem, SharedWith, Space } from "@/lib/validations/content";
 import type { Folder } from "@/lib/validations/folder";
 import type { Layer } from "@/lib/validations/layer";
 
 export type { ContentTone } from "@/lib/catalog/kind";
 
-/** Which of the feed's five sections an item belongs in. A shortcut always
+/** Which of the feed's six sections an item belongs in. A shortcut always
  * shows in "shortcuts", whatever type of content it points at. */
 export const sectionOf = (
   item: ContentItem
-): "folders" | "shortcuts" | "projects" | "templates" | "datasets" => {
+): "folders" | "shortcuts" | "projects" | "templates" | "datasets" | "connections" => {
   if (item.type === "folder") return "folders";
   if (item.is_shortcut) return "shortcuts";
   if (item.type === "project") return "projects";
   if (item.type === "template") return "templates";
+  if (item.type === "connection") return "connections";
   return "datasets";
 };
 
@@ -37,6 +38,7 @@ export const typeLabelKey = (item: ContentItem): string => {
   if (item.type === "project") return "project";
   if (item.type === "bundle") return "bundle";
   if (item.type === "template") return "template";
+  if (item.type === "connection") return "connection";
   // `layer_type` is stored as a free string; the only values written are the
   // three layer types.
   return layerTypeLabelKey(item.layer_type as Layer["type"] | null | undefined);
@@ -44,8 +46,8 @@ export const typeLabelKey = (item: ContentItem): string => {
 
 /** The icon for a bare content type, with no layer-type/geometry detail —
  * used wherever only `type` is known, such as a trash row (`TrashItem`
- * carries no `layer_type`). `iconFor` layers layer-specific detail on top
- * of this for the feed's full items. */
+ * carries no `layer_type` nor `connection_kind`). `iconFor` layers that
+ * detail on top of this for the feed's full items. */
 export const iconForType = (type: ContentItem["type"]): ICON_NAME =>
   markFor({
     kind:
@@ -55,12 +57,18 @@ export const iconForType = (type: ContentItem["type"]): ICON_NAME =>
           ? "project"
           : type === "template"
             ? "template"
-            : "unknown",
+            : type === "connection"
+              ? "connection"
+              : "unknown",
   });
 
 /** The icon for an item's row/card, from the shared `markFor` mapping. */
 export const iconFor = (item: ContentItem): ICON_NAME =>
-  markFor({ kind: markKindOf(item), geometryType: item.feature_layer_geometry_type });
+  markFor({
+    kind: markKindOf(item),
+    geometryType: item.feature_layer_geometry_type,
+    connectionKind: item.connection_kind,
+  });
 
 /** The tone an item's type carries wherever its icon or placeholder
  * thumbnail is tinted, from the shared `toneFor` mapping. Read the colour
@@ -81,13 +89,14 @@ export const catalogKindOf = (item: ContentItem): CatalogKind | undefined => {
 };
 
 /** The kind an item is marked and tinted as: its catalog kind where it has
- * one, and `project`/`folder`/`template` for the things the catalog does not
- * carry. Everything that draws an item's glyph or tint goes through this, so
- * the catalog and the Content feed cannot drift apart. */
+ * one, and `project`/`folder`/`template`/`connection` for the things the
+ * catalog does not carry. Everything that draws an item's glyph or tint goes
+ * through this, so the catalog and the Content feed cannot drift apart. */
 export const markKindOf = (item: ContentItem): MarkKind => {
   if (item.type === "folder") return "folder";
   if (item.type === "project") return "project";
   if (item.type === "template") return "template";
+  if (item.type === "connection") return "connection";
   return catalogKindOf(item) ?? "unknown";
 };
 
@@ -183,8 +192,9 @@ export type Audience = {
 };
 
 /** The grantees of an item by display name — organizations first, then
- * teams, then people — for the hover on the "Shared" chip. */
-export const sharedWithNames = (item: ContentItem): string[] => {
+ * teams, then people — for the hover on the "Shared" chip. Anything with
+ * `shared_with` will do: a feed row, or a connection in the Connect data rail. */
+export const sharedWithNames = (item: { shared_with?: SharedWith | null }): string[] => {
   const sw = item.shared_with;
   if (!sw) return [];
   return [...(sw.organizations ?? []), ...(sw.teams ?? []), ...(sw.users ?? [])]
@@ -200,12 +210,9 @@ export const sharedWithNames = (item: ContentItem): string[] => {
  * organization grant beats a team/user grant, and with no grant at all the
  * space itself decides — a personal space with no grant is private, any
  * other space's items are visible to the whole space. */
-export const audienceOf = (item: ContentItem, space: Space | undefined): Audience => {
-  if (item.is_public) return { kind: "public", labelKey: "public", icon: ICON_NAME.GLOBE };
-  if (item.restricted || item.restricted_inherited) {
-    return { kind: "restricted", labelKey: "restricted", icon: ICON_NAME.LOCK };
-  }
-
+/** The "Shared" audience of anything with `shared_with` (a feed row, a
+ * connection), or null when it is shared with nobody. */
+export const sharedAudienceOf = (item: { shared_with?: SharedWith | null }): Audience | null => {
   const sharedWith = item.shared_with;
   if (sharedWith?.organizations?.length) {
     return {
@@ -223,6 +230,17 @@ export const audienceOf = (item: ContentItem, space: Space | undefined): Audienc
       sharedWithNames: sharedWithNames(item),
     };
   }
+  return null;
+};
+
+export const audienceOf = (item: ContentItem, space: Space | undefined): Audience => {
+  if (item.is_public) return { kind: "public", labelKey: "public", icon: ICON_NAME.GLOBE };
+  if (item.restricted || item.restricted_inherited) {
+    return { kind: "restricted", labelKey: "restricted", icon: ICON_NAME.LOCK };
+  }
+
+  const shared = sharedAudienceOf(item);
+  if (shared) return shared;
   if (space?.kind === "personal") {
     return { kind: "private", labelKey: "private_content", icon: ICON_NAME.LOCK };
   }

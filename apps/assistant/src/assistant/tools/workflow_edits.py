@@ -41,6 +41,7 @@ from assistant.tools.workflows import (
     describe_tools,
     layer_fields,
     named_steps,
+    new_step_settings,
     open_project,
     project_layers,
     read_regions,
@@ -58,6 +59,7 @@ from assistant.workflows.draft import (
     ToolStep,
 )
 from assistant.workflows.edits import (
+    AddNote,
     AddStep,
     ChangedStep,
     EditContext,
@@ -65,6 +67,7 @@ from assistant.workflows.edits import (
     NoteView,
     Operation,
     SetLayer,
+    SetNoteText,
     StepView,
     UpdateInput,
     VariableView,
@@ -80,6 +83,12 @@ from assistant.workflows.issues import (
     FILTER_FIELD_CODE,
     DraftIssue,
     field_list,
+)
+from assistant.workflows.sql_steps import (
+    sql_nodes,
+    stored_note_issues,
+    stored_sql_advice,
+    touched_sql_steps,
 )
 
 VIEWER_EDITS = "You can view this project but not change its workflows."
@@ -557,6 +566,7 @@ async def _update(env: ToolEnv, args: UpdateInput) -> WorkflowUpdated:
                 locked=locked,
                 regions=regions,
                 titles=tool_titles(descriptions),
+                new_step_settings=new_step_settings(descriptions),
                 layer_inputs=_layer_inputs(descriptions),
                 toolbox=toolbox,
                 # A fresh salt: two workflows edited alike share no node id.
@@ -594,6 +604,17 @@ async def _update(env: ToolEnv, args: UpdateInput) -> WorkflowUpdated:
     added, existing = _added(edited, stored)
     # The filters the edit set are new by construction.
     added += filters
+    # SQL the edit adds or rewrites is held to the rules of a new draft (an
+    # untouched SQL step is not judged): advice for each, and a note for each
+    # added step, written by the same edit.
+    touched = touched_sql_steps(config, changed)
+    added_sql = [node for node in touched if node not in sql_nodes(config)]
+    added += stored_note_issues(
+        added_sql,
+        edited.names,
+        any(isinstance(op, AddNote | SetNoteText) for op in operations),
+    )
+    edited.issues.extend(stored_sql_advice(changed, touched, edited.names))
     if added:
         listed = " ".join(issue.message for issue in added[:MAX_LISTED_ISSUES])
         raise ToolFailed(

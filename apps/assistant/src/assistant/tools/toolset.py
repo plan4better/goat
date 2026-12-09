@@ -57,6 +57,7 @@ from assistant.tools.runtime import (
     execute,
     refuse,
 )
+from assistant.tools.screenshot import SCREENSHOT
 from assistant.tools.styles import UPDATE_STYLE
 from assistant.tools.undo import UNDO_CHANGES
 from assistant.tools.workflow_edits import UPDATE
@@ -159,6 +160,8 @@ RESULT_READ_TOOLS = frozenset(
     [
         *(spec.wire_name for spec in PROJECT_TOOLS if spec.risk == "read"),
         DESCRIBE_TOOL.wire_name,
+        # The look at the composed map before the answer.
+        SCREENSHOT.wire_name,
     ]
 )
 
@@ -194,8 +197,10 @@ def _call_key(spec: ToolSpec[Any, Any], arguments: dict[str, Any]) -> str | None
     and for arguments that do not validate (``execute`` says why). A write tool
     always has one, card or not: a retry gets what the first call created
     instead of creating it again."""
-    if spec.risk == "propose" or (
-        spec.risk == "read" and spec.wire_name in SHOWN_TOOLS
+    if (
+        spec.risk == "propose"
+        or spec.reruns
+        or (spec.risk == "read" and spec.wire_name in SHOWN_TOOLS)
     ):
         return None
     try:
@@ -300,6 +305,7 @@ def _tool(spec: ToolSpec[Any, Any]) -> "Tool[RunDeps]":
         env = ctx.deps.env
         if env is None:  # filtered out below; kept as a guard
             raise ModelRetry("This tool is not available here.")
+        env.history = ctx.messages
         if spec.wire_name == ASK_TOOL and ctx.deps.asked:
             # One card per answer. Refused rather than answered with the
             # first card's result: that names the first card's id, and a card
@@ -786,6 +792,15 @@ async def _stage_allows(
         return stage in ("read or ask", "answer or ask")
     if stage == "answer or ask":
         return await _answer_step_allows(ctx, spec, arguments)
+    if stage in ("read or ask", "read") and spec.wire_name in ANSWER_WRITES:
+        if spec.wire_name not in compose_writes(ctx):
+            return False
+        step, made = ctx.deps.compose_made.get(ctx.run_id, (ctx.run_step, 0))
+        made = made if step == ctx.run_step else 0
+        if made >= MAX_COMPOSE_WRITES:
+            return False
+        ctx.deps.compose_made[ctx.run_id] = (ctx.run_step, made + 1)
+        return True
     return stage in ("read or ask", "read") and spec.wire_name in RESULT_READ_TOOLS
 
 
@@ -931,6 +946,31 @@ def answer_writes(ctx: "RunContext[RunDeps]") -> list[str]:
     return [name for name in ANSWER_WRITES if name in offered]
 
 
+#: The style and map writes a step that reads a run's result may make: the
+#: map change and the styles of five layers (the Starkregen answer of
+#: 07.12.2026 sent six). Each result goes into every later call of the
+#: answer, and the step was sized for one read.
+MAX_COMPOSE_WRITES = 6
+
+
+def compose_writes(ctx: "RunContext[RunDeps]") -> list[str]:
+    """The style and map writes a step that reads a run's result may make:
+    those of ``ANSWER_WRITES`` the page offers that compose a map, while the
+    step was prepared with that run's map still to compose
+    (``RunDeps.compose_room``). Decided with the stage, so the note and the
+    calls agree; the step's own writes use up ``ToolEnv.compose_left`` and do
+    not refuse the ones after them in the same step."""
+    env = ctx.deps.env
+    if env is None or ctx.deps.compose_room.get(ctx.run_id) != ctx.run_step:
+        return []
+    offered = {spec.wire_name for spec in offered_tools(env.page.surface, env.skills)}
+    return [
+        name
+        for name in (UPDATE_STYLE.wire_name, MAP_UPDATE.wire_name)
+        if name in offered
+    ]
+
+
 def pickable_datasets(ctx: "RunContext[RunDeps]") -> list[str]:
     """The datasets of the user's pick in the card the message answers that
     this conversation has not added yet (an add repeated returns the first
@@ -985,6 +1025,8 @@ def answer_step(ctx: "RunContext[RunDeps]") -> Stage | None:
     if stage in ("read or ask", "read"):
         ctx.deps.reading_step = (ctx.run_id, ctx.run_step)
         ctx.deps.result_reads.setdefault(ctx.run_id, 0)
+        if env_compose_pending(ctx):
+            ctx.deps.compose_room[ctx.run_id] = ctx.run_step
     if stage == "answer or ask" and budget.read_fits(
         ctx.usage, next_call(ctx.messages, ctx.run_id)
     ):
@@ -1018,13 +1060,24 @@ def _stage(ctx: "RunContext[RunDeps]", budget: RunBudget, *, looked_up: bool) ->
         looked_up
         and not ended
         and ctx.run_id not in ctx.deps.result_reads
-        and not budget.spent(ctx.usage, call, tool_calls)
+        and not budget.spent(
+            ctx.usage,
+            call,
+            tool_calls,
+            compose=env_compose_pending(ctx),
+        )
     ):
         return "look up"
     ask = budget.can_ask(ctx.usage, call, tool_calls)
     if reading:
         return "read or ask" if ask else "read"
     return "answer or ask" if ask else "answer"
+
+
+def env_compose_pending(ctx: "RunContext[RunDeps]") -> bool:
+    """Whether a run of this answer left a map to compose (``ToolEnv``)."""
+    env = ctx.deps.env
+    return env is not None and env.compose_left > 0
 
 
 def _ended(ctx: "RunContext[RunDeps]") -> bool:
@@ -1077,6 +1130,8 @@ async def _surface_tools(
         # search only where a geocoder is set up.
         and (env.documents or not spec.only_with_documents)
         and (env.services.geocoder is not None or not spec.only_with_geocoder)
+        # The lookup script only where nsjail is set up.
+        and (env.services.sandbox is not None or not spec.only_with_sandbox)
     ]
 
 

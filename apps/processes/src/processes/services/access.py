@@ -2,8 +2,9 @@
 
 Tools and analytics run with service credentials, so they never check the
 caller themselves; this module does it once, before anything is dispatched.
-It collects every layer, project-layer link, project, folder and bundle a
-request refers to and asks Postgres which of them the caller may not use
+It collects every layer, project-layer link, project, folder, bundle and
+saved connection a request refers to and asks Postgres which of them the
+caller may not use
 (`access_sql.access_check_sql`, the rule geoapi applies to reads: a layer in
 a published project, or `customer.can`).
 
@@ -29,9 +30,11 @@ from uuid import UUID
 import asyncpg
 from fastapi import HTTPException, status
 from goatlib.config.postgres import asyncpg_connect_args
+from goatlib.filter.area_layers import contains_area_node, layer_refs
 from goatlib.tools.registry import TOOL_REGISTRY
 from goatlib.tools.schemas import DEFAULT_NETWORK_BUNDLE
 from goatlib.utils.layer import stored_raster_file
+from goatlib.workflows.checks import RESERVED_INPUT, holds_key
 
 from processes.config import settings
 from processes.services.access_sql import access_check_sql
@@ -105,7 +108,11 @@ NOT_LAYER_REFERENCES: dict[str, str] = {
     "layer_owner_id": "names whose storage holds the layer; the layer id itself is checked",
 }
 # Tools that change or remove the layers they name: write, not read.
-LAYER_WRITE_TOOLS = frozenset({"layer_delete", "layer_delete_multi", "layer_update"})
+# `finalize_layer` (a workflow step's save, no registry tool) names only the
+# layer it appends to, `target_layer_id`.
+LAYER_WRITE_TOOLS = frozenset(
+    {"layer_delete", "layer_delete_multi", "layer_update", "finalize_layer"}
+)
 # Project-layer links (layer_project ids), checked as reads of their layer.
 # `layer_copy` names the entries of its (write-checked) project it points at
 # the copy; the job itself refuses an entry of another project.
@@ -116,6 +123,9 @@ LAYER_PROJECT_FIELDS: tuple[str, ...] = (
     "layer_project_ids[]",
     "source_layer_project_id",
 )
+# Saved connections a tool reads with their sign-in (a WFS copy): the job
+# names only the connection, and its grant carries the sign-in.
+CONNECTION_READ_FIELDS: tuple[str, ...] = ("connection_id",)
 BUNDLE_READ_FIELDS: tuple[str, ...] = (
     "street_network_bundle_id",
     "pt_network_bundle_id",
@@ -224,8 +234,22 @@ def _refuse(detail: str) -> HTTPException:
     )
 
 
+def refuse_reserved_content(data: Any, *, from_runner: bool = False) -> None:
+    """422 for what only the workflow runner writes: an area node in a filter
+    (it would name layers the access check never sees) and the `area_filters`
+    input that carries the runner's areas to a job."""
+    # The runner's own child jobs carry plain references to its areas.
+    if contains_area_node(data, only_forged=from_runner):
+        raise _refuse("An area node cannot be written into a filter")
+    if holds_key(data, RESERVED_INPUT):
+        raise _refuse(f"{RESERVED_INPUT} is set by the server, not the caller")
+
+
 def _check_locations(
-    process_id: str, inputs: dict[str, Any], user_id: UUID | None
+    process_id: str,
+    inputs: dict[str, Any],
+    user_id: UUID | None,
+    from_runner: bool = False,
 ) -> None:
     ensure_safe_workflow_ids(
         inputs.get("workflow_id") or None,
@@ -235,6 +259,7 @@ def _check_locations(
             if inputs.get(name) not in (None, "")
         ],
     )
+    refuse_reserved_content(inputs, from_runner=from_runner)
     layer_names = {p.split(".")[0].removesuffix("[]") for p in layer_fields(process_id)}
     for name, value in inputs.items():
         if value in (None, "", []) or name in layer_names:
@@ -311,10 +336,31 @@ def empty_copy_of_template(
 
 
 def tool_references(
-    process_id: str, inputs: dict[str, Any], user_id: UUID | None = None
+    process_id: str,
+    inputs: dict[str, Any],
+    user_id: UUID | None = None,
+    *,
+    from_runner: bool = False,
 ) -> References:
-    _check_locations(process_id, inputs, user_id)
+    """What a tool job names. `from_runner`: the inputs are those of a child job
+    a running workflow starts, which carry the runner's `area_filters` (the
+    layers of the areas, checked here as reads) and plain area references."""
+    areas = None
+    if from_runner:
+        inputs = dict(inputs)
+        areas = inputs.pop(RESERVED_INPUT, None)
+    _check_locations(process_id, inputs, user_id, from_runner)
     refs = References()
+    # Any other shape would carry layers past this check to the job.
+    if areas is not None and (
+        not isinstance(areas, dict)
+        or not all(isinstance(spec, dict) for spec in areas.values())
+    ):
+        raise _refuse(f"{RESERVED_INPUT} must map each step to its areas")
+    for spec in (areas or {}).values():
+        for ref in spec.get("layers") or []:
+            if isinstance(ref, dict) and ref.get("layer_id"):
+                refs.add_layer(ref["layer_id"])
     layer_action = "write" if process_id in LAYER_WRITE_TOOLS else "read"
     empty_copy = empty_copy_of_template(process_id, inputs)
     # An empty copy reads the template instead of its dataset (see above).
@@ -336,6 +382,9 @@ def tool_references(
         for path in LAYER_PROJECT_FIELDS:
             for value in _values(inputs, path):
                 refs.add("layer_project", value)
+    for path in CONNECTION_READ_FIELDS:
+        for value in _values(inputs, path):
+            refs.add("connection", value, "read")
     for path in BUNDLE_READ_FIELDS:
         for value in _values(inputs, path):
             # The network selectors' answer for the default network, which a
@@ -413,8 +462,14 @@ def workflow_references(
         # rather than failing the check itself.
         if not isinstance(data, dict) or not isinstance(data.get("config") or {}, dict):
             raise _refuse("A workflow node is malformed")
+        refuse_reserved_content(data)
         if data.get("type") == "dataset" and data.get("layerId"):
             refs.add_layer(data["layerId"])
+        # The layers of a dataset step's area are read when it runs.
+        if data.get("type") == "dataset":
+            for ref in layer_refs(data.get("filter")):
+                if ref.get("layerId"):
+                    refs.add_layer(ref["layerId"])
         elif data.get("type") == "tool":
             tool = str(data.get("processId") or "")
             if tool not in REGISTERED_TOOLS:
@@ -449,7 +504,11 @@ def refused_workflow_nodes(
     for node in nodes:
         data = node.get("data") or {}
         if data.get("type") == "dataset":
-            hit = str(data.get("layerId")) in refused_ids
+            # The step's own layer or one of the layers of its area.
+            hit = str(data.get("layerId")) in refused_ids or any(
+                str(ref.get("layerId")) in refused_ids
+                for ref in layer_refs(data.get("filter"))
+            )
         elif data.get("type") == "tool":
             config = _unconnected_config(node, connected)
             named = _layer_shaped_values(config) + [

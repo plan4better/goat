@@ -155,11 +155,18 @@ describe("adding a classification", () => {
     expect(row.hasAttribute("data-active")).toBe(true);
   });
 
-  it("adding on outline width for a number field writes quantile, count 5 and the target, no range", async () => {
+  it("adding on outline width for a number field writes quantile, count 5, rounded limits and the target, no range", async () => {
     const { store } = panel({ fill: {}, outline: { width: 1 } });
     await byClasses("style_editor.part_outline", "style_editor.width", "population");
     expect(store.get("classify")).toEqual([
-      { id: "population", field: "population", method: "quantile", count: 5, target: "outline.width" },
+      {
+        id: "population",
+        field: "population",
+        method: "quantile",
+        count: 5,
+        round: true,
+        target: "outline.width",
+      },
     ]);
   });
 });

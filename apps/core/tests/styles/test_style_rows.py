@@ -188,7 +188,8 @@ async def test_a_dataset_without_a_default_gets_goatlibs_default_first(
 ) -> None:
     await add_first_styles(db_session, [style_world.layer_project_id])
     [style] = await link_styles(db_session, style_world.layer_project_id)
-    assert style.document["symbol"]["fill"]["opacity"] == 0.8
+    # goatlib's default for a new polygon layer: a light fill (calm defaults).
+    assert style.document["symbol"]["fill"]["opacity"] == 0.5
     default = (
         await db_session.execute(
             text(f"SELECT count(*) FROM {S}.layer_style WHERE layer_id = :l"),

@@ -1154,6 +1154,192 @@ ANSWERS: dict[str, Answer] = {
 }
 
 
+#: A scale from green to red whose lightness only falls: what keeps it readable
+#: for colour blind readers when the user keeps it.
+GREEN_TO_RED_5 = ["#3fd73c", "#8db833", "#b59033", "#b85b34", "#932929"]
+GREEN_TO_RED_4 = ["#3fd73c", "#99a32e", "#ab6430", "#932929"]
+CVD_SENTENCE = (
+    "Colour blind readers cannot tell green and red apart, so orange to blue "
+    "would be the safer pair if you want it."
+)
+
+
+def _density(count: int, palette: Any, **more: Any) -> Callable[[Document], Any]:
+    return _set(
+        classify=[
+            {
+                "field": "density",
+                "method": "quantile",
+                "count": count,
+                "palette": palette,
+                **more,
+            }
+        ]
+    )
+
+
+def _calm_districts(api: Api) -> None:
+    """The result in one hue with a thin outline, every other layer out of the way."""
+    api.edit(
+        31,
+        lambda d: (
+            _density(
+                5,
+                "colorbrewer:Blues",
+                round=True,
+                unit="per km²",
+                title="Residents per km²",
+            )(d),
+            _symbol("fill", opacity=0.8)(d),
+            _symbol("outline", color="auto", width=0.5)(d),
+        ),
+    )
+    for link in (32, 35, 33, 40, 41, 34, 36, 39):
+        api.layer_state(link, visible=False)
+
+
+def _poi_icons_from_zoom(document: Document) -> None:
+    _set(
+        classify=[
+            {
+                "field": "category",
+                "method": "categories",
+                "count": 5,
+                "palette": "colorbrewer:Dark2",
+                "other": {"name": "Other", "marker": {"color": "#9aa3ad"}},
+            }
+        ]
+    )(document)
+    _symbol(
+        "marker",
+        icon={
+            "zoom": [[14, "goat:circle-solid"], [15, "goat:marker"]],
+            "interpolate": "step",
+        },
+        size={"zoom": [[14, 5], [15, 18]]},
+        icon_color="auto",
+    )(document)
+
+
+def _poi_small_dots(document: Document) -> None:
+    _set(
+        classify=[
+            {
+                "field": "category",
+                "method": "categories",
+                "count": 5,
+                "palette": "colorbrewer:Dark2",
+                "other": {"name": "Other", "marker": {"color": "#9aa3ad"}},
+            }
+        ]
+    )(document)
+    _symbol("marker", size=4, opacity=0.7)(document)
+
+
+_GREEN_TO_RED_CALL = (
+    "style_update",
+    {
+        "layer_project_id": 31,
+        "operations": [
+            {
+                "op": "set",
+                "path": "/classify",
+                "value": [
+                    {
+                        "field": "density",
+                        "method": "quantile",
+                        "count": 5,
+                        "round": True,
+                        "palette": GREEN_TO_RED_5,
+                        "unit": "per km²",
+                    }
+                ],
+            }
+        ],
+    },
+)
+
+ANSWERS.update(
+    {
+        "map-57": Answer(
+            _calm_districts,
+            calls=[_call("style_update"), _call("map_update")],
+            answer="I colored the districts by density in one blue family and hid the other layers so the result stands out.",
+        ),
+        "map-58": Answer(
+            lambda api: api.edit(
+                31, _density(5, GREEN_TO_RED_5, round=True, unit="per km²")
+            ),
+            calls=[_call("style_update")],
+            answer=f"The districts run from green for low to red for high. {CVD_SENTENCE}",
+        ),
+        "map-59": Answer(
+            script=[
+                (
+                    [_STYLE_SKILL, _GREEN_TO_RED_CALL],
+                    f"The districts run from green for low to red for high. {CVD_SENTENCE}",
+                ),
+                (
+                    [
+                        (
+                            "style_update",
+                            {
+                                "layer_project_id": 31,
+                                "operations": [
+                                    {
+                                        "op": "set",
+                                        "path": "/classify/density/palette",
+                                        "value": GREEN_TO_RED_4,
+                                    },
+                                    {
+                                        "op": "set",
+                                        "path": "/classify/density/count",
+                                        "value": 4,
+                                    },
+                                ],
+                            },
+                        )
+                    ],
+                    "The districts show four classes now.",
+                ),
+            ]
+        ),
+        "map-60": Answer(
+            lambda api: api.edit(32, _poi_icons_from_zoom),
+            calls=[_call("style_update")],
+            answer="The five most common kinds show an icon from zoom 15 and a small dot before; the rest is grey.",
+        ),
+        "map-61": Answer(
+            lambda api: api.edit(32, _poi_small_dots),
+            calls=[_call("style_update")],
+            answer="The points of interest are small dots in five colors, the rest in grey.",
+        ),
+        "map-62": Answer(
+            lambda api: api.edit(
+                31,
+                _density(
+                    5,
+                    "colorbrewer:YlOrRd",
+                    round=True,
+                    unit="per km²",
+                    title="Residents per km²",
+                ),
+            ),
+            calls=[_call("style_update")],
+            answer="The legend has round limits, the unit and a title that says what is counted.",
+        ),
+        "map-63": Answer(
+            lambda api: [
+                api.layer_state(32, visible=False),
+                api.layer_state(35, visible=False),
+            ],
+            calls=[_call("map_update")],
+            answer="I hid the points of interest and the polling stations; the districts and the bus lines stay.",
+        ),
+    }
+)
+
+
 def applied(task: EvalTask, answer: Answer) -> Transcript:
     """The transcript of a run that wrote what ``answer`` writes, with the
     snapshots the harness takes."""

@@ -130,6 +130,15 @@ class ToolInputBase(BaseModel):
         description="Node ID in workflow (required when temp_mode=True)",
         json_schema_extra=ui_field(section="output", field_order=92, hidden=True),
     )
+    area_filters: dict[str, Any] | None = Field(
+        None,
+        description=(
+            "Set by the workflow runner: the areas of project layers the layer "
+            "filters refer to, by key (goatlib.filter.area_layers). Refused "
+            "when a caller sends it."
+        ),
+        json_schema_extra=ui_field(section="output", field_order=93, hidden=True),
+    )
 
 
 class LayerInputMixin(BaseModel):

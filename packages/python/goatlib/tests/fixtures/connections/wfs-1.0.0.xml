@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<WFS_Capabilities version="1.0.0" xmlns="http://www.opengis.net/wfs" xmlns:ogc="http://www.opengis.net/ogc" xmlns:stadt="http://example.org/stadt">
+  <Service><Name>WFS</Name><Title>Stadtgrenzen</Title><OnlineResource>https://geo.example.org/wfs</OnlineResource></Service>
+  <Capability>
+    <Request>
+      <GetCapabilities><DCPType><HTTP><Get onlineResource="https://geo.example.org/wfs?"/></HTTP></DCPType></GetCapabilities>
+      <GetFeature>
+        <ResultFormat><GML2/><GML3/><GEOJSON/></ResultFormat>
+        <DCPType><HTTP><Get onlineResource="https://geo.example.org/wfs?"/></HTTP></DCPType>
+      </GetFeature>
+    </Request>
+  </Capability>
+  <FeatureTypeList>
+    <Operations><Query/></Operations>
+    <FeatureType><Name>stadt:grenzen</Name><Title>Stadtgrenzen</Title><SRS>EPSG:25832</SRS>
+      <LatLongBoundingBox minx="6.7" miny="51.3" maxx="7.1" maxy="51.6"/></FeatureType>
+  </FeatureTypeList>
+</WFS_Capabilities>

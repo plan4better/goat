@@ -8,10 +8,13 @@ Windmill Python SDK: https://www.windmill.dev/docs/advanced/clients/python_clien
 
 import asyncio
 import logging
+import uuid
 from functools import partial
 from typing import Any, Literal
 
+import httpx
 from goatlib.workflows.run_errors import error_message
+from jose import JOSEError, jwt
 from wmill import Windmill
 
 from processes.config import settings
@@ -32,6 +35,27 @@ class WindmillJobNotFound(WindmillError):
     """Job not found in Windmill."""
 
     pass
+
+
+def _job_id_claim(token: object) -> str | None:
+    """The ``job_id`` claim of a Windmill job token, unverified, as a
+    canonical UUID; None for anything else, a workspace other than
+    processes' own included."""
+    if not isinstance(token, str) or not token.startswith("jwt_"):
+        return None
+    try:
+        claims = jwt.get_unverified_claims(token[len("jwt_") :])
+    except JOSEError:
+        return None
+    if not isinstance(claims, dict):
+        return None
+    if claims.get("workspace_id") != settings.WINDMILL_WORKSPACE:
+        return None
+    try:
+        # Canonical: the id goes into a URL path below.
+        return str(uuid.UUID(str(claims.get("job_id"))))
+    except ValueError:
+        return None
 
 
 class WindmillClient:
@@ -64,6 +88,7 @@ class WindmillClient:
         script_path: str,
         args: dict[str, Any],
         scheduled_in_secs: int | None = None,
+        parent_job: str | None = None,
     ) -> str:
         """Run a script asynchronously and return job ID.
 
@@ -71,6 +96,8 @@ class WindmillClient:
             script_path: Path to the script (e.g., "f/goat/clip")
             args: Script arguments/inputs
             scheduled_in_secs: Optional delay before execution
+            parent_job: The job that started this one, which Windmill shows
+                it under
 
         Returns:
             Job ID (UUID string)
@@ -91,11 +118,14 @@ class WindmillClient:
             params: dict[str, Any] = {}
             if scheduled_in_secs:
                 params["scheduled_in_secs"] = scheduled_in_secs
+            if parent_job:
+                params["parent_job"] = parent_job
 
-            # Use low-level post for consistency
+            # Use low-level post for consistency; off the event loop, as a
+            # slow Windmill would otherwise stall every other request.
             endpoint = f"/w/{client.workspace}/jobs/run/p/{script_path}"
-            response = client.post(
-                endpoint, json=args, params=params if params else None
+            response = await self._run_sync(
+                client.post, endpoint, json=args, params=params if params else None
             )
             job_id = response.text
 
@@ -105,6 +135,59 @@ class WindmillClient:
         except Exception as e:
             logger.error(f"Error submitting job: {e}")
             raise WindmillError(f"Failed to submit job: {e}") from e
+
+    async def job_of_token(self, token: str) -> str | None:
+        """The id of the queued or running job a Windmill job token
+        (``WM_TOKEN``) was issued for, or None (``queued_job_of_token``)."""
+        job = await self.queued_job_of_token(token)
+        return None if job is None else str(job["id"])
+
+    async def queued_job_of_token(self, token: str) -> dict[str, Any] | None:
+        """The record (``jobs_u/get``) of the queued or running job a
+        Windmill job token (``WM_TOKEN``) was issued for, or None.
+
+        Windmill 1.751 has no route that answers this, but a job token is
+        ``jwt_`` plus a JWT, signed with Windmill's own secret, whose
+        ``job_id`` claim names the job. The claim is read without checking
+        the signature here; Windmill checks it when the token itself asks
+        ``/users/whoami``, and refuses a token whose claims were changed. A
+        job token stays valid for days after its job ended, so the job must
+        still be queued or running (asked with processes' own token). Any
+        other answer, and any failure, is None. The token is never logged.
+        """
+        job_id = _job_id_claim(token)
+        if job_id is None:
+            return None
+        base = (
+            f"{settings.WINDMILL_URL.rstrip('/')}/api/w/{settings.WINDMILL_WORKSPACE}"
+        )
+        try:
+            async with httpx.AsyncClient(timeout=10) as http:
+                whoami = await http.get(
+                    f"{base}/users/whoami",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                if whoami.status_code != 200:
+                    return None
+                job = await http.get(
+                    f"{base}/jobs_u/get/{job_id}",
+                    headers={"Authorization": f"Bearer {settings.WINDMILL_TOKEN}"},
+                )
+            if job.status_code != 200:
+                return None
+            found = job.json()
+        except (httpx.HTTPError, ValueError) as error:
+            # The error names the URL, which holds the job id but no token.
+            logger.warning("Checking a job token failed: %s", type(error).__name__)
+            return None
+        if (
+            not isinstance(found, dict)
+            or found.get("type") != "QueuedJob"
+            or found.get("canceled")
+            or str(found.get("id", "")) != job_id
+        ):
+            return None
+        return found
 
     async def get_variable(self, path: str) -> str | None:
         """Get a Windmill workspace variable value by path.
@@ -121,13 +204,20 @@ class WindmillClient:
         """
         client = self._get_client()
 
+        # Not the SDK's get_variable: it logs every non-2xx answer as an error
+        # before raising, and an absent variable is an expected answer here.
         try:
-            return await self._run_sync(client.get_variable, path)
-        except Exception as e:
-            error_msg = str(e).lower()
-            if "not found" in error_msg or "404" in error_msg:
+            resp = await self._run_sync(
+                client.get,
+                f"/w/{client.workspace}/variables/get_value/{path}",
+                raise_for_status=False,
+            )
+            if resp.status_code == 404:
                 logger.info(f"Windmill variable not found: {path}")
                 return None
+            resp.raise_for_status()
+            return resp.json()
+        except Exception as e:
             logger.error(f"Error getting Windmill variable {path}: {e}")
             raise WindmillError(f"Failed to get variable {path}: {e}") from e
 

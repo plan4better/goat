@@ -1,6 +1,6 @@
 import json
 import ssl
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, MultiFernet
@@ -144,6 +144,14 @@ class AssistantSettings(BaseSettings):
     #: Saved with each GOAT AI answer, so a later change never rewrites older
     #: answers. Empty names no place.
     default_hosted_in: str = ""
+    #: How much GOAT AI's model reasons before each step, on an OpenAI or
+    #: OpenAI-compatible endpoint (``reasoning_effort``): ``none``,
+    #: ``minimal``, ``low``, ``medium`` or ``high``. Empty keeps the model's
+    #: own default. Reasoning is most of what a model like DeepSeek writes, so
+    #: a lower effort answers sooner.
+    default_reasoning_effort: Literal[
+        "", "none", "minimal", "low", "medium", "high"
+    ] = ""
     #: Whether organizations may add their own connections (§4.1). Needs
     #: ``secrets_key``; without it own connections are unavailable.
     allow_org_connections: bool = True
@@ -210,6 +218,12 @@ class AssistantSettings(BaseSettings):
             "ASSISTANT_MAPBOX_TOKEN", "NEXT_PUBLIC_MAPBOX_TOKEN"
         ),
     )
+    #: The sandbox of the lookup script (``lookup_script``): the path of the
+    #: nsjail binary, its LD_LIBRARY_PATH, and the interpreter inside the
+    #: jail. Without a path the tool is not offered.
+    sandbox_nsjail: str | None = None
+    sandbox_library_path: str = ""
+    sandbox_python: str = "/usr/bin/python3"
     #: Per request a tool makes to one of the services.
     tool_timeout_seconds: float = 30.0
 
@@ -334,6 +348,12 @@ class AssistantSettings(BaseSettings):
         # ``ASSISTANT_MCP_ALLOWED_HOSTS=""`` would otherwise enable the check
         # with no host allowed, and every request would be refused with 421.
         return value or ["*"]
+
+    @field_validator("sandbox_nsjail")
+    @classmethod
+    def _blank_nsjail_is_unset(cls, value: str | None) -> str | None:
+        # Deployments pass the variable empty.
+        return value.strip() or None if value is not None else None
 
     @field_validator("geocoding_url")
     @classmethod

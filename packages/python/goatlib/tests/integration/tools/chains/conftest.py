@@ -271,6 +271,9 @@ def run_workflow(
     )
     windmill = InProcessWindmill()
     monkeypatch.setattr(workflow_runner, "wmill", windmill)
+    # The runner starts each step through processes (`submit_child_job`),
+    # which here is the stand-in too.
+    monkeypatch.setattr(workflow_runner, "submit_child_job", windmill.submit_child_job)
     # The entries the current run's look-up resolved, by entry id.
     resolved: dict[int, str] = {}
     look_up = workflow_runner.current_layer_ids

@@ -82,18 +82,41 @@ describe("StepList", () => {
     expect(details).not.toContain("Internal English detail");
   });
 
-  it("keeps a failure without a successful retry as a row of its own, marked as failed", () => {
+  it("keeps a failure that nothing recovered as a red row of its own, marked as failed", () => {
+    const other = call("core_whoami", {}, "output-available", { name: "A" });
+    const failed = call("catalog_search", { q: "rad" }, "output-error");
+    render(<StepList steps={[other, failed]} />);
+    const [first, second] = rowTexts();
+    expect(first).not.toContain("Failed");
+    expect(second).toContain("Searched the catalog for “rad”");
+    expect(second).toContain("Failed");
+    expect(document.querySelector('[data-status="failed"]')).not.toBeNull();
+    fireEvent.click(screen.getAllByRole("button")[1]);
+    expect(document.querySelector("pre")?.textContent).toContain('"q": "rad"');
+    expect(screen.queryByText(/Internal English detail/)).toBeNull();
+  });
+
+  it("shows a failure the answer went on from as adjusted, not red, with its error text in the details", () => {
     const failed = call("catalog_search", { q: "rad" }, "output-error");
     const other = call("core_whoami", {}, "output-available", { name: "A" });
     render(<StepList steps={[failed, other]} />);
     const [first, second] = rowTexts();
-    expect(first).toContain("Searched the catalog for “rad”");
-    expect(first).toContain("Failed");
-    expect(first).not.toContain("Corrected input and retried");
-    expect(second).not.toContain("Failed");
+    expect(first).toContain("Adjusted");
+    expect(first).not.toContain("Failed");
+    expect(second).not.toContain("Adjusted");
+    expect(document.querySelector('[data-status="failed"]')).toBeNull();
+    expect(document.querySelector('[data-status="adjusted"]')).not.toBeNull();
     fireEvent.click(screen.getAllByRole("button")[0]);
-    expect(document.querySelector("pre")?.textContent).toContain('"q": "rad"');
-    expect(screen.queryByText(/Internal English detail/)).toBeNull();
+    expect(document.querySelector("pre")?.textContent).toContain("Internal English detail");
+  });
+
+  it("keeps every failure red when the answer ends on one", () => {
+    const first = call("catalog_search", { q: "rad" }, "output-error");
+    const ok = call("core_whoami", {}, "output-available", { name: "A" });
+    const last = call("core_find", { query: "x" }, "output-error");
+    render(<StepList steps={[first, ok, last]} />);
+    expect(document.querySelectorAll('[data-status="failed"]')).toHaveLength(2);
+    expect(document.querySelector('[data-status="adjusted"]')).toBeNull();
   });
 
   it("renders a search word with & and < as the text it is", () => {

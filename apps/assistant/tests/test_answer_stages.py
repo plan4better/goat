@@ -1890,3 +1890,65 @@ async def test_an_answer_that_keeps_changing_ends_within_the_limit(
     assert weighted_tokens(answered.usage) <= PRODUCTION.max_tokens + margin
     if planned:
         assert weighted_tokens(answered.usage) <= PRODUCTION.max_tokens
+
+
+@pytest.mark.parametrize("stage", ["read or ask", "read"])
+async def test_a_step_that_reads_a_runs_result_may_still_style_its_map(
+    stage: Stage,
+) -> None:
+    """Landsberg (07.12.2026): a long Kita answer read its run's result in the
+    read stage and its style and map writes were refused, so every saved
+    layer kept its default look. The room for them is kept
+    (``COMPOSE_CALLS``): a read step prepared while the map waits may make
+    them all, the first one using that room up included; a read step without
+    a map to compose still may not."""
+    from assistant.tools.toolset import compose_writes
+
+    async def emit(event: Any) -> None:
+        return None
+
+    state = MapState()
+    env = tool_env(
+        fake_clients(
+            core=map_core(state), geoapi=_map_geoapi(), processes=_map_processes()
+        ),
+        page=parse_context(MAP_PAGE),
+    )
+    deps = RunDeps(message_id="m1", emit=emit, budget=PRODUCTION, env=env)
+    running = _step(
+        deps,
+        [
+            ModelRequest(parts=[UserPromptPart("Smaller points")], run_id="r1"),
+            ModelResponse(
+                parts=[ToolCallPart(*SMALLER, tool_call_id="c2")],  # type: ignore[misc]
+                usage=NEAR_THE_LIMIT,
+                run_id="r1",
+            ),
+        ],
+        PRODUCTION.max_tokens - 60_000,
+    )
+    spec = BY_WIRE_NAME["style_update"]
+    deps.stages["r1"] = (2, stage)
+    # No map to compose: the read step only reads.
+    assert compose_writes(running) == []
+    with pytest.raises(ToolFailed) as refused:
+        await _tool(spec).function(running, **SMALLER[1])  # type: ignore[call-arg]
+    assert refused.value.message == STAGE_REFUSALS[stage]
+    # The run left a map to compose when the step was prepared.
+    env.compose_left = 1
+    deps.compose_room["r1"] = 2
+    assert compose_writes(running) == ["style_update", "map_update"]
+    result = await _tool(spec).function(running, **SMALLER[1])  # type: ignore[call-arg]
+    assert result["revision_after"] == 2
+    # Its room used up by the step's first write, the next one still runs,
+    # up to MAX_COMPOSE_WRITES in the step.
+    env.compose_left = 0
+    assert compose_writes(running) == ["style_update", "map_update"]
+    from assistant.tools.toolset import MAX_COMPOSE_WRITES, _stage_allows
+
+    allowed = [
+        await _stage_allows(running, stage, spec, SMALLER[1])
+        for _ in range(MAX_COMPOSE_WRITES + 1)
+    ]
+    # The write above was the first of the step.
+    assert allowed == [True] * (MAX_COMPOSE_WRITES - 1) + [False, False]

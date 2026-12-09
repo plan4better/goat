@@ -5,9 +5,9 @@ Only addresses that pass the URL guard open: http and https, hosts that resolve
 to public addresses or are listed by the deployment, and redirects are followed
 here hop by hop with the same check before GDAL sees the final address. GDAL's
 own HTTP settings keep a slow or broken file from holding a worker.
-Accepted residuals, as for every server-side fetch (`url_guard`): GDAL resolves
-the name again when it connects and would follow a redirect the server sends
-only to it.
+Accepted residuals, as for every server-side fetch (`goatlib.connections.guard`):
+GDAL resolves the name again when it connects and would follow a redirect the
+server sends only to it.
 """
 
 import ctypes
@@ -37,7 +37,7 @@ from rio_tiler.errors import RioTilerError, TileOutsideBounds
 from rio_tiler.io import Reader as _RioReader
 from rio_tiler.utils import non_alpha_indexes
 
-from goatlib.io.remote_source.url_guard import assert_public_http_url
+from goatlib.connections.guard import assert_public_http_url
 from goatlib.raster.color import Coloring, bands_needed, colorize
 from goatlib.raster.formula import Formula
 from goatlib.raster.values import ValueEncoding

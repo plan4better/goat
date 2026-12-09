@@ -93,6 +93,7 @@ def apply_duckdb_s3_settings(
     region: str | None = None,
     provider: str | None = None,
     force_path_style: bool = True,
+    session_token: str | None = None,
 ) -> None:
     """Point a DuckDB connection at an S3-compatible store."""
     if region:
@@ -109,3 +110,5 @@ def apply_duckdb_s3_settings(
         con.execute("SET s3_access_key_id = ?", [access_key])
     if secret_key:
         con.execute("SET s3_secret_access_key = ?", [secret_key])
+    if session_token:
+        con.execute("SET s3_session_token = ?", [session_token])

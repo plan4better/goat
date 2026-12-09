@@ -19,10 +19,10 @@ import type { SupportTicket } from "@/lib/validations/support";
 
 import { useAuthZ } from "@/hooks/auth/AuthZ";
 
+import SearchField from "@/components/common/SearchField";
 import CountPill from "@/components/dashboard/common/CountPill";
 import EmptyState from "@/components/dashboard/common/EmptyState";
 import PageHeader from "@/components/dashboard/common/PageHeader";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import SurfaceCard from "@/components/dashboard/common/SurfaceCard";
 import ToolPill from "@/components/dashboard/common/ToolPill";
 import UserAvatar from "@/components/dashboard/common/UserAvatar";
@@ -378,7 +378,7 @@ const TicketList = () => {
               mobile={mobile}
             />
             <Stack direction="row" alignItems="center" useFlexGap flexWrap="wrap" gap={2.5} sx={{ mb: 4 }}>
-              <SearchInput
+              <SearchField
                 value={search}
                 onChange={setSearch}
                 placeholder={t("support_search")}

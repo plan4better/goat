@@ -1189,6 +1189,7 @@ describe("ChatView ask cards", () => {
       settle,
       followMap: vi.fn(),
       applyView: vi.fn(),
+      snapshot: vi.fn(async () => null),
     });
     try {
       vi.mocked(fetchConversation).mockResolvedValue(stored(asked));

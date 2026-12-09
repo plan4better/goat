@@ -184,6 +184,36 @@ def test_charge_carries_the_claim_marker_and_deletes_the_inflight_key(monkeypatc
     assert not r.h  # nothing live, nothing in flight
 
 
+def test_gateway_traffic_is_charged_under_its_service_and_previews_without_a_layer(
+    monkeypatch,
+):
+    layer = "0b8f3a4e-5c1d-4e6a-9f27-3d1c2b4a5e60"
+    # A preview's count has no owner.
+    preview = {k: v for k, v in _hash(300, 3, 0).items() if k != "owner"}
+    r = _FakeRedis(
+        {
+            f"meter:egress:{ORG}:{layer}:connections": _hash(500, 2, 2, "ownA"),
+            f"meter:egress:{ORG}:{tr.NO_LAYER}:connections": preview,
+        }
+    )
+    core = _FakeCore()
+    summary = _run_main(monkeypatch, r, core)
+    assert summary["charged"] == 2
+    # charge_credits(org, owner, action, bytes, payload): the egress rate, the
+    # service as the action.
+    charged = sorted(
+        (
+            (args[0], args[1], args[2], args[3], p["layer_id"])
+            for args, p in core.charges
+        ),
+        key=lambda c: c[3],
+    )
+    assert charged == [
+        (ORG, None, "connections", 300, None),
+        (ORG, "ownA", "connections", 500, layer),
+    ]
+
+
 def test_failed_charge_merges_counts_back_into_the_live_key(monkeypatch):
     r = _FakeRedis({LIVE: _hash(1000, 4, 1)})
     core = _FakeCore(fail_charge=True)

@@ -16,6 +16,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_ai.exceptions import ToolFailed
 
+from assistant.budget import COMPOSE_CALLS
+from assistant.context import ProjectMapContext
 from assistant.tools.filters import field_kind
 from assistant.tools.http import (
     SIGN_IN_EXPIRED,
@@ -23,20 +25,26 @@ from assistant.tools.http import (
     service_failed,
     sign_in_expired,
 )
+from assistant.tools.project import _short
 from assistant.tools.runtime import ToolEnv, ToolSpec
 from assistant.tools.workflow_tools import WORKFLOW_SURFACES, description
 from assistant.tools.workflows import open_project, unchosen_steps
 from assistant.workflows.draft import TOOL_ID_PATTERN
 from assistant.workflows.edits import step_name
+from assistant.workflows.result_checks import FieldRange, check_run
 from assistant.workflows.runs import (
+    CHECKED,
     RUN_PART,
     RUN_VALUE,
     RunSummary,
     SavedField,
+    SavedLayer,
+    compose_note,
     first_added,
     is_active,
     latest_job,
     overwrites,
+    place_layers,
     refused_part,
     refused_summary,
     run_part,
@@ -49,6 +57,10 @@ from assistant.workflows.runs import (
 
 logger = logging.getLogger(__name__)
 
+#: The numeric fields per saved layer whose range the result check reads: one
+#: request each, after the run.
+CHECKED_FIELDS = 6
+
 #: Seconds between two reads of a running job's status.
 POLL_SECONDS = 3.0
 #: A run's part is sent again after this long without a change.
@@ -59,7 +71,8 @@ ANSWER_RESERVE_SECONDS = 180.0
 CANCEL_SECONDS = 10.0
 
 NOT_IN_PROJECT = (
-    "There is no such workflow in the open project; project_get_workflows lists them."
+    "There is no such workflow in the open project; project_get_workflows lists "
+    "them, and with project_id the workflows of another project with their steps."
 )
 NO_FOLDER = "The open project's folder could not be read, so no run was started."
 JOBS_UNAVAILABLE = (
@@ -221,8 +234,115 @@ async def _fields(
     ]
 
 
+async def _range(env: ToolEnv, layer_id: str, field: str) -> FieldRange | None:
+    """A numeric field's rows, missing values and range, from one histogram
+    bin; None when the service does not answer (best effort, after the run)."""
+    try:
+        doc = await env.call(
+            "processes",
+            "POST",
+            "/processes/histogram/execution",
+            json_body={
+                "inputs": {"collection": layer_id, "column": field, "num_bins": 1}
+            },
+        )
+    except ToolFailed:
+        return None
+    if not isinstance(doc, dict):
+        return None
+    rows, missing = doc.get("total_rows"), doc.get("missing_count")
+    if not isinstance(rows, int) or not isinstance(missing, int):
+        return None
+    raw_bins = doc.get("bins")
+    bins: list[Any] = raw_bins if isinstance(raw_bins, list) else []
+    edges = [
+        edge
+        for b in bins
+        if isinstance(b, dict) and isinstance(b.get("range"), list)
+        for edge in b["range"]
+        if isinstance(edge, (int, float)) and not isinstance(edge, bool)
+    ]
+    return FieldRange(
+        rows=rows,
+        missing=missing,
+        low=min(edges) if edges else None,
+        high=max(edges) if edges else None,
+    )
+
+
+async def _ranges(
+    env: ToolEnv, saved: SavedLayer, layer_id: str | None, added: Collection[str]
+) -> dict[str, FieldRange]:
+    """The ranges of the numeric fields the run added to a saved layer, at
+    most ``CHECKED_FIELDS`` of them."""
+    if layer_id is None or not saved.fields:
+        return {}
+    names = [
+        f.name
+        for f in saved.fields
+        if f.type in ("integer", "number") and f.name in added
+    ][:CHECKED_FIELDS]
+    found = await asyncio.gather(*(_range(env, layer_id, name) for name in names))
+    return {name: r for name, r in zip(names, found, strict=True) if r is not None}
+
+
+#: A saved layer of at most this many rows comes back with all of them, with
+#: at most ``LISTED_FIELDS`` of its fields (the ones the run added first).
+LISTED_ROWS = 30
+LISTED_FIELDS = 10
+#: Decimals a listed number keeps.
+LISTED_DECIMALS = 4
+LISTED_NOTE = (
+    " A saved layer of at most {n} rows lists every row in features: read its "
+    "values there; no sample or statistics call is needed for them."
+)
+
+
+def _listed(value: Any) -> Any:
+    if isinstance(value, float):
+        return round(value, LISTED_DECIMALS)
+    return _short(value)
+
+
+async def _rows(
+    env: ToolEnv, saved: SavedLayer, layer_id: str | None
+) -> list[dict[str, Any]] | None:
+    """Every row of a saved layer of at most ``LISTED_ROWS`` rows, best effort."""
+    if layer_id is None or not saved.fields or saved.rows is None:
+        return None
+    if not 0 < saved.rows <= LISTED_ROWS:
+        return None
+    names = [f.name for f in saved.fields if f.type != "geometry"][:LISTED_FIELDS]
+    if not names:
+        return None
+    try:
+        body = await env.call(
+            "geoapi",
+            "GET",
+            f"/collections/{layer_id}/items",
+            params={"limit": LISTED_ROWS, "properties": names},
+        )
+    except ToolFailed:
+        return None
+    features = body.get("features") if isinstance(body, dict) else None
+    if not isinstance(features, list):
+        return None
+    return [
+        {
+            key: _listed(value)
+            for key, value in (feature.get("properties") or {}).items()
+            if key in names
+        }
+        for feature in features
+        if isinstance(feature, dict)
+    ]
+
+
 async def _with_fields(
-    env: ToolEnv, summary: RunSummary, layer_ids: Mapping[int, str]
+    env: ToolEnv,
+    summary: RunSummary,
+    layer_ids: Mapping[int, str],
+    config: Mapping[str, Any] | None = None,
 ) -> RunSummary:
     if summary.status != "succeeded" or not summary.saved:
         return summary
@@ -232,14 +352,40 @@ async def _with_fields(
             for saved in summary.saved
         )
     )
-    return summary.model_copy(
-        update={
-            "saved": [
-                saved.model_copy(update={"fields": fields})
-                for saved, fields in zip(summary.saved, found, strict=True)
-            ]
-        }
+    saved = [
+        layer.model_copy(update={"fields": fields})
+        for layer, fields in zip(summary.saved, found, strict=True)
+    ]
+    ranges = await asyncio.gather(
+        *(
+            _ranges(env, layer, layer_ids.get(layer.layer_project_id), summary.added)
+            for layer in saved
+        )
     )
+    rows = await asyncio.gather(
+        *(_rows(env, layer, layer_ids.get(layer.layer_project_id)) for layer in saved)
+    )
+    saved = [
+        layer.model_copy(update={"features": found}) if found else layer
+        for layer, found in zip(saved, rows, strict=True)
+    ]
+    checks = check_run(
+        [(step.name, step.rows, step.status) for step in summary.steps],
+        [(layer.name, layer.rows) for layer in saved],
+        {layer.name: r for layer, r in zip(saved, ranges, strict=True) if r},
+    )
+    update: dict[str, Any] = {"saved": saved}
+    note = summary.note
+    if checks:
+        update["checks"] = checks
+        note += CHECKED
+    if any(layer.features for layer in saved):
+        note += LISTED_NOTE.format(n=LISTED_ROWS)
+    if isinstance(env.page, ProjectMapContext):
+        note += compose_note(place_layers(config or {}))
+        env.compose_left = COMPOSE_CALLS
+    update["note"] = note
+    return summary.model_copy(update=update)
 
 
 def _time_left(env: ToolEnv) -> bool:
@@ -331,7 +477,7 @@ async def _wait(
             workflow_id=workflow_id,
             descriptions=descriptions,
         )
-    return await _with_fields(env, summary, layer_ids)
+    return await _with_fields(env, summary, layer_ids, config)
 
 
 def _why_ask(
@@ -476,7 +622,7 @@ async def _last_run(env: ToolEnv, args: RunInput) -> RunSummary:
         workflow_id=workflow_id,
         descriptions=await _descriptions(env, config),
     )
-    return await _with_fields(env, summary, layer_ids)
+    return await _with_fields(env, summary, layer_ids, config)
 
 
 def _finished(result: dict[str, Any]) -> bool:

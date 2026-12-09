@@ -1,8 +1,10 @@
 # Standard library imports
+from datetime import datetime
 from typing import Any, Dict, List, Literal, Union
 from uuid import UUID
 
 # Third party imports
+from goatlib.connections.resources import OFFERED_STYLES_MAX
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -10,6 +12,7 @@ from pydantic import (
     HttpUrl,
     RootModel,
     field_validator,
+    model_validator,
 )
 from shapely import wkt
 
@@ -26,6 +29,16 @@ from core.db.models.layer import (
     RasterDataType,
     check_layer_url,
 )
+
+# The legend and style types live with the connection schemas, whose apply
+# models use them too.
+from core.schemas.connection import (
+    LEGEND_URLS_MAX,
+    ConnectionSummary,
+    LegendUrl,
+    OfferedStyle,
+)
+from core.schemas.keep_updated import ScheduleOut
 from core.schemas.properties_refused import RefusesProperties
 from core.utils import optional
 
@@ -55,6 +68,12 @@ class ThumbnailUrlMixin(BaseModel):
         )
 
 
+#: What a layer read says about the layer's source: `source_missing` (the
+#: connection is trashed or gone), `needs_sign_in`, `no_longer_offered` (the
+#: service no longer lists the layer) or `ok`.
+ConnectionState = Literal["ok", "source_missing", "needs_sign_in", "no_longer_offered"]
+
+
 class LayerReadBaseAttributes(BaseModel):
     # Reading is not the place to discover that stored data is too long: the
     # value is already in the database and the user can do nothing about it.
@@ -70,6 +89,52 @@ class LayerReadBaseAttributes(BaseModel):
         None, description="List of user IDs the layer is shared with"
     )
     owned_by: Dict[str, Any] | None = Field(None, description="User ID of the owner")
+    # The layer's connection (spec 10.6), all None for a layer without one.
+    # Filled by `crud_connection.layer_read_fields`, which keeps only stored
+    # styles that validate. What the layer shows of the service (its
+    # `resource`) is in no layer read.
+    connection_id: UUID | None = Field(
+        None, description="The saved connection the layer is drawn from"
+    )
+    connection: ConnectionSummary | None = Field(
+        None, description="What the layer read shows of its connection"
+    )
+    connection_state: ConnectionState | None = Field(
+        None, description="Whether the layer can be drawn from its connection"
+    )
+    connection_legend_urls: List[str] | None = Field(
+        None, description="Legend URLs; browser delivery only"
+    )
+    connection_styles: List[OfferedStyle] | None = Field(
+        None,
+        description=(
+            "The styles the service offers for the layer's one service layer; "
+            "their legend URLs for browser delivery only"
+        ),
+    )
+    connection_source_layer: str | None = Field(
+        None, description="The layer of the vector tiles a vector tile layer draws"
+    )
+    # Keep updated (connectors phase 2 spec 14), from the same link; None for
+    # a layer drawn live.
+    schedule: ScheduleOut | None = Field(
+        None, description="A copy's Keep updated schedule and next refresh"
+    )
+    refresh_status: str | None = Field(
+        None, description="updated, refreshing, paused or needs_review"
+    )
+    review_reason: str | None = Field(
+        None, description="Why a refresh is held for review"
+    )
+    last_refresh_at: datetime | None = Field(
+        None, description="When the copy's last refresh ended"
+    )
+    last_success_at: datetime | None = Field(
+        None, description="When the copy last read the source successfully"
+    )
+    delivery_tag: Literal["live", "copy"] | None = Field(
+        None, description="A copy in GOAT or drawn live from the service"
+    )
 
 
 ################################################################################
@@ -300,9 +365,104 @@ imagery_layer_attributes_example = {
 class IRasterCreate(
     RefusesProperties, LayerBase, GeospatialAttributes, RasterAttributesBase
 ):
-    """Model to create a raster layer."""
+    """Model to create a raster layer.
 
-    pass
+    With `connection_id` the layer is drawn from that saved connection:
+    `resource` names what it shows of the service, and `url` is the template
+    the browser draws (browser delivery) or absent (server delivery, where
+    GOAT builds every request). Without it, `url` is required and the layer
+    is placed on a connection found or created for that address (the
+    compatibility path for clients that send only a url).
+    """
+
+    connection_id: UUID | None = Field(
+        None, description="The saved connection the layer is drawn from"
+    )
+    offer: Literal["wms", "wmts"] | None = Field(
+        None,
+        description=(
+            "With an OGC services entry as `connection_id`: the service the "
+            "layer is drawn from, made on first use"
+        ),
+    )
+    resource: Dict[str, Any] | None = Field(
+        None,
+        description=(
+            "What the layer shows of the connection's service, per kind "
+            "(WMS layers and styles, a WMTS layer, nothing for XYZ and COG)"
+        ),
+    )
+    legend_urls: List[LegendUrl] | None = Field(
+        None,
+        max_length=LEGEND_URLS_MAX,
+        description="Legend URLs; kept for browser delivery only",
+    )
+    styles: List[OfferedStyle] | None = Field(
+        None,
+        max_length=OFFERED_STYLES_MAX,
+        description="The styles the service offers for a single service layer",
+    )
+
+    @model_validator(mode="after")
+    def _url_or_connection(self) -> "IRasterCreate":
+        if self.connection_id is None:
+            if self.offer is not None:
+                raise ValueError("offer needs a connection_id")
+            if self.url is None:
+                raise ValueError("Send the layer's url or a connection_id")
+            if (
+                self.resource is not None
+                or self.legend_urls is not None
+                or self.styles is not None
+            ):
+                raise ValueError(
+                    "resource, legend_urls and styles need a connection_id"
+                )
+        return self
+
+
+class IVectorTileCreate(RefusesProperties, GeospatialAttributes):
+    """Model to create a vector tile layer: a feature layer drawn live from
+    a vector tiles connection, or from the OGC API Tiles service of an OGC
+    services entry (`offer`). `url` is the template the browser draws
+    (browser delivery) or absent (server delivery, and every PMTiles file:
+    GOAT builds every request). The layer has no table in GOAT."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(..., min_length=1, max_length=255, description="Layer name")
+    description: str | None = Field(
+        None, max_length=50_000, description="Layer description"
+    )
+    folder_id: UUID = Field(..., description="Layer folder ID")
+    connection_id: UUID = Field(
+        ..., description="The saved connection the layer is drawn from"
+    )
+    offer: Literal["ogcapi_tiles"] | None = Field(
+        None,
+        description=(
+            "With an OGC services entry as `connection_id`: its OGC API Tiles "
+            "service, made on first use"
+        ),
+    )
+    resource: Dict[str, Any] = Field(
+        ...,
+        description=(
+            "The source layer the layer draws, per kind (`source_layer`, and "
+            "the collection and tile matrix set for OGC API Tiles)"
+        ),
+    )
+    url: str | None = Field(
+        None, description="The tile template the browser draws; browser delivery only"
+    )
+    geometry_type: FeatureGeometryType = Field(
+        ..., description="The geometry type of the source layer"
+    )
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def _checked_url(cls, value: Any) -> str | None:
+        return check_layer_url(value)
 
 
 class RasterRead(

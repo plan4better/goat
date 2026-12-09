@@ -227,6 +227,31 @@ async def list_documents(
     return [DocumentRead.model_validate(row) for row in rows]
 
 
+@router.get("/{document_id}/image")
+async def document_image(
+    conversation_id: UUID,
+    document_id: UUID,
+    request: Request,
+    principal: Principal = Depends(get_principal),
+) -> Response:
+    """An attached image as stored (a JPEG), for the chat to show it to its
+    owner; a PDF has no picture here."""
+    await _owned(request, conversation_id, principal)
+    repo = _services(request).repo
+    listed = {str(row["id"]): row for row in await repo.list_documents(conversation_id)}
+    row = listed.get(str(document_id))
+    if row is None or not str(row.get("media_type") or "").startswith("image/"):
+        raise _refusal(404, "document_not_found", "Document not found")
+    data = await repo.document_data(conversation_id, document_id)
+    if data is None:
+        raise _refusal(404, "document_not_found", "Document not found")
+    return Response(
+        content=data,
+        media_type=str(row["media_type"]),
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
+
+
 @router.delete("/{document_id}", status_code=204)
 async def remove_document(
     conversation_id: UUID,

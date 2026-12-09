@@ -20,9 +20,9 @@ import { NO_PERIOD, rangeWindow, requestWindow } from "@/lib/utils/usageRange";
 import { useProcessList } from "@/hooks/map/useOgcProcesses";
 import { useLocalList } from "@/hooks/settings/useLocalList";
 
+import SearchField from "@/components/common/SearchField";
 import EmptyState from "@/components/dashboard/common/EmptyState";
 import MarkBlock from "@/components/dashboard/common/MarkBlock";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import UserAvatar from "@/components/dashboard/common/UserAvatar";
 import { UsageChart, byMonth } from "@/components/settings/usage/UsageChart";
 import {
@@ -86,7 +86,9 @@ const sum = (rows: BreakdownRow[] | undefined, field: "credits" | "compute" | "t
   (rows ?? []).reduce((total, row) => total + (row[field] ?? 0), 0);
 const toolTitleOf = (row: ToolRow) => row.title;
 const memberNameOfRow = (row: MemberRow) => row.name;
-const rowKey = (row: { key: string | null }) => row.key ?? "public";
+const rowKey = (row: { key: string | null; service?: string | null }) => row.key ?? row.service ?? "public";
+/** A layer row of no layer that holds the traffic of connection previews (see `BreakdownRow.service`). */
+const isConnectionPreviews = (row: BreakdownRow) => row.key === null && row.service === "connections";
 
 /**
  * The credits (compute and traffic) of the range chosen: the amount and what
@@ -274,12 +276,14 @@ export const CreditsDetail = ({ balance }: { balance?: CreditBalance }) => {
       sortable: true,
       render: (row) => (
         <UsageTitleCell
-          title={row.name ?? t("usage_deleted_layer")}
+          title={
+            row.name ?? (isConnectionPreviews(row) ? t("usage_connection_previews") : t("usage_deleted_layer"))
+          }
           sub={t("usage_requests", {
             count: row.requests ?? 0,
             requests: (row.requests ?? 0).toLocaleString(language),
           })}
-          mark={<MarkBlock kind="vector" />}
+          mark={<MarkBlock kind={isConnectionPreviews(row) ? "connection" : "vector"} />}
         />
       ),
     },
@@ -526,8 +530,8 @@ export const CreditsDetail = ({ balance }: { balance?: CreditBalance }) => {
       toolbar={
         <>
           {searchPlaceholder[group] && (
-            <SearchInput
-              size="toolbar"
+            <SearchField
+              size="list"
               fullWidth={isPhone}
               value={state.query}
               onChange={state.setQuery}

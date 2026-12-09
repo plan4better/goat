@@ -9,7 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # Style
 
-**The style panel sets how a layer looks on the map.** GOAT gives every new layer a style that fits its data (points, lines, polygons or a raster). In the panel you change colors, widths, symbols and labels, base them on your data, keep several styles per layer and switch between them. Every change shows on the map at once and is saved automatically. Raster files and map services are described in [Raster layers](./raster.md).
+**The style panel sets how a layer looks on the map.** GOAT gives every new layer a calm style that fits its data: a muted color, polygons with a light fill and a thin outline, points of 6 px, and small circles for a layer of more than 1,000 points. In the panel you change colors, widths, symbols and labels, base them on your data, keep several styles per layer and switch between them. Every change shows on the map at once and is saved automatically. Raster files and map services are described in [Raster layers](./raster.md).
 
 ## Open the style panel
 
@@ -335,6 +335,8 @@ For a number field, a histogram shows the class breaks: drag a break to move it,
 Each class has a row with its value, its name, the number of features in it, an eye to hide it, and a pencil to [style the class](#style-one-class). Click the value to change it, and type a name to show it in the legend instead of the range, such as <code>High</code>. <code>Other</code> covers values in no class, <code>No data</code> features without a value.
 
 With <code>Categories</code>, click a class's name to pick its values, and drag classes to reorder them; the legend follows. Classes you change by hand stay when the data changes.
+
+GOAT computes the classes from the features the layer's [filter](../filter.md) keeps, and rounds their limits so they read round: `1,957.385` becomes `2,000`. If you change the filter later, the classes stay and the panel notes it; a filter in a dashboard or on a public map never changes them.
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
   <img src={require('/img/map/layer_style/class_list.webp').default} alt="The class list of a classification by quantiles, with the counts and the edit actions" style={{ maxHeight: "auto", maxWidth: "316px", objectFit: "cover"}}/>

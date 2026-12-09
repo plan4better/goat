@@ -158,7 +158,8 @@ describe("the value list", () => {
     expect(getComputedStyle(root).display).toBe("flex");
     expect(getComputedStyle(root).minHeight).toBe("0px");
     expect(getComputedStyle(list()).minHeight).toBe("0px");
-    const searchBox = search().closest("div.MuiInputBase-root")?.parentElement as HTMLElement;
+    // The row the shared search field sits in, a child of the picker's column.
+    const searchBox = search().closest("div.MuiPaper-root")?.parentElement as HTMLElement;
     expect(getComputedStyle(searchBox).flexShrink).toBe("0");
   });
 

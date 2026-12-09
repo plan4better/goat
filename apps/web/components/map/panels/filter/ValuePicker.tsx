@@ -6,18 +6,7 @@
 // a row under the pointer. The search is sent to the server as a `like` after a pause, the list grows by a page when
 // scrolled to its end, and a value that is not listed can be typed and used. The editor mounts only when its row is
 // opened, so a closed row asks the server for nothing.
-import SearchIcon from "@mui/icons-material/Search";
-import {
-  Box,
-  Checkbox,
-  Divider,
-  InputBase,
-  MenuList,
-  Radio,
-  type Theme,
-  Typography,
-  alpha,
-} from "@mui/material";
+import { Box, Checkbox, Divider, MenuList, Radio, type Theme, Typography, alpha } from "@mui/material";
 import { type KeyboardEvent, type Ref, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -29,6 +18,7 @@ import type { FieldType } from "@/lib/style/compile/types";
 import type { JsonObject } from "@/lib/style/json";
 
 import { MenuRow } from "@/components/common/MenuRow";
+import SearchField from "@/components/common/SearchField";
 import { SEARCH_INPUT } from "@/components/common/SearchableMenu";
 
 /** Values a page of the list holds. */
@@ -165,32 +155,16 @@ export function ListSearch({
   inputRef?: Ref<HTMLInputElement>;
 }) {
   return (
-    <Box
-      sx={{
-        display: "flex",
-        flex: "none",
-        alignItems: "center",
-        gap: 2,
-        height: 34,
-        mx: 2,
-        mb: 1.5,
-        px: 2.5,
-        borderRadius: 2,
-        bgcolor: (theme) => alpha(theme.palette.text.primary, 0.06),
-        "&:focus-within": {
-          bgcolor: "transparent",
-          boxShadow: (theme) => `inset 0 0 0 1.5px ${theme.palette.primary.main}`,
-        },
-      }}>
-      <SearchIcon sx={{ fontSize: 16, color: "text.secondary", flex: "none" }} />
-      <InputBase
+    <Box sx={{ display: "flex", flex: "none", mx: 2, mb: 1.5 }}>
+      <SearchField
+        ref={inputRef}
+        size="compact"
         fullWidth
         value={value}
+        onChange={onChange}
         placeholder={label}
-        inputProps={{ ...SEARCH_INPUT, "aria-label": label, ref: inputRef }}
-        onChange={(event) => onChange(event.target.value)}
+        inputProps={SEARCH_INPUT}
         onKeyDown={onKeyDown}
-        sx={{ typography: "body2", "& .MuiInputBase-input": { p: 0, height: "auto" } }}
       />
     </Box>
   );

@@ -1,3 +1,4 @@
+import logging
 import os
 from typing import Literal
 from urllib.parse import quote
@@ -5,8 +6,21 @@ from uuid import UUID
 
 from goatlib.auth import AuthFlag, require_keycloak_url, require_own_client_allowed
 from goatlib.config.postgres import parse_transaction_pooler
-from pydantic import PostgresDsn, ValidationInfo, field_validator, model_validator
+from goatlib.connections.address import host_of
+from goatlib.connections.guard import parse_private_hosts
+from goatlib.connections.schedule import Schedule
+from goatlib.secrets import SecretBox, parse_keys
+from pydantic import (
+    PostgresDsn,
+    SecretStr,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 # Member-less organization that owns the GOAT layout starters when login is
 # on and GOAT_TEMPLATES_ORGANIZATION_ID is unset (see db/seed_templates.py).
@@ -435,6 +449,81 @@ class Settings(BaseSettings):
     # layer is stored without an extent and the web asks geoapi instead.
     # ------------------------------------------------------------------
     GOAT_GEOAPI_URL: str | None = None
+
+    # ------------------------------------------------------------------
+    # Saved connections (WMS, WMTS, XYZ, COG, WFS). CONNECTION_SECRETS_KEY:
+    # comma separated Fernet keys, newest first, that encrypt a connection's
+    # sign-in (geoapi and the tools workers decrypt it with the same value,
+    # and geoapi derives its URL signing keys from it). Unset, connections
+    # work without sign-in and only in the browser. Rotate with
+    # `python -m core.scripts.rotate_connection_secrets`.
+    # CONNECTION_PRIVATE_HOSTS: comma separated hosts of the installation's
+    # own map servers. A sign-in over plain http is accepted only for them;
+    # geoapi and the workers let the gateway reach them although they resolve
+    # to private addresses. Never RASTER_PRIVATE_HOSTS, which lists GOAT's
+    # own object store.
+    # ------------------------------------------------------------------
+    CONNECTION_SECRETS_KEY: SecretStr = SecretStr("")
+    CONNECTION_PRIVATE_HOSTS: str = ""
+
+    @model_validator(mode="after")
+    def _check_connection_secrets_key(self) -> "Settings":
+        raw = self.CONNECTION_SECRETS_KEY.get_secret_value()
+        # Set but holding no key (only commas or blanks) is malformed; unset
+        # or empty means "not set".
+        if raw:
+            try:
+                SecretBox(parse_keys(raw))
+            except ValueError:
+                # Static message, no chained cause: neither may carry key material.
+                raise ValueError(
+                    "CONNECTION_SECRETS_KEY must be one or more Fernet keys, "
+                    "comma separated"
+                ) from None
+        return self
+
+    def connection_secret_box(self) -> SecretBox | None:
+        """The SecretBox of connection sign-ins, or None without a key. Built
+        on every call: cheap, and a changed setting is seen at once."""
+        return SecretBox.from_keys(
+            parse_keys(self.CONNECTION_SECRETS_KEY.get_secret_value())
+        )
+
+    def connection_private_hosts(self) -> frozenset[str]:
+        """CONNECTION_PRIVATE_HOSTS in goatlib's canonical form, the one geoapi
+        and the workers compare with."""
+        return parse_private_hosts(self.CONNECTION_PRIVATE_HOSTS)
+
+    def goat_storage_hosts(self) -> frozenset[str]:
+        """The hosts GOAT serves its own files from: a COG there is GOAT's
+        data, not an external service to connect to."""
+        bases = (
+            self.S3_PUBLIC_ENDPOINT_URL,
+            self.ASSETS_URL,
+            self.STATIC_ASSETS_URL,
+            HOSTED_ARTWORK_URL,
+        )
+        return frozenset(
+            host for host in (host_of(base) for base in bases if base) if host
+        )
+
+    # The deployment's time zone: the zone of a kept-updated copy's schedule
+    # when the browser sent none (core computes the first slot when a
+    # schedule is set; processes and the tools workers compute the later
+    # ones). Unset, empty or unknown means UTC.
+    TZ: str | None = None
+
+    @field_validator("TZ", mode="before")
+    @classmethod
+    def _known_zone_or_unset(cls: type["Settings"], value: object) -> object:
+        if value is None or (isinstance(value, str) and not value):
+            return None
+        try:
+            Schedule(freq="off", tz=value)  # type: ignore[arg-type]
+        except ValidationError:
+            logger.warning("TZ %r is not a known time zone, using UTC", value)
+            return None
+        return value
 
     # ------------------------------------------------------------------
     # Custom domains (white label)

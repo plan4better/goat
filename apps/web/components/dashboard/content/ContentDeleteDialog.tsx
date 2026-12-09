@@ -9,6 +9,7 @@ import { mutate } from "swr";
 import { ICON_NAME } from "@p4b/ui/components/Icon";
 
 import { deleteBundle } from "@/lib/api/bundles";
+import { deleteConnection, refreshConnections } from "@/lib/api/connections";
 import { refreshContentFeed } from "@/lib/api/content";
 import { matchesContentListKey } from "@/lib/api/datasets";
 import { deleteFolder } from "@/lib/api/folders";
@@ -31,6 +32,7 @@ const DELETE_BY_TYPE: Record<ContentType, (id: string) => Promise<unknown>> = {
   layer: deleteLayer,
   bundle: deleteBundle,
   template: deleteTemplate,
+  connection: deleteConnection,
 };
 
 /**
@@ -43,6 +45,8 @@ const DELETE_BY_TYPE: Record<ContentType, (id: string) => Promise<unknown>> = {
 const ContentDeleteDialog = ({ items, onClose, onDeleted }: ContentDeleteDialogProps) => {
   const { t } = useTranslation("common");
   const [isBusy, setIsBusy] = useState(false);
+  // Layers drawn from a connection stop loading once it is in the trash.
+  const connectionCount = items.filter((item) => item.type === "connection").length;
 
   const handleDelete = async () => {
     setIsBusy(true);
@@ -58,6 +62,7 @@ const ContentDeleteDialog = ({ items, onClose, onDeleted }: ContentDeleteDialogP
     refreshContentFeed();
     mutate(matchesContentListKey);
     if (items.some((item) => item.type === "template")) refreshTemplates();
+    if (items.some((item) => item.type === "connection")) refreshConnections();
     setIsBusy(false);
 
     if (failures.length === 0) {
@@ -88,6 +93,11 @@ const ContentDeleteDialog = ({ items, onClose, onDeleted }: ContentDeleteDialogP
         />
       }>
       <DialogContentText>{t("delete_items_confirm")}</DialogContentText>
+      {connectionCount > 0 && (
+        <DialogContentText sx={{ mt: 2 }}>
+          {t("connection_delete_layers_note", { count: connectionCount })}
+        </DialogContentText>
+      )}
     </AppDialog>
   );
 };

@@ -24,7 +24,9 @@ import pytest
 from goatlib.tools.project_export import (
     ProjectExportParams,
     ProjectExportRunner,
+    archive_files,
 )
+from goatlib.tools.project_schemas import FORMAT_VERSION
 
 
 class TestProjectExportParams:
@@ -250,7 +252,7 @@ class TestProjectExportRunner:
 
             # Check manifest
             manifest = json.loads(zf.read("manifest.json"))
-            assert manifest["format_version"] == "1.2"
+            assert manifest["format_version"] == "1.3"
             assert manifest["project_name"] == "Test Project"
             assert manifest["layer_count"] == 1
 
@@ -1027,3 +1029,455 @@ class TestRemoteFileAddress:
         }
         for name, data in contents.items():
             assert b"secret" not in data, name
+
+
+# --- connections (format 1.2, connections spec section 12) --------------------
+
+LAYER_A = "00000000-0000-0000-0000-aaaaaaaaaaaa"
+LAYER_B = "00000000-0000-0000-0000-bbbbbbbbbbbb"
+CONNECTION_A = "00000000-0000-0000-0000-0000000000ca"
+CONNECTION_B = "00000000-0000-0000-0000-0000000000cb"
+EXPORTED_CONNECTION_KEYS = {
+    "id",
+    "kind",
+    "name",
+    "url",
+    "config",
+    "delivery",
+    "auth_kind",
+    "children",
+}
+
+
+def _connection(connection_id: str, **extra: Any) -> dict[str, Any]:
+    return {
+        "id": connection_id,
+        "kind": "wms",
+        "name": "Geodata",
+        "url": "https://geo.example.org/wms",
+        "config": {},
+        "delivery": "server",
+        "auth_kind": "basic",
+        **extra,
+    }
+
+
+def _link(layer_id: str, connection_id: str) -> dict[str, Any]:
+    return {
+        "layer_id": layer_id,
+        "connection_id": connection_id,
+        "resource": {"layers": ["a"]},
+        "legend_urls": None,
+        "styles": None,
+        "state": "ok",
+    }
+
+
+def _metadata(**extra: Any) -> dict[str, Any]:
+    return {
+        "project_metadata": {"name": "Linked"},
+        "layers": [
+            {"id": LAYER_A, "name": "A", "type": "raster", "data_type": "wms"},
+        ],
+        "layer_project_links": [{"layer_id": LAYER_A, "name": "A", "order": 0}],
+        "layer_groups": [],
+        "workflows": [],
+        "reports": [],
+        "assets": [],
+        "asset_s3_keys": [],
+        "thumbnail_s3_key": None,
+        **extra,
+    }
+
+
+def test_export_format_version() -> None:
+    """1.3 nests an OGC service entry's services in its `connections.json`
+    entry. An archive before connections is told apart by the file's
+    absence, not by its version."""
+    assert FORMAT_VERSION == "1.3"
+
+
+def test_archive_always_has_connections_json() -> None:
+    """Even without a single connection, so an importer never mistakes a new
+    archive for one written before connections."""
+    files = archive_files(_metadata())
+    assert files["connections.json"] == {"connections": [], "connection_layers": []}
+
+
+def test_archive_carries_only_the_exported_layers_links() -> None:
+    """A link of a layer that is not exported (a system layer) is left out,
+    and so is a connection only such a layer drew from; any key beyond the
+    exported fields never reaches the file."""
+    files = archive_files(
+        _metadata(
+            connections=[
+                _connection(
+                    CONNECTION_A,
+                    secret_encrypted="gAAAAA-token",
+                    secret_hint={"username": "ann"},
+                    service_description={"title": "stored-marker"},
+                    described_at="2026-11-15T00:00:00Z",
+                ),
+                _connection(CONNECTION_B),
+            ],
+            connection_layers=[
+                {**_link(LAYER_A, CONNECTION_A), "updated_at": "2026-11-15"},
+                _link(LAYER_B, CONNECTION_B),
+            ],
+        )
+    )
+    index = files["connections.json"]
+    (connection,) = index["connections"]
+    assert set(connection) == EXPORTED_CONNECTION_KEYS
+    assert connection["id"] == CONNECTION_A
+    assert index["connection_layers"] == [_link(LAYER_A, CONNECTION_A)]
+    text = json.dumps(files)
+    for forbidden in ("secret", "gAAAAA", "stored-marker", "described_at"):
+        assert forbidden not in text
+
+
+async def test_gather_metadata_reads_connections_without_secrets() -> None:
+    """The links of the exported layers and the connections they draw from,
+    read by named columns: a live connection the exporter can read is
+    carried; a link to any other is left out with its resource."""
+    project_id = uuid.UUID("00000000-0000-0000-0000-000000000099")
+    user_id = uuid.UUID("00000000-0000-0000-0000-000000000001")
+    queries: list[str] = []
+
+    def layer_row(layer_id: str) -> dict[str, Any]:
+        return {
+            "id": uuid.UUID(layer_id),
+            "name": "Layer",
+            "description": None,
+            "type": "raster",
+            "url": None,
+            "data_type": "wms",
+            "feature_layer_type": None,
+            "feature_layer_geometry_type": None,
+            "tool_type": None,
+            "job_id": None,
+            "style": None,
+            "other_properties": {"tile_size": 512},
+            "size": None,
+            "thumbnail_url": None,
+            "tags": None,
+            "public_read": False,
+            "user_id": user_id,
+            "folder_id": None,
+            "field_config": {},
+            "is_catalog": False,
+            # The query asks the write rule for remote files only.
+            "can_edit": None,
+        }
+
+    def link_row(layer_id: str, connection_id: str) -> dict[str, Any]:
+        return {
+            "layer_id": uuid.UUID(layer_id),
+            "connection_id": uuid.UUID(connection_id),
+            "resource": {"layers": ["a"]},
+            "legend_urls": None,
+            "styles": None,
+            "state": "ok",
+        }
+
+    async def fake_fetchrow(query: str, *args: object) -> dict[str, Any] | None:
+        if "FROM customer.project" in query:
+            return _project_row(project_id, user_id)
+        return None
+
+    async def fake_fetch(query: str, *args: object) -> list[dict[str, Any]]:
+        queries.append(query)
+        if "FROM customer.layer_project lp\n" in query:
+            return [
+                {
+                    "id": 101 + index,
+                    "layer_id": uuid.UUID(layer_id),
+                    "project_id": project_id,
+                    "layer_project_group_id": None,
+                    "order": index,
+                    "name": "Layer",
+                    "other_properties": None,
+                    "query": None,
+                    "charts": None,
+                    "styles": [],
+                    "visible": True,
+                    "position": "top",
+                    "time_value": None,
+                    "legend_expanded": True,
+                }
+                for index, layer_id in enumerate((LAYER_A, LAYER_B))
+            ]
+        if "FROM customer.layer l\n" in query:
+            return [layer_row(LAYER_A), layer_row(LAYER_B)]
+        if "FROM customer.connection_layer cl" in query:
+            return [link_row(LAYER_A, CONNECTION_A), link_row(LAYER_B, CONNECTION_B)]
+        if "FROM customer.connection c" in query:
+            # The database answers for the readable, live one only.
+            return [
+                {
+                    "id": uuid.UUID(CONNECTION_A),
+                    "parent_id": None,
+                    "kind": "wms",
+                    "url": "https://geo.example.org/wms",
+                    "config": {"api_key_in": "header"},
+                    "entry_kind": "wms",
+                    "entry_url": "https://geo.example.org/wms",
+                    "entry_config": {"api_key_in": "header"},
+                    "name": "Geodata",
+                    "delivery": "server",
+                    "auth_kind": "api_key",
+                }
+            ]
+        return []
+
+    conn = AsyncMock()
+    conn.fetchrow = AsyncMock(side_effect=fake_fetchrow)
+    conn.fetch = AsyncMock(side_effect=fake_fetch)
+    conn.set_type_codec = AsyncMock()
+    conn.close = AsyncMock()
+
+    runner = ProjectExportRunner()
+    settings = MagicMock()
+    settings.customer_schema = "customer"
+    runner.settings = settings
+    with patch("goatlib.tools.project_export.asyncpg") as mock_asyncpg:
+        mock_asyncpg.connect = AsyncMock(return_value=conn)
+        metadata = await runner._gather_metadata(str(project_id), str(user_id))
+
+    connection_query = next(q for q in queries if "FROM customer.connection c" in q)
+    for column in ("secret", "service_description", "described_at", "c.*"):
+        assert column not in connection_query
+    assert "deleted_at IS NULL" in connection_query
+    assert "can('connection'" in connection_query
+    assert metadata["connections"] == [
+        {
+            "id": CONNECTION_A,
+            "kind": "wms",
+            "name": "Geodata",
+            "url": "https://geo.example.org/wms",
+            "config": {"api_key_in": "header"},
+            "delivery": "server",
+            "auth_kind": "api_key",
+            "children": [],
+        }
+    ]
+    assert metadata["connection_layers"] == [_link(LAYER_A, CONNECTION_A)]
+
+
+def test_run_writes_connections_json_with_its_checksum() -> None:
+    """The manifest checksums `connections.json` like every JSON file."""
+    runner = ProjectExportRunner()
+    settings = MagicMock()
+    settings.s3_bucket_name = "test-bucket"
+    runner.settings = settings
+    runner._duckdb_con = MagicMock()
+    runner._s3_client = MagicMock()
+    uploaded: dict[str, bytes] = {}
+
+    def put_object(**kwargs: object) -> None:
+        uploaded["zip"] = kwargs["Body"].read()  # type: ignore[union-attr]
+
+    runner._s3_client.put_object.side_effect = put_object
+    public_client = MagicMock()
+    public_client.generate_presigned_url.return_value = "https://s3.example.com/x"
+    settings.get_s3_public_client.return_value = public_client
+    metadata = _metadata(
+        connections=[_connection(CONNECTION_A)],
+        connection_layers=[_link(LAYER_A, CONNECTION_A)],
+    )
+    with patch.object(
+        runner, "_gather_metadata", new_callable=AsyncMock, return_value=metadata
+    ):
+        runner.run(
+            ProjectExportParams(
+                user_id="00000000-0000-0000-0000-000000000001",
+                project_id="00000000-0000-0000-0000-000000000099",
+            )
+        )
+
+    import io
+
+    with zipfile.ZipFile(io.BytesIO(uploaded["zip"])) as zf:
+        manifest = json.loads(zf.read("manifest.json"))
+        data = zf.read("connections.json")
+    assert manifest["format_version"] == "1.3"
+    assert manifest["checksums"]["connections.json"] == (
+        f"sha256:{hashlib.sha256(data).hexdigest()}"
+    )
+    assert json.loads(data)["connection_layers"] == [_link(LAYER_A, CONNECTION_A)]
+
+
+# --- OGC service entries (format 1.3, connectors spec 14.1) -------------------
+
+PARENT = "00000000-0000-0000-0000-0000000000e0"
+WMS_SERVICE = "00000000-0000-0000-0000-0000000000e1"
+WFS_SERVICE = "00000000-0000-0000-0000-0000000000e2"
+UNUSED_SERVICE = "00000000-0000-0000-0000-0000000000e3"
+#: What a run, a schedule or a review of a copy is stored as: none of it
+#: crosses an archive.
+KEEP_UPDATED_NAMES = (
+    "schedule",
+    "next_refresh_at",
+    "refresh_status",
+    "failure_count",
+    "last_refresh_at",
+    "last_success_at",
+    "review",
+    "source_version",
+    "waive_check",
+    "pending_kind",
+)
+
+
+def _service(service_id: str, kind: str, **extra: Any) -> dict[str, Any]:
+    return {
+        "id": service_id,
+        "kind": kind,
+        "url": f"https://geo.example.org/geoserver/{kind}",
+        "config": {"protocol": "wfs"} if kind == "wfs" else {},
+        **extra,
+    }
+
+
+def _ogc_entry(children: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "id": PARENT,
+        "kind": "ogc",
+        "name": "Geoserver",
+        "url": "https://geo.example.org/geoserver/ows",
+        "config": {"offers": [{"kind": "wms", "url": "https://geo.example.org/a"}]},
+        "delivery": "browser",
+        "auth_kind": "none",
+        "children": children,
+    }
+
+
+def test_archive_nests_services_under_their_entry() -> None:
+    """One entry for the OGC service entry, holding the services the
+    exported layers draw from; the links name the services."""
+    copy_link = {
+        **_link(LAYER_B, WFS_SERVICE),
+        "resource": {"type_name": "a"},
+        "schedule_freq": "daily",
+        "refresh_status": "paused",
+        "review": {"reason": "zero_rows"},
+    }
+    files = archive_files(
+        _metadata(
+            layers=[
+                {"id": LAYER_A, "name": "A", "type": "raster", "data_type": "wms"},
+                {"id": LAYER_B, "name": "B", "type": "feature"},
+            ],
+            connections=[
+                _ogc_entry(
+                    [
+                        _service(WMS_SERVICE, "wms", status="ok"),
+                        _service(WFS_SERVICE, "wfs"),
+                        _service(UNUSED_SERVICE, "wmts"),
+                    ]
+                )
+            ],
+            connection_layers=[_link(LAYER_A, WMS_SERVICE), copy_link],
+        )
+    )
+    index = files["connections.json"]
+    (entry,) = index["connections"]
+    assert set(entry) == EXPORTED_CONNECTION_KEYS
+    assert (entry["id"], entry["kind"]) == (PARENT, "ogc")
+    assert entry["children"] == [
+        _service(WMS_SERVICE, "wms"),
+        _service(WFS_SERVICE, "wfs"),
+    ]
+    assert [link["connection_id"] for link in index["connection_layers"]] == [
+        WMS_SERVICE,
+        WFS_SERVICE,
+    ]
+    for link in index["connection_layers"]:
+        assert set(link) == set(_link(LAYER_A, WMS_SERVICE))
+    text = json.dumps(files["connections.json"])
+    for name in KEEP_UPDATED_NAMES:
+        assert name not in text
+
+
+def test_entry_whose_services_draw_no_exported_layer_is_left_out() -> None:
+    files = archive_files(
+        _metadata(
+            connections=[_ogc_entry([_service(WFS_SERVICE, "wfs")])],
+            connection_layers=[_link(LAYER_B, WFS_SERVICE)],
+        )
+    )
+    assert files["connections.json"] == {"connections": [], "connection_layers": []}
+
+
+async def test_connection_metadata_nests_services_by_their_entry() -> None:
+    """A link names a service; its entry is what travels, readable and live
+    by the entry's own row (a service resolves both through its entry)."""
+    user_id = uuid.UUID("00000000-0000-0000-0000-000000000001")
+    queries: list[str] = []
+    entry = {
+        "entry_kind": "ogc",
+        "entry_url": "https://geo.example.org/geoserver/ows",
+        "entry_config": {"offers": []},
+        "name": "Geoserver",
+        "delivery": "browser",
+        "auth_kind": "none",
+        "parent_id": uuid.UUID(PARENT),
+    }
+
+    async def fake_fetch(query: str, *args: object) -> list[dict[str, Any]]:
+        queries.append(query)
+        if "FROM customer.connection_layer cl" in query:
+            return [
+                {
+                    **_link(LAYER_A, WMS_SERVICE),
+                    "layer_id": uuid.UUID(LAYER_A),
+                    "connection_id": uuid.UUID(WMS_SERVICE),
+                },
+                {
+                    **_link(LAYER_B, WFS_SERVICE),
+                    "layer_id": uuid.UUID(LAYER_B),
+                    "connection_id": uuid.UUID(WFS_SERVICE),
+                },
+            ]
+        return [
+            {
+                **entry,
+                "id": uuid.UUID(WFS_SERVICE),
+                "kind": "wfs",
+                "url": "https://geo.example.org/geoserver/wfs",
+                "config": {"protocol": "wfs"},
+            },
+            {
+                **entry,
+                "id": uuid.UUID(WMS_SERVICE),
+                "kind": "wms",
+                "url": "https://geo.example.org/geoserver/wms",
+                "config": {},
+            },
+        ]
+
+    conn = AsyncMock()
+    conn.fetch = AsyncMock(side_effect=fake_fetch)
+    links, connections = await ProjectExportRunner._connection_metadata(
+        conn, "customer", [uuid.UUID(LAYER_A), uuid.UUID(LAYER_B)], user_id
+    )
+
+    query = queries[1]
+    assert "COALESCE(c.parent_id, c.id)" in query
+    assert "e.deleted_at IS NULL" in query
+    assert "can('connection', e.id" in query
+    for column in ("secret", "service_description", "described_at", "schedule"):
+        assert column not in query
+    assert connections == [
+        {
+            "id": PARENT,
+            "kind": "ogc",
+            "name": "Geoserver",
+            "url": "https://geo.example.org/geoserver/ows",
+            "config": {"offers": []},
+            "delivery": "browser",
+            "auth_kind": "none",
+            "children": [_service(WMS_SERVICE, "wms"), _service(WFS_SERVICE, "wfs")],
+        }
+    ]
+    assert [link["connection_id"] for link in links] == [WMS_SERVICE, WFS_SERVICE]

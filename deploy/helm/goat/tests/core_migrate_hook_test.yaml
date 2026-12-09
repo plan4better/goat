@@ -145,3 +145,254 @@ tests:
               secretKeyRef:
                 name: kc-secret
                 key: server-url
+
+  # The migration that links existing layers to saved connections skips COGs
+  # on GOAT's own storage (core's goat_storage_hosts: S3_PUBLIC_ENDPOINT_URL,
+  # ASSETS_URL, STATIC_ASSETS_URL). The hook gets the storage addresses the
+  # Deployment gets, without the key pair: it reads no file, and a pre-upgrade
+  # hook must not wait for a Secret the same upgrade creates (Garage's).
+  - it: gets core's storage addresses without the S3 key pair
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      global.s3.bucket: goat-uploads
+      global.s3.endpointUrl: http://s3.storage.svc:3900
+      global.s3.publicEndpointUrl: https://s3.example.org
+      global.s3.existingSecret: goat-s3
+      global.s3.assets.publicUrl: https://assets.example.org
+    template: core/migrate-hook.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_PUBLIC_ENDPOINT_URL
+            value: https://s3.example.org
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_URL
+            value: https://assets.example.org
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_S3_ENDPOINT_URL
+            value: http://s3.storage.svc:3900
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_ACCESS_KEY_ID
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AWS_ACCESS_KEY_ID
+          any: true
+
+  - it: gets assets served by core like the Deployment
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      global.s3.bucket: goat-uploads
+      global.s3.endpointUrl: http://s3.storage.svc:3900
+      global.s3.existingSecret: goat-s3
+      global.s3.assets.servedByCore: true
+    template: core/migrate-hook.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_SERVED_BY_CORE
+            value: "true"
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_SECRET_ACCESS_KEY
+          any: true
+
+  - it: gets Garage's addresses and never waits for its generated key Secret
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      web.auth.publicUrl: "https://goat.example.com"
+      garage.enabled: true
+    template: core/migrate-hook.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_PUBLIC_ENDPOINT_URL
+            value: https://goat.example.com
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_URL
+            value: https://goat.example.com/goat-assets
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_ACCESS_KEY_ID
+            valueFrom:
+              secretKeyRef:
+                name: RELEASE-NAME-goat-garage-s3
+                key: access-key-id
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_SECRET_ACCESS_KEY
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: AWS_SECRET_ACCESS_KEY
+          any: true
+
+  - it: has no storage addresses without global.s3
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+    template: core/migrate-hook.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_PUBLIC_ENDPOINT_URL
+          any: true
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_URL
+          any: true
+
+  # A pre-upgrade hook reads the PREVIOUS release's core ConfigMap (envFrom),
+  # so storage keys set in core.config come as explicit env from the new
+  # values: a CDN override added in the same upgrade reaches the migration,
+  # and core never sees ASSETS_S3_ENDPOINT_URL without ASSETS_URL.
+  - it: takes an ASSETS_URL set in core.config from the new values
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      global.s3.bucket: goat-uploads
+      global.s3.endpointUrl: http://s3.storage.svc:3900
+      global.s3.publicEndpointUrl: https://s3.example.org
+      global.s3.existingSecret: goat-s3
+      core.config.ASSETS_URL: https://cdn.example.org
+    template: core/migrate-hook.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_URL
+            value: https://cdn.example.org
+          count: 1
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_S3_ENDPOINT_URL
+            value: http://s3.storage.svc:3900
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_PUBLIC_ENDPOINT_URL
+            value: https://s3.example.org
+
+  - it: a core.config ASSETS_URL wins over global.s3.assets.publicUrl and renders once
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      global.s3.bucket: goat-uploads
+      global.s3.endpointUrl: http://s3.storage.svc:3900
+      global.s3.publicEndpointUrl: https://s3.example.org
+      global.s3.existingSecret: goat-s3
+      global.s3.assets.publicUrl: https://assets.example.org
+      core.config.ASSETS_URL: https://cdn.example.org
+    template: core/migrate-hook.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_URL
+            value: https://cdn.example.org
+          count: 1
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_URL
+            value: https://assets.example.org
+
+  - it: takes STATIC_ASSETS_URL and S3_PUBLIC_ENDPOINT_URL set in core.config from the new values
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      global.s3.bucket: goat-uploads
+      global.s3.endpointUrl: http://s3.storage.svc:3900
+      global.s3.publicEndpointUrl: https://s3.example.org
+      global.s3.existingSecret: goat-s3
+      global.s3.assets.publicUrl: https://assets.example.org
+      core.config.STATIC_ASSETS_URL: https://static.example.org
+      core.config.S3_PUBLIC_ENDPOINT_URL: https://files.example.org
+    template: core/migrate-hook.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: STATIC_ASSETS_URL
+            value: https://static.example.org
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_PUBLIC_ENDPOINT_URL
+            value: https://files.example.org
+          count: 1
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: S3_PUBLIC_ENDPOINT_URL
+            value: https://s3.example.org
+
+  - it: a storage key in core.extraEnv wins over core.config and renders once
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      global.s3.bucket: goat-uploads
+      global.s3.endpointUrl: http://s3.storage.svc:3900
+      global.s3.existingSecret: goat-s3
+      core.config.ASSETS_URL: https://cdn.example.org
+      core.extraEnv:
+        - name: ASSETS_URL
+          value: https://own.example.org
+    template: core/migrate-hook.yaml
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_URL
+            value: https://own.example.org
+          count: 1
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ASSETS_URL
+            value: https://cdn.example.org
+
+  # The hook encrypts nothing: core's connection settings default to empty.
+  - it: gets no connections' secrets key
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: "pg.example.com"
+      postgresql.external.existingSecret: "pg-secret"
+      connections.secretsKey.existingSecret: goat-connections
+    template: core/migrate-hook.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: CONNECTION_SECRETS_KEY
+          any: true

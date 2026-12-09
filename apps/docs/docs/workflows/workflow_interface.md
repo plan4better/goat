@@ -153,7 +153,12 @@ When a **dataset node** is selected, the dataset panel appears with two availabl
 
 An empty dataset node shows <code>Add dataset</code>, with two sources: <code>From Project</code> and <code>My datasets</code>. Once a dataset is set, use <code>Change Dataset</code> to pick another. Workflows use feature layers and tables; raster layers are not offered and can't be dropped onto the canvas.
 
-**Filter Tab**: Apply filters specific to the workflow without affecting the original layer.
+**Filter Tab**: Apply filters specific to the workflow without affecting the original layer. Besides conditions on fields, the tab has an <code>Area</code> that keeps only the features inside it, as in the [map filter](../map/filter.md#filter-by-area), with two kinds of pieces (there is no map in the workflow editor, so no shapes are drawn):
+
+- <code>Regions</code>: administrative regions from the catalog.
+- <code>Features of a layer</code>: the features of another polygon layer of the project, for example one district or all districts. Pick single features, or limit the layer by a condition, such as the name equals Mitte. The step keeps the layer and its condition, not a copy of its shapes: every run reads the layer's current features, so edits to that layer are picked up the next time the workflow runs.
+
+A feature is kept when it touches the area. The area and the conditions work together: a feature has to pass both. Features keep their original geometry, and no extra step is needed. Use [Clip](../toolbox/geoprocessing/clip.md) instead when shapes have to be cut at the boundary. Only datasets with geometries can be filtered by area: a table has no area to test. A step that cannot run shows a check message, for example when the area layer is no longer in the project, is not a polygon layer, cannot be read with your access, or its condition no longer fits its fields. The area always applies on top of the other conditions, also when they are set to match any. Each run checks again that you may read the area layer. A condition on an area layer is written like the step's own conditions, but workflow variables are not replaced in it. A condition (If step) cannot be checked over a dataset that has an area of layers: filter the dataset with a tool step first.
 
 
 ## 2. Example use cases

@@ -1,12 +1,13 @@
 "use client";
 
 import CheckIcon from "@mui/icons-material/Check";
-import { Box, Collapse, InputBase, Paper, Stack, Typography, useTheme } from "@mui/material";
+import { Box, Collapse, Paper, Stack, Typography, useTheme } from "@mui/material";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
+import SearchField from "@/components/common/SearchField";
 import { surfaceShadows } from "@/components/dashboard/common/surfaceShadows";
 import TextFieldInput from "@/components/map/panels/common/TextFieldInput";
 
@@ -160,51 +161,15 @@ const FacetOptions = ({
   return (
     <Stack>
       {searchable && (
-        <Stack
-          direction="row"
-          alignItems="center"
-          spacing={2}
-          sx={{
-            mx: 2,
-            mb: 1.5,
-            px: 2.5,
-            py: 1.5,
-            borderRadius: 1.5,
-            border: `1px solid ${theme.palette.divider}`,
-            backgroundColor: theme.palette.action.hover,
-          }}>
-          <Icon
-            iconName={ICON_NAME.SEARCH}
-            style={{ fontSize: 12 }}
-            htmlColor={theme.palette.text.secondary}
-          />
-          <InputBase
+        <Box sx={{ display: "flex", mx: 2, mb: 1.5 }}>
+          <SearchField
+            size="compact"
+            fullWidth
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={setQuery}
             placeholder={t("catalog_filter_values")}
-            sx={{ flex: 1, fontSize: 12.5 }}
           />
-          {query && (
-            <Box
-              component="button"
-              type="button"
-              aria-label={t("clear")}
-              onClick={() => setQuery("")}
-              sx={{
-                display: "flex",
-                p: 0,
-                border: "none",
-                background: "transparent",
-                cursor: "pointer",
-              }}>
-              <Icon
-                iconName={ICON_NAME.XCLOSE}
-                style={{ fontSize: 10 }}
-                htmlColor={theme.palette.text.secondary}
-              />
-            </Box>
-          )}
-        </Stack>
+        </Box>
       )}
       <Box
         sx={

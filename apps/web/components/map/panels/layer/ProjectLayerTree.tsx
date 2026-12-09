@@ -40,6 +40,7 @@ import { setActiveRightPanel, setDataPanelLayerId, setIsDataPanelOpen } from "@/
 import { requestWorkflowReload } from "@/lib/store/workflow/slice";
 import type { Geometry } from "@/lib/style/compile/types";
 import { type JsonObject, isObject } from "@/lib/style/json";
+import { serviceLegendUrlOf, serviceStyleOf } from "@/lib/style/layerSource";
 import { buildLegend, informative, legendDependsOnZoom, titleOnly } from "@/lib/style/legend";
 import { MAP_SCOPE } from "@/lib/style/render/viewPresence";
 import type { TimeStep } from "@/lib/style/time";
@@ -69,6 +70,7 @@ import { MapSidebarItemID } from "@/types/map/common";
 import { useExplorerLeave } from "@/hooks/explorer/useExplorerLeave";
 import { useLayerSettingsMoreMenu } from "@/hooks/map/LayerPanelHooks";
 import { useBundleMemberGates } from "@/hooks/map/useBundleMemberGates";
+import { gatewayLayerOf, refreshLayerAccess, useGatewayAccess } from "@/hooks/map/useGatewayAccess";
 import type { GroupStateChange, LayerStateChange, LayerTimeChange } from "@/hooks/map/useLayerTreeState";
 import type { MapLayer } from "@/hooks/map/useMapLayers";
 import useStartEditingGuard from "@/hooks/map/useStartEditingGuard";
@@ -82,6 +84,7 @@ import {
 } from "@/hooks/style/useLegendPresence";
 
 // Modals
+import AddLayerDialog from "@/components/addLayer/AddLayerDialog";
 import AddLayerMenu from "@/components/addLayer/AddLayerMenu";
 import PopupContentRenderer from "@/components/builder/widgets/common/PopupContentRenderer";
 // Common Components
@@ -101,6 +104,7 @@ import ProjectLayerRenameModal from "@/components/modals/ProjectLayerRename";
 
 // Tree Components
 import BundleBuildStatus from "./BundleBuildStatus";
+import { connectionTreeItem, withoutStyleWhenBroken } from "./ConnectionStateRow";
 import { DraggableTreeView } from "./DraggableTreeView";
 import { LockedLayerRow } from "./LockedLayerRow";
 import {
@@ -538,6 +542,20 @@ export const ProjectLayerTree = ({
   } = useLayerSettingsMoreMenu();
 
   const isEditMode = viewMode === "edit";
+
+  // Layers drawn from a saved connection: the row reads the layer's connection, and for one drawn through GOAT the
+  // gateway's answer the map asked for (the same entry: no request of its own). A refusal turns the row into its
+  // state, in place of the legend.
+  const layerRows = useMemo(() => new Map(projectLayers.map((layer) => [layer.id, layer])), [projectLayers]);
+  const gatewayAccess = useGatewayAccess(useMemo(() => projectLayers.map(gatewayLayerOf), [projectLayers]));
+  const [openedConnection, setOpenedConnection] = useState<{ id: string; layerId: string } | null>(null);
+  const closeConnection = useCallback(() => {
+    const layerId = openedConnection?.layerId;
+    setOpenedConnection(null);
+    // The connection may have been fixed: read the layers again, and ask the gateway once more for this one.
+    void mutate(projectLayersKey(projectId));
+    if (layerId) refreshLayerAccess([layerId]);
+  }, [openedConnection, projectId]);
 
   // Combine layers and groups into tree nodes
   const treeData = useMemo(() => {
@@ -1130,6 +1148,13 @@ export const ProjectLayerTree = ({
         });
       }
 
+      if (node.type === "layer")
+        menuOptions = withoutStyleWhenBroken(
+          menuOptions,
+          layerRows.get(node.id),
+          gatewayAccess[String(node.id)]
+        );
+
       // With the Explorer open, a layer's table and its feature editing are
       // off (the bottom bar takes the table's place, and one thing is edited
       // at a time): shown, but off, saying why.
@@ -1400,6 +1425,8 @@ export const ProjectLayerTree = ({
       mapMode,
       isOutdatedCatalogEntry,
       updateCatalog,
+      layerRows,
+      gatewayAccess,
       userProfile,
       projectOwnerId,
       dispatch,
@@ -1520,6 +1547,15 @@ export const ProjectLayerTree = ({
         };
       }
 
+      const row = layerRows.get(node.id);
+      const connectionItem = row
+        ? connectionTreeItem(row, gatewayAccess[String(node.id)], {
+            isEditMode,
+            onOpenConnection: (id, layerId) => setOpenedConnection({ id, layerId }),
+          })
+        : undefined;
+      if (connectionItem) return { ...item, ...connectionItem, isVisible: nodeVisibility };
+
       // The layer's icon, as every list of layers draws it.
       const icon = layerSwatchIcon(
         {
@@ -1548,7 +1584,10 @@ export const ProjectLayerTree = ({
       const shouldShowLegend =
         viewMode !== "view" || (style?.legend !== false && legendOptions?.show !== false);
       const geometry = geometryOf(node.geometry_type);
-      const serviceLegendUrl = (node.other_properties as { legend_urls?: string[] } | null)?.legend_urls?.[0];
+      // A map service's legend image: its connection's (browser delivery) or the gateway's (server delivery).
+      const serviceLegendUrl = row
+        ? serviceLegendUrlOf({ ...row, gateway: gatewayAccess[String(node.id)] }, serviceStyleOf(style))
+        : undefined;
       // Whether the row has a legend to show: every class counts here, the legend itself lists those kept.
       const legend =
         style && isVisible && shouldShowLegend && !simpleLegendLayerIds?.includes(node.id)
@@ -1604,6 +1643,8 @@ export const ProjectLayerTree = ({
     onLayerTimeChange,
     exploredBundleId,
     groupContent,
+    layerRows,
+    gatewayAccess,
   ]);
 
   const renderPrefix = useCallback(
@@ -1778,6 +1819,14 @@ export const ProjectLayerTree = ({
           anchorEl={groupInfoDialog.anchorEl}
           title={projectLayerGroups.find((g) => g.id === groupInfoDialog.id)?.name ?? ""}
           content={groupInfo[String(groupInfoDialog.id)]}
+        />
+      )}
+      {openedConnection && (
+        <AddLayerDialog
+          source="connect"
+          projectId={projectId}
+          connectionId={openedConnection.id}
+          onClose={closeConnection}
         />
       )}
       <ConfirmModal

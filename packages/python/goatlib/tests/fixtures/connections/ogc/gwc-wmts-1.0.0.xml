@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Capabilities version="1.0.0" xmlns="http://www.opengis.net/wmts/1.0" xmlns:ows="http://www.opengis.net/ows/1.1" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <ows:ServiceIdentification><ows:Title>Musterstadt Kacheldienst</ows:Title><ows:ServiceType>OGC WMTS</ows:ServiceType><ows:ServiceTypeVersion>1.0.0</ows:ServiceTypeVersion></ows:ServiceIdentification>
+  <ows:ServiceProvider><ows:ProviderName>Stadt Musterstadt</ows:ProviderName></ows:ServiceProvider>
+  <ows:OperationsMetadata>
+    <ows:Operation name="GetCapabilities"><ows:DCP><ows:HTTP><ows:Get xlink:href="https://geo.example.org/geoserver/gwc/service/wmts?"><ows:Constraint name="GetEncoding"><ows:AllowedValues><ows:Value>KVP</ows:Value></ows:AllowedValues></ows:Constraint></ows:Get></ows:HTTP></ows:DCP></ows:Operation>
+    <ows:Operation name="GetTile"><ows:DCP><ows:HTTP><ows:Get xlink:href="https://geo.example.org/geoserver/gwc/service/wmts?"><ows:Constraint name="GetEncoding"><ows:AllowedValues><ows:Value>KVP</ows:Value></ows:AllowedValues></ows:Constraint></ows:Get></ows:HTTP></ows:DCP></ows:Operation>
+  </ows:OperationsMetadata>
+  <Contents>
+    <Layer>
+      <ows:Title>Luftbild 2024</ows:Title>
+      <ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox>
+      <ows:Identifier>stadt:luftbild_2024</ows:Identifier>
+      <Style isDefault="true"><ows:Identifier/></Style>
+      <Format>image/jpeg</Format>
+      <TileMatrixSetLink><TileMatrixSet>WebMercatorQuad</TileMatrixSet></TileMatrixSetLink>
+      <TileMatrixSetLink><TileMatrixSet>EPSG:4326</TileMatrixSet></TileMatrixSetLink>
+      <ResourceURL format="image/jpeg" resourceType="tile" template="https://geo.example.org/geoserver/gwc/service/wmts/rest/stadt:luftbild_2024/{style}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}?format=image/jpeg"/>
+    </Layer>
+    <Layer>
+      <ows:Title>Stadtplan</ows:Title>
+      <ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox>
+      <ows:Identifier>stadt:stadtplan</ows:Identifier>
+      <Style isDefault="true"><ows:Identifier/></Style>
+      <Format>image/png</Format>
+      <TileMatrixSetLink><TileMatrixSet>WebMercatorQuad</TileMatrixSet></TileMatrixSetLink>
+      <TileMatrixSetLink><TileMatrixSet>EPSG:4326</TileMatrixSet></TileMatrixSetLink>
+      <ResourceURL format="image/png" resourceType="tile" template="https://geo.example.org/geoserver/gwc/service/wmts/rest/stadt:stadtplan/{style}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}?format=image/png"/>
+    </Layer>
+    <Layer>
+      <ows:Title>Gebäude</ows:Title>
+      <ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox>
+      <ows:Identifier>stadt:gebaeude</ows:Identifier>
+      <Style isDefault="true"><ows:Identifier/></Style>
+      <Format>image/png</Format>
+      <TileMatrixSetLink><TileMatrixSet>WebMercatorQuad</TileMatrixSet></TileMatrixSetLink>
+      <TileMatrixSetLink><TileMatrixSet>EPSG:4326</TileMatrixSet></TileMatrixSetLink>
+      <ResourceURL format="image/png" resourceType="tile" template="https://geo.example.org/geoserver/gwc/service/wmts/rest/stadt:gebaeude/{style}/{TileMatrixSet}/{TileMatrix}/{TileRow}/{TileCol}?format=image/png"/>
+    </Layer>
+    <TileMatrixSet>
+      <ows:Identifier>WebMercatorQuad</ows:Identifier>
+      <ows:SupportedCRS>urn:ogc:def:crs:EPSG::3857</ows:SupportedCRS>
+      <TileMatrix><ows:Identifier>0</ows:Identifier><ScaleDenominator>5.59082264028717E8</ScaleDenominator><TopLeftCorner>-2.003750834E7 2.003750834E7</TopLeftCorner><TileWidth>256</TileWidth><TileHeight>256</TileHeight><MatrixWidth>1</MatrixWidth><MatrixHeight>1</MatrixHeight></TileMatrix>
+      <TileMatrix><ows:Identifier>1</ows:Identifier><ScaleDenominator>2.79541132014358E8</ScaleDenominator><TopLeftCorner>-2.003750834E7 2.003750834E7</TopLeftCorner><TileWidth>256</TileWidth><TileHeight>256</TileHeight><MatrixWidth>2</MatrixWidth><MatrixHeight>2</MatrixHeight></TileMatrix>
+    </TileMatrixSet>
+    <TileMatrixSet>
+      <ows:Identifier>EPSG:4326</ows:Identifier>
+      <ows:SupportedCRS>urn:ogc:def:crs:EPSG::4326</ows:SupportedCRS>
+      <TileMatrix><ows:Identifier>EPSG:4326:0</ows:Identifier><ScaleDenominator>2.795411320143589E8</ScaleDenominator><TopLeftCorner>90.0 -180.0</TopLeftCorner><TileWidth>256</TileWidth><TileHeight>256</TileHeight><MatrixWidth>2</MatrixWidth><MatrixHeight>1</MatrixHeight></TileMatrix>
+    </TileMatrixSet>
+  </Contents>
+</Capabilities>

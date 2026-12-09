@@ -1,10 +1,8 @@
 "use client";
 
-import { Box, Skeleton, Stack, TextField, Typography, useTheme } from "@mui/material";
+import { Box, Skeleton, Stack, Typography, useTheme } from "@mui/material";
 import { Fragment, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-
-import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
 import { catalogErrorText } from "@/lib/catalog/errors";
 
@@ -12,6 +10,7 @@ import type { CatalogFlow } from "@/hooks/addLayer/useCatalogFlow";
 import { useCatalogFacetSections } from "@/hooks/catalog/useCatalogFacetSections";
 
 import CatalogPickerCard from "@/components/addLayer/CatalogPickerCard";
+import SearchField from "@/components/common/SearchField";
 import CatalogActiveFilters from "@/components/dashboard/catalog/CatalogActiveFilters";
 import CatalogFilterPanel from "@/components/dashboard/catalog/CatalogFilterPanel";
 import CatalogSpatialSection from "@/components/dashboard/catalog/CatalogSpatialSection";
@@ -151,23 +150,15 @@ const CatalogBody = ({ controller }: { controller: CatalogFlow }) => {
        */}
       <Stack sx={{ flex: 1, minWidth: 0, minHeight: 0, pt: 4 }}>
         <Box sx={{ px: 6, pb: 3, borderBottom: `1px solid ${theme.palette.divider}` }}>
-          <TextField
-            size="small"
-            fullWidth
-            placeholder={t("search_datasets")}
-            value={catalog.q}
-            onChange={(event) => catalog.setQ(event.target.value)}
-            InputProps={{
-              startAdornment: (
-                <Icon
-                  iconName={ICON_NAME.SEARCH}
-                  style={{ fontSize: 15, marginRight: 8 }}
-                  htmlColor={theme.palette.text.secondary}
-                />
-              ),
-            }}
-            sx={{ mb: 3 }}
-          />
+          <Box sx={{ display: "flex", mb: 3 }}>
+            <SearchField
+              size="field"
+              fullWidth
+              placeholder={t("search_datasets")}
+              value={catalog.q}
+              onChange={catalog.setQ}
+            />
+          </Box>
 
           <Stack direction="row" alignItems="center" justifyContent="space-between">
             <Typography variant="caption" color="text.secondary">

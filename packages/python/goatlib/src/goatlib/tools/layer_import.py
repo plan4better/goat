@@ -3,6 +3,12 @@
 Imports geospatial data from S3 or WFS into DuckLake storage.
 Supports all formats that goatlib IOConverter handles (GeoPackage, Shapefile, GeoJSON, etc).
 
+A WFS import copies one feature type, from a saved connection (`connection_id`, its
+sign-in decrypted here) or from an address an old client sends (`wfs_url`, no sign-in),
+both through the same copy pipeline (`goatlib.connections.source.run_wfs_copy`). A copy
+from a connection is linked to it by its `connection_layer` row alone, written with the
+layer; the layer row itself is the one a `wfs_url` import writes.
+
 An upload can hold more than one dataset — the layers of a GeoPackage, the files of an
 archive, at any depth — and this imports all of them, as one job. One dataset failing does
 not lose the others: the job reports which arrived and which were skipped.
@@ -13,10 +19,12 @@ import os
 import shutil
 import tempfile
 import uuid as uuid_module
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Literal, Self
 
-from pydantic import ConfigDict, Field
+import duckdb
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from goatlib.analysis.schemas.ui import (
     SECTION_OUTPUT,
@@ -24,6 +32,7 @@ from goatlib.analysis.schemas.ui import (
     ui_field,
     ui_sections,
 )
+from goatlib.connections.schedule import Schedule
 from goatlib.io.converter import IOConverter
 from goatlib.io.formats import RASTER_EXTS, refuse_unsupported_format
 from goatlib.io.ingest import convert_all, first_line
@@ -34,10 +43,10 @@ from goatlib.tools.base import (
     drops_unrecorded_tables,
 )
 from goatlib.tools.schemas import ToolInputBase, ToolOutputBase
-from goatlib.utils.layer_address import without_key
+from goatlib.utils.credentials import redact_url
 
 if TYPE_CHECKING:
-    pass
+    from goatlib.connections.source import ConnectionSource, WfsCopy
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +59,7 @@ MAX_DATASETS_PER_IMPORT = 25
 class LayerImportParams(ToolInputBase):
     """Parameters for layer import tool.
 
-    Either s3_key or wfs_url must be provided.
+    One source: s3_key, wfs_url, or connection_id (with type_name).
     """
 
     model_config = ConfigDict(
@@ -88,6 +97,49 @@ class LayerImportParams(ToolInputBase):
             section="wfs_options",
             field_order=1,
             visible_when={"wfs_url": {"$ne": None}},
+        ),
+    )
+    connection_id: str | None = Field(
+        None,
+        description="Saved WFS connection to copy features from",
+        json_schema_extra=ui_field(
+            section="source",
+            field_order=5,
+            hidden=True,
+        ),
+    )
+    type_name: str | None = Field(
+        None,
+        description="Feature type of the connection to copy (None = first)",
+        json_schema_extra=ui_field(
+            section="wfs_options",
+            field_order=4,
+            hidden=True,
+        ),
+    )
+
+    offer: Literal["wfs"] | None = Field(
+        None,
+        description=(
+            "With an OGC services entry as connection_id: copy from its WFS "
+            "service, made on first use"
+        ),
+        json_schema_extra=ui_field(
+            section="wfs_options",
+            field_order=6,
+            hidden=True,
+        ),
+    )
+    schedule: dict[str, Any] | None = Field(
+        None,
+        description=(
+            "Keep updated schedule of a copy from a connection "
+            "(freq, time, weekday, monthday, tz); None leaves it Off"
+        ),
+        json_schema_extra=ui_field(
+            section="wfs_options",
+            field_order=5,
+            hidden=True,
         ),
     )
 
@@ -148,6 +200,35 @@ class LayerImportParams(ToolInputBase):
         json_schema_extra=ui_field(section="metadata", field_order=3, widget="tags"),
     )
 
+    @field_validator("schedule")
+    @classmethod
+    def _a_schedule(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Checked as strictly as a schedule a person sets: it comes from a
+        stored row (Import as new layer keeps the old layer's), and a broken
+        one fails here, before anything is read or written."""
+        if value is None:
+            return None
+        return Schedule.model_validate(value).model_dump(mode="json")
+
+    @model_validator(mode="after")
+    def _schedule_of_a_copy(self) -> "LayerImportParams":
+        if self.schedule is not None and not self.connection_id:
+            raise ValueError("Only a copy from a saved connection has a schedule")
+        if self.offer is not None and not self.connection_id:
+            raise ValueError("An offer names a service of a saved connection")
+        return self
+
+
+@dataclass(frozen=True)
+class _ConnectionLink:
+    """The connection a WFS copy came from and what it copied of it: the
+    new layer's `connection_layer` row."""
+
+    connection_id: str
+    resource: dict[str, Any]
+    #: The copy's content fingerprint, the first refresh's Unchanged check.
+    source_version: str | None = None
+
 
 class LayerImportRunner(BaseToolRunner[LayerImportParams]):
     """Layer import tool runner for Windmill.
@@ -165,6 +246,8 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
         super().__init__()
         self._s3_client = None
         self._converter = None
+        #: The connection this run's WFS copy came from, written with its layer.
+        self._connection_link: _ConnectionLink | None = None
 
     def get_feature_layer_type(self: Self, params: LayerImportParams) -> str:
         """Return 'standard' for imported layers (not 'tool').
@@ -261,50 +344,179 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
         temp_dir: Path,
         output_path: Path,
     ) -> DatasetMetadata:
-        """Import layer from WFS service.
+        """Copy a feature type from an address, without a sign-in.
 
         Args:
             wfs_url: WFS service URL
-            layer_name: Specific layer name (None = first layer)
+            layer_name: Feature type to copy (None = the service's first)
             temp_dir: Temporary directory for intermediate files
             output_path: Path for output parquet file
 
         Returns:
-            Dataset metadata from WFS import
+            Dataset metadata of the copy
         """
-        # A WFS address can carry an access key: logs and errors name the
-        # service without its query, fragment and credentials.
-        service = without_key(wfs_url)
-        logger.info("Importing from WFS: %s (layer=%s)", service, layer_name)
+        from goatlib.connections import source as wfs_source
 
-        # Import lazily to avoid GDAL dependency when not using WFS
-        from goatlib.io.remote_source.wfs import from_wfs
-
-        # Use goatlib WFS reader
-        results = from_wfs(
-            url=wfs_url,
-            out_dir=str(temp_dir),
-            layer=layer_name,
-            target_crs="EPSG:4326",
+        if self.settings is None:
+            raise RuntimeError("Settings not initialized")
+        source = wfs_source.source_from_address(wfs_url, self.settings)
+        logger.info(
+            "Importing from WFS: %s (layer=%s)",
+            redact_url(source.address, source.secrets),
+            layer_name,
         )
+        return self._copy(source, layer_name, temp_dir, output_path).metadata
 
-        if not results or results == (None, None):
-            raise ValueError(f"No data retrieved from WFS: {service}")
+    def _import_from_connection(
+        self: Self,
+        connection_id: str,
+        type_name: str | None,
+        temp_dir: Path,
+        output_path: Path,
+        offer: str | None = None,
+    ) -> DatasetMetadata:
+        """Copy a feature type from a saved connection, with its sign-in; the
+        new layer is linked to the connection when its record is written.
+        With `offer` "wfs", `connection_id` is an OGC services entry: its
+        WFS service is found or made first (`_service_of`), read with the
+        entry's sign-in, and the layer is linked to the service.
 
-        # Get first result (from_wfs can return list or tuple)
-        if isinstance(results, list):
-            parquet_path, metadata = results[0]
-        else:
-            parquet_path, metadata = results
+        Args:
+            connection_id: Saved WFS connection, or an OGC services entry
+            type_name: Feature type to copy (None = the service's first)
+            temp_dir: Temporary directory for intermediate files
+            output_path: Path for output parquet file
+            offer: "wfs" to copy from the entry's WFS service
 
-        # Move to expected output path
-        shutil.move(str(parquet_path), str(output_path))
+        Returns:
+            Dataset metadata of the copy
+        """
+        from goatlib.connections import source as wfs_source
 
+        if self.settings is None:
+            raise RuntimeError("Settings not initialized")
+        loop = _get_or_create_event_loop()
+        if self.db_service is None:
+            loop.run_until_complete(self._init_db_service())
+        if self.db_service is None:
+            raise RuntimeError("Database service not initialized")
+        if offer is not None:
+            connection_id = loop.run_until_complete(
+                self._service_of(connection_id, offer)
+            )
+        source = loop.run_until_complete(
+            wfs_source.load_connection_source(
+                self.db_service.pool,
+                self.settings.customer_schema,
+                connection_id,
+                self.settings,
+            )
+        )
+        # The id names the source; the connection's address stays out of the
+        # job's log.
+        logger.info(
+            "Importing from WFS: connection %s (layer=%s)", connection_id, type_name
+        )
+        copied = self._copy(source, type_name, temp_dir, output_path)
+        from goatlib.connections.refresh_job import content_fingerprint
+
+        # A connection of its own: the file is read, nothing of the lake.
+        with duckdb.connect() as con:
+            source_version = content_fingerprint(con, output_path)
+        self._connection_link = _ConnectionLink(
+            connection_id=connection_id,
+            resource=copied.resource.model_dump(mode="json", exclude_none=True),
+            source_version=source_version,
+        )
+        return copied.metadata
+
+    async def _service_of(self: Self, entry_id: str, offer: str) -> str:
+        """The id of the `offer` service of the OGC services entry
+        `entry_id`: the one it has, else one made now by core's
+        `connection_child` at the address the entry's offers name (spec 7.2:
+        the job makes it before it writes the layer). The function checks
+        the address against the entry's host and offers, so the job never
+        writes a service row itself. `ValueError` when the entry offers no
+        such service or the connection is no entry, `ValueError("Connection
+        not found")` when it is gone or trashed; the address stays out of
+        the messages."""
+        if self.db_service is None or self.settings is None:
+            raise RuntimeError("Database service not initialized")
+        schema = self.settings.customer_schema
+        pool = self.db_service.pool
+        try:
+            key = uuid_module.UUID(str(entry_id))
+        except ValueError:
+            raise ValueError("Connection not found") from None
+        is_entry = await pool.fetchval(
+            "SELECT c.kind = 'ogc' AND c.parent_id IS NULL "
+            f"FROM {schema}.connection c WHERE c.id = $1 AND c.deleted_at IS NULL",
+            key,
+        )
+        if is_entry is None:
+            raise ValueError("Connection not found")
+        if not is_entry:
+            raise ValueError("Only an OGC services entry has services to choose from")
+        row = await pool.fetchrow(
+            "SELECT o ->> 'url' AS url, "
+            "COALESCE(o ->> 'protocol', 'wfs') AS protocol "
+            f"FROM {schema}.connection c, jsonb_array_elements("
+            "CASE WHEN jsonb_typeof(c.config -> 'offers') = 'array' "
+            "THEN c.config -> 'offers' ELSE '[]'::jsonb END) AS o "
+            "WHERE c.id = $1 AND o ->> 'kind' = $2",
+            key,
+            offer,
+        )
+        if row is None or row["url"] is None:
+            raise ValueError("The server does not offer this service")
+        if row["protocol"] != "wfs":
+            raise ValueError("Only the server's WFS can be copied")
+        service_id = await pool.fetchval(
+            f"SELECT {schema}.connection_child($1, $2, $3, $4)",
+            key,
+            offer,
+            row["url"],
+            row["protocol"],
+        )
+        logger.info("Copying from service %s of entry %s", service_id, entry_id)
+        return str(service_id)
+
+    def _copy(
+        self: Self,
+        source: "ConnectionSource",
+        type_name: str | None,
+        temp_dir: Path,
+        output_path: Path,
+    ) -> "WfsCopy":
+        """Run the copy pipeline and put its parquet at `output_path`."""
+        from goatlib.connections import source as wfs_source
+
+        copied = _get_or_create_event_loop().run_until_complete(
+            wfs_source.run_wfs_copy(source, type_name, temp_dir)
+        )
+        shutil.move(str(copied.parquet), str(output_path))
         logger.info(
             "WFS import complete: %d features",
-            metadata.feature_count or 0,
+            copied.metadata.feature_count or 0,
         )
-        return metadata
+        return copied
+
+    def layer_link_fields(self: Self, params: LayerImportParams) -> dict[str, Any]:
+        """A copy from a saved connection writes its layer with its
+        `connection_layer` row, in one transaction; only a run that copied
+        from a connection (`connection_id`) links its layer, with the
+        schedule it was given."""
+        link = self._connection_link
+        if link is None or not params.connection_id:
+            return {}
+        fields: dict[str, Any] = {
+            "connection_id": link.connection_id,
+            "resource": link.resource,
+            "source_version": link.source_version,
+        }
+        if params.schedule is not None:
+            fields["schedule"] = params.schedule
+        return fields
 
     def process(
         self: Self, params: LayerImportParams, temp_dir: Path
@@ -319,14 +531,24 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
             Tuple of (output_parquet_path, metadata)
 
         Raises:
-            ValueError: If neither s3_key nor wfs_url provided
+            ValueError: If no source is provided
         """
-        if not params.s3_key and not params.wfs_url:
-            raise ValueError("Either s3_key or wfs_url must be provided")
+        if not params.s3_key and not params.wfs_url and not params.connection_id:
+            raise ValueError("One of s3_key, wfs_url or connection_id must be provided")
 
         output_path = temp_dir / "output.parquet"
+        self._connection_link = None
 
-        if params.wfs_url:
+        if params.connection_id:
+            metadata = self._import_from_connection(
+                connection_id=params.connection_id,
+                type_name=params.type_name,
+                temp_dir=temp_dir,
+                output_path=output_path,
+                offer=params.offer,
+            )
+            metadata.format = "wfs"
+        elif params.wfs_url:
             # Get layer name from wfs_layer_name or other_properties.layers
             layer_name = params.wfs_layer_name
             if not layer_name and params.other_properties:
@@ -375,6 +597,8 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
                 # Extract filename without extension
                 filename = os.path.basename(params.s3_key)
                 params.output_name = os.path.splitext(filename)[0]
+            elif params.connection_id:
+                params.output_name = params.type_name or "WFS Import"
             elif params.wfs_url:
                 params.output_name = params.wfs_layer_name or "WFS Import"
 
@@ -384,7 +608,11 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
 
         # A WFS import is one layer by definition, and a workflow preview writes to temp
         # storage rather than creating layers: both are the base's single-output path.
-        if params.wfs_url or getattr(params, "temp_mode", False):
+        if (
+            params.connection_id
+            or params.wfs_url
+            or getattr(params, "temp_mode", False)
+        ):
             return super().run(params)
 
         return self._run_multi(params)

@@ -34,7 +34,7 @@ If someone already set up an organization by mistake, a superuser can delete it 
 Billing is not touched. With Stripe billing on, the organization's Stripe customer and its subscription stay in Stripe; the answer names the customer in `stripe_id`. Cancel that customer in Stripe. Until then, Stripe's events for it find no organization to change, and its former owner gets no email.
 
 :::tip Restrict the admin console
-List the networks that may open `/keycloak/admin` in `GOAT_ADMIN_ALLOW_CIDRS`, for example your office network. Requests from other addresses get `403`. The default allows every address.
+List the networks that may open `/keycloak/admin` in `GOAT_ADMIN_ALLOW_CIDRS`, for example your office network. Requests from other addresses get `403`. The default allows every address. The rule checks the address of the direct peer: behind a load balancer, it sees the balancer's address, not the browser's.
 
 ```bash
 GOAT_ADMIN_ALLOW_CIDRS=192.168.10.0/24 10.20.0.0/16
@@ -138,6 +138,23 @@ docker compose up -d assistant
 
 The assistant keeps its conversations in the `assistant` schema of GOAT's database, so the regular backup covers them. Starting an older GOAT version leaves the schema in place; only a database downgrade below the assistant's migrations (`alembic downgrade`) removes it, with its conversations and usage records.
 
+## The key of saved connections {#connection-key}
+
+`CONNECTION_SECRETS_KEY` in `.env` encrypts the user names, passwords and API keys of saved connections. Back it up with `.env`: a restored database without it cannot use those sign-ins, and editors have to enter them again. Connections without a sign-in keep working.
+
+To replace the key, put a new one in front of the old one, separated by a comma, re-encrypt, then remove the old one:
+
+```bash
+new=$(openssl rand -base64 32 | tr '+/' '-_')
+sed -i "s|^CONNECTION_SECRETS_KEY=|CONNECTION_SECRETS_KEY=$new,|" .env
+docker compose up -d
+docker compose exec core python -m core.scripts.rotate_connection_secrets
+# then edit .env so CONNECTION_SECRETS_KEY holds only the new key, and:
+docker compose up -d
+```
+
+`docker compose up -d` hands the key to core, geoapi and processes, which must all hold the same value. The command prints how many sign-ins it re-encrypted and how many it could not read with any of the keys; when there are any of the latter, it ends with an error. Keep the old key until it succeeds.
+
 ## Upgrades {#upgrade}
 
 1. Make a backup: `docker compose run --rm backup --now` (see [Backups](#backups)).
@@ -169,6 +186,10 @@ Ask users to reload GOAT tabs that were open during the upgrade: a tab that stil
 The upgrade also converts saved filters with a negation ("is not", "is none of", "does not contain the text" and the negated date conditions) into the form the filter panel writes now: they keep the features without a value, so a map with such a filter can show more features than before.
 
 The migration commits the new columns first and then converts the styles while the running release keeps serving. If a long-running transaction holds one of the tables, the migration stops after a few seconds with a lock timeout error and changes nothing more: run the upgrade again.
+
+The release that introduces [saved connections](../../data/connections.md) links every layer drawn from an external service (WMS, WMTS, XYZ, a COG outside GOAT's own storage, a WFS copy) to a connection while the database migrates: one per space, owner and service, named after the host, such as `maps.example.org (WMS)`. The layers draw exactly as before. To tell GOAT's own files from external ones, the migration reads the storage addresses (`S3_PUBLIC_ENDPOINT_URL`, `ASSETS_URL`, `STATIC_ASSETS_URL`), which the bundle hands to `core-migrate`. `setup.sh` creates `CONNECTION_SECRETS_KEY` in the same run; see [The key of saved connections](#connection-key).
+
+The release that gives analysis jobs their own database logins (see [Jobs and their database logins](./configuration.md#job-logins)) adds `JOB_ROLE_ADMIN_PASSWORD` to the database container, so the first `docker compose up -d` after it recreates the `postgres` container: a short restart, the data stays.
 
 ## Logs {#logs}
 

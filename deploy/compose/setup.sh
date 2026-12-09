@@ -90,7 +90,8 @@ set_if_empty() {
 
 hex() { openssl rand -hex "$1"; }
 password() { openssl rand -base64 30 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
-# A Fernet key: 32 random bytes, URL-safe base64 (what the assistant expects).
+# A Fernet key: 32 random bytes, URL-safe base64 (what the assistant and saved
+# connections expect).
 fernet_key() { openssl rand -base64 32 | tr '+/' '-_'; }
 
 ask() {
@@ -250,11 +251,33 @@ set_if_empty NEXTAUTH_SECRET "$(hex 32)"
 set_if_empty WINDMILL_ADMIN_PASSWORD "$(password 24)"
 set_if_empty GARAGE_RPC_SECRET "$(hex 32)"
 set_if_empty GARAGE_ADMIN_TOKEN "$(hex 32)"
+# The bundled Garage's admin token, for the per-job storage keys of processes
+set_if_empty JOB_STORAGE_ADMIN_TOKEN "$(get GARAGE_ADMIN_TOKEN)"
 set_if_empty S3_ACCESS_KEY_ID "GK$(hex 12)"
 set_if_empty S3_SECRET_ACCESS_KEY "$(hex 32)"
 set_if_empty ASSISTANT_SECRETS_KEY "$(fernet_key)"
+set_if_empty CONNECTION_SECRETS_KEY "$(fernet_key)"
+# goat_job_admin, which creates each tools job's own database login
+set_if_empty JOB_ROLE_ADMIN_PASSWORD "$(hex 24)"
 
 chmod 600 "$ENV_FILE"
+
+# --- Database roles of an existing install ------------------------------------
+# init/postgres/ runs only on a new database. On an install whose Postgres is
+# running, create goat_job_admin (or set its password) now; the password goes
+# through stdin, not the command line.
+job_role_script=/docker-entrypoint-initdb.d/20-goat-job.sh
+if [ -z "${SETUP_SKIP_DOCKER_CHECK:-}" ]; then
+  if [ -n "$(docker compose ps -q --status running postgres 2>/dev/null)" ]; then
+    get JOB_ROLE_ADMIN_PASSWORD | docker compose exec -T postgres sh -c \
+      'read -r JOB_ROLE_ADMIN_PASSWORD && export JOB_ROLE_ADMIN_PASSWORD && sh '"$job_role_script" >/dev/null \
+      || die "could not create the database login goat_job_admin; see the error above"
+    echo "Database login goat_job_admin is ready."
+  elif [ -n "$(docker compose ps -a -q postgres 2>/dev/null)" ]; then
+    echo "Postgres is not running, so the database login goat_job_admin was not checked."
+    echo "After 'docker compose up -d', run ./setup.sh again, then 'docker compose restart processes'."
+  fi
+fi
 
 echo
 echo "Wrote $ENV_FILE for $PUBLIC_URL (TLS: $TLS)."

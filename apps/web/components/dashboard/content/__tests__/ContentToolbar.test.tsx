@@ -1,15 +1,15 @@
-import type { ComponentProps } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
+
+import ContentToolbar from "@/components/dashboard/content/ContentToolbar";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key}:${JSON.stringify(vars)}` : key),
   }),
 }));
-
-import ContentToolbar from "@/components/dashboard/content/ContentToolbar";
 
 const noop = () => {};
 
@@ -97,5 +97,37 @@ describe("ContentToolbar sort", () => {
 
     expect(screen.getByRole("checkbox", { name: "projects" })).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "last_updated" })).not.toBeInTheDocument();
+  });
+
+  it("offers connections as a type to filter by", async () => {
+    renderToolbar();
+
+    await userEvent.click(screen.getByRole("button", { name: "filter" }));
+
+    expect(screen.getByRole("checkbox", { name: "connections" })).toBeInTheDocument();
+  });
+});
+
+describe("ContentToolbar type filter", () => {
+  const ALL = ["project", "template", "layer", "bundle", "connection", "folder"] as const;
+
+  it("counts and names nothing while every type is ticked", () => {
+    renderToolbar({ types: [...ALL] });
+
+    expect(screen.getByRole("button", { name: "filter" }).textContent).not.toMatch(/\d/);
+    expect(screen.queryByTestId("filter-chip-type")).not.toBeInTheDocument();
+  });
+
+  it("names the narrowed types in one chip under the search, which ticks every type again", async () => {
+    const onTypes = vi.fn();
+    renderToolbar({ types: ["project", "layer"], onTypes });
+
+    expect(screen.getByRole("button", { name: "filter" }).textContent).toContain("2");
+    const chip = screen.getByTestId("filter-chip-type");
+    expect(chip.querySelector(".MuiChip-label")?.textContent).toBe("type:projects, datasets");
+
+    await userEvent.click(within(chip).getByTitle("clear_filter"));
+
+    expect(onTypes).toHaveBeenCalledWith([...ALL]);
   });
 });

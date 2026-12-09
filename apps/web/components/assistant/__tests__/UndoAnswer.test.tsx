@@ -115,6 +115,7 @@ const bridge = (projectId: string, settle: MapBridge["settle"]): MapBridge => ({
   settle,
   followMap: vi.fn(async () => undefined),
   applyView: vi.fn(),
+  snapshot: vi.fn(async () => null),
 });
 
 beforeEach(() => {

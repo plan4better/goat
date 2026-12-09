@@ -1,0 +1,74 @@
+{
+  "links": [
+    {
+      "rel": "self",
+      "type": "application/json",
+      "href": "https://geo.example.org/ogc/v1/collections?f=json"
+    }
+  ],
+  "collections": [
+    {
+      "id": "gebaeude",
+      "title": "Gebäude",
+      "description": "Gebäude, Gebäudeteile und Adressen.",
+      "extent": {
+        "spatial": {
+          "bbox": [
+            [
+              11.36,
+              48.06,
+              11.72,
+              48.25
+            ]
+          ]
+        }
+      },
+      "links": [
+        {
+          "rel": "self",
+          "type": "application/json",
+          "href": "https://geo.example.org/ogc/v1/collections/gebaeude?f=json"
+        },
+        {
+          "rel": "items",
+          "type": "application/geo+json",
+          "href": "https://geo.example.org/ogc/v1/collections/gebaeude/items?f=json"
+        },
+        {
+          "rel": "http://www.opengis.net/def/rel/ogc/1.0/tilesets-vector",
+          "type": "application/json",
+          "title": "Vector tilesets",
+          "href": "https://geo.example.org/ogc/v1/collections/gebaeude/tiles?f=json"
+        }
+      ]
+    },
+    {
+      "id": "schulen",
+      "title": "Schulen",
+      "extent": {
+        "spatial": {
+          "bbox": [
+            [
+              11.36,
+              48.06,
+              11.72,
+              48.25
+            ]
+          ]
+        }
+      },
+      "links": [
+        {
+          "rel": "self",
+          "type": "application/json",
+          "href": "https://geo.example.org/ogc/v1/collections/schulen?f=json"
+        },
+        {
+          "rel": "items",
+          "type": "application/geo+json",
+          "href": "https://geo.example.org/ogc/v1/collections/schulen/items?f=json"
+        }
+      ]
+    }
+  ]
+}

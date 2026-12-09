@@ -26,6 +26,8 @@ import json
 import uuid
 from typing import Any
 
+from goatlib.filter.area_layers import node_area_refs
+
 
 def entry_id(node: dict[str, Any]) -> int | None:
     """The project entry (``layer_project`` id) a dataset node names; None
@@ -39,22 +41,44 @@ def entry_id(node: dict[str, Any]) -> int | None:
     )
 
 
+def _ref_entry(ref: dict[str, Any]) -> int | None:
+    link_id = ref.get("projectLayerId")
+    return (
+        link_id if isinstance(link_id, int) and not isinstance(link_id, bool) else None
+    )
+
+
 def project_layer_ids(nodes: list[dict[str, Any]]) -> list[int]:
-    """The project entries the dataset nodes name, in node order."""
-    return [link_id for node in nodes if (link_id := entry_id(node)) is not None]
+    """The project entries the dataset nodes name, in node order, then the
+    entries their area filters name."""
+    ids = [link_id for node in nodes if (link_id := entry_id(node)) is not None]
+    for node in nodes:
+        ids.extend(
+            link_id
+            for ref in node_area_refs(node)
+            if (link_id := _ref_entry(ref)) is not None
+        )
+    return ids
 
 
 def with_current_layer_ids(
     nodes: list[dict[str, Any]], current: dict[int, str]
 ) -> list[dict[str, Any]]:
-    """A copy of ``nodes`` with each dataset node's ``layerId`` set to the
-    layer its entry shows now, where ``current`` knows the entry."""
+    """A copy of ``nodes`` with each dataset node's ``layerId`` (and each area
+    layer's) set to the layer its entry shows now, where ``current`` knows the
+    entry."""
     resolved = []
     for node in nodes:
         link_id = entry_id(node)
-        if link_id is not None and link_id in current:
+        refs = [r for r in node_area_refs(node) if _ref_entry(r) in current]
+        if (link_id is not None and link_id in current) or refs:
             node = copy.deepcopy(node)
-            node["data"]["layerId"] = current[link_id]
+            if link_id is not None and link_id in current:
+                node["data"]["layerId"] = current[link_id]
+            for ref in node_area_refs(node):
+                entry = _ref_entry(ref)
+                if entry is not None and entry in current:
+                    ref["layerId"] = current[entry]
         resolved.append(node)
     return resolved
 
@@ -120,6 +144,13 @@ def _retargeted(
             if isinstance(old, str):
                 old_ids.add(old)
             node["data"]["layerId"] = layer_id
+        # The area layers of a dataset step follow their entry the same way.
+        for ref in node_area_refs(node):
+            if _ref_entry(ref) == link_id and ref.get("layerId") != layer_id:
+                old = ref.get("layerId")
+                if isinstance(old, str):
+                    old_ids.add(old)
+                ref["layerId"] = layer_id
     if not old_ids:
         return None
     _swap_tool_config_ids(nodes, old_ids, layer_id)
@@ -145,6 +176,13 @@ def _unlinked_retargeted(
         data = node.get("data") if isinstance(node, dict) else None
         if not isinstance(data, dict) or data.get("type") != "dataset":
             continue
+        for ref in node_area_refs(node):
+            if ref.get("layerId") == source_layer_id and (
+                _ref_entry(ref) not in project_link_ids
+            ):
+                ref["layerId"] = layer_id
+                ref["projectLayerId"] = link_id
+                changed = True
         if data.get("layerId") != source_layer_id:
             continue
         if entry_id(node) in project_link_ids:
@@ -173,10 +211,18 @@ async def retarget_dataset_nodes(
         f"""
         SELECT id, config FROM {schema}.workflow
         WHERE project_id = $1
-          AND jsonb_path_exists(
-              config,
-              '$.nodes[*] ? (@.data.projectLayerId == $link)',
-              jsonb_build_object('link', $2::int)
+          AND (
+              jsonb_path_exists(
+                  config,
+                  '$.nodes[*] ? (@.data.projectLayerId == $link)',
+                  jsonb_build_object('link', $2::int)
+              )
+              OR jsonb_path_exists(
+                  config,
+                  '$.nodes[*].data.filter.expressions[*].layers[*]'
+                  ' ? (@.projectLayerId == $link)',
+                  jsonb_build_object('link', $2::int)
+              )
           )
         FOR UPDATE
         """,
@@ -229,10 +275,18 @@ async def retarget_unlinked_dataset_nodes(
               SELECT 1 FROM {schema}.layer_project lp
               WHERE lp.project_id = $1 AND lp.layer_id = $2
           )
-          AND jsonb_path_exists(
-              w.config,
-              '$.nodes[*] ? (@.data.layerId == $layer)',
-              jsonb_build_object('layer', $2::text)
+          AND (
+              jsonb_path_exists(
+                  w.config,
+                  '$.nodes[*] ? (@.data.layerId == $layer)',
+                  jsonb_build_object('layer', $2::text)
+              )
+              OR jsonb_path_exists(
+                  w.config,
+                  '$.nodes[*].data.filter.expressions[*].layers[*]'
+                  ' ? (@.layerId == $layer)',
+                  jsonb_build_object('layer', $2::text)
+              )
           )
         FOR UPDATE OF w
         """,

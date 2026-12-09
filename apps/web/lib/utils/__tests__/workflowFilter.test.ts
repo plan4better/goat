@@ -398,3 +398,212 @@ describe("nodeHasFilter", () => {
     expect(nodeHasFilter({ op: "and", args: [{ op: "s_intersects", args: [p("geom"), area] }] })).toBe(true);
   });
 });
+
+// A step's area: one stored row of regions (geometry and notes) and references to layers.
+const REGION_GEOMETRY = {
+  type: "Polygon",
+  coordinates: [
+    [
+      [0, 0],
+      [2, 0],
+      [2, 2],
+      [0, 2],
+      [0, 0],
+    ],
+  ],
+};
+const LAYER = "11111111-1111-4111-8111-111111111111";
+const picked = (names: string[]) => ({
+  op: "and",
+  expressions: [
+    { id: "area-picked", type: "logical", attribute: "name", expression: "includes", value: names },
+  ],
+});
+const areaRow = (layers: unknown[], extra: Record<string, unknown> = {}) => ({
+  id: "area",
+  type: "spatial",
+  attribute: "geom",
+  expression: "s_intersects",
+  value: "",
+  layers,
+  ...extra,
+});
+const NAME_ROW = { id: "a", type: "logical", attribute: "name", expression: "is", value: "Main" };
+
+describe("a step's area", () => {
+  it("reads picked names of a layer as one piece with no outline, beside the condition rows", () => {
+    const stored = {
+      op: "and",
+      expressions: [
+        NAME_ROW,
+        areaRow([
+          { layerId: LAYER, projectLayerId: 4, name: "Districts", filter: picked(["Mitte", "Pankow"]) },
+        ]),
+      ],
+    };
+    const model = nodeFilterModel(stored, FIELDS);
+    expect(model.rows.map((row) => row.id)).toEqual(["a"]);
+    expect(model.area).toEqual({
+      op: "inside",
+      enabled: true,
+      pieces: [
+        {
+          kind: "features",
+          source: LAYER,
+          column: "name",
+          polygons: [],
+          features: [
+            { id: "Mitte", name: "Mitte", n: 0 },
+            { id: "Pankow", name: "Pankow", n: 0 },
+          ],
+        },
+      ],
+    });
+    expect(nodeHasFilter(stored)).toBe(true);
+    // The preview has no CQL for a reference.
+    expect(JSON.stringify(nodeFilterCql(stored, FIELDS))).not.toContain("s_intersects");
+  });
+
+  it("reads a layer without a condition as all of its features", () => {
+    const model = nodeFilterModel({ op: "and", expressions: [areaRow([{ layerId: LAYER }])] }, FIELDS);
+    expect(model.area?.pieces[0]).toMatchObject({ source: LAYER, all: true, features: [] });
+  });
+
+  it("keeps a condition it cannot show as picks, as stored, with its rows for the sentence", () => {
+    const filter = {
+      op: "and",
+      expressions: [{ id: "x", type: "logical", attribute: "name", expression: "is", value: "Mitte" }],
+    };
+    const stored = { op: "and", expressions: [areaRow([{ layerId: LAYER, filter }])] };
+    const model = nodeFilterModel(stored, FIELDS);
+    expect(model.area?.pieces[0]).toMatchObject({
+      condition: { match: "all", rows: [{ field: "name", op: "is", value: "Mitte" }], stored: filter },
+    });
+    expect(storedFrom(model, stored, FIELDS)).toEqual(stored);
+  });
+
+  it("writes an area that was not changed exactly as it was stored", () => {
+    const stored = {
+      op: "and",
+      expressions: [
+        NAME_ROW,
+        areaRow([{ layerId: LAYER, projectLayerId: 4, name: "Districts", filter: picked(["Mitte"]) }], {
+          extra: "kept",
+        }),
+      ],
+    };
+    const written = storedFrom(nodeFilterModel(stored, FIELDS), stored, FIELDS);
+    expect(written).toEqual({ op: "and", expressions: [stored.expressions[1], stored.expressions[0]] });
+  });
+
+  it("writes a new reference: picks as an includes on the name column, the layer's entry and name", () => {
+    const model: FilterModel = {
+      match: "all",
+      rows: [],
+      area: {
+        op: "inside",
+        enabled: true,
+        pieces: [
+          {
+            kind: "features",
+            source: LAYER,
+            column: "name",
+            polygons: [],
+            features: [{ id: "Mitte", name: "Mitte", n: 0 }],
+          },
+        ],
+      },
+    };
+    const meta = new Map([[LAYER, { projectLayerId: 4, name: "Districts" }]]);
+    expect(storedFrom(model, undefined, FIELDS, meta)).toEqual({
+      op: "and",
+      expressions: [
+        {
+          id: "area",
+          type: "spatial",
+          attribute: "geom",
+          expression: "s_intersects",
+          value: "",
+          layers: [{ layerId: LAYER, projectLayerId: 4, name: "Districts", filter: picked(["Mitte"]) }],
+        },
+      ],
+    });
+  });
+
+  it("writes a whole layer with no filter", () => {
+    const model: FilterModel = {
+      match: "all",
+      rows: [],
+      area: {
+        op: "inside",
+        enabled: true,
+        pieces: [{ kind: "features", source: LAYER, features: [], polygons: [], all: true }],
+      },
+    };
+    const [row] = storedFrom(model, undefined, FIELDS)!.expressions;
+    expect(row.layers).toEqual([{ layerId: LAYER }]);
+  });
+
+  it("round-trips regions with their names and a layer reference in one row", () => {
+    const model: FilterModel = {
+      match: "all",
+      rows: [],
+      area: {
+        op: "inside",
+        enabled: true,
+        pieces: [
+          {
+            kind: "features",
+            source: "region",
+            features: [{ id: "DE300", name: "Berlin", n: 1 }],
+            polygons: [REGION_GEOMETRY.coordinates as never],
+          },
+          { kind: "features", source: LAYER, features: [], polygons: [], all: true },
+        ],
+      },
+    };
+    const written = storedFrom(model, undefined, FIELDS)!;
+    expect(written.expressions).toHaveLength(1);
+    expect(JSON.parse(written.expressions[0].value as string)).toEqual(REGION_GEOMETRY);
+    const back = nodeFilterModel(written, FIELDS);
+    expect(back.area?.pieces.map((piece) => piece.kind === "features" && piece.source)).toEqual([
+      "region",
+      LAYER,
+    ]);
+    expect(back.area?.pieces[0]).toMatchObject({ features: [{ id: "DE300", name: "Berlin", n: 1 }] });
+    // The regions have an outline for the previews.
+    expect(JSON.stringify(nodeFilterCql(written, FIELDS))).toContain("s_intersects");
+  });
+
+  it("leaves a geometry-only spatial row a custom row, as before", () => {
+    const model = nodeFilterModel(STORED, FIELDS);
+    expect(model.area).toBeUndefined();
+    expect(model.rows[4]).toMatchObject({ id: "e", cql: { op: "s_intersects" } });
+  });
+
+  it("reads the row with id area as the area, a region alone included, and any other spatial row as a plain row", () => {
+    const region = {
+      id: "area",
+      type: "spatial",
+      attribute: "geom",
+      expression: "s_intersects",
+      value: JSON.stringify(REGION_GEOMETRY),
+      notes: { pieces: [] },
+    };
+    const model = nodeFilterModel({ op: "or", expressions: [NAME_ROW, region] }, FIELDS);
+    expect(model.area).toBeDefined();
+    expect(model.rows.map((row) => row.id)).toEqual(["a"]);
+    const other = nodeFilterModel({ op: "or", expressions: [{ ...region, id: "x" }] }, FIELDS);
+    expect(other.area).toBeUndefined();
+    expect(other.rows[0]).toMatchObject({ id: "x" });
+    // A row with layers under another id is no area either.
+    const layered = { ...areaRow([{ layerId: LAYER }]), id: "x" };
+    expect(nodeFilterModel({ op: "and", expressions: [layered] }, FIELDS).area).toBeUndefined();
+  });
+
+  it("leaves no area row once the area is removed", () => {
+    const stored = { op: "and", expressions: [NAME_ROW, areaRow([{ layerId: LAYER }])] };
+    const model = { ...nodeFilterModel(stored, FIELDS), area: undefined };
+    expect(storedFrom(model, stored, FIELDS)).toEqual({ op: "and", expressions: [NAME_ROW] });
+  });
+});

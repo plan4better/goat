@@ -7,6 +7,7 @@ import {
   feedSource,
   hasAddress,
   layerOrigin,
+  originConnection,
   readableAddress,
   shortAddress,
   sourceLabel,
@@ -104,11 +105,89 @@ describe("layerOrigin", () => {
     ).toEqual({ kind: "wfs_copy", url: WFS_URL });
   });
 
+  it("names the connection of a layer shown through GOAT, and never an address", () => {
+    const connection = { id: "c-1", name: "Basemap DE", delivery: "server", trashed: false };
+    // Core clears the url of a server delivered layer; one left over is not shown either.
+    for (const url of [null, "https://tile.example.org/{z}/{x}/{y}.png"]) {
+      const origin = layerOrigin(raster({ data_type: "wms", url, connection }));
+      expect(origin).toEqual({
+        kind: "map_service",
+        service: "wms",
+        connection: { id: "c-1", name: "Basemap DE", trashed: false },
+      });
+      expect(hasAddress(origin)).toBe(false);
+      expect(originConnection(origin)?.name).toBe("Basemap DE");
+    }
+    expect(
+      layerOrigin(raster({ data_type: "cog", url: null, connection: { ...connection, trashed: true } }))
+    ).toEqual({
+      kind: "remote_file",
+      format: "cog",
+      connection: { id: "c-1", name: "Basemap DE", trashed: true },
+    });
+  });
+
+  it("keeps the address of a layer the browser loads, and names its connection", () => {
+    const template = "https://{s}.tile.example.org/{z}/{x}/{y}.png";
+    const origin = layerOrigin(
+      raster({
+        data_type: "xyz",
+        url: template,
+        connection: { id: "c-2", name: "OSM", delivery: "browser", trashed: false },
+      })
+    );
+    expect(origin).toEqual({
+      kind: "map_service",
+      service: "xyz",
+      url: template,
+      connection: { id: "c-2", name: "OSM", trashed: false },
+    });
+    expect(hasAddress(origin)).toBe(true);
+  });
+
+  it("falls back to the address alone without a connection (a published snapshot)", () => {
+    expect(
+      layerOrigin(
+        raster({ data_type: "xyz", url: "https://tile.example.org/{z}/{x}/{y}.png", connection: null })
+      )
+    ).toEqual({ kind: "map_service", service: "xyz", url: "https://tile.example.org/{z}/{x}/{y}.png" });
+    // A feature layer is never drawn from its connection.
+    expect(
+      layerOrigin({
+        type: "feature",
+        data_type: undefined,
+        other_properties: {},
+        connection: { id: "c-3", name: "x", delivery: "server" },
+      } as never)
+    ).toBeUndefined();
+  });
+
   it("says nothing for a WFS copy without a web address", () => {
     expect(layerOrigin({ type: "feature", data_type: "wfs", other_properties: {} } as never)).toBeUndefined();
     expect(
       layerOrigin({ type: "feature", data_type: "wfs", other_properties: { url: "s3://bucket/x" } } as never)
     ).toBeUndefined();
+  });
+});
+
+describe("feedSource", () => {
+  it("names the connection the feed names, known to be readable", () => {
+    expect(
+      feedSource({
+        data_type: "wms",
+        is_linked: true,
+        source_host: "www.wms.nrw.de",
+        connection: { id: "c-1", name: "Orthophotos" },
+      })
+    ).toEqual({
+      kind: "map_service",
+      service: "wms",
+      connection: { id: "c-1", name: "Orthophotos", trashed: false, readable: true },
+    });
+    // None named (the reader may not read it): the kind alone.
+    expect(
+      feedSource({ data_type: "wms", is_linked: true, source_host: "www.wms.nrw.de", connection: null })
+    ).toEqual({ kind: "map_service", service: "wms" });
   });
 });
 
@@ -118,6 +197,7 @@ describe("hasAddress", () => {
     expect(hasAddress({ kind: "map_service", service: "wms", url: COG_URL })).toBe(true);
     expect(hasAddress({ kind: "wfs_copy", url: WFS_URL })).toBe(true);
     expect(hasAddress({ kind: "catalog" })).toBe(false);
+    expect(hasAddress({ kind: "map_service", service: "wms" })).toBe(false);
     expect(hasAddress(undefined)).toBe(false);
   });
 });

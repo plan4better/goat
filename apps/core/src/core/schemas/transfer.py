@@ -75,6 +75,7 @@ class TransferMoved(BaseModel):
     layer: int = 0
     bundle: int = 0
     template: int = 0
+    connection: int = 0
 
 
 class TransferResult(BaseModel):

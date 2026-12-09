@@ -114,7 +114,10 @@ dataset the answer found (its title, or a part of the title that is a name of it
 of it lets no tool add one is refused with that dataset's id (`asks.unadded_dataset`): such options left the next
 answer without the user's consent to add the data, and a second card asked only for that. The match is narrow, so an
 ordinary choice ("Bezirke", "ÖV-Güteklassen") beside a dataset of such words passes; an option whose value is a
-layer of the project or the dataset's own id needs no `adds`. An id the model then passes to another tool is streamed
+layer of the project or the dataset's own id needs no `adds`. Two more refusals in `tools/ask.py` saved a second card
+for the data: a question that offers data a workflow reads beside a map service or a raster (`_maps_beside_data`), and
+an option that picks another project's layer by its id (`_layer_of_another_project`; no tool uses it in the open
+project), which names the dataset to put in `adds` instead. An id the model then passes to another tool is streamed
 with that call, as any argument is. The card is not on `/mcp`: its clients cannot show one.
 
 **Write tools.** Next to read tools and proposals there is a third risk class, `write` (`ToolSpec.risk` in
@@ -144,7 +147,9 @@ answers, since what was written exists. A dataset
 the model chooses, a catalog dataset (`project_add_catalog_layer`) or one of the user's own (`project_add_dataset`, with
 the id `core_find` gives), is added only when the user picked it in a card: `dataset_picked` in `tools/workflows.py`
 reads the stored cards and answers (`asks.recent_picked_ids`), never the model's words, and a typed reply is no pick. A
-pick counts when the option's `value` or `adds` names the dataset or a bundle it belongs to. The user's own dataset is
+pick counts when the option's `value` or `adds` names the dataset or a bundle it belongs to. A picked catalog bundle of
+more than `tools.workflows.MAX_BUNDLE_ADD` datasets is not added whole: the refusal lists its members to add one by one,
+each covered by the bundle's pick (a land use bundle once showed 21 layers, of which the question used two). The user's own dataset is
 read with their sign-in before it is added, so only a dataset they can read reaches the project. A catalog id can be a
 UUID like a user's dataset's, and models gave one to the other's tool (and a dataset of the user's to
 `catalog_get_record`): when an add or that read fails, the other service is asked whether it knows the id (core only for
@@ -157,10 +162,12 @@ label and its description say; a pick adds one dataset to the page's project, wh
 `POST /workflows/{id}/execute`, as the Run button does, and waits for it inside the tool call: no model call is made
 while it waits, and the run's progress goes out as a `workflow-run` data part (one per job, replaced as it changes, sent
 again after `HEARTBEAT_SECONDS` without a change, `tools/workflow_runs.py`). A run replaces the workflow's previous
-results, so it starts without asking only for a workflow this conversation created, with no export set to overwrite and
-whose latest run, if any, this conversation started (`run_permission` in `workflows/runs.py`, read from the
+results, so it starts without asking only for a workflow this conversation created and whose latest run, if any, this
+conversation started (`run_permission` in `workflows/runs.py`, read from the
 conversation's stored parts); any other run needs the user's pick of Run in a card, one pick per run, and the refusal
-names the condition that failed, so the card says what a run does. Asked to run such a workflow, the assistant shows
+names the condition that failed, so the card says what a run does. The exports of a workflow the assistant builds
+overwrite on a later run (`overwritePrevious`): a second run, after a step was added, replaces the layers the first
+saved instead of adding copies, and while the latest run is the conversation's own it replaces only what its runs saved. Asked to run such a workflow, the assistant shows
 the Run card first, also when the workflow shows issues that stop a run, and never offers a correction in its place,
 changes it or replaces it unless the user asks in their own words (build-a-workflow skill, `workflow_get`'s note): an
 edit there saves over the user's workflow, and a refused run's issues are what the answer reports. A workflow with a dataset step without a layer is
@@ -176,7 +183,11 @@ it in the next answer. Once the run has started, a read does not fail the call, 
 again and that would start the workflow again: a status read that fails because processes is briefly unavailable is read
 again while the answer has time, any other failed read ends the wait with the run as still going, and a saved layer's
 fields are read best effort. They list the fields the run added first (joined fields and the steps' result names), since
-a join adds its fields last and the list stops at `MAX_SAVED_FIELDS`. The permission and the wait for a run already
+a join adds its fields last and the list stops at `MAX_SAVED_FIELDS`. A succeeded run is also checked for plausibility
+(`workflows/result_checks.py`): from the rows of its steps and saved layers and one histogram bin per numeric field the
+run added (rows, missing values, range; at most `CHECKED_FIELDS` per layer), an empty result or step, a field without
+values, a share outside 0 to 100 %, a negative count or every row at one value goes back as `checks`, and the note asks
+the answer to name each instead of reporting the doubted number as fact. The permission and the wait for a run already
 going read processes' job list, which holds the user's jobs of the last three days, at most 100 of them: the permission
 does not see a run of the user's older than that, and an active run whose workflow the list does not name (processes
 leaves out the inputs of a job it could not read) stops a start, since it may be this workflow's. The summary of a
@@ -413,7 +424,13 @@ it. Nothing in a skill is executed. All of them are read at import (`skills/__in
 the service at startup naming its file; the instructions list each skill in one line after the fixed prompt (in the
 cached prefix, `prompt.static_instructions`), and `skills_load` serves only what was read: a file name is looked up
 among those files, never opened as a path. A loaded skill stays whole in the conversation's history
-(`history.KEPT_TOOLS`), so it is not loaded again each turn. The first skill, `build-a-workflow`, carries GOAT's
+(`history.KEPT_TOOLS`), so it is not loaded again each turn. A model still asks again (a real run loaded
+`build-a-workflow`, about 10,000 tokens, eight times in one answer), so a `skills_load` of a skill or reference file whose
+text the model's messages hold already returns a short note, not the text. The check reads the messages the model gets
+(`ToolEnv.history`, after the history processing), not the stored rows: an answer that was cancelled or failed keeps no
+skill text in the model's history, so a load after it returns the text again. The tool's `reruns` flag keeps the
+toolset from answering a repeat with the first result; a new result changes no earlier message, so the cached prefix
+stays. The first skill, `build-a-workflow`, carries GOAT's
 common chains in one reference file per kind of question (heatmaps, catchment areas, public transport service, joins
 and distances), and its `SKILL.md` says which file a question needs: every file loaded stays in the history and is
 sent again with every later call, so a conversation loads only the one it uses. Its tests
@@ -421,10 +438,17 @@ sent again with every later call, so a conversation loads only the one it uses. 
 exactly one file, and that its example drafts use only tools, inputs, settings and choices found in process
 descriptions captured from processes (`tests/fixtures/process_descriptions.json`). The second, `style-a-map`, is
 loaded before the model styles a layer or changes a layer's filter (the Map page's instructions name it): its
-`SKILL.md` holds the forms, palettes, classes and map operations, with a reference file each for rasters, for
-looks that could mean an analysis and for popups beyond a list of fields. Its tests (`tests/test_style_a_map_skill.py`)
+`SKILL.md` holds the compose step, the forms, palettes, classes and the core of the map operations, with a reference file each for the house
+style (`house-style.md`: compose the map, defaults by layer role, points and icons, colour blind readers, legends), for options a
+map needs less often (`options.md`), for filters, groups, the view and variants (`map.md`), for rasters, for
+looks that could mean an analysis and for popups beyond a list of fields. The house style check (`styles/house.py`, goatlib's
+`house_check`) adds its issues to `style_get` and `style_update`; the colour blind note and the notes about the rest of the map, the measure
+and the legend heading come once per layer and answer (`styles/house.ONCE`).
+`set_view` is sent once: a view equal to the answer's last one is skipped (`ToolEnv.views`). After a move or a shown layer,
+`map_update` names what a fill now hides or mixes with (`map_edits.covering_notes`): no style call may come after it to say so. Hiding a layer is map state, so it works
+for a layer the user cannot read too, and a refused write never tells the user to ask the owner for edit rights. Its tests (`tests/test_style_a_map_skill.py`)
 apply every example's operations with goatlib, validate every example document, check every palette, icon and tool it
-names, and keep `SKILL.md` within 35,150 bytes, since a loaded skill is resent with every later call.
+names, and keep `SKILL.md` within 23,750 bytes (the rest is in the reference files), since a loaded skill is resent with every later call.
 
 A page can offer some of its tools only once the conversation loaded a skill (`tools/registry.SKILL_TOOLS`): every
 call sends the definitions of every tool it offers, and when a call misses the provider's cache they count in full
@@ -440,12 +464,41 @@ otherwise see two misses in a row, take them as a provider without a cache, and 
 loading the skill. The run's tool
 manager keeps them, so a model that names one anyway is told which skill to load (`toolset.skill_first`) rather than
 that the tool is unknown. Where the skills are not known (over `/mcp`, which lists its own tools) nothing is left
-out, and the Workflows page offers its workflow tools from the start.
+out, and the Workflows page offers its workflow tools from the start. The style tools (`style_get`, `style_update`,
+`style_catalog`) come with `style-a-map` the same way, a sixth of the Map page's definitions: `style_update` had
+asked for the skill in a note before, and answers without styling sent them for nothing; `map_update` stays, since
+showing, hiding and framing layers need no skill. The tools that load data (below) come with `load-data` on the Map
+and Workflows pages. So the cap of tools a page counts what a request offers before any skill is loaded: 40, and 48
+on the Map page with every skill's tools (Elias, 09.12.2026; `test_tool_registry`).
+
+**Loading data.** `project_fetch_features` loads OpenStreetMap or Overture features of one kind for a region (the
+catalog's boundary of a nuts_id) or the map view into the open project, filtered by tags or, for Overture, by the
+type's attributes (`goatlib.io.fetch.mirror.overture.OVERTURE_FIELDS`); `project_fetch_pt_network` cuts GOAT's
+public transport network to such an area as a GTFS bundle in the project's folder (`tools/fetch.py`). Both run the
+processes jobs the Add layer dialog runs (`fetch_data`, `fetch_pt_network`) and wait for them like
+`project_create_layer`. Both write, so each first answers what it would load and the card value that allows it
+(`fetch_data:` or `fetch_pt_network:` and a digest of the call's arguments, in `asks.CONSENT_PREFIXES`): only the
+user's pick of that value lets the same call run, so a pick allows the load the card described and no other. A
+feature load is counted first (`mirror-values` with `size_only`), so the card states how many features it brings and
+a load far over a job's cap is refused before anyone is asked. The skill `load-data` holds the tags for common
+requests and when to offer a load rather than a catalog dataset.
+
+**A look at the map.** `map_screenshot` lets the model see the map as the user does, to check a composed map before
+it answers (`tools/screenshot.py`). Only the page draws the map, so the run asks the open map page for a picture: a
+`data-map-snapshot` part naming the request, which the dock answers by taking the map's canvas in the frame it is
+drawn (a JPEG of at most 1280 pixels) and posting it to `POST /conversations/{id}/runs/{run_id}/snapshots/{request_id}`
+(only the owner's running answer; a JPEG or PNG of at most 4 MiB, or `unavailable` when the map is not drawn). The
+route hands it to the run waiting for it (`RunManager.deliver_snapshot`), on another replica over the control channel
+that carries a Stop; the run waits 15 s at most. The answer's model then looks at the picture in a call of its own
+(`documents.ocr.look`, counted with the answer's OCR), and the tool returns only what it saw, as text: no image goes
+into the conversation's history or is stored anywhere. One per answer; it takes about two seconds.
 
 **Attached files.** A user can attach PDFs and images (PNG, JPEG, WebP, GIF) to a conversation
 (`POST /conversations/{id}/documents`, up to 50 MiB and 10 files a conversation; `assistant.documents`). The type is
 told by the file's first bytes, never by its name or the type the upload claims (`documents.attach.sniff`). A PDF
 with more than 2,000 pages is refused rather than stored cut off, which neither the user nor the model would be told.
+The chat shows an attached image (a pasted screenshot too) as a picture: `GET .../documents/{document_id}/image`
+returns it as stored to the conversation's owner, and nothing for a PDF.
 An attached file is a scratch file of its conversation, kept in the assistant's own table (`assistant.document`,
 bytes and page texts) and not in My Content: a PDF someone asked one question about should not fill a shared folder,
 and a Bauantrag should not land in one by accident. A file meant to stay goes into a folder's Documents in core. The
@@ -460,7 +513,10 @@ A PDF's text is read when it is attached, page by page, with PDFium (`pypdfium2`
 sheets of a Bebauungsplan, PyMuPDF is AGPL), and each page lists what of it is scanned: a page that is a scan (little
 text, an image), and on a page with text the images that look like scanned text (large, mostly white, dark letters,
 little colour). A plan sheet often has its textual clauses pasted in that way next to the drawing's own text. An
-image is not listed when the page's text already lies over it, as much as a page of text holds for its size
+image whose stored pixels are one plain tone keeps what it shows in its soft mask (some reports export a table as
+black pixels with the letters as their opacity), so it is judged and read as drawn on the page. Only images large
+enough to hold text are decoded, at most `documents.pdf.MAX_IMAGE_CHECKS` a file: a logo on every page does not use
+them up before a table on page 47. An image is not listed when the page's text already lies over it, as much as a page of text holds for its size
 (`documents.pdf.TEXT_OVER_IMAGE_MIN_PER_CM2`): a searchable PDF lays the text OCR read over each scan, which would
 otherwise be read again; a footer added over a scan is too little to count. The
 scans are read by OCR only when an answer opens the page with `document_read` (`documents.attach.read_scans_of`), as
@@ -538,12 +594,35 @@ It is not one for code someone else wrote, which runs what it likes on every cal
 service: that needs a kernel of its own (gVisor as the pod's runtime, or a micro VM) in pods without secrets and
 without network.
 
+**Lookup script.** A chain of reads costs a model round per step (search, read the record, check the fields), and each
+result passes through the conversation. `lookup_script` lets the model write one Python script that runs the chain and
+returns only what it prints (`tools/lookup_script.py`; the functions of its `goat` module and the tools they call are
+the `FUNCTIONS` table there). Among them `goat.query` runs one read-only SQL SELECT over up to five project layers by
+alias through processes' `preview-sql` (the dashboards' table widget, which allows one SELECT over the layers it
+declares and checks the user's access to each): sums and counts by group in one call instead of one statistics call
+per group. It is no tool of its own because the map page's tools are capped. It can read and nothing else: writes stay normal tool calls, because they need cards for
+consent, undo records, dock steps and a permission check per call. The script is code the model wrote, possibly after
+reading text a user or a dataset supplied, so it runs in nsjail (`lookup_sandbox.py`) with no network, a read-only file
+system with a small tmpfs `/tmp`, no environment, no `/proc`, one CPU and limits on memory, CPU, file size and open
+files. Its only way out is newline-delimited JSON on stdin and stdout: a bootstrap (`python -I -c`) reads the code,
+keeps the real stdout for the protocol, collects `print` output in a buffer and sends each `goat` call as a line; the
+service answers with the result or the refusal. Each call goes through `execute` like a direct one, so it carries the
+user's sign-in, the page's permission check and its own `assistant.tool_call` row. Limits (module constants): 30
+calls, 25 s wall clock (the jail is killed), capped output and line sizes; protocol garbage ends the run. A script
+counts as one call in the run's budget and stages, however many reads it makes: those limits and the 8,000 characters
+of output it returns hold it instead. The script
+never runs without nsjail: the tool is offered only where `ASSISTANT_SANDBOX_NSJAIL` names an executable
+(`ASSISTANT_SANDBOX_LIBRARY_PATH` for the binary's `LD_LIBRARY_PATH`, `ASSISTANT_SANDBOX_PYTHON` for the interpreter
+inside the jail; `config.py`). nsjail separates by namespaces on the service's own kernel, so like the file sandbox
+above it is not one for hostile code that has a kernel bug in hand; what the script can reach is what a signed-in
+tool call already could.
+
 **Address search.** `map.find_address` turns an address or place into coordinates through a geocoder: Pelias, the one
 the geocoding step of workflows already uses, read from the same two settings (`GEOCODING_URL`,
 `GEOCODING_AUTHORIZATION`), else Mapbox with the web app's place search token (`NEXT_PUBLIC_MAPBOX_TOKEN`;
 `config.py`). The geocoder is the one service outside GOAT a tool may call: a fifth client in `tools.http`, sent its
 own key (Pelias' Authorization header, Mapbox's `access_token`) and never the user's token. With neither the tool is
-not offered (`ToolSpec.only_with_geocoder`), and where it is, it counts toward the cap of tools a page (43 on the map, with creating layers).
+not offered (`ToolSpec.only_with_geocoder`), and where it is, it counts toward the cap of tools a page (see above).
 On the map the view's centre ranks the hits. The tool only finds: showing a hit is `map.update`'s job (a `set_view`), so a
 place found by address is shown like any other view. The Mapbox token the service sends must not be restricted to
 the web app's URLs, since a request from the service carries no Referer; `ASSISTANT_MAPBOX_TOKEN` can hold one of its
@@ -558,7 +637,10 @@ fields and their types, exactly one position each) and nothing is created when o
 is an address, geocoded by the tool (`tools.address.geocode`), or coordinates a tool returned; a line or polygon is a
 GeoJSON geometry a tool returned. The model never types coordinates it guessed: a row whose address is not found is
 left out and named in the result, and one found only as a street or town is named as approximate, with what the
-geocoder found in two columns of its own. A query the geocoder refuses as a bad request (`layers.REFUSED_QUERY`)
+geocoder found in two columns of its own. A hit is taken only as what was asked: Pelias rates another house number (where the
+number is missing from its data it returns one on a street of that name, often in another town) or another place of
+the same kind (another Kita) as exact, so a hit with another house number, or a place whose name lacks a word of the
+name asked for, counts as not found (`tools.layers._not_what_was_asked`). A query the geocoder refuses as a bad request (`layers.REFUSED_QUERY`)
 counts as not found; any other error (a wrong key, a rate limit, an outage) fails the tool, so an outage never reads
 as addresses not found. Rows are placed by address only through Pelias: results of Mapbox's search may be shown but
 not stored, and a layer stores them, so with Mapbox alone such rows are refused and nothing is created. The rows are written as Parquet with the declared column types by DuckDB,
@@ -606,6 +688,11 @@ same reason every call of an answer offers the same tools, except that the call 
 tools adds them after the others (Skills, above), and the note on the answer's stage near the run's limits comes after
 the conversation (`agent.StageNote`, below). Cached tokens are recorded per run and shown in the answer
 details.
+
+Reasoning: a reasoning model writes far more reasoning than tool calls and text (DeepSeek on the dev stack: about
+nine tenths of its output), and that is most of an answer's time. `ASSISTANT_DEFAULT_REASONING_EFFORT` sets GOAT AI's
+effort on an OpenAI, OpenAI-compatible, Azure or OpenRouter endpoint (`llm/providers.py`); unset leaves the model's
+default. On the dev stack "low" cut the reasoning by about a third with the same results.
 
 OpenRouter sends one model to many providers, which differ in price, speed and precision (some serve 4-bit weights),
 and picks one per call unless told otherwise. An OpenRouter connection can therefore name its providers in order
@@ -658,7 +745,10 @@ ended. A finished workflow run's result the answer has not written about yet is 
 still read it with the project's read tools and `workflow_describe_tool` (what the result's fields and scales mean),
 one call per layer the run saved and one more, at least `RESULT_READS` and at most `MAX_RESULT_READS` in all
 (`budget.read_allowance`), also past the tool-call limit, while two calls fit before each read step: the read step and
-the answer step. A look-up keeps the same room after it, so a workflow run in an answer's last look-up still leaves
+the answer step. A read step prepared while that run's saved layers still wait for their look (`ToolEnv.compose_left`,
+the room `budget.COMPOSE_CALLS` keeps) may also make the style and map writes (`toolset.compose_writes`, decided with
+the stage in `RunDeps.compose_room`), and its note says so: a long answer otherwise read its result and ended with every
+saved layer in its default style. A look-up keeps the same room after it, so a workflow run in an answer's last look-up still leaves
 room to read its result; with room for the answer step alone it did not. Room for a third call, to ask a response
 without text again, would keep the read step out of reach, so after a read near the
 token limit, asking a response without text again can end the run at the limit (`run_limit`), before the fixed text
@@ -714,7 +804,9 @@ message, English or German (`agent.wrong_language`): the instructions and the no
 already, and still some answers came in the language of the data or of the interface. More wording did not help.
 It reads both languages from grammar words and the verbs a request starts with (`assistant/language.py`, shared with
 the evals' language check), only prose (no code, bold names, quotes, table rows or titles in a list), and acts only
-when both are clear. A message of three words or more with no grammar word of either language (nouns, names, numbers)
+when both are clear. An answer's language is clear with five grammar words of one language and at most a fifth as many
+of the other, or with three and none of the other (`PURE_ANSWER_WORDS`): German answers of a sentence around a table
+went out to English questions. A message of three words or more with no grammar word of either language (nouns, names, numbers)
 shows none: the note names the interface language for it, as for a shorter one, and the check holds the answer to
 that language, unless a German answer follows nouns with German letters. A message under three words, a card's answer,
 a message that names a language or asks to translate, one with a few grammar words but no clear language, and an
@@ -782,6 +874,15 @@ dropped function loses its grants. A role set up with an earlier version of the 
 Behind a connection pooler in transaction mode, set `POSTGRES_TRANSACTION_POOLER`: the pool then prepares no
 statements on the server. The assistant holds no session state in Postgres (its locks are per transaction, its
 streams go through Redis), so nothing else changes.
+
+GOAT's authz functions read `customer.connection` since saved connections (connections are a resource type of
+their own), so `sql/grants.sql` grants SELECT on it and `dbcheck` checks it: an assistant role of its own that was
+set up before runs the file again, or `customer.can` fails partway through a session.
+
+The credentials organizations store for their own model connections are encrypted with goatlib's `SecretBox`
+(`goatlib.secrets`, shared with core's saved map connections, which use a key of their own), keyed from
+`ASSISTANT_SECRETS_KEY` in `llm/vault.py`; `python -m assistant.llm.vault rotate` re-encrypts them after a new key
+is put in front of the old one.
 
 Tests need the local Postgres and Redis from the repo's `compose.yaml`: `uv run pytest apps/assistant/tests`.
 

@@ -29,6 +29,8 @@ from uuid import uuid4
 import asyncpg
 from pydantic import BaseModel, Field
 
+from goatlib.connections.resources import without_service_keys
+from goatlib.filter.area_layers import node_area_refs
 from goatlib.io.bbox_columns import is_bbox_struct
 from goatlib.models.project import DEFAULT_INITIAL_VIEW_STATE
 from goatlib.style.compute import stamp_computed
@@ -46,6 +48,13 @@ from goatlib.style.version import (
 )
 from goatlib.tools.base import SimpleToolRunner, drops_unrecorded_tables
 from goatlib.tools.core_api import CoreAddressInput, CoreSession, CoreTokenInput
+from goatlib.tools.project_connections import (
+    ConnectionTargets,
+    connection_source,
+    goat_storage_hosts,
+    insert_connection_layer,
+    load_connection_index,
+)
 from goatlib.tools.project_schemas import (
     EXTERNAL_DATA_TYPES,
     FORMAT_VERSION,
@@ -506,6 +515,20 @@ class ProjectImportRunner(SimpleToolRunner):
                 else:
                     node_data["projectLayerId"] = new_link_id
 
+            # The layers of a dataset step's area filter follow the import the
+            # same way (the serial of an entry not recreated is dropped).
+            for ref in node_area_refs(node):
+                if ref.get("layerId") in id_map:
+                    ref["layerId"] = id_map[ref["layerId"]]
+                if "projectLayerId" in ref:
+                    new_ref_link = (layer_project_id_map or {}).get(
+                        ref["projectLayerId"]
+                    )
+                    if new_ref_link is None:
+                        del ref["projectLayerId"]
+                    else:
+                        ref["projectLayerId"] = new_ref_link
+
             # Clear export state fields
             for state_field in ("exportedLayerId", "jobId", "status"):
                 if state_field in node_data:
@@ -864,6 +887,11 @@ class ProjectImportRunner(SimpleToolRunner):
                 with open(rpt_path) as f:
                     reports.append(ExportReportLayout.model_validate(json.load(f)))
 
+        # Saved connections: None for an archive written before them, whose
+        # raster layers still carry their service keys.
+        connection_index = load_connection_index(archive_dir)
+        storage_hosts = goat_storage_hosts(self.settings)
+
         conn = await asyncpg.connect(
             **self.settings.postgres_connect_args(),
         )
@@ -1010,6 +1038,16 @@ class ProjectImportRunner(SimpleToolRunner):
                 old_to_new_layer_id: dict[str, str] = {}
                 layer_ctx: dict[str, DataContext | None] = {}
                 layer_stamp: dict[str, Any] = {}
+                # Archive layer ids of the layers linked to a connection: no
+                # service keys stay in their `other_properties` (4b too).
+                linked_layer_ids: set[str] = set()
+                targets = ConnectionTargets(
+                    conn,
+                    schema,
+                    user_id=uuid.UUID(new_user_id),
+                    space_id=target_space_id,
+                    folder_id=uuid.UUID(target_folder_id),
+                )
                 for layer_meta in layer_index.layers:
                     if layer_meta.feature_layer_type == "street_network":
                         logger.info(
@@ -1040,6 +1078,18 @@ class ProjectImportRunner(SimpleToolRunner):
 
                     layer_stamp[old_layer_id] = stamp
 
+                    # Its connection, found or created before the layer row.
+                    source = await connection_source(
+                        layer_meta, connection_index, targets, storage_hosts
+                    )
+                    layer_url = layer_meta.url
+                    if source is not None:
+                        layer_url = source.placement.url
+                        remapped_other_properties = without_service_keys(
+                            remapped_other_properties
+                        )
+                        linked_layer_ids.add(old_layer_id)
+
                     await conn.execute(
                         f"""
                         INSERT INTO {schema}.layer
@@ -1063,12 +1113,16 @@ class ProjectImportRunner(SimpleToolRunner):
                         layer_meta.feature_layer_type,
                         layer_meta.feature_layer_geometry_type,
                         layer_meta.data_type,
-                        layer_meta.url,
+                        layer_url,
                         remapped_other_properties,
                         layer_meta.size,
                         layer_meta.field_config,
                         snapshot,
                     )
+                    if source is not None:
+                        await insert_connection_layer(
+                            conn, schema, uuid.UUID(new_layer_id), source
+                        )
                     # The dataset default: the archive's document (1.2), else
                     # its `properties` converted. Tables have none.
                     ctx = None
@@ -1129,6 +1183,13 @@ class ProjectImportRunner(SimpleToolRunner):
                         asset_for_url=asset_for_url,
                         stamp=layer_stamp.get(link_layer_id, lambda d: d),
                     )
+                    link_other_properties = self._remap_layer_other_properties(
+                        link_data.get("other_properties"), id_map
+                    )
+                    if link_layer_id in linked_layer_ids:
+                        link_other_properties = without_service_keys(
+                            link_other_properties
+                        )
                     new_link_id = await conn.fetchval(
                         f"""
                         INSERT INTO {schema}.layer_project
@@ -1145,9 +1206,7 @@ class ProjectImportRunner(SimpleToolRunner):
                         uuid.UUID(new_project_id),
                         link_data.get("name"),
                         link_data.get("order", 0),
-                        self._remap_layer_other_properties(
-                            link_data.get("other_properties"), id_map
-                        ),
+                        link_other_properties,
                         link_data.get("query"),
                         link_data.get("charts"),
                         group_serial,

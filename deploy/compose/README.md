@@ -27,6 +27,10 @@ This file is the short version. The full guide is in the GOAT documentation:
   layers' files (geoapi and processes read each COG where its address points) and
   the optional integrations.
 - `openssl` for `setup.sh`, `curl` and `jq` for `smoke.sh`.
+- The tools worker runs each analysis in its own sandbox (nsjail). Setting one up
+  takes the `SYS_ADMIN` capability and no AppArmor or seccomp profile for that
+  container, which `compose.yaml` grants it; a Docker host that forbids them
+  (rootless Docker, a hardened policy) cannot run it.
 
 The bundle does not install or upgrade Docker: install it from
 [Docker's own packages](https://docs.docker.com/engine/install/) (the
@@ -63,10 +67,12 @@ The public URL must be a bare origin (no path). All services live under it:
 certificate into `./certs` and set `GOAT_CA_BUNDLE=/certs/<file>.pem` in `.env`.
 This also covers an SMTP relay whose certificate comes from that CA: GOAT and
 Keycloak verify the relay's certificate against the public CAs and this file.
-The assistant trusts `GOAT_CA_BUNDLE` like the other services. geoapi and
-processes trust it for raster files and S3 too: they start through
-`init/ca/ca-bundle.sh`, which writes the public CAs plus this file into one
-file and points `GDAL_CURL_CA_BUNDLE` and `AWS_CA_BUNDLE` at it.
+The assistant trusts `GOAT_CA_BUNDLE` like the other services, and so do geoapi
+(the map servers of saved connections shown through GOAT) and the Windmill tools
+worker (their WFS copies). geoapi and processes trust it for raster files and S3
+too: they start through `init/ca/ca-bundle.sh`, which writes the public CAs plus
+this file into one file and points `GDAL_CURL_CA_BUNDLE` and `AWS_CA_BUNDLE` at
+it.
 
 More in the docs: [HTTPS and addresses](https://goat.plan4better.de/docs/self_hosting/docker_compose/https)
 
@@ -97,6 +103,9 @@ More in the docs: [HTTPS and addresses](https://goat.plan4better.de/docs/self_ho
   core asks the bundle's geoapi for a COG's bounds when a raster layer is added
   or its file address changes (`GOAT_GEOAPI_URL`, `http://geoapi:8000`; change it
   only if geoapi runs elsewhere).
+  Saved connections have a list of their own, `CONNECTION_PRIVATE_HOSTS` (see
+  **Saved connections** below): never put GOAT's own object store there, since
+  every user who can create a connection could then reach it.
 
 More in the docs: [External services](https://goat.plan4better.de/docs/self_hosting/docker_compose/external_services)
 
@@ -116,7 +125,7 @@ provider, `ASSISTANT_DEFAULT_API_KEY`, `ASSISTANT_DEFAULT_BASE_URL` or
 `ASSISTANT_DEFAULT_REGION`), or let organization admins add their own
 connection under **Settings** → **AI**. `ASSISTANT_DEFAULT_HOSTED_IN` names
 where GOAT AI's model is hosted (a region such as `EU`); its answers and the
-AI settings page show it. `setup.sh` creates
+AI settings page show it. `ASSISTANT_DEFAULT_REASONING_EFFORT` (`none` to `high`) sets how much its model reasons before each step; a lower effort answers sooner. `setup.sh` creates
 `ASSISTANT_SECRETS_KEY`, which encrypts the credentials organizations store:
 keep it with your backups. Credentials for Amazon Bedrock or Google Vertex AI
 go into `./assistant.env` (see `.env.example`). External agents reach the MCP
@@ -131,7 +140,53 @@ time limits, and a warning in the assistant's log names what is missing, once,
 when the first file is attached. The assistant's memory limit of 2 GB leaves
 room for two such readers.
 
+The assistant's lookup script (short read-only Python scripts that chain
+look-ups, run without network) is off: it needs the nsjail binary in the
+assistant's container and a container allowed to create user namespaces.
+`ASSISTANT_SANDBOX_NSJAIL` (path of the binary), `ASSISTANT_SANDBOX_LIBRARY_PATH`
+and `ASSISTANT_SANDBOX_PYTHON` turn it on (see `.env.example`).
+
 More in the docs: [External services → AI assistant](https://goat.plan4better.de/docs/self_hosting/docker_compose/external_services#assistant)
+
+**Saved connections.** Connections to WMS, WMTS, XYZ and WFS services may carry
+a sign-in. `setup.sh` creates `CONNECTION_SECRETS_KEY`, which encrypts
+their user names, passwords and API keys; core, geoapi and processes get it,
+the only services that read sign-ins. No Windmill worker holds it: a job that
+copies a service gets that one sign-in from processes (see "Jobs and their
+credentials" below). Keep it with your backups: without it, saved sign-ins cannot be read.
+To rotate it, put a new key (`openssl rand -base64 32 | tr '+/' '-_'`) in front
+of the old one, comma separated, run `docker compose up -d`, then
+`docker compose exec core python -m core.scripts.rotate_connection_secrets`;
+once that succeeds, remove the old key and run `docker compose up -d` again.
+`CONNECTION_PRIVATE_HOSTS` lists the hosts in your own network that connections
+may reach (a WMS on your intranet), comma separated; a sign-in may then also use
+plain http to them. `core-migrate` gets the S3 and assets addresses as well: the
+upgrade that links existing layers to connections needs them to tell GOAT's own
+files from external ones.
+WFS copies kept updated are refreshed by processes on their schedule: once a
+minute it starts the copies that are due, once across its replicas.
+`CONNECTION_REFRESH_DISPATCH=false` switches that off; do so only when two
+installs share one database, in all of them but one (the install switched off
+still clears expired job grants and logins). `TZ` is the time zone of
+schedules set without a browser time zone, an IANA name such as
+`Europe/Berlin`, for core, processes and the tools worker; empty means UTC.
+`TZ` is also the whole local time of these services, so their log timestamps,
+for example, follow it.
+
+**Jobs and their credentials.** Analyses run as Windmill jobs on the tools
+worker, which holds neither the database password nor the connection key.
+processes starts each job with a grant: the job's own database login (created
+by `goat_job_admin` and dropped after the job's limit) and, when the job copies
+a saved connection, its sign-in, sealed and redeemed once by the job at
+processes' internal routes. Caddy answers 403 to `/processes/internal/`, so
+only the jobs on the compose network reach them. `setup.sh` sets
+`JOB_ROLE_ADMIN_PASSWORD` and creates `goat_job_admin` (on a new install the
+database does it on its first start); if Postgres was not running then, run
+`./setup.sh` again once it is and restart processes. The scheduled tasks
+(sync, cleanup, rollups) run on their own worker, `windmill-worker-maintenance`,
+with GOAT's own login: they work across organizations. `JOB_STORAGE_ADMIN_TOKEN`
+(Garage's admin token, set by `setup.sh`) is for storage keys per job, which
+processes does not issue yet.
 
 **3D sources.** `TERRAIN_TILES_URL` (Terrarium elevation tiles, default Mapterhorn's public
 server) and `BUILDINGS_TILES_URL` (an OpenMapTiles TileJSON for 3D buildings on basemaps without
@@ -282,6 +337,11 @@ The migration commits the new columns first and then converts the styles while
 the running release keeps serving. If a long-running transaction holds one of
 the tables, the migration stops after a few seconds with a lock timeout error
 and changes nothing more: run the upgrade again.
+
+The release that gives analysis jobs their own database logins adds
+`JOB_ROLE_ADMIN_PASSWORD` to the `postgres` container, so the first
+`docker compose up -d` after it recreates that container: a short restart, the
+data stays.
 
 More in the docs: [Operations → Upgrades](https://goat.plan4better.de/docs/self_hosting/docker_compose/operations#upgrade)
 

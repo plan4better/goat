@@ -34,6 +34,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from goatlib.style.edit import Edit, EditError, apply_edits
+from goatlib.style.house_check import MapLayer, house_issues
 from pydantic import BaseModel, Field
 from pydantic_ai.exceptions import ToolFailed
 
@@ -74,6 +75,7 @@ from assistant.maps.view import (
     merged_view,
     view_target,
 )
+from assistant.styles.house import map_layers
 from assistant.surfaces import Surface
 from assistant.tools.http import SIGN_IN_EXPIRED, ServiceError, sign_in_expired
 from assistant.tools.project import (
@@ -100,7 +102,12 @@ MAX_FILTER_SUMMARY = 300
 #: The longest area in words a filter operation's summary carries.
 MAX_AREA_WORDS = 120
 
-VIEWER = "The user can view this project but not change it."
+VIEWER = (
+    "The project did not accept the change: this account can only view it, or its "
+    "sign-in no longer allows edits. Nothing was changed. Tell the user the change "
+    "could not be saved. Do not tell them to ask the owner for edit rights: they "
+    "may be the owner."
+)
 NO_FIELDS = (
     "The fields of {name!r} could not be read, so its filter was not changed. "
     "Try again in a moment."
@@ -581,7 +588,12 @@ def _tree_part(
 
 def _plan_set_layer(running: _Running, op: SetLayer, index: int) -> Step:
     link = op.layer_project_id
-    layer = running.layer(link)
+    # Showing, hiding, moving and renaming a layer is map state, no read of its
+    # data: a layer the user cannot read (locked) can still be hidden. Its styles
+    # cannot be named.
+    layer = (
+        running.layer(link) if op.active_style_id is not None else running.known(link)
+    )
     name = layer["name"]
     parts: list[Part] = []
     state_fields = op.state_fields()
@@ -872,7 +884,7 @@ def _plan_move(running: _Running, op: Move, index: int) -> Step:
         for group_id in (source, target):
             if group_id is not None and running.groups[group_id]["bundle"]:
                 raise _bundle(running, group_id)
-    position, said = 0, "first"
+    position, said = 0, "first (on top)"
     after = running.item(op.after) if op.after is not None else None
     if after is not None:
         if after == key:
@@ -882,7 +894,7 @@ def _plan_move(running: _Running, op: Move, index: int) -> Step:
                 f"after names {running.name(after)!r}, which is not "
                 f"{running.where(target)}."
             )
-        said = f"after {running.name(after)!r}"
+        said = f"right below {running.name(after)!r} (drawn under it)"
     before = running.items()
     running.children[source].remove(key)
     place = running.children.setdefault(target, [])
@@ -1103,6 +1115,15 @@ def _plan_set_scene(running: _Running, op: SetScene, index: int) -> Step:
     )
     running.scene = copy.deepcopy(scene)
     return Step(index, op.op, [part])
+
+
+#: A view that is the one the page shows already.
+SAME_VIEW = "The page already shows this view: it was not sent again."
+REPEATED_VIEW_NOTE = (
+    "The view did not change: the page already shows it. Do not call set_view "
+    "again with the same values; move the map only when the user asks for "
+    "another place or zoom."
+)
 
 
 def _number(value: float) -> str:
@@ -1495,6 +1516,18 @@ async def apply(env: ToolEnv, planned: Planned) -> MapUpdated:
             except ToolFailed as exc:
                 raise ToolFailed(_at(step.index, step.op, exc.message)) from exc
 
+    # A view the page already shows (the answer's last one) is not sent again: a
+    # model that repeats set_view moves nothing and wastes calls.
+    repeated: set[int] = set()
+    for step in planned.steps:
+        if step.view is None:
+            continue
+        key = targets[step.index].model_dump_json(exclude_none=True)
+        if env.views and env.views[-1] == key:
+            repeated.add(step.index)
+        else:
+            env.views.append(key)
+
     applied: list[AppliedOp] = []
     views: list[AppliedOp] = []
     changes: list[dict[str, Any]] = []
@@ -1547,7 +1580,16 @@ async def apply(env: ToolEnv, planned: Planned) -> MapUpdated:
                     break
                 ids[step.group_id] = new_id
             _record(changes, _real_change(part.change, ids))
-        if step.view is not None:
+        if step.view is not None and step.index in repeated:
+            applied.append(
+                AppliedOp(
+                    index=step.index,
+                    op=step.op,
+                    layer_project_id=step.layer_project_id,
+                    summary=SAME_VIEW,
+                )
+            )
+        elif step.view is not None:
             shown.append(targets[step.index])
             views.append(
                 AppliedOp(
@@ -1586,6 +1628,8 @@ async def apply(env: ToolEnv, planned: Planned) -> MapUpdated:
     note = None
     if failed is not None:
         note = (PARTLY_NOTE if partly else FAILED_NOTE).format(index=failed.index)
+    elif repeated and all(op.op == "set_view" for op in applied):
+        note = REPEATED_VIEW_NOTE
     return MapUpdated(
         project_id=project_id,
         applied=applied,
@@ -1683,10 +1727,51 @@ async def _update_map(env: ToolEnv, args: MapUpdateInput) -> MapUpdated:
     else:
         planned = plan(args.operations, state, page, facts=facts)
     updated = await apply(env, planned)
+    if updated.applied:
+        env.compose_left = max(0, env.compose_left - 1)
     # The card that asks for these values is no repeat of an earlier card
     # whose answer the tool cannot take (``ToolEnv.confirm_values``).
     env.confirm_values.update(item.value for item in updated.confirm)
+    # A move or a shown layer can cover another; hiding one never does.
+    if updated.failed is None and (
+        any(op.op == "move" for op in updated.applied)
+        or any(getattr(op, "visible", None) is True for op in args.operations)
+    ):
+        hidden = await _hidden_places(env, project_id)
+        if hidden:
+            updated.note = " ".join(part for part in (updated.note, hidden) if part)
     return updated
+
+
+#: What a move or a shown layer can do to the rest of the map, said after
+#: map_update: no style call may come after it to say so.
+COVERING_CODES = frozenset({"hidden_under_result", "result_covered", "fills_mixed"})
+
+
+async def _hidden_places(env: ToolEnv, project_id: UUID) -> str | None:
+    """After a layer was moved, shown or hidden: what now lies under a fill
+    that hides it or mixes with it, best effort (``covering_notes``)."""
+    try:
+        read = await read_map(env, project_id)
+    except ToolFailed:
+        return None
+    return covering_notes(map_layers(read, 0, None))
+
+
+def covering_notes(layers: list[MapLayer], most: int = 3) -> str | None:
+    """The house warnings about layers covering each other on the map, every
+    visible layer's (``COVERING_CODES``), each said once. The stations of a
+    question were moved below the result by mistake (points under a fill);
+    in Landsberg (07.12.2026) a second run's districts in orange stayed shown
+    under the hexagon grid and the colours mixed (areas under a fill)."""
+    found: list[str] = []
+    for layer in layers:
+        if not layer.visible:
+            continue
+        for issue in house_issues(layer.id, layers):
+            if issue.code in COVERING_CODES and issue.message not in found:
+                found.append(issue.message)
+    return " ".join(found[:most]) or None
 
 
 #: The tools whose results in the answer a map change can make stale.

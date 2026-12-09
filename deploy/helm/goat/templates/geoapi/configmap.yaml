@@ -20,6 +20,8 @@ data:
   {{- end }}
   {{- include "goat.postgresql.configEnv" (dict "root" $ "config" .Values.geoapi.config) | nindent 2 }}
   {{- include "goat.rasterPrivateHosts" (dict "root" $ "config" .Values.geoapi.config) | nindent 2 }}
+  {{- /* Saved connections: private hosts the gateway may reach. */}}
+  {{- include "goat.connectionPrivateHosts" (dict "root" $ "config" .Values.geoapi.config) | nindent 2 }}
   {{- /* The DuckLake location this service attaches READ-ONLY. Its
          ducklake-init init container reads this same ConfigMap, so it creates
          the catalog exactly where the service looks. Defaults to
@@ -46,5 +48,9 @@ data:
   {{- $processesUrl := .Values.geoapi.config.GOAT_PROCESSES_URL | default (include "goat.processes.url" .) }}
   {{- if $processesUrl }}
   GOAT_PROCESSES_URL: {{ $processesUrl | quote }}
+  {{- end }}
+  {{- /* Company CA for the map servers of saved connections. */}}
+  {{- if and (include "goat.caBundle.enabled" .) (not (include "goat.env.userSet" (dict "values" .Values.geoapi "key" "GOAT_CA_BUNDLE"))) }}
+  GOAT_CA_BUNDLE: {{ include "goat.caBundle.path" . | quote }}
   {{- end }}
 {{- end }}

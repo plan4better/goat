@@ -1,0 +1,6564 @@
+{
+ "list": {
+  "en": [
+   {
+    "id": "difference",
+    "title": "Erase",
+    "description": "Removes the parts of the input features that the overlay covers. The result holds the input features cut to what lies outside the overlay, not whole features.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoprocessing",
+     "erase",
+     "difference",
+     "overlay",
+     "subtract"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/difference",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoprocessing",
+    "x-ui-beta": false
+   },
+   {
+    "id": "merge",
+    "title": "Merge",
+    "description": "Combines several layers into one layer. Fields with the same name are mapped together by default; fields that exist in only some of the layers are kept in the result.",
+    "version": "1.0.0",
+    "keywords": [
+     "data_management",
+     "merge",
+     "combine",
+     "append",
+     "layers"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/merge",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "data_management",
+    "x-ui-beta": false
+   },
+   {
+    "id": "heatmap_2sfca",
+    "title": "Heatmap 2SFCA",
+    "description": "The Two-Step Floating Catchment Area (2SFCA) method is used to measure spatial accessibility by considering both supply and demand within defined catchment areas.",
+    "version": "1.0.0",
+    "keywords": [
+     "accessibility",
+     "heatmap",
+     "2sfca",
+     "floating catchment",
+     "supply",
+     "demand",
+     "capacity",
+     "on-the-fly",
+     "travel time"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/heatmap_2sfca",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "accessibility_indicators",
+    "x-ui-beta": false
+   },
+   {
+    "id": "clip",
+    "title": "Clip",
+    "description": "Extracts input features that fall within the clip geometry. Only the portions of input features inside the clip boundary are kept.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoprocessing",
+     "clip",
+     "overlay",
+     "extract"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/clip",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoprocessing",
+    "x-ui-beta": false
+   },
+   {
+    "id": "centroid",
+    "title": "Centroid",
+    "description": "Creates a point feature class containing the geometric center (centroid) of each input feature.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoprocessing",
+     "centroid",
+     "point"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/centroid",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoprocessing",
+    "x-ui-beta": false
+   },
+   {
+    "id": "dissolve",
+    "title": "Dissolve",
+    "description": "Aggregates features that have the same values for specified attributes. Optionally computes statistics for numeric fields.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoprocessing",
+     "dissolve",
+     "merge",
+     "aggregate",
+     "group",
+     "union",
+     "auflösen"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/dissolve",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoprocessing",
+    "x-ui-beta": false
+   },
+   {
+    "id": "spatial_clustering",
+    "title": "Spatial Clustering",
+    "description": "Creates clustered zones from point features. Choose the clustering method: fast with K-means or slower with balanced zones.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoanalysis",
+     "clustering",
+     "balanced",
+     "zones",
+     "genetic",
+     "algorithm",
+     "spatial",
+     "contiguity",
+     "equal",
+     "size"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/spatial_clustering",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoanalysis",
+    "x-ui-beta": false
+   },
+   {
+    "id": "geocoding",
+    "title": "Geocoding",
+    "description": "Convert addresses to geographic coordinates. Supports both full address strings and structured address components.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoanalysis",
+     "geocode",
+     "geocoding",
+     "address",
+     "coordinates",
+     "location",
+     "pelias"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/geocoding",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoanalysis",
+    "x-ui-beta": false
+   }
+  ],
+  "de": [
+   {
+    "id": "difference",
+    "title": "Radieren",
+    "description": "Entfernt die Teile der Eingabeobjekte, die der Überlagerungs-Layer abdeckt. Das Ergebnis enthält die Eingabeobjekte zugeschnitten auf den Teil außerhalb der Überlagerung, nicht ganze Objekte.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoprocessing",
+     "erase",
+     "difference",
+     "overlay",
+     "subtract"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/difference",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoprocessing",
+    "x-ui-beta": false
+   },
+   {
+    "id": "merge",
+    "title": "Zusammenführen (Merge)",
+    "description": "Führt mehrere Layer zu einem Layer zusammen. Felder mit gleichem Namen werden standardmäßig zusammengeführt; Felder, die nur in einzelnen Layern vorkommen, bleiben im Ergebnis erhalten.",
+    "version": "1.0.0",
+    "keywords": [
+     "data_management",
+     "merge",
+     "combine",
+     "append",
+     "layers"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/merge",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "data_management",
+    "x-ui-beta": false
+   },
+   {
+    "id": "heatmap_2sfca",
+    "title": "Heatmap 2SFCA",
+    "description": "Die 2SFCA-Methode (Two-Step Floating Catchment Area) misst die Erreichbarkeit mehrerer Einrichtungen, indem zunächst für jeden Standort ein Kapazitäts-Nachfrage-Verhältnis berechnet und anschließend die erreichbaren Verhältnisse je Rasterzelle aufsummiert werden.",
+    "version": "1.0.0",
+    "keywords": [
+     "accessibility",
+     "heatmap",
+     "2sfca",
+     "floating catchment",
+     "supply",
+     "demand",
+     "capacity",
+     "on-the-fly",
+     "travel time"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/heatmap_2sfca",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "accessibility_indicators",
+    "x-ui-beta": false
+   },
+   {
+    "id": "clip",
+    "title": "Ausschneiden",
+    "description": "Extrahiert Eingabeobjekte, die innerhalb des Überlagerungs-Layers liegen. Nur die Teile innerhalb der Überlagerung werden beibehalten.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoprocessing",
+     "clip",
+     "overlay",
+     "extract"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/clip",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoprocessing",
+    "x-ui-beta": false
+   },
+   {
+    "id": "centroid",
+    "title": "Mittelpunkt",
+    "description": "Erzeugt Punktobjekte am geometrischen Mittelpunkt (Zentroid) jedes Eingabeobjekts.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoprocessing",
+     "centroid",
+     "point"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/centroid",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoprocessing",
+    "x-ui-beta": false
+   },
+   {
+    "id": "dissolve",
+    "title": "Zusammenführen (Dissolve)",
+    "description": "Fasst Objekte mit gleichen Attributwerten zusammen. Optional können Statistiken für numerische Felder berechnet werden.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoprocessing",
+     "dissolve",
+     "merge",
+     "aggregate",
+     "group",
+     "union",
+     "auflösen"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/dissolve",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoprocessing",
+    "x-ui-beta": false
+   },
+   {
+    "id": "spatial_clustering",
+    "title": "Räumliches Clustering",
+    "description": "Erstellt clustrierte Zonen aus Punktobjekten. Wählen Sie die Clustermethode: schnell mit K-Means oder langsamer mit ausgewogenen Zonen.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoanalysis",
+     "clustering",
+     "balanced",
+     "zones",
+     "genetic",
+     "algorithm",
+     "spatial",
+     "contiguity",
+     "equal",
+     "size"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/spatial_clustering",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoanalysis",
+    "x-ui-beta": false
+   },
+   {
+    "id": "geocoding",
+    "title": "Geokodierung",
+    "description": "Wandelt Adressen in geografische Koordinaten um. Unterstützt sowohl vollständige Adresszeichenfolgen als auch strukturierte Adresskomponenten.",
+    "version": "1.0.0",
+    "keywords": [
+     "geoanalysis",
+     "geocode",
+     "geocoding",
+     "address",
+     "coordinates",
+     "location",
+     "pelias"
+    ],
+    "jobControlOptions": [
+     "async-execute"
+    ],
+    "outputTransmission": [
+     "value",
+     "reference"
+    ],
+    "links": [
+     {
+      "href": "http://processes/processes/geocoding",
+      "rel": "self",
+      "type": "application/json",
+      "title": "Process description"
+     }
+    ],
+    "x-ui-toolbox-hidden": false,
+    "x-ui-category": "geoanalysis",
+    "x-ui-beta": false
+   }
+  ]
+ },
+ "descriptions": {
+  "difference": {
+   "id": "difference",
+   "title": "Erase",
+   "description": "Removes the parts of the input features that the overlay covers. The result holds the input features cut to what lies outside the overlay, not whole features.",
+   "version": "1.0.0",
+   "keywords": [
+    "geoprocessing",
+    "erase",
+    "difference",
+    "overlay",
+    "subtract"
+   ],
+   "jobControlOptions": [
+    "async-execute"
+   ],
+   "outputTransmission": [
+    "value",
+    "reference"
+   ],
+   "links": [
+    {
+     "href": "http://processes/processes/difference",
+     "rel": "self",
+     "type": "application/json",
+     "title": "Process description"
+    },
+    {
+     "href": "http://processes/processes/difference/execution",
+     "rel": "http://www.opengis.net/def/rel/ogc/1.0/execute",
+     "type": "application/json",
+     "title": "Execute process"
+    },
+    {
+     "href": "http://processes/processes",
+     "rel": "up",
+     "type": "application/json",
+     "title": "Process list"
+    },
+    {
+     "href": "/toolbox/geoprocessing/difference",
+     "rel": "describedby",
+     "type": "text/html",
+     "title": "Documentation"
+    }
+   ],
+   "x-ui-toolbox-hidden": false,
+   "x-ui-category": "geoprocessing",
+   "x-ui-beta": false,
+   "inputs": {
+    "input_layer_id": {
+     "title": "Input layer",
+     "description": "Select the input layer for analysis",
+     "schema": {
+      "description": "Select the input layer for analysis",
+      "title": "Input layer",
+      "type": "string",
+      "x-ui": {
+       "field_order": 1,
+       "section": "input",
+       "widget": "layer-selector",
+       "label": "Input layer",
+       "description": "Select the input layer for analysis"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [
+      "layer"
+     ],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    },
+    "input_layer_filter": {
+     "title": "Input Layer Filter",
+     "description": "CQL2-JSON filter to apply to the input layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter to apply to the input layer",
+      "title": "Input Layer Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "input"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "overlay_layer_id": {
+     "title": "Overlay Layer",
+     "description": "Select the overlay layer",
+     "schema": {
+      "description": "Select the overlay layer",
+      "title": "Overlay Layer",
+      "type": "string",
+      "x-ui": {
+       "field_order": 1,
+       "section": "overlay",
+       "widget": "layer-selector",
+       "widget_options": {
+        "geometry_types": [
+         "Polygon",
+         "MultiPolygon"
+        ]
+       },
+       "label": "Overlay Layer",
+       "description": "Select the overlay layer"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [
+      "layer"
+     ],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      },
+      {
+       "title": "geometry_types",
+       "role": "constraint",
+       "href": null,
+       "value": "Polygon,MultiPolygon"
+      }
+     ]
+    },
+    "overlay_layer_filter": {
+     "title": "Overlay Layer Filter",
+     "description": "CQL2-JSON filter to apply to the overlay layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter to apply to the overlay layer",
+      "title": "Overlay Layer Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "overlay"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "user_id": {
+     "title": "User Id",
+     "description": "User UUID (injected by GeoAPI)",
+     "schema": {
+      "description": "User UUID (injected by GeoAPI)",
+      "title": "User Id",
+      "type": "string",
+      "x-ui": {
+       "field_order": 99,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "triggered_by_email": {
+     "title": "Triggered By Email",
+     "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+      "title": "Triggered By Email",
+      "x-ui": {
+       "field_order": 100,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "language": {
+     "title": "Language",
+     "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+      "title": "Language",
+      "x-ui": {
+       "field_order": 101,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "folder_id": {
+     "title": "Folder Id",
+     "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+      "title": "Folder Id",
+      "x-ui": {
+       "field_order": 98,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "project_id": {
+     "title": "Project Id",
+     "description": "If provided, add result layer to this project",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "If provided, add result layer to this project",
+      "title": "Project Id",
+      "x-ui": {
+       "field_order": 97,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "result_layer_name": {
+     "title": "Result layer name",
+     "description": "Custom name for the result layer",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "Difference",
+      "description": "Custom name for the result layer",
+      "title": "Result layer name",
+      "x-ui": {
+       "field_order": 1,
+       "section": "result",
+       "widget_options": {},
+       "label": "Result layer name",
+       "description": "Custom name for the result layer"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "temp_mode": {
+     "title": "Temp Mode",
+     "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+     "schema": {
+      "default": false,
+      "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+      "title": "Temp Mode",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 90,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "workflow_id": {
+     "title": "Workflow Id",
+     "description": "Workflow UUID (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Workflow UUID (required when temp_mode=True)",
+      "title": "Workflow Id",
+      "x-ui": {
+       "field_order": 91,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "node_id": {
+     "title": "Node Id",
+     "description": "Node ID in workflow (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Node ID in workflow (required when temp_mode=True)",
+      "title": "Node Id",
+      "x-ui": {
+       "field_order": 92,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    }
+   },
+   "outputs": {
+    "result": {
+     "title": "Result",
+     "description": "Processing result with layer metadata",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "layer_id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "feature_count": {
+        "type": "integer"
+       }
+      }
+     },
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    }
+   },
+   "x-ui-sections": [
+    {
+     "icon": "layers",
+     "id": "input",
+     "order": 1,
+     "label": "Input"
+    },
+    {
+     "icon": "layers",
+     "id": "overlay",
+     "order": 2,
+     "label": "Overlay"
+    },
+    {
+     "depends_on": {
+      "input_layer_id": {
+       "$ne": null
+      }
+     },
+     "icon": "save",
+     "id": "result",
+     "order": 7,
+     "label": "Results"
+    },
+    {
+     "icon": "table",
+     "id": "output",
+     "order": 10,
+     "label": "Output"
+    }
+   ],
+   "$defs": {}
+  },
+  "merge": {
+   "id": "merge",
+   "title": "Merge",
+   "description": "Combines several layers into one layer. Fields with the same name are mapped together by default; fields that exist in only some of the layers are kept in the result.",
+   "version": "1.0.0",
+   "keywords": [
+    "data_management",
+    "merge",
+    "combine",
+    "append",
+    "layers"
+   ],
+   "jobControlOptions": [
+    "async-execute"
+   ],
+   "outputTransmission": [
+    "value",
+    "reference"
+   ],
+   "links": [
+    {
+     "href": "http://processes/processes/merge",
+     "rel": "self",
+     "type": "application/json",
+     "title": "Process description"
+    },
+    {
+     "href": "http://processes/processes/merge/execution",
+     "rel": "http://www.opengis.net/def/rel/ogc/1.0/execute",
+     "type": "application/json",
+     "title": "Execute process"
+    },
+    {
+     "href": "http://processes/processes",
+     "rel": "up",
+     "type": "application/json",
+     "title": "Process list"
+    },
+    {
+     "href": "/toolbox/data_management/merge",
+     "rel": "describedby",
+     "type": "text/html",
+     "title": "Documentation"
+    }
+   ],
+   "x-ui-toolbox-hidden": false,
+   "x-ui-category": "geoprocessing",
+   "x-ui-beta": false,
+   "inputs": {
+    "input_paths": {
+     "title": "Input layers",
+     "description": "Layers to merge (at least 2; in a workflow they are connected via the node's handles).",
+     "schema": {
+      "description": "Layers to merge (at least 2; in a workflow they are connected via the node's handles).",
+      "items": {
+       "$ref": "#/$defs/MergeInputLayer"
+      },
+      "minItems": 0,
+      "title": "Input layers",
+      "type": "array",
+      "x-ui": {
+       "field_order": 1,
+       "min_items": 2,
+       "repeatable": true,
+       "section": "input",
+       "label": "Input layers",
+       "description": "Layers to merge (at least 2; in a workflow they are connected via the node's handles)."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "add_source_column": {
+     "title": "Add source column",
+     "description": "Adds the column \"layer_source\", which shows the input layer each feature comes from.",
+     "schema": {
+      "default": true,
+      "description": "Adds the column \"layer_source\", which shows the input layer each feature comes from.",
+      "title": "Add source column",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 2,
+       "section": "merge_options",
+       "label": "Add source column",
+       "description": "Adds the column \"layer_source\", which shows the input layer each feature comes from."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "validate_geometry_types": {
+     "title": "Validate geometry types",
+     "description": "Checks that all layers have compatible geometry types (e.g. only points, only lines or only polygons).",
+     "schema": {
+      "default": true,
+      "description": "Checks that all layers have compatible geometry types (e.g. only points, only lines or only polygons).",
+      "title": "Validate geometry types",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 3,
+       "section": "merge_options",
+       "label": "Validate geometry types",
+       "description": "Checks that all layers have compatible geometry types (e.g. only points, only lines or only polygons)."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "promote_to_multi": {
+     "title": "Convert to multi-geometries",
+     "description": "Converts single-part geometries to multi-part geometries.",
+     "schema": {
+      "default": true,
+      "description": "Converts single-part geometries to multi-part geometries.",
+      "title": "Convert to multi-geometries",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 4,
+       "section": "merge_options",
+       "label": "Convert to multi-geometries",
+       "description": "Converts single-part geometries to multi-part geometries."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "user_id": {
+     "title": "User Id",
+     "description": "User UUID (injected by GeoAPI)",
+     "schema": {
+      "description": "User UUID (injected by GeoAPI)",
+      "title": "User Id",
+      "type": "string",
+      "x-ui": {
+       "field_order": 99,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "triggered_by_email": {
+     "title": "Triggered By Email",
+     "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+      "title": "Triggered By Email",
+      "x-ui": {
+       "field_order": 100,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "language": {
+     "title": "Language",
+     "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+      "title": "Language",
+      "x-ui": {
+       "field_order": 101,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "folder_id": {
+     "title": "Folder Id",
+     "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+      "title": "Folder Id",
+      "x-ui": {
+       "field_order": 98,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "project_id": {
+     "title": "Project Id",
+     "description": "If provided, add result layer to this project",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "If provided, add result layer to this project",
+      "title": "Project Id",
+      "x-ui": {
+       "field_order": 97,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "result_layer_name": {
+     "title": "Result layer name",
+     "description": "Custom name for the result layer",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "Merge",
+      "description": "Custom name for the result layer",
+      "title": "Result layer name",
+      "x-ui": {
+       "field_order": 1,
+       "section": "result",
+       "widget_options": {},
+       "label": "Result layer name",
+       "description": "Custom name for the result layer"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "temp_mode": {
+     "title": "Temp Mode",
+     "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+     "schema": {
+      "default": false,
+      "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+      "title": "Temp Mode",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 90,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "workflow_id": {
+     "title": "Workflow Id",
+     "description": "Workflow UUID (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Workflow UUID (required when temp_mode=True)",
+      "title": "Workflow Id",
+      "x-ui": {
+       "field_order": 91,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "node_id": {
+     "title": "Node Id",
+     "description": "Node ID in workflow (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Node ID in workflow (required when temp_mode=True)",
+      "title": "Node Id",
+      "x-ui": {
+       "field_order": 92,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "input_path_1": {
+     "title": "Input layer 1",
+     "description": "First input layer (connected from the workflow)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "First input layer (connected from the workflow)",
+      "title": "Input layer 1",
+      "x-ui": {
+       "field_order": 1,
+       "hidden": true,
+       "section": "input",
+       "widget": "layer-selector",
+       "label": "Input layer 1",
+       "description": "First input layer (connected from the workflow)"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    },
+    "input_path_1_filter": {
+     "title": "Input Path 1 Filter",
+     "description": "CQL2-JSON filter for the first input layer.",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter for the first input layer.",
+      "title": "Input Path 1 Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "input"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "input_path_2": {
+     "title": "Input layer 2",
+     "description": "Second input layer (connected from the workflow)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Second input layer (connected from the workflow)",
+      "title": "Input layer 2",
+      "x-ui": {
+       "field_order": 3,
+       "hidden": true,
+       "section": "input",
+       "widget": "layer-selector",
+       "label": "Input layer 2",
+       "description": "Second input layer (connected from the workflow)"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    },
+    "input_path_2_filter": {
+     "title": "Input Path 2 Filter",
+     "description": "CQL2-JSON filter for the second input layer.",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter for the second input layer.",
+      "title": "Input Path 2 Filter",
+      "x-ui": {
+       "field_order": 4,
+       "hidden": true,
+       "section": "input"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    }
+   },
+   "outputs": {
+    "result": {
+     "title": "Result",
+     "description": "Processing result with layer metadata",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "layer_id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "feature_count": {
+        "type": "integer"
+       }
+      }
+     },
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    }
+   },
+   "x-ui-sections": [
+    {
+     "icon": "layers",
+     "id": "input",
+     "order": 1,
+     "label": "Input"
+    },
+    {
+     "collapsed": true,
+     "collapsible": true,
+     "icon": "settings",
+     "id": "merge_options",
+     "order": 2,
+     "label": "Merge Options"
+    },
+    {
+     "depends_on": {
+      "input_layer_id": {
+       "$ne": null
+      }
+     },
+     "icon": "save",
+     "id": "result",
+     "order": 7,
+     "label": "Results"
+    },
+    {
+     "icon": "table",
+     "id": "output",
+     "order": 10,
+     "label": "Output"
+    }
+   ],
+   "$defs": {
+    "MergeInputLayer": {
+     "description": "Single merge input layer definition.",
+     "properties": {
+      "input_path": {
+       "description": "Select the input layer for analysis",
+       "title": "Input layer",
+       "type": "string",
+       "x-ui": {
+        "field_order": 1,
+        "section": "input",
+        "widget": "layer-selector",
+        "label": "Input layer",
+        "description": "Select the input layer for analysis"
+       }
+      },
+      "input_layer_filter": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Optional CQL2-JSON filter for this input layer",
+       "title": "Input Layer Filter",
+       "x-ui": {
+        "field_order": 2,
+        "hidden": true,
+        "section": "input"
+       }
+      }
+     },
+     "required": [
+      "input_path"
+     ],
+     "title": "MergeInputLayer",
+     "type": "object"
+    }
+   }
+  },
+  "heatmap_2sfca": {
+   "id": "heatmap_2sfca",
+   "title": "Heatmap 2SFCA",
+   "description": "The Two-Step Floating Catchment Area (2SFCA) method is used to measure spatial accessibility by considering both supply and demand within defined catchment areas.",
+   "version": "1.0.0",
+   "keywords": [
+    "accessibility",
+    "heatmap",
+    "2sfca",
+    "floating catchment",
+    "supply",
+    "demand",
+    "capacity",
+    "on-the-fly",
+    "travel time"
+   ],
+   "jobControlOptions": [
+    "async-execute"
+   ],
+   "outputTransmission": [
+    "value",
+    "reference"
+   ],
+   "links": [
+    {
+     "href": "http://processes/processes/heatmap_2sfca",
+     "rel": "self",
+     "type": "application/json",
+     "title": "Process description"
+    },
+    {
+     "href": "http://processes/processes/heatmap_2sfca/execution",
+     "rel": "http://www.opengis.net/def/rel/ogc/1.0/execute",
+     "type": "application/json",
+     "title": "Execute process"
+    },
+    {
+     "href": "http://processes/processes",
+     "rel": "up",
+     "type": "application/json",
+     "title": "Process list"
+    },
+    {
+     "href": "/toolbox/accessibility_indicators/two_step_floating_catchment_area",
+     "rel": "describedby",
+     "type": "text/html",
+     "title": "Documentation"
+    }
+   ],
+   "x-ui-toolbox-hidden": false,
+   "x-ui-category": "geoprocessing",
+   "x-ui-beta": false,
+   "inputs": {
+    "user_id": {
+     "title": "User Id",
+     "description": "User UUID (injected by GeoAPI)",
+     "schema": {
+      "description": "User UUID (injected by GeoAPI)",
+      "title": "User Id",
+      "type": "string",
+      "x-ui": {
+       "field_order": 99,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "triggered_by_email": {
+     "title": "Triggered By Email",
+     "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+      "title": "Triggered By Email",
+      "x-ui": {
+       "field_order": 100,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "language": {
+     "title": "Language",
+     "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+      "title": "Language",
+      "x-ui": {
+       "field_order": 101,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "folder_id": {
+     "title": "Folder Id",
+     "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+      "title": "Folder Id",
+      "x-ui": {
+       "field_order": 98,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "project_id": {
+     "title": "Project Id",
+     "description": "If provided, add result layer to this project",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "If provided, add result layer to this project",
+      "title": "Project Id",
+      "x-ui": {
+       "field_order": 97,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "result_layer_name": {
+     "title": "Result layer name",
+     "description": "Custom name for the result layer",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "Heatmap 2SFCA",
+      "title": "Result layer name",
+      "x-ui": {
+       "field_order": 1,
+       "section": "result",
+       "widget_options": {},
+       "label": "Result layer name",
+       "description": "Custom name for the result layer"
+      },
+      "description": "Custom name for the result layer"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "temp_mode": {
+     "title": "Temp Mode",
+     "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+     "schema": {
+      "default": false,
+      "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+      "title": "Temp Mode",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 90,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "workflow_id": {
+     "title": "Workflow Id",
+     "description": "Workflow UUID (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Workflow UUID (required when temp_mode=True)",
+      "title": "Workflow Id",
+      "x-ui": {
+       "field_order": 91,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "node_id": {
+     "title": "Node Id",
+     "description": "Node ID in workflow (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Node ID in workflow (required when temp_mode=True)",
+      "title": "Node Id",
+      "x-ui": {
+       "field_order": 92,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "routing_mode": {
+     "title": "Transport mode",
+     "description": "Select the transport mode for accessibility analysis",
+     "schema": {
+      "$ref": "#/$defs/HeatmapRoutingMode",
+      "description": "Select the transport mode for accessibility analysis",
+      "x-ui": {
+       "enum_icons": {
+        "bicycle": "bicycle",
+        "car": "car",
+        "pedelec": "pedelec",
+        "pt": "bus",
+        "walking": "run"
+       },
+       "enum_labels": {
+        "bicycle": "Bicycle",
+        "car": "Car",
+        "pedelec": "Pedelec",
+        "pt": "Public Transport",
+        "walking": "Walk"
+       },
+       "field_order": 1,
+       "section": "routing",
+       "widget_options": {
+        "resets_form": true
+       },
+       "label": "Transport mode",
+       "description": "Select the transport mode for accessibility analysis"
+      },
+      "title": "Transport mode"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "pt_modes": {
+     "title": "Choose PT modes",
+     "description": "Select public transport modes to include in the analysis",
+     "schema": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/$defs/PTMode"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": [
+       "bus",
+       "tram",
+       "rail",
+       "subway",
+       "ferry",
+       "cable_car",
+       "gondola",
+       "funicular"
+      ],
+      "description": "Public transport modes to include.",
+      "title": "Choose PT modes",
+      "x-ui": {
+       "enum_labels": {
+        "bus": "Bus",
+        "cable_car": "Cable Car",
+        "ferry": "Ferry",
+        "funicular": "Funicular",
+        "gondola": "Gondola",
+        "rail": "Rail",
+        "subway": "Subway",
+        "tram": "Tram"
+       },
+       "field_order": 2,
+       "section": "routing",
+       "visible_when": {
+        "routing_mode": "pt"
+       },
+       "label": "Choose PT modes",
+       "description": "Select public transport modes to include in the analysis"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "heatmap_type": {
+     "title": "Heatmap Type",
+     "description": "Parameter: heatmap_type",
+     "schema": {
+      "$ref": "#/$defs/HeatmapType",
+      "default": "two_sfca",
+      "x-ui": {
+       "field_order": 0,
+       "hidden": true,
+       "section": "configuration"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "cost_type": {
+     "title": "Calculate by",
+     "description": "Measure travel cost by time or distance",
+     "schema": {
+      "$ref": "#/$defs/CostType",
+      "default": "time",
+      "description": "Measure the heatmap by travel time or travel distance.",
+      "x-ui": {
+       "enum_icons": {
+        "distance": "ruler-horizontal",
+        "time": "clock"
+       },
+       "enum_labels": {
+        "distance": "Distance (m)",
+        "time": "Time (min)"
+       },
+       "field_order": 2,
+       "inline_flex": "2 1 0",
+       "inline_group": "cost_config",
+       "section": "configuration",
+       "visible_when": {
+        "routing_mode": {
+         "$in": [
+          "walking",
+          "bicycle",
+          "pedelec",
+          "car"
+         ]
+        }
+       },
+       "label": "Calculate by",
+       "description": "Measure travel cost by time or distance"
+      },
+      "title": "Calculate by"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "pt_day": {
+     "title": "Day",
+     "description": "Type of day for public transport schedule",
+     "schema": {
+      "$ref": "#/$defs/Weekday",
+      "default": "weekday",
+      "description": "Day type for PT schedule.",
+      "x-ui": {
+       "enum_labels": {
+        "saturday": "Saturday",
+        "sunday": "Sunday",
+        "weekday": "Weekday"
+       },
+       "field_order": 3,
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": "pt"
+         },
+         {
+          "_pt_network_bundle_id_is_custom": false
+         }
+        ]
+       },
+       "label": "Day",
+       "description": "Type of day for public transport schedule"
+      },
+      "title": "Day"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "pt_date": {
+     "title": "Date",
+     "description": "Day to route on, within the timetable the selected bundle covers",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Day to route on, within the timetable the selected bundle covers",
+      "title": "Date",
+      "x-ui": {
+       "field_order": 3,
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": "pt"
+         },
+         {
+          "_pt_network_bundle_id_is_custom": true
+         }
+        ]
+       },
+       "widget": "date-picker",
+       "widget_options": {
+        "bounds_artifact": "pt_network_graph",
+        "bounds_from": "pt_network_bundle_id"
+       },
+       "label": "Date",
+       "description": "Day to route on, within the timetable the selected bundle covers"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "pt_arrival_time": {
+     "title": "Arrival time",
+     "description": "Time of day to arrive by. Each cell is scored by the best public-transport journey that reaches the opportunities at or before this time.",
+     "schema": {
+      "default": 32400,
+      "description": "Arrive-by time of day (seconds from midnight).",
+      "maximum": 86399,
+      "minimum": 0,
+      "title": "Arrival time",
+      "type": "integer",
+      "x-ui": {
+       "field_order": 4,
+       "section": "configuration",
+       "visible_when": {
+        "routing_mode": "pt"
+       },
+       "widget": "time-picker",
+       "label": "Arrival time",
+       "description": "Time of day to arrive by. Each cell is scored by the best public-transport journey that reaches the opportunities at or before this time."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "access_mode": {
+     "title": "Access mode",
+     "description": "Mode of transport to access public transport stations",
+     "schema": {
+      "const": "walk",
+      "default": "walk",
+      "description": "Mode of transport to access public transport stations",
+      "enum": [
+       "walk"
+      ],
+      "title": "Access mode",
+      "type": "string",
+      "x-ui": {
+       "enum_icons": {
+        "bicycle": "bicycle",
+        "car": "car",
+        "pedelec": "pedelec",
+        "walk": "run"
+       },
+       "enum_labels": {
+        "bicycle": "Bicycle",
+        "car": "Car",
+        "pedelec": "Pedelec",
+        "walk": "Walk"
+       },
+       "field_order": 20,
+       "group_label": "Access leg",
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": "pt"
+         },
+         {
+          "show_advanced": true
+         }
+        ]
+       },
+       "label": "Access mode",
+       "description": "Mode of transport to access public transport stations"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "access_cost_type": {
+     "title": "Calculate by",
+     "description": "Measure travel cost by time or distance",
+     "schema": {
+      "const": "time",
+      "default": "time",
+      "description": "Access leg cost type. Time-only: the access/egress lookup tables are built on travel time.",
+      "enum": [
+       "time"
+      ],
+      "title": "Calculate by",
+      "type": "string",
+      "x-ui": {
+       "enum_icons": {
+        "distance": "ruler-horizontal",
+        "time": "clock"
+       },
+       "enum_labels": {
+        "distance": "Distance (m)",
+        "time": "Time (min)"
+       },
+       "field_order": 21,
+       "inline_group": "access_cost",
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": "pt"
+         },
+         {
+          "show_advanced": true
+         }
+        ]
+       },
+       "label": "Calculate by",
+       "description": "Measure travel cost by time or distance"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "access_max_cost": {
+     "title": "Limit",
+     "description": "Upper limit for the selected measure type: travel time or travel distance.",
+     "schema": {
+      "default": 15,
+      "description": "Access leg budget (≤ the lookup table max).",
+      "title": "Limit",
+      "type": "integer",
+      "x-ui": {
+       "field_order": 22,
+       "inline_flex": "1 0 0",
+       "inline_group": "access_cost",
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": "pt"
+         },
+         {
+          "show_advanced": true
+         }
+        ]
+       },
+       "widget_options": {
+        "default_from": {
+         "fields": [
+          {
+           "value": 15
+          }
+         ]
+        },
+        "max_value_from": {
+         "fields": [
+          {
+           "message": "pt_access_time_limit_message",
+           "min": 1,
+           "value": 30,
+           "when": {
+            "access_cost_type": "time"
+           }
+          }
+         ],
+         "message": "pt_access_time_limit_message"
+        },
+        "unit_from": {
+         "fields": [
+          {
+           "value": "unit_minutes"
+          }
+         ]
+        }
+       },
+       "label": "Limit",
+       "description": "Upper limit for the selected measure type: travel time or travel distance."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "egress_mode": {
+     "title": "Egress mode",
+     "description": "How the last leg from the transit stop to the destination is travelled",
+     "schema": {
+      "const": "walk",
+      "default": "walk",
+      "description": "How the last leg from the transit stop to the destination is travelled",
+      "enum": [
+       "walk"
+      ],
+      "title": "Egress mode",
+      "type": "string",
+      "x-ui": {
+       "enum_icons": {
+        "bicycle": "bicycle",
+        "car": "car",
+        "pedelec": "pedelec",
+        "walk": "run"
+       },
+       "enum_labels": {
+        "bicycle": "Bicycle",
+        "car": "Car",
+        "pedelec": "Pedelec",
+        "walk": "Walk"
+       },
+       "field_order": 23,
+       "group_label": "Egress leg",
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": "pt"
+         },
+         {
+          "show_advanced": true
+         }
+        ]
+       },
+       "label": "Egress mode",
+       "description": "How the last leg from the transit stop to the destination is travelled"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "egress_cost_type": {
+     "title": "Calculate by",
+     "description": "Measure travel cost by time or distance",
+     "schema": {
+      "const": "time",
+      "default": "time",
+      "description": "Egress leg cost type. Time-only: the access/egress lookup tables are built on travel time.",
+      "enum": [
+       "time"
+      ],
+      "title": "Calculate by",
+      "type": "string",
+      "x-ui": {
+       "enum_icons": {
+        "distance": "ruler-horizontal",
+        "time": "clock"
+       },
+       "enum_labels": {
+        "distance": "Distance (m)",
+        "time": "Time (min)"
+       },
+       "field_order": 24,
+       "inline_group": "egress_cost",
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": "pt"
+         },
+         {
+          "show_advanced": true
+         }
+        ]
+       },
+       "label": "Calculate by",
+       "description": "Measure travel cost by time or distance"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "egress_max_cost": {
+     "title": "Limit",
+     "description": "Upper limit for the selected measure type: travel time or travel distance.",
+     "schema": {
+      "default": 15,
+      "description": "Egress leg budget (≤ the lookup table max).",
+      "title": "Limit",
+      "type": "integer",
+      "x-ui": {
+       "field_order": 25,
+       "inline_flex": "1 0 0",
+       "inline_group": "egress_cost",
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": "pt"
+         },
+         {
+          "show_advanced": true
+         }
+        ]
+       },
+       "widget_options": {
+        "default_from": {
+         "fields": [
+          {
+           "value": 15
+          }
+         ]
+        },
+        "max_value_from": {
+         "fields": [
+          {
+           "message": "pt_egress_time_limit_message",
+           "min": 1,
+           "value": 30,
+           "when": {
+            "egress_cost_type": "time"
+           }
+          }
+         ],
+         "message": "pt_egress_time_limit_message"
+        },
+        "unit_from": {
+         "fields": [
+          {
+           "value": "unit_minutes"
+          }
+         ]
+        }
+       },
+       "label": "Limit",
+       "description": "Upper limit for the selected measure type: travel time or travel distance."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "pt_max_transfers": {
+     "title": "Max. transfers",
+     "description": "Maximum number of transit transfers",
+     "schema": {
+      "default": 5,
+      "description": "Maximum number of transit transfers.",
+      "title": "Max. transfers",
+      "type": "integer",
+      "x-ui": {
+       "field_order": 17,
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": "pt"
+         },
+         {
+          "show_advanced": true
+         }
+        ]
+       },
+       "widget_options": {
+        "max_value_from": {
+         "fields": [],
+         "max": 5,
+         "message": "max_transfers_limit_message",
+         "min": 0
+        }
+       },
+       "label": "Max. transfers",
+       "description": "Maximum number of transit transfers"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "decay": {
+     "title": "Impedance function",
+     "description": "Distance decay function for gravity calculation",
+     "schema": {
+      "$ref": "#/$defs/GravityDecay",
+      "default": "gaussian",
+      "description": "Shape of the distance-decay curve applied to travel cost.",
+      "x-ui": {
+       "enum_labels": {
+        "cumulative": "Cumulative",
+        "exponential": "Exponential",
+        "gaussian": "Gaussian",
+        "linear": "Linear",
+        "power": "Power"
+       },
+       "field_order": 6,
+       "section": "configuration",
+       "visible_when": {
+        "two_sfca_type": {
+         "$in": [
+          "e2sfca",
+          "m2sfca"
+         ]
+        }
+       },
+       "label": "Impedance function",
+       "description": "Distance decay function for gravity calculation"
+      },
+      "title": "Impedance function"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "max_sensitivity": {
+     "title": "Maximum Sensitivity",
+     "description": "Maximum sensitivity value used for normalization",
+     "schema": {
+      "default": 1000000.0,
+      "description": "Maximum sensitivity value used for normalization",
+      "exclusiveMinimum": 0.0,
+      "title": "Maximum Sensitivity",
+      "type": "number",
+      "x-ui": {
+       "field_order": 14,
+       "hidden": true,
+       "section": "configuration",
+       "label": "Maximum Sensitivity",
+       "description": "Maximum sensitivity value used for normalization"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "show_advanced": {
+     "title": "Advanced options",
+     "description": "Show advanced configuration options",
+     "schema": {
+      "default": false,
+      "description": "Show advanced configuration options.",
+      "title": "Advanced options",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 15,
+       "section": "configuration",
+       "widget": "advanced-toggle",
+       "label": "Advanced options",
+       "description": "Show advanced configuration options"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "h3_resolution": {
+     "title": "H3 Resolution",
+     "description": "H3 grid resolution (3-10). Higher values create smaller hexagons.",
+     "schema": {
+      "anyOf": [
+       {
+        "maximum": 12,
+        "minimum": 5,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "H3 grid resolution (3-10). Higher values create smaller hexagons.",
+      "title": "H3 Resolution",
+      "x-ui": {
+       "field_order": 16,
+       "hidden": true,
+       "section": "configuration",
+       "label": "H3 Resolution",
+       "description": "H3 grid resolution (3-10). Higher values create smaller hexagons."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "reference_area_layer_id": {
+     "title": "Reference area",
+     "description": "Layer defining the reference area where the analysis would be conducted.",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Layer ID for the reference area polygon.",
+      "title": "Reference area",
+      "x-ui": {
+       "field_order": 16,
+       "optional": true,
+       "section": "configuration",
+       "visible_when": {
+        "show_advanced": true
+       },
+       "widget": "layer-selector",
+       "widget_options": {
+        "geometry_types": [
+         "Polygon",
+         "MultiPolygon"
+        ]
+       },
+       "label": "Reference area",
+       "description": "Layer defining the reference area where the analysis would be conducted."
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [
+      "layer"
+     ],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      },
+      {
+       "title": "geometry_types",
+       "role": "constraint",
+       "href": null,
+       "value": "Polygon,MultiPolygon"
+      }
+     ]
+    },
+    "reference_area_layer_filter": {
+     "title": "Reference Area Layer Filter",
+     "description": "CQL2-JSON filter to apply to the reference area layer.",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter to apply to the reference area layer.",
+      "title": "Reference Area Layer Filter",
+      "x-ui": {
+       "field_order": 16,
+       "hidden": true,
+       "section": "configuration"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "street_network_bundle_id": {
+     "title": "Street Network bundle",
+     "description": "The street network used for routing: the default network, or one added to this project",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The street network used for routing: the default network, or one added to this project",
+      "title": "Street Network bundle",
+      "x-ui": {
+       "field_order": 18,
+       "section": "street_network",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": {
+           "$in": [
+            "walking",
+            "bicycle",
+            "pedelec",
+            "car"
+           ]
+          }
+         },
+         {
+          "_project_has_street_network_bundle": true
+         }
+        ]
+       },
+       "widget": "bundle-selector",
+       "widget_options": {
+        "artifact_kind": "street_network_graph",
+        "bundle_type": "street_network"
+       },
+       "label": "Street Network bundle",
+       "description": "The street network used for routing: the default network, or one added to this project"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "pt_network_bundle_id": {
+     "title": "Public Transport Network bundle",
+     "description": "The public transport network used for routing: the default network, or one added to this project",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The public transport network used for routing: the default network, or one added to this project",
+      "title": "Public Transport Network bundle",
+      "x-ui": {
+       "field_order": 19,
+       "section": "pt_network",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": {
+           "$eq": "pt"
+          }
+         },
+         {
+          "_project_has_pt_network_bundle": true
+         }
+        ]
+       },
+       "widget": "bundle-selector",
+       "widget_options": {
+        "artifact_kind": "pt_network_linkage",
+        "bundle_type": "pt_network_gtfs"
+       },
+       "label": "Public Transport Network bundle",
+       "description": "The public transport network used for routing: the default network, or one added to this project"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "speed": {
+     "title": "Travel speed (km/h)",
+     "description": "Define the travel speed",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Define the travel speed",
+      "title": "Travel speed (km/h)",
+      "x-ui": {
+       "field_order": 20,
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "routing_mode": {
+           "$in": [
+            "walking",
+            "bicycle",
+            "pedelec"
+           ]
+          }
+         },
+         {
+          "cost_type": "time"
+         },
+         {
+          "show_advanced": true
+         }
+        ]
+       },
+       "widget_options": {
+        "default_by_field": {
+         "field": "routing_mode",
+         "values": {
+          "bicycle": 15,
+          "pedelec": 23,
+          "walking": 5
+         }
+        },
+        "max_value_from": {
+         "fields": [
+          {
+           "message": "walking_speed_limit_message",
+           "value": 30,
+           "when": {
+            "routing_mode": "walking"
+           }
+          },
+          {
+           "message": "bicycle_speed_limit_message",
+           "value": 60,
+           "when": {
+            "routing_mode": "bicycle"
+           }
+          },
+          {
+           "message": "pedelec_speed_limit_message",
+           "value": 60,
+           "when": {
+            "routing_mode": "pedelec"
+           }
+          }
+         ],
+         "message": "walking_speed_limit_message",
+         "min": 1
+        }
+       },
+       "label": "Travel speed (km/h)",
+       "description": "Define the travel speed"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "opportunities": {
+     "title": "Opportunities",
+     "description": "List of opportunity datasets with gravity parameters",
+     "schema": {
+      "description": "List of opportunity datasets with gravity parameters",
+      "items": {
+       "$ref": "#/$defs/OpportunityV2Point2SFCA"
+      },
+      "maxItems": 3,
+      "minItems": 1,
+      "title": "Opportunities",
+      "type": "array",
+      "x-ui": {
+       "field_order": 10,
+       "max_items": 3,
+       "min_items": 1,
+       "repeatable": true,
+       "section": "opportunities",
+       "label": "Opportunities",
+       "description": "List of opportunity datasets with gravity parameters"
+      }
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "opportunity_layer_1_id": {
+     "title": "Opportunity layer 1",
+     "description": "Layer with the opportunities, connected on the canvas",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "First opportunity layer (connected from workflow)",
+      "title": "Opportunity layer 1",
+      "x-ui": {
+       "field_order": 1,
+       "hidden": true,
+       "section": "opportunities",
+       "widget": "layer-selector",
+       "label": "Opportunity layer 1",
+       "description": "Layer with the opportunities, connected on the canvas"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    },
+    "opportunity_layer_1_filter": {
+     "title": "Opportunity Layer 1 Filter",
+     "description": "CQL2-JSON filter for first opportunity layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter for first opportunity layer",
+      "title": "Opportunity Layer 1 Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "opportunities"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "opportunity_layer_2_id": {
+     "title": "Opportunity layer 2",
+     "description": "Layer with the opportunities, connected on the canvas",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Second opportunity layer (connected from workflow)",
+      "title": "Opportunity layer 2",
+      "x-ui": {
+       "field_order": 3,
+       "hidden": true,
+       "section": "opportunities",
+       "widget": "layer-selector",
+       "label": "Opportunity layer 2",
+       "description": "Layer with the opportunities, connected on the canvas"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    },
+    "opportunity_layer_2_filter": {
+     "title": "Opportunity Layer 2 Filter",
+     "description": "CQL2-JSON filter for second opportunity layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter for second opportunity layer",
+      "title": "Opportunity Layer 2 Filter",
+      "x-ui": {
+       "field_order": 4,
+       "hidden": true,
+       "section": "opportunities"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "opportunity_layer_3_id": {
+     "title": "Opportunity layer 3",
+     "description": "Layer with the opportunities, connected on the canvas",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Third opportunity layer (connected from workflow)",
+      "title": "Opportunity layer 3",
+      "x-ui": {
+       "field_order": 5,
+       "hidden": true,
+       "section": "opportunities",
+       "widget": "layer-selector",
+       "label": "Opportunity layer 3",
+       "description": "Layer with the opportunities, connected on the canvas"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    },
+    "opportunity_layer_3_filter": {
+     "title": "Opportunity Layer 3 Filter",
+     "description": "CQL2-JSON filter for third opportunity layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter for third opportunity layer",
+      "title": "Opportunity Layer 3 Filter",
+      "x-ui": {
+       "field_order": 6,
+       "hidden": true,
+       "section": "opportunities"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "two_sfca_type": {
+     "title": "2SFCA Type",
+     "description": "Type of Two-Step Floating Catchment Area method",
+     "schema": {
+      "$ref": "#/$defs/TwoSFCAType",
+      "default": "twosfca",
+      "description": "Type of Two-Step Floating Catchment Area method",
+      "x-ui": {
+       "enum_labels": {
+        "e2sfca": "Enhanced 2SFCA",
+        "m2sfca": "Modified 2SFCA",
+        "twosfca": "2SFCA"
+       },
+       "field_order": 5,
+       "section": "configuration",
+       "label": "2SFCA Type",
+       "description": "Type of Two-Step Floating Catchment Area method"
+      },
+      "title": "2SFCA Type"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "demand_layer_id": {
+     "title": "Demand layer",
+     "description": "Layer with demand points",
+     "schema": {
+      "description": "Demand layer (e.g. population).",
+      "title": "Demand layer",
+      "type": "string",
+      "x-ui": {
+       "field_order": 1,
+       "section": "demand",
+       "widget": "layer-selector",
+       "label": "Demand layer",
+       "description": "Layer with demand points"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [
+      "layer"
+     ],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    },
+    "demand_layer_filter": {
+     "title": "Demand Layer Filter",
+     "description": "Parameter: demand_layer_filter",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Demand Layer Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "demand"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "demand_field": {
+     "title": "Demand field",
+     "description": "Field with population or number of users",
+     "schema": {
+      "description": "Field with population or number of users",
+      "title": "Demand field",
+      "type": "string",
+      "x-ui": {
+       "field_order": 3,
+       "section": "demand",
+       "visible_when": {
+        "demand_layer_id": {
+         "$ne": null
+        }
+       },
+       "widget": "field-selector",
+       "widget_options": {
+        "field_types": [
+         "number"
+        ],
+        "source_layer": "demand_layer_id"
+       },
+       "label": "Demand field",
+       "description": "Field with population or number of users"
+      }
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    }
+   },
+   "outputs": {
+    "result": {
+     "title": "Result",
+     "description": "Processing result with layer metadata",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "layer_id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "feature_count": {
+        "type": "integer"
+       }
+      }
+     },
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      },
+      {
+       "title": "geometry_type",
+       "role": "constraint",
+       "href": null,
+       "value": "polygon"
+      }
+     ]
+    }
+   },
+   "x-ui-sections": [
+    {
+     "icon": "route",
+     "id": "routing",
+     "order": 1,
+     "label": "Routing"
+    },
+    {
+     "depends_on": {
+      "routing_mode": {
+       "$ne": null
+      }
+     },
+     "icon": "route",
+     "id": "street_network",
+     "order": 2,
+     "label": "Street Network"
+    },
+    {
+     "depends_on": {
+      "routing_mode": {
+       "$ne": null
+      }
+     },
+     "icon": "route",
+     "id": "pt_network",
+     "order": 2,
+     "label": "Public Transport Network"
+    },
+    {
+     "depends_on": {
+      "routing_mode": {
+       "$ne": null
+      }
+     },
+     "icon": "settings",
+     "id": "configuration",
+     "order": 3,
+     "label": "Configuration"
+    },
+    {
+     "depends_on": {
+      "routing_mode": {
+       "$ne": null
+      }
+     },
+     "icon": "people",
+     "id": "demand",
+     "order": 3,
+     "label": "Demand"
+    },
+    {
+     "depends_on": {
+      "routing_mode": {
+       "$ne": null
+      }
+     },
+     "icon": "opportunity",
+     "id": "opportunities",
+     "order": 4,
+     "label": "Opportunities"
+    },
+    {
+     "depends_on": {
+      "routing_mode": {
+       "$ne": null
+      }
+     },
+     "icon": "save",
+     "id": "result",
+     "order": 7,
+     "label": "Result layer"
+    }
+   ],
+   "$defs": {
+    "CostType": {
+     "enum": [
+      "time",
+      "distance"
+     ],
+     "title": "CostType",
+     "type": "string"
+    },
+    "GravityDecay": {
+     "enum": [
+      "gaussian",
+      "exponential",
+      "linear",
+      "power",
+      "cumulative"
+     ],
+     "title": "GravityDecay",
+     "type": "string"
+    },
+    "HeatmapRoutingMode": {
+     "description": "Routing modes supported by heatmap v2.\n\nPT uses an arrive-by reverse-RAPTOR pipeline with precomputed per-mode\naccess/egress lookup tables (the access/egress mode selects which table is\nloaded; only the walk table is generated so far, others resolve once built).",
+     "enum": [
+      "walking",
+      "bicycle",
+      "pedelec",
+      "car",
+      "pt"
+     ],
+     "title": "HeatmapRoutingMode",
+     "type": "string"
+    },
+    "HeatmapType": {
+     "enum": [
+      "gravity",
+      "closest_average",
+      "connectivity",
+      "two_sfca"
+     ],
+     "title": "HeatmapType",
+     "type": "string"
+    },
+    "OpportunityV2Point2SFCA": {
+     "description": "2SFCA supply card: the potential is the capacity, which defaults to 1000.",
+     "properties": {
+      "input_path": {
+       "description": "Select the input layer for analysis",
+       "title": "Input layer",
+       "type": "string",
+       "x-ui": {
+        "field_order": 1,
+        "section": "opportunities",
+        "widget": "layer-selector",
+        "widget_options": {
+         "geometry_types": [
+          "Point",
+          "MultiPoint",
+          "Polygon",
+          "MultiPolygon"
+         ]
+        },
+        "label": "Input layer",
+        "description": "Select the input layer for analysis"
+       }
+      },
+      "input_layer_filter": {
+       "anyOf": [
+        {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "CQL2-JSON filter to apply to the opportunity layer",
+       "title": "Input Layer Filter",
+       "x-ui": {
+        "field_order": 2,
+        "hidden": true,
+        "section": "opportunities"
+       }
+      },
+      "name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Layer name",
+       "title": "Name",
+       "x-ui": {
+        "field_order": 3,
+        "hidden": true,
+        "section": "opportunities",
+        "label": "Name",
+        "description": "Layer name"
+       }
+      },
+      "max_cost": {
+       "default": 15,
+       "description": "Maximum travel time in minutes",
+       "exclusiveMinimum": 0,
+       "title": "Limit",
+       "type": "integer",
+       "x-ui": {
+        "field_order": 2,
+        "section": "opportunities",
+        "visible_when": {
+         "input_path": {
+          "$ne": null
+         }
+        },
+        "widget_options": {
+         "default_from": {
+          "fields": [
+           {
+            "value": 30,
+            "when": {
+             "routing_mode": "pt"
+            }
+           },
+           {
+            "value": 5000,
+            "when": {
+             "cost_type": "distance",
+             "routing_mode": "car"
+            }
+           },
+           {
+            "value": 30,
+            "when": {
+             "routing_mode": "car"
+            }
+           },
+           {
+            "value": 500,
+            "when": {
+             "cost_type": "distance"
+            }
+           },
+           {
+            "value": 15
+           }
+          ]
+         },
+         "max_value_from": {
+          "fields": [
+           {
+            "message": "pt_time_limit_message",
+            "min": 1,
+            "value": 90,
+            "when": {
+             "routing_mode": "pt"
+            }
+           },
+           {
+            "message": "car_distance_limit_message",
+            "min": 50,
+            "value": 100000,
+            "when": {
+             "cost_type": "distance",
+             "routing_mode": "car"
+            }
+           },
+           {
+            "message": "car_time_limit_message",
+            "min": 1,
+            "value": 90,
+            "when": {
+             "routing_mode": "car"
+            }
+           },
+           {
+            "message": "active_mobility_distance_limit_message",
+            "min": 50,
+            "value": 20000,
+            "when": {
+             "cost_type": "distance"
+            }
+           },
+           {
+            "message": "active_mobility_time_limit_message",
+            "min": 1,
+            "value": 45
+           }
+          ],
+          "message": "active_mobility_time_limit_message"
+         },
+         "unit_from": {
+          "fields": [
+           {
+            "value": "unit_minutes",
+            "when": {
+             "routing_mode": "pt"
+            }
+           },
+           {
+            "value": "unit_meters",
+            "when": {
+             "cost_type": "distance",
+             "routing_mode": "car"
+            }
+           },
+           {
+            "value": "unit_minutes",
+            "when": {
+             "routing_mode": "car"
+            }
+           },
+           {
+            "value": "unit_meters",
+            "when": {
+             "cost_type": "distance"
+            }
+           },
+           {
+            "value": "unit_minutes"
+           }
+          ]
+         }
+        },
+        "label": "Limit",
+        "description": "Upper limit for the selected measure type: travel time or travel distance."
+       }
+      },
+      "sensitivity": {
+       "default": 300000.0,
+       "description": "Decay sensitivity parameter for gravity model",
+       "maximum": 1000000,
+       "minimum": 1000,
+       "title": "Sensitivity",
+       "type": "number",
+       "x-ui": {
+        "field_order": 10,
+        "section": "opportunities",
+        "visible_when": {
+         "decay": {
+          "$nin": [
+           "cumulative",
+           "linear"
+          ]
+         },
+         "input_path": {
+          "$ne": null
+         }
+        },
+        "widget": "number",
+        "widget_options": {
+         "max": 1000000,
+         "min": 1000,
+         "step": 1000
+        },
+        "label": "Sensitivity",
+        "description": "Decay sensitivity parameter for gravity model"
+       }
+      },
+      "potential_type": {
+       "$ref": "#/$defs/PotentialType",
+       "default": "constant",
+       "description": "How to determine the potential value for each opportunity.",
+       "x-ui": {
+        "enum_labels": {
+         "constant": "Constant",
+         "expression": "Expression",
+         "field": "Field"
+        },
+        "field_order": 4,
+        "section": "opportunities",
+        "visible_when": {
+         "input_path": {
+          "$ne": null
+         }
+        },
+        "widget_options": {
+         "enum_geometry_filter": {
+          "expression": [
+           "Polygon",
+           "MultiPolygon"
+          ],
+          "source_layer": "input_path"
+         }
+        },
+        "label": "Potential type",
+        "description": "How to determine the potential value for each opportunity."
+       },
+       "title": "Potential type"
+      },
+      "potential_field": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Field name containing destination potential values",
+       "title": "Potential field",
+       "x-ui": {
+        "field_order": 5,
+        "section": "opportunities",
+        "visible_when": {
+         "input_path": {
+          "$ne": null
+         },
+         "potential_type": "field"
+        },
+        "widget": "field-selector",
+        "widget_options": {
+         "field_types": [
+          "number"
+         ],
+         "source_layer": "input_path"
+        },
+        "label": "Potential field",
+        "description": "Field name containing destination potential values"
+       }
+      },
+      "potential_constant": {
+       "anyOf": [
+        {
+         "exclusiveMinimum": 0.0,
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": 1000.0,
+       "description": "Use a constant value for all destinations",
+       "title": "Constant potential",
+       "x-ui": {
+        "field_order": 6,
+        "section": "opportunities",
+        "visible_when": {
+         "input_path": {
+          "$ne": null
+         },
+         "potential_type": "constant"
+        },
+        "widget": "number",
+        "label": "Constant potential",
+        "description": "Use a constant value for all destinations"
+       }
+      },
+      "potential_expression": {
+       "anyOf": [
+        {
+         "$ref": "#/$defs/PotentialExpression"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Expression to calculate potential (e.g., 'area', 'perimeter')",
+       "x-ui": {
+        "enum_labels": {
+         "area": "Area",
+         "perimeter": "Perimeter"
+        },
+        "field_order": 7,
+        "section": "opportunities",
+        "visible_when": {
+         "input_path": {
+          "$ne": null
+         },
+         "potential_type": "expression"
+        },
+        "label": "Potential expression",
+        "description": "Expression to calculate potential (e.g., 'area', 'perimeter')"
+       },
+       "title": "Potential expression"
+      },
+      "n_destinations": {
+       "default": 1,
+       "enum": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+       ],
+       "title": "Number of destinations",
+       "type": "integer",
+       "x-ui": {
+        "field_order": 0,
+        "hidden": true,
+        "section": "opportunities",
+        "label": "Number of destinations",
+        "description": "Number of closest destinations to average"
+       },
+       "description": "Number of closest destinations to average"
+      },
+      "layer_project_id": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Project-layer id of the opportunity layer (auto-populated).",
+       "title": "Layer Project Id",
+       "x-ui": {
+        "field_order": 1,
+        "hidden": true,
+        "section": "opportunities"
+       }
+      }
+     },
+     "required": [
+      "input_path"
+     ],
+     "title": "OpportunityV2Point2SFCA",
+     "type": "object"
+    },
+    "PTMode": {
+     "enum": [
+      "bus",
+      "tram",
+      "rail",
+      "subway",
+      "ferry",
+      "cable_car",
+      "gondola",
+      "funicular"
+     ],
+     "title": "PTMode",
+     "type": "string"
+    },
+    "PotentialExpression": {
+     "description": "Expression options for computing potential from polygon geometry.",
+     "enum": [
+      "area",
+      "perimeter"
+     ],
+     "title": "PotentialExpression",
+     "type": "string"
+    },
+    "PotentialType": {
+     "description": "Type of potential value source.",
+     "enum": [
+      "field",
+      "constant",
+      "expression"
+     ],
+     "title": "PotentialType",
+     "type": "string"
+    },
+    "TwoSFCAType": {
+     "description": "2SFCA method variant (mirrors v1).",
+     "enum": [
+      "twosfca",
+      "e2sfca",
+      "m2sfca"
+     ],
+     "title": "TwoSFCAType",
+     "type": "string"
+    },
+    "Weekday": {
+     "enum": [
+      "weekday",
+      "saturday",
+      "sunday"
+     ],
+     "title": "Weekday",
+     "type": "string"
+    }
+   }
+  },
+  "clip": {
+   "id": "clip",
+   "title": "Clip",
+   "description": "Extracts input features that fall within the clip geometry. Only the portions of input features inside the clip boundary are kept.",
+   "version": "1.0.0",
+   "keywords": [
+    "geoprocessing",
+    "clip",
+    "overlay",
+    "extract"
+   ],
+   "jobControlOptions": [
+    "async-execute"
+   ],
+   "outputTransmission": [
+    "value",
+    "reference"
+   ],
+   "links": [
+    {
+     "href": "http://processes/processes/clip",
+     "rel": "self",
+     "type": "application/json",
+     "title": "Process description"
+    },
+    {
+     "href": "http://processes/processes/clip/execution",
+     "rel": "http://www.opengis.net/def/rel/ogc/1.0/execute",
+     "type": "application/json",
+     "title": "Execute process"
+    },
+    {
+     "href": "http://processes/processes",
+     "rel": "up",
+     "type": "application/json",
+     "title": "Process list"
+    },
+    {
+     "href": "/toolbox/geoprocessing/clip",
+     "rel": "describedby",
+     "type": "text/html",
+     "title": "Documentation"
+    }
+   ],
+   "x-ui-toolbox-hidden": false,
+   "x-ui-category": "geoprocessing",
+   "x-ui-beta": false,
+   "inputs": {
+    "input_layer_id": {
+     "title": "Input layer",
+     "description": "Select the input layer for analysis",
+     "schema": {
+      "description": "Select the input layer for analysis",
+      "title": "Input layer",
+      "type": "string",
+      "x-ui": {
+       "field_order": 1,
+       "section": "input",
+       "widget": "layer-selector",
+       "label": "Input layer",
+       "description": "Select the input layer for analysis"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [
+      "layer"
+     ],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    },
+    "input_layer_filter": {
+     "title": "Input Layer Filter",
+     "description": "CQL2-JSON filter to apply to the input layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter to apply to the input layer",
+      "title": "Input Layer Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "input"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "overlay_layer_id": {
+     "title": "Overlay Layer",
+     "description": "Select the overlay layer",
+     "schema": {
+      "description": "Select the overlay layer",
+      "title": "Overlay Layer",
+      "type": "string",
+      "x-ui": {
+       "field_order": 1,
+       "section": "overlay",
+       "widget": "layer-selector",
+       "widget_options": {
+        "geometry_types": [
+         "Polygon",
+         "MultiPolygon"
+        ]
+       },
+       "label": "Overlay Layer",
+       "description": "Select the overlay layer"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [
+      "layer"
+     ],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      },
+      {
+       "title": "geometry_types",
+       "role": "constraint",
+       "href": null,
+       "value": "Polygon,MultiPolygon"
+      }
+     ]
+    },
+    "overlay_layer_filter": {
+     "title": "Overlay Layer Filter",
+     "description": "CQL2-JSON filter to apply to the overlay layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter to apply to the overlay layer",
+      "title": "Overlay Layer Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "overlay"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "user_id": {
+     "title": "User Id",
+     "description": "User UUID (injected by GeoAPI)",
+     "schema": {
+      "description": "User UUID (injected by GeoAPI)",
+      "title": "User Id",
+      "type": "string",
+      "x-ui": {
+       "field_order": 99,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "triggered_by_email": {
+     "title": "Triggered By Email",
+     "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+      "title": "Triggered By Email",
+      "x-ui": {
+       "field_order": 100,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "language": {
+     "title": "Language",
+     "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+      "title": "Language",
+      "x-ui": {
+       "field_order": 101,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "folder_id": {
+     "title": "Folder Id",
+     "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+      "title": "Folder Id",
+      "x-ui": {
+       "field_order": 98,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "project_id": {
+     "title": "Project Id",
+     "description": "If provided, add result layer to this project",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "If provided, add result layer to this project",
+      "title": "Project Id",
+      "x-ui": {
+       "field_order": 97,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "result_layer_name": {
+     "title": "Result layer name",
+     "description": "Custom name for the result layer",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "Clip",
+      "description": "Custom name for the result layer",
+      "title": "Result layer name",
+      "x-ui": {
+       "field_order": 1,
+       "section": "result",
+       "widget_options": {},
+       "label": "Result layer name",
+       "description": "Custom name for the result layer"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "temp_mode": {
+     "title": "Temp Mode",
+     "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+     "schema": {
+      "default": false,
+      "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+      "title": "Temp Mode",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 90,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "workflow_id": {
+     "title": "Workflow Id",
+     "description": "Workflow UUID (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Workflow UUID (required when temp_mode=True)",
+      "title": "Workflow Id",
+      "x-ui": {
+       "field_order": 91,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "node_id": {
+     "title": "Node Id",
+     "description": "Node ID in workflow (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Node ID in workflow (required when temp_mode=True)",
+      "title": "Node Id",
+      "x-ui": {
+       "field_order": 92,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    }
+   },
+   "outputs": {
+    "result": {
+     "title": "Result",
+     "description": "Processing result with layer metadata",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "layer_id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "feature_count": {
+        "type": "integer"
+       }
+      }
+     },
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    }
+   },
+   "x-ui-sections": [
+    {
+     "icon": "layers",
+     "id": "input",
+     "order": 1,
+     "label": "Input"
+    },
+    {
+     "icon": "layers",
+     "id": "overlay",
+     "order": 2,
+     "label": "Overlay"
+    },
+    {
+     "depends_on": {
+      "input_layer_id": {
+       "$ne": null
+      }
+     },
+     "icon": "save",
+     "id": "result",
+     "order": 7,
+     "label": "Results"
+    },
+    {
+     "icon": "table",
+     "id": "output",
+     "order": 10,
+     "label": "Output"
+    }
+   ],
+   "$defs": {}
+  },
+  "centroid": {
+   "id": "centroid",
+   "title": "Centroid",
+   "description": "Creates a point feature class containing the geometric center (centroid) of each input feature.",
+   "version": "1.0.0",
+   "keywords": [
+    "geoprocessing",
+    "centroid",
+    "point"
+   ],
+   "jobControlOptions": [
+    "async-execute"
+   ],
+   "outputTransmission": [
+    "value",
+    "reference"
+   ],
+   "links": [
+    {
+     "href": "http://processes/processes/centroid",
+     "rel": "self",
+     "type": "application/json",
+     "title": "Process description"
+    },
+    {
+     "href": "http://processes/processes/centroid/execution",
+     "rel": "http://www.opengis.net/def/rel/ogc/1.0/execute",
+     "type": "application/json",
+     "title": "Execute process"
+    },
+    {
+     "href": "http://processes/processes",
+     "rel": "up",
+     "type": "application/json",
+     "title": "Process list"
+    },
+    {
+     "href": "/toolbox/geoprocessing/centroid",
+     "rel": "describedby",
+     "type": "text/html",
+     "title": "Documentation"
+    }
+   ],
+   "x-ui-toolbox-hidden": false,
+   "x-ui-category": "geoprocessing",
+   "x-ui-beta": false,
+   "inputs": {
+    "input_layer_id": {
+     "title": "Input layer",
+     "description": "Select the input layer for analysis",
+     "schema": {
+      "description": "Select the input layer for analysis",
+      "title": "Input layer",
+      "type": "string",
+      "x-ui": {
+       "field_order": 1,
+       "section": "input",
+       "widget": "layer-selector",
+       "label": "Input layer",
+       "description": "Select the input layer for analysis"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [
+      "layer"
+     ],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    },
+    "input_layer_filter": {
+     "title": "Input Layer Filter",
+     "description": "CQL2-JSON filter to apply to the input layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter to apply to the input layer",
+      "title": "Input Layer Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "input"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "user_id": {
+     "title": "User Id",
+     "description": "User UUID (injected by GeoAPI)",
+     "schema": {
+      "description": "User UUID (injected by GeoAPI)",
+      "title": "User Id",
+      "type": "string",
+      "x-ui": {
+       "field_order": 99,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "triggered_by_email": {
+     "title": "Triggered By Email",
+     "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+      "title": "Triggered By Email",
+      "x-ui": {
+       "field_order": 100,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "language": {
+     "title": "Language",
+     "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+      "title": "Language",
+      "x-ui": {
+       "field_order": 101,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "folder_id": {
+     "title": "Folder Id",
+     "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+      "title": "Folder Id",
+      "x-ui": {
+       "field_order": 98,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "project_id": {
+     "title": "Project Id",
+     "description": "If provided, add result layer to this project",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "If provided, add result layer to this project",
+      "title": "Project Id",
+      "x-ui": {
+       "field_order": 97,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "result_layer_name": {
+     "title": "Result layer name",
+     "description": "Custom name for the result layer",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "Centroid",
+      "description": "Custom name for the result layer",
+      "title": "Result layer name",
+      "x-ui": {
+       "field_order": 1,
+       "section": "result",
+       "widget_options": {},
+       "label": "Result layer name",
+       "description": "Custom name for the result layer"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "temp_mode": {
+     "title": "Temp Mode",
+     "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+     "schema": {
+      "default": false,
+      "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+      "title": "Temp Mode",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 90,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "workflow_id": {
+     "title": "Workflow Id",
+     "description": "Workflow UUID (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Workflow UUID (required when temp_mode=True)",
+      "title": "Workflow Id",
+      "x-ui": {
+       "field_order": 91,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "node_id": {
+     "title": "Node Id",
+     "description": "Node ID in workflow (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Node ID in workflow (required when temp_mode=True)",
+      "title": "Node Id",
+      "x-ui": {
+       "field_order": 92,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    }
+   },
+   "outputs": {
+    "result": {
+     "title": "Result",
+     "description": "Processing result with layer metadata",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "layer_id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "feature_count": {
+        "type": "integer"
+       }
+      }
+     },
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      },
+      {
+       "title": "geometry_type",
+       "role": "constraint",
+       "href": null,
+       "value": "Point"
+      }
+     ]
+    }
+   },
+   "x-ui-sections": [
+    {
+     "icon": "layers",
+     "id": "input",
+     "order": 1,
+     "label": "Input"
+    },
+    {
+     "depends_on": {
+      "input_layer_id": {
+       "$ne": null
+      }
+     },
+     "icon": "save",
+     "id": "result",
+     "order": 7,
+     "label": "Results"
+    },
+    {
+     "icon": "table",
+     "id": "output",
+     "order": 10,
+     "label": "Output"
+    }
+   ],
+   "$defs": {}
+  },
+  "dissolve": {
+   "id": "dissolve",
+   "title": "Dissolve",
+   "description": "Aggregates features that have the same values for specified attributes. Optionally computes statistics for numeric fields.",
+   "version": "1.0.0",
+   "keywords": [
+    "geoprocessing",
+    "dissolve",
+    "merge",
+    "aggregate",
+    "group",
+    "union",
+    "auflösen"
+   ],
+   "jobControlOptions": [
+    "async-execute"
+   ],
+   "outputTransmission": [
+    "value",
+    "reference"
+   ],
+   "links": [
+    {
+     "href": "http://processes/processes/dissolve",
+     "rel": "self",
+     "type": "application/json",
+     "title": "Process description"
+    },
+    {
+     "href": "http://processes/processes/dissolve/execution",
+     "rel": "http://www.opengis.net/def/rel/ogc/1.0/execute",
+     "type": "application/json",
+     "title": "Execute process"
+    },
+    {
+     "href": "http://processes/processes",
+     "rel": "up",
+     "type": "application/json",
+     "title": "Process list"
+    },
+    {
+     "href": "/toolbox/geoprocessing/dissolve",
+     "rel": "describedby",
+     "type": "text/html",
+     "title": "Documentation"
+    }
+   ],
+   "x-ui-toolbox-hidden": false,
+   "x-ui-category": "geoprocessing",
+   "x-ui-beta": false,
+   "inputs": {
+    "dissolve_fields": {
+     "title": "Group By Fields",
+     "description": "Fields to group by when dissolving. Features with matching values will be merged. If empty, all features are merged into one.",
+     "schema": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Fields to group by when dissolving. Features with matching values will be merged. If empty, all features are merged into one.",
+      "title": "Group By Fields",
+      "x-ui": {
+       "field_order": 1,
+       "section": "dissolve_settings",
+       "widget": "field-selector",
+       "widget_options": {
+        "max": 3,
+        "multiple": true,
+        "source_layer": "input_layer_id"
+       },
+       "label": "Group By Fields",
+       "description": "Fields to group by when dissolving. Features with matching values will be merged. If empty, all features are merged into one."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "field_statistics": {
+     "title": "Statistics",
+     "description": "Statistics to calculate for matching records",
+     "schema": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/$defs/DissolveFieldStatistic"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Statistics to calculate for matching records",
+      "title": "Statistics",
+      "x-ui": {
+       "field_order": 2,
+       "section": "statistics",
+       "visible_when": {
+        "calculate_statistics": true
+       },
+       "widget": "field-statistics-selector",
+       "widget_options": {
+        "placeholder_template": "{operation}_{field}",
+        "source_layer": "input_layer_id"
+       },
+       "label": "Statistics",
+       "description": "Statistics to calculate for matching records"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "input_layer_id": {
+     "title": "Input layer",
+     "description": "Select the input layer for analysis",
+     "schema": {
+      "description": "Select the input layer for analysis",
+      "title": "Input layer",
+      "type": "string",
+      "x-ui": {
+       "field_order": 1,
+       "section": "input",
+       "widget": "layer-selector",
+       "label": "Input layer",
+       "description": "Select the input layer for analysis"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [
+      "layer"
+     ],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    },
+    "input_layer_filter": {
+     "title": "Input Layer Filter",
+     "description": "CQL2-JSON filter to apply to the input layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter to apply to the input layer",
+      "title": "Input Layer Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "input"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "user_id": {
+     "title": "User Id",
+     "description": "User UUID (injected by GeoAPI)",
+     "schema": {
+      "description": "User UUID (injected by GeoAPI)",
+      "title": "User Id",
+      "type": "string",
+      "x-ui": {
+       "field_order": 99,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "triggered_by_email": {
+     "title": "Triggered By Email",
+     "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+      "title": "Triggered By Email",
+      "x-ui": {
+       "field_order": 100,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "language": {
+     "title": "Language",
+     "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+      "title": "Language",
+      "x-ui": {
+       "field_order": 101,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "folder_id": {
+     "title": "Folder Id",
+     "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+      "title": "Folder Id",
+      "x-ui": {
+       "field_order": 98,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "project_id": {
+     "title": "Project Id",
+     "description": "If provided, add result layer to this project",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "If provided, add result layer to this project",
+      "title": "Project Id",
+      "x-ui": {
+       "field_order": 97,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "result_layer_name": {
+     "title": "Result layer name",
+     "description": "Custom name for the result layer",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "Dissolve",
+      "description": "Custom name for the result layer",
+      "title": "Result layer name",
+      "x-ui": {
+       "field_order": 1,
+       "section": "result",
+       "widget_options": {},
+       "label": "Result layer name",
+       "description": "Custom name for the result layer"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "temp_mode": {
+     "title": "Temp Mode",
+     "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+     "schema": {
+      "default": false,
+      "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+      "title": "Temp Mode",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 90,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "workflow_id": {
+     "title": "Workflow Id",
+     "description": "Workflow UUID (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Workflow UUID (required when temp_mode=True)",
+      "title": "Workflow Id",
+      "x-ui": {
+       "field_order": 91,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "node_id": {
+     "title": "Node Id",
+     "description": "Node ID in workflow (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Node ID in workflow (required when temp_mode=True)",
+      "title": "Node Id",
+      "x-ui": {
+       "field_order": 92,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "calculate_statistics": {
+     "title": "Calculate Statistics",
+     "description": "Calculate statistics for numeric fields when multiple records match",
+     "schema": {
+      "default": false,
+      "description": "Calculate statistics for numeric fields when multiple records match",
+      "title": "Calculate Statistics",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 1,
+       "section": "statistics",
+       "widget": "switch",
+       "label": "Calculate Statistics",
+       "description": "Calculate statistics for numeric fields when multiple records match"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    }
+   },
+   "outputs": {
+    "result": {
+     "title": "Result",
+     "description": "Processing result with layer metadata",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "layer_id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "feature_count": {
+        "type": "integer"
+       }
+      }
+     },
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      }
+     ]
+    }
+   },
+   "x-ui-sections": [
+    {
+     "icon": "layers",
+     "id": "input",
+     "order": 1,
+     "label": "Input"
+    },
+    {
+     "depends_on": {
+      "input_layer_id": {
+       "$ne": null
+      }
+     },
+     "icon": "aggregate",
+     "id": "dissolve_settings",
+     "order": 2,
+     "label": "Dissolve Settings"
+    },
+    {
+     "depends_on": {
+      "input_layer_id": {
+       "$ne": null
+      }
+     },
+     "icon": "chart",
+     "id": "statistics",
+     "order": 3,
+     "label": "Statistics"
+    },
+    {
+     "depends_on": {
+      "input_layer_id": {
+       "$ne": null
+      }
+     },
+     "icon": "save",
+     "id": "result",
+     "order": 7,
+     "label": "Results"
+    },
+    {
+     "icon": "table",
+     "id": "output",
+     "order": 10,
+     "label": "Output"
+    }
+   ],
+   "$defs": {
+    "DissolveFieldStatistic": {
+     "description": "Dissolve statistic: named ``{operation}_{field}`` by default.",
+     "properties": {
+      "operation": {
+       "$ref": "#/$defs/StatisticOperation",
+       "description": "Statistical operation to perform",
+       "x-ui": {
+        "enum_labels": {
+         "count": "Count",
+         "max": "Maximum",
+         "mean": "Mean",
+         "min": "Minimum",
+         "standard_deviation": "Standard deviation",
+         "sum": "Sum"
+        },
+        "label": "Operation",
+        "description": "Statistical operation to perform"
+       },
+       "title": "Operation"
+      },
+      "field": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Field name to compute statistics on. Required for all operations except 'count'.",
+       "title": "Field",
+       "x-ui": {
+        "label": "Field",
+        "description": "Field the statistic is computed on. Required for all operations except \"Count\"."
+       }
+      },
+      "result_name": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "Custom name for the result column. If empty, \"{operation}_{field}\" is used, or \"count\" for \"Count\".",
+       "title": "Result column name",
+       "x-ui": {
+        "widget_options": {
+         "placeholder_template": "{operation}_{field}"
+        },
+        "label": "Result column name",
+        "description": "Custom name for the result column. If empty, \"{operation}_{field}\" is used, or \"count\" for \"Count\"."
+       }
+      }
+     },
+     "required": [
+      "operation"
+     ],
+     "title": "DissolveFieldStatistic",
+     "type": "object"
+    },
+    "StatisticOperation": {
+     "description": "Statistical operations for field aggregation.",
+     "enum": [
+      "count",
+      "sum",
+      "min",
+      "max",
+      "mean",
+      "standard_deviation"
+     ],
+     "title": "StatisticOperation",
+     "type": "string"
+    }
+   }
+  },
+  "spatial_clustering": {
+   "id": "spatial_clustering",
+   "title": "Spatial Clustering",
+   "description": "Creates clustered zones from point features. Choose the clustering method: fast with K-means or slower with balanced zones.",
+   "version": "1.0.0",
+   "keywords": [
+    "geoanalysis",
+    "clustering",
+    "balanced",
+    "zones",
+    "genetic",
+    "algorithm",
+    "spatial",
+    "contiguity",
+    "equal",
+    "size"
+   ],
+   "jobControlOptions": [
+    "async-execute"
+   ],
+   "outputTransmission": [
+    "value",
+    "reference"
+   ],
+   "links": [
+    {
+     "href": "http://processes/processes/spatial_clustering",
+     "rel": "self",
+     "type": "application/json",
+     "title": "Process description"
+    },
+    {
+     "href": "http://processes/processes/spatial_clustering/execution",
+     "rel": "http://www.opengis.net/def/rel/ogc/1.0/execute",
+     "type": "application/json",
+     "title": "Execute process"
+    },
+    {
+     "href": "http://processes/processes",
+     "rel": "up",
+     "type": "application/json",
+     "title": "Process list"
+    },
+    {
+     "href": "/toolbox/geoanalysis/spatial_clustering",
+     "rel": "describedby",
+     "type": "text/html",
+     "title": "Documentation"
+    }
+   ],
+   "x-ui-toolbox-hidden": false,
+   "x-ui-category": "geoprocessing",
+   "x-ui-beta": false,
+   "inputs": {
+    "cluster_type": {
+     "title": "Cluster Type",
+     "description": "Method for creating zones",
+     "schema": {
+      "$ref": "#/$defs/ClusterType",
+      "default": "kmean",
+      "description": "Method for creating zones",
+      "x-ui": {
+       "enum_labels": {
+        "equal_size": "Balanced Zones",
+        "kmean": "K-Means"
+       },
+       "field_order": 1,
+       "section": "configuration",
+       "label": "Cluster Type",
+       "description": "Method for creating zones"
+      },
+      "title": "Cluster Type"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "nb_cluster": {
+     "title": "Number of Clusters",
+     "description": "Number of zones to create",
+     "schema": {
+      "default": 10,
+      "description": "Number of zones to create",
+      "title": "Number of Clusters",
+      "type": "integer",
+      "x-ui": {
+       "field_order": 2,
+       "section": "configuration",
+       "widget": "number-input",
+       "label": "Number of Clusters",
+       "description": "Number of zones to create"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "size_method": {
+     "title": "Size Method",
+     "description": "Choose how zones are balanced: by point count or by a numeric field value",
+     "schema": {
+      "$ref": "#/$defs/SizeMethod",
+      "default": "count",
+      "description": "Choose how zones are balanced: by point count or by a numeric field value",
+      "x-ui": {
+       "enum_labels": {
+        "count": "Count",
+        "field": "Field Value"
+       },
+       "field_order": 2,
+       "section": "configuration",
+       "visible_when": {
+        "cluster_type": "equal_size"
+       },
+       "label": "Size Method",
+       "description": "Choose how zones are balanced: by point count or by a numeric field value"
+      },
+      "title": "Size Method"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "size_field": {
+     "title": "Size Field",
+     "description": "Numeric field to use for zone balancing",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Numeric field to use for zone balancing",
+      "title": "Size Field",
+      "x-ui": {
+       "field_order": 3,
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "cluster_type": "equal_size"
+         },
+         {
+          "size_method": "field"
+         },
+         {
+          "input_layer_id": {
+           "$ne": null
+          }
+         }
+        ]
+       },
+       "widget": "field-selector",
+       "widget_options": {
+        "field_types": [
+         "number"
+        ],
+        "source_layer": "input_layer_id"
+       },
+       "label": "Size Field",
+       "description": "Numeric field to use for zone balancing"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "use_compactness": {
+     "title": "Limit Zone Area",
+     "description": "Enable to set a maximum distance between points in the same zone",
+     "schema": {
+      "default": false,
+      "description": "Enable to set a maximum distance between points in the same zone",
+      "title": "Limit Zone Area",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 4,
+       "section": "configuration",
+       "visible_when": {
+        "cluster_type": "equal_size"
+       },
+       "widget": "switch",
+       "label": "Limit Zone Area",
+       "description": "Enable to set a maximum distance between points in the same zone"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "max_distance": {
+     "title": "Maximum Distance",
+     "description": "Define the maximum travel distance in meters",
+     "schema": {
+      "default": 5000,
+      "description": "Define the maximum travel distance in meters",
+      "maximum": 50000,
+      "minimum": 500,
+      "title": "Maximum Distance",
+      "type": "integer",
+      "x-ui": {
+       "field_order": 5,
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "cluster_type": "equal_size"
+         },
+         {
+          "use_compactness": true
+         }
+        ]
+       },
+       "widget": "slider",
+       "widget_options": {
+        "max": 50000,
+        "min": 500,
+        "step": 500
+       },
+       "label": "Maximum Distance",
+       "description": "Define the maximum travel distance in meters"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "compactness_weight": {
+     "title": "Compactness Weight",
+     "description": "How strongly to penalize spread-out zones. The equal-size weight is fixed at 1.",
+     "schema": {
+      "default": 0.01,
+      "description": "How strongly to penalize spread-out zones. The equal-size weight is fixed at 1.",
+      "enum": [
+       0.01,
+       0.05,
+       0.1,
+       0.2,
+       0.3,
+       0.4,
+       0.5
+      ],
+      "title": "Compactness Weight",
+      "type": "number",
+      "x-ui": {
+       "advanced": true,
+       "field_order": 7,
+       "section": "configuration",
+       "visible_when": {
+        "$and": [
+         {
+          "cluster_type": "equal_size"
+         },
+         {
+          "use_compactness": true
+         }
+        ]
+       },
+       "label": "Compactness Weight",
+       "description": "How strongly to penalize spread-out zones. The equal-size weight is fixed at 1."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "output_summary_path": {
+     "title": "Output Summary Path",
+     "description": "Parameter: output_summary_path",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Output Summary Path",
+      "x-ui": {
+       "field_order": 0,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "user_id": {
+     "title": "User Id",
+     "description": "User UUID (injected by GeoAPI)",
+     "schema": {
+      "description": "User UUID (injected by GeoAPI)",
+      "title": "User Id",
+      "type": "string",
+      "x-ui": {
+       "field_order": 99,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "triggered_by_email": {
+     "title": "Triggered By Email",
+     "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+      "title": "Triggered By Email",
+      "x-ui": {
+       "field_order": 100,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "language": {
+     "title": "Language",
+     "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+      "title": "Language",
+      "x-ui": {
+       "field_order": 101,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "folder_id": {
+     "title": "Folder Id",
+     "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+      "title": "Folder Id",
+      "x-ui": {
+       "field_order": 98,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "project_id": {
+     "title": "Project Id",
+     "description": "If provided, add result layer to this project",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "If provided, add result layer to this project",
+      "title": "Project Id",
+      "x-ui": {
+       "field_order": 97,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "result_layer_name": {
+     "title": "Result layer name",
+     "description": "Custom name for the result layer",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "Cluster Assignment",
+      "description": "Custom name for the result layer",
+      "title": "Result layer name",
+      "x-ui": {
+       "field_order": 1,
+       "section": "result",
+       "widget_options": {},
+       "label": "Result layer name",
+       "description": "Custom name for the result layer"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "temp_mode": {
+     "title": "Temp Mode",
+     "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+     "schema": {
+      "default": false,
+      "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+      "title": "Temp Mode",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 90,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "workflow_id": {
+     "title": "Workflow Id",
+     "description": "Workflow UUID (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Workflow UUID (required when temp_mode=True)",
+      "title": "Workflow Id",
+      "x-ui": {
+       "field_order": 91,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "node_id": {
+     "title": "Node Id",
+     "description": "Node ID in workflow (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Node ID in workflow (required when temp_mode=True)",
+      "title": "Node Id",
+      "x-ui": {
+       "field_order": 92,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "input_layer_id": {
+     "title": "Input layer",
+     "description": "Select the input layer for analysis",
+     "schema": {
+      "description": "Select the input layer for analysis",
+      "title": "Input layer",
+      "type": "string",
+      "x-ui": {
+       "field_order": 1,
+       "section": "input",
+       "widget": "layer-selector",
+       "widget_options": {
+        "geometry_types": [
+         "Point",
+         "MultiPoint"
+        ]
+       },
+       "label": "Input layer",
+       "description": "Select the input layer for analysis"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [
+      "layer"
+     ],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      },
+      {
+       "title": "geometry_types",
+       "role": "constraint",
+       "href": null,
+       "value": "Point,MultiPoint"
+      }
+     ]
+    },
+    "input_layer_filter": {
+     "title": "Input Layer Filter",
+     "description": "CQL2-JSON filter to apply to the input layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter to apply to the input layer",
+      "title": "Input Layer Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "input"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "summary_layer_name": {
+     "title": "Summary Layer Name",
+     "description": "Custom name for the cluster summary layer",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "Cluster Summary",
+      "description": "Custom name for the cluster summary layer",
+      "title": "Summary Layer Name",
+      "x-ui": {
+       "field_order": 2,
+       "section": "result",
+       "widget_options": {},
+       "label": "Summary Layer Name",
+       "description": "Custom name for the cluster summary layer"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    }
+   },
+   "outputs": {
+    "result": {
+     "title": "Result",
+     "description": "Processing result with layer metadata",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "layer_id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "feature_count": {
+        "type": "integer"
+       }
+      }
+     },
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      },
+      {
+       "title": "geometry_type",
+       "role": "constraint",
+       "href": null,
+       "value": "point"
+      }
+     ]
+    }
+   },
+   "x-ui-sections": [
+    {
+     "icon": "layers",
+     "id": "input",
+     "order": 1,
+     "label": "Input"
+    },
+    {
+     "depends_on": {
+      "input_layer_id": {
+       "$ne": null
+      }
+     },
+     "icon": "settings",
+     "id": "configuration",
+     "order": 2,
+     "label": "Configuration"
+    },
+    {
+     "depends_on": {
+      "input_layer_id": {
+       "$ne": null
+      }
+     },
+     "icon": "save",
+     "id": "result",
+     "order": 7,
+     "label": "Results"
+    },
+    {
+     "icon": "table",
+     "id": "output",
+     "order": 10,
+     "label": "Output"
+    }
+   ],
+   "$defs": {
+    "ClusterType": {
+     "description": "Type of potential value source.",
+     "enum": [
+      "kmean",
+      "equal_size"
+     ],
+     "title": "ClusterType",
+     "type": "string"
+    },
+    "SizeMethod": {
+     "description": "Method used to determine balance weight per point.",
+     "enum": [
+      "count",
+      "field"
+     ],
+     "title": "SizeMethod",
+     "type": "string"
+    }
+   }
+  },
+  "geocoding": {
+   "id": "geocoding",
+   "title": "Geocoding",
+   "description": "Convert addresses to geographic coordinates. Supports both full address strings and structured address components.",
+   "version": "1.0.0",
+   "keywords": [
+    "geoanalysis",
+    "geocode",
+    "geocoding",
+    "address",
+    "coordinates",
+    "location",
+    "pelias"
+   ],
+   "jobControlOptions": [
+    "async-execute"
+   ],
+   "outputTransmission": [
+    "value",
+    "reference"
+   ],
+   "links": [
+    {
+     "href": "http://processes/processes/geocoding",
+     "rel": "self",
+     "type": "application/json",
+     "title": "Process description"
+    },
+    {
+     "href": "http://processes/processes/geocoding/execution",
+     "rel": "http://www.opengis.net/def/rel/ogc/1.0/execute",
+     "type": "application/json",
+     "title": "Execute process"
+    },
+    {
+     "href": "http://processes/processes",
+     "rel": "up",
+     "type": "application/json",
+     "title": "Process list"
+    },
+    {
+     "href": "/toolbox/geoanalysis/geocoding",
+     "rel": "describedby",
+     "type": "text/html",
+     "title": "Documentation"
+    }
+   ],
+   "x-ui-toolbox-hidden": false,
+   "x-ui-category": "geoprocessing",
+   "x-ui-beta": false,
+   "inputs": {
+    "input_layer_id": {
+     "title": "Input layer",
+     "description": "Select the input layer for analysis",
+     "schema": {
+      "description": "Select the input layer for analysis",
+      "title": "Input layer",
+      "type": "string",
+      "x-ui": {
+       "field_order": 1,
+       "section": "input",
+       "widget": "layer-selector",
+       "widget_options": {
+        "data_types": [
+         "table"
+        ],
+        "geometry_types": [
+         "no_geometry"
+        ]
+       },
+       "label": "Input layer",
+       "description": "Select the input layer for analysis"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [
+      "layer"
+     ],
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "table"
+      },
+      {
+       "title": "geometry_types",
+       "role": "constraint",
+       "href": null,
+       "value": "no_geometry"
+      }
+     ]
+    },
+    "input_layer_filter": {
+     "title": "Input Layer Filter",
+     "description": "CQL2-JSON filter to apply to the input layer",
+     "schema": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "CQL2-JSON filter to apply to the input layer",
+      "title": "Input Layer Filter",
+      "x-ui": {
+       "field_order": 2,
+       "hidden": true,
+       "section": "input"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "user_id": {
+     "title": "User Id",
+     "description": "User UUID (injected by GeoAPI)",
+     "schema": {
+      "description": "User UUID (injected by GeoAPI)",
+      "title": "User Id",
+      "type": "string",
+      "x-ui": {
+       "field_order": 99,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 1,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "triggered_by_email": {
+     "title": "Triggered By Email",
+     "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "User email (injected by GeoAPI for job tracking/Windmill labels)",
+      "title": "Triggered By Email",
+      "x-ui": {
+       "field_order": 100,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "language": {
+     "title": "Language",
+     "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Language of the legend titles the run writes (injected by processes from the request; English when not given)",
+      "title": "Language",
+      "x-ui": {
+       "field_order": 101,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "folder_id": {
+     "title": "Folder Id",
+     "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Destination folder UUID for output layer. If not provided, derived from project_id.",
+      "title": "Folder Id",
+      "x-ui": {
+       "field_order": 98,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "project_id": {
+     "title": "Project Id",
+     "description": "If provided, add result layer to this project",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "If provided, add result layer to this project",
+      "title": "Project Id",
+      "x-ui": {
+       "field_order": 97,
+       "hidden": true,
+       "section": "output"
+      },
+      "format": "uuid"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "result_layer_name": {
+     "title": "Result layer name",
+     "description": "Custom name for the result layer",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "Geocoding",
+      "description": "Custom name for the result layer",
+      "title": "Result layer name",
+      "x-ui": {
+       "field_order": 1,
+       "section": "result",
+       "widget_options": {},
+       "label": "Result layer name",
+       "description": "Custom name for the result layer"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "temp_mode": {
+     "title": "Temp Mode",
+     "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+     "schema": {
+      "default": false,
+      "description": "If True, write to temp storage instead of DuckLake (for workflow preview)",
+      "title": "Temp Mode",
+      "type": "boolean",
+      "x-ui": {
+       "field_order": 90,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "workflow_id": {
+     "title": "Workflow Id",
+     "description": "Workflow UUID (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Workflow UUID (required when temp_mode=True)",
+      "title": "Workflow Id",
+      "x-ui": {
+       "field_order": 91,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "node_id": {
+     "title": "Node Id",
+     "description": "Node ID in workflow (required when temp_mode=True)",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Node ID in workflow (required when temp_mode=True)",
+      "title": "Node Id",
+      "x-ui": {
+       "field_order": 92,
+       "hidden": true,
+       "section": "output"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "input_mode": {
+     "title": "Input Mode",
+     "description": "How address input is provided",
+     "schema": {
+      "$ref": "#/$defs/GeocodingInputMode",
+      "default": "full_address",
+      "description": "How address input is provided",
+      "x-ui": {
+       "enum_icons": {
+        "full_address": "text",
+        "structured": "table"
+       },
+       "enum_labels": {
+        "full_address": "Full Address",
+        "structured": "Structured"
+       },
+       "field_order": 1,
+       "section": "geocoding",
+       "widget": "radio",
+       "label": "Input Mode",
+       "description": "How address input is provided"
+      },
+      "title": "Input Mode"
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "full_address_field": {
+     "title": "Address Field",
+     "description": "Column containing complete address (e.g., 'Marienplatz 1, Munich, Germany')",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Column containing complete address (e.g., 'Marienplatz 1, Munich, Germany')",
+      "title": "Address Field",
+      "x-ui": {
+       "field_order": 2,
+       "section": "geocoding",
+       "visible_when": {
+        "input_mode": "full_address"
+       },
+       "widget": "field-selector",
+       "widget_options": {
+        "source_layer": "input_layer_id",
+        "types": [
+         "string"
+        ]
+       },
+       "label": "Address Field",
+       "description": "Column containing complete address (e.g., 'Marienplatz 1, Munich, Germany')"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "address_field": {
+     "title": "Street Address",
+     "description": "Column for street address (e.g., 'Marienplatz 1')",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Column for street address (e.g., 'Marienplatz 1')",
+      "title": "Street Address",
+      "x-ui": {
+       "field_order": 10,
+       "section": "geocoding",
+       "visible_when": {
+        "input_mode": "structured"
+       },
+       "widget": "field-selector",
+       "widget_options": {
+        "source_layer": "input_layer_id",
+        "types": [
+         "string"
+        ]
+       },
+       "label": "Street Address",
+       "description": "Column for street address (e.g., 'Marienplatz 1')"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "postalcode_field": {
+     "title": "Postal Code",
+     "description": "Column for postal/ZIP code",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Column for postal/ZIP code",
+      "title": "Postal Code",
+      "x-ui": {
+       "field_order": 15,
+       "section": "geocoding",
+       "visible_when": {
+        "input_mode": "structured"
+       },
+       "widget": "field-selector",
+       "widget_options": {
+        "source_layer": "input_layer_id",
+        "types": [
+         "string",
+         "number"
+        ]
+       },
+       "label": "Postal Code",
+       "description": "Column for postal/ZIP code"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "locality_field": {
+     "title": "City/Town",
+     "description": "Column for city or town name",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Column for city or town name",
+      "title": "City/Town",
+      "x-ui": {
+       "field_order": 20,
+       "section": "geocoding",
+       "visible_when": {
+        "input_mode": "structured"
+       },
+       "widget": "field-selector",
+       "widget_options": {
+        "source_layer": "input_layer_id",
+        "types": [
+         "string"
+        ]
+       },
+       "label": "City/Town",
+       "description": "Column for city or town name"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "region_field": {
+     "title": "State/Province",
+     "description": "Column for state, province, or region",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Column for state, province, or region",
+      "title": "State/Province",
+      "x-ui": {
+       "advanced": true,
+       "field_order": 25,
+       "optional": true,
+       "section": "geocoding",
+       "visible_when": {
+        "input_mode": "structured"
+       },
+       "widget": "field-selector",
+       "widget_options": {
+        "source_layer": "input_layer_id",
+        "types": [
+         "string"
+        ]
+       },
+       "label": "State/Province",
+       "description": "Column for state, province, or region"
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    },
+    "country_field": {
+     "title": "Country Field",
+     "description": "Column for country (name or ISO code). Leave empty to use default.",
+     "schema": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Column for country (name or ISO code). Leave empty to use default.",
+      "title": "Country Field",
+      "x-ui": {
+       "field_order": 30,
+       "optional": true,
+       "section": "geocoding",
+       "visible_when": {
+        "input_mode": "structured"
+       },
+       "widget": "field-selector",
+       "widget_options": {
+        "source_layer": "input_layer_id",
+        "types": [
+         "string"
+        ]
+       },
+       "label": "Country Field",
+       "description": "Column for country (name or ISO code). Leave empty to use default."
+      }
+     },
+     "minOccurs": 0,
+     "maxOccurs": 1,
+     "keywords": [],
+     "metadata": []
+    }
+   },
+   "outputs": {
+    "result": {
+     "title": "Result",
+     "description": "Processing result with layer metadata",
+     "schema": {
+      "type": "object",
+      "properties": {
+       "layer_id": {
+        "type": "string",
+        "format": "uuid"
+       },
+       "name": {
+        "type": "string"
+       },
+       "feature_count": {
+        "type": "integer"
+       }
+      }
+     },
+     "metadata": [
+      {
+       "title": "data_type",
+       "role": "constraint",
+       "href": null,
+       "value": "vector"
+      },
+      {
+       "title": "geometry_type",
+       "role": "constraint",
+       "href": null,
+       "value": "Point"
+      }
+     ]
+    }
+   },
+   "x-ui-sections": [
+    {
+     "icon": "layers",
+     "id": "input",
+     "order": 1,
+     "label": "Input"
+    },
+    {
+     "icon": "location-marker",
+     "id": "geocoding",
+     "order": 2,
+     "label": "Geocoding"
+    },
+    {
+     "depends_on": {
+      "input_layer_id": {
+       "$ne": null
+      }
+     },
+     "icon": "save",
+     "id": "result",
+     "order": 7,
+     "label": "Results"
+    },
+    {
+     "icon": "table",
+     "id": "output",
+     "order": 10,
+     "label": "Output"
+    }
+   ],
+   "$defs": {
+    "GeocodingInputMode": {
+     "description": "Input mode for geocoding.",
+     "enum": [
+      "full_address",
+      "structured"
+     ],
+     "title": "GeocodingInputMode",
+     "type": "string"
+    }
+   }
+  }
+ }
+}

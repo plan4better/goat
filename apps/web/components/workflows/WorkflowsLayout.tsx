@@ -22,12 +22,14 @@ import {
   selectWorkflows,
 } from "@/lib/store/workflow/selectors";
 import { addNode, selectWorkflow, setWorkflows } from "@/lib/store/workflow/slice";
+import { newStepConfig } from "@/lib/utils/ogc-utils";
 import { droppedDatasetNode } from "@/lib/utils/workflowDatasets";
 import type { Project, ProjectLayer, ProjectLayerGroup } from "@/lib/validations/project";
 import { createIfNode, isDrawableWorkflowConfig } from "@/lib/validations/workflow";
 import type { WorkflowNode } from "@/lib/validations/workflow";
 import { INTEGRATE_PROCESS_ID } from "@/lib/workflows/datasetConnection";
 
+import { fetchProcessDescription } from "@/hooks/map/useOgcProcesses";
 import { useIssueFocus } from "@/hooks/workflows/useIssueFocus";
 import { useWorkflowAutosave } from "@/hooks/workflows/useWorkflowAutosave";
 import { useWorkflowCreation } from "@/hooks/workflows/useWorkflowCreation";
@@ -68,7 +70,7 @@ const WorkflowsLayoutInner: React.FC<WorkflowsLayoutProps> = ({
   onProjectUpdate: _onProjectUpdate,
 }) => {
   const theme = useTheme();
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const dispatch = useDispatch<AppDispatch>();
   const reactFlowInstance = useReactFlow();
 
@@ -263,7 +265,7 @@ const WorkflowsLayoutInner: React.FC<WorkflowsLayoutProps> = ({
 
   // Handle drop on canvas
   const handleDrop = useCallback(
-    (event: React.DragEvent) => {
+    async (event: React.DragEvent) => {
       event.preventDefault();
 
       if (!selectedWorkflowId || !dragDataRef.current || !reactFlowInstance) return;
@@ -304,6 +306,14 @@ const WorkflowsLayoutInner: React.FC<WorkflowsLayoutProps> = ({
           );
         }
       } else if (nodeType === "tool" && toolId) {
+        // A new step stores the settings whose absence means the old behaviour,
+        // so what the editor shows is what the runner uses.
+        let config: Record<string, unknown> = {};
+        try {
+          config = newStepConfig(await fetchProcessDescription(toolId, i18n.language || "en"));
+        } catch {
+          // The editor loads the description again; the step then starts empty.
+        }
         dispatch(
           addNode({
             id: `tool-${uuidv4()}`,
@@ -313,7 +323,7 @@ const WorkflowsLayoutInner: React.FC<WorkflowsLayoutProps> = ({
               type: "tool",
               label: toolId === INTEGRATE_PROCESS_ID ? t("fetch_data") : toolId,
               processId: toolId,
-              config: {},
+              config,
               status: "idle",
             },
           })
@@ -338,7 +348,7 @@ const WorkflowsLayoutInner: React.FC<WorkflowsLayoutProps> = ({
         dispatch(addNode(createIfNode(`if-${uuidv4()}`, position, t("if_node"))));
       }
     },
-    [selectedWorkflowId, reactFlowInstance, dispatch, t]
+    [selectedWorkflowId, reactFlowInstance, dispatch, t, i18n.language]
   );
 
   return (

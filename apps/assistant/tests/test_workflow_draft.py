@@ -242,7 +242,7 @@ def test_an_export_step_saves_into_the_project() -> None:
         "label": "Rings",
         "datasetName": "Rings",
         "addToProject": True,
-        "overwritePrevious": False,
+        "overwritePrevious": True,
     }
 
 
@@ -346,7 +346,11 @@ def test_an_area_is_a_spatial_expression_with_the_regions_boundary() -> None:
     )
     assert json.loads(expression["value"]) == {
         **MUNICH.geometry,
-        "properties": {"type": "boundary", "label": "München, Kreisfreie Stadt"},
+        "properties": {
+            "type": "boundary",
+            "label": "München, Kreisfreie Stadt",
+            "nuts_id": "DE212",
+        },
     }
     with pytest.raises(DraftError, match="no boundary for region 'DE212'"):
         _convert(_draft([step]))
@@ -832,3 +836,166 @@ def test_the_viewport_shows_the_notes_too() -> None:
         assert top * view["zoom"] + view["y"] >= 0
         assert right * view["zoom"] + view["x"] <= CANVAS_WIDTH
         assert bottom * view["zoom"] + view["y"] <= CANVAS_HEIGHT
+
+
+def _area_layer_filter(**area: Any) -> dict[str, Any]:
+    return {"area_layer": {"layer": 33, **area}}
+
+
+def test_the_features_of_a_polygon_layer_are_an_area_by_reference() -> None:
+    [node] = _convert(_draft([_shops(filter=_area_layer_filter())]))["nodes"]
+    [expression] = node["data"]["filter"]["expressions"]
+    assert expression == {
+        # The row with id "area" is the area: it holds beside every other row.
+        "id": "area",
+        "type": "spatial",
+        "attribute": "geom",
+        "expression": "s_intersects",
+        "value": "",
+        "layers": [
+            {
+                "layerId": "e2000000-0000-0000-0000-000000000033",
+                "projectLayerId": 33,
+                "name": "Einwohner Raster",
+            }
+        ],
+    }
+
+
+def test_an_area_layer_keeps_its_condition_and_the_steps_own_follow() -> None:
+    step = _shops(
+        filter={
+            **_area_layer_filter(
+                where=[{"field": "name", "op": "=", "value": "Mitte"}]
+            ),
+            "where": [{"field": "kette", "op": "=", "value": "Aldi"}],
+        }
+    )
+    [node] = _convert(_draft([step]))["nodes"]
+    area, own = node["data"]["filter"]["expressions"]
+    [inner] = area["layers"][0]["filter"]["expressions"]
+    assert (inner["type"], inner["attribute"], inner["expression"], inner["value"]) == (
+        "logical",
+        "name",
+        "is",
+        "Mitte",
+    )
+    assert node["data"]["filter"]["op"] == "and"
+    assert own["attribute"] == "kette"
+    assert inner["id"] != own["id"]
+
+
+@pytest.mark.parametrize(
+    ("layer", "message"),
+    [
+        (99, "there is no layer 99 in the project"),
+        (31, "is not a polygon layer"),
+    ],
+)
+def test_an_area_layer_must_be_a_polygon_layer_of_the_project(
+    layer: int, message: str
+) -> None:
+    with pytest.raises(DraftError, match=message):
+        _convert(_draft([_shops(filter={"area_layer": {"layer": layer}})]))
+
+
+def test_a_step_is_not_limited_by_its_own_layer() -> None:
+    step = _shops(layer=33, filter=_area_layer_filter())
+    with pytest.raises(DraftError, match="is the step's own layer"):
+        _convert(_draft([step]))
+
+
+def test_a_raster_layer_is_no_area_layer() -> None:
+    layers = {
+        **LAYERS,
+        50: ProjectLayer(
+            50, "e2000000-0000-0000-0000-000000000050", "Luftbild", "raster"
+        ),
+    }
+    draft = _draft([_shops(filter={"area_layer": {"layer": 50}})])
+    with pytest.raises(DraftError, match="not a polygon layer"):
+        to_config(draft, layers=layers, regions={}, titles=TITLES)
+
+
+@pytest.mark.parametrize(
+    "filter_",
+    [
+        {"area": "DE212", "area_layer": {"layer": 33}},
+        {
+            "area_layer": {
+                "layer": 33,
+                "where": [{"field": "a", "op": "in", "value": 1}],
+            }
+        },
+        {
+            "area_layer": {
+                "layer": 33,
+                "where": [{"field": "a", "op": "like", "value": 1}],
+            }
+        },
+    ],
+    ids=["two areas", "bad value for op", "unknown op"],
+)
+def test_an_area_layer_follows_the_drafts_filter_rules(filter_: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        _draft([_shops(filter=filter_)])
+
+
+# -- settings a new step stores -----------------------------------------------------
+
+
+def _descriptions() -> dict[str, Any]:
+    return json.loads(
+        (Path(__file__).parent / "fixtures" / "process_descriptions.json").read_text(
+            encoding="utf-8"
+        )
+    )["descriptions"]
+
+
+def test_a_new_overlay_step_stores_original_field_naming() -> None:
+    from assistant.workflows import tool_info
+
+    descriptions = _descriptions()
+    new = {
+        tool: found
+        for tool, described in descriptions.items()
+        if (found := tool_info.new_step_settings(described))
+    }
+    assert new["join"] == {"field_naming": "original"}
+    assert new["intersection"]["field_naming"] == "original"
+    assert new["union"]["field_naming"] == "original"
+    assert new["catchment_area_v2"]["carry_starting_point_fields"] is True
+    draft = _draft(
+        [
+            {"id": "a", "kind": "tool", "tool": "join", "settings": {"x": 1}},
+            {
+                "id": "b",
+                "kind": "tool",
+                "tool": "join",
+                "settings": {"field_naming": "legacy"},
+            },
+            {"id": "c", "kind": "tool", "tool": "buffer"},
+        ]
+    )
+    nodes = to_config(
+        draft, layers=LAYERS, regions={}, titles=TITLES, new_step_settings=new
+    ).config["nodes"]
+    assert nodes[0]["data"]["config"] == {"field_naming": "original", "x": 1}
+    # what the draft sets wins; a tool without such a setting gets none
+    assert nodes[1]["data"]["config"] == {"field_naming": "legacy"}
+    assert nodes[2]["data"]["config"] == {}
+
+
+def test_a_saved_step_without_the_setting_is_read_as_legacy() -> None:
+    from assistant.workflows import tool_info
+
+    join = _descriptions()["join"]
+    assert tool_info.form_values(join, {})["field_naming"] == "legacy"
+    assert (
+        tool_info.form_values(join, {"field_naming": "original"})["field_naming"]
+        == "original"
+    )
+    assert (
+        dict((n, d) for n, d, _ in tool_info.static_defaults(join))["field_naming"]
+        == "legacy"
+    )

@@ -10,6 +10,7 @@ from typing import Any, List, Literal, Optional, Self
 import duckdb
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from goatlib.analysis.core.field_names import FieldNaming, numbered_names
 from goatlib.analysis.data_management.join import JoinTool
 from goatlib.analysis.schemas.base import FieldStatistic, StatisticOperation
 from goatlib.analysis.schemas.data_management import (
@@ -31,6 +32,7 @@ from goatlib.analysis.statistics.columns import quote_identifier
 from goatlib.io.bbox_columns import is_bbox_struct
 from goatlib.models.io import DatasetMetadata
 from goatlib.tools.base import BaseToolRunner
+from goatlib.tools.field_naming import field_naming_field
 from goatlib.tools.schemas import (
     ToolInputBase,
     get_default_layer_name,
@@ -353,6 +355,21 @@ class JoinToolParams(ToolInputBase, BaseModel):
         ),
     )
 
+    # ===== Names of the added fields =====
+    field_naming: FieldNaming = field_naming_field(
+        "join_options", field_order=7, legacy="puts 'join_' before every name"
+    )
+    join_fields_prefix: str = Field(
+        "",
+        description="A short prefix of your own for every field the join adds, "
+        "for example 'zone_'. Empty by default. Only with 'original' field names.",
+        json_schema_extra=ui_field(
+            section="join_options",
+            field_order=8,
+            visible_when={"field_naming": "original"},
+        ),
+    )
+
     @field_validator("field_statistics", mode="before")
     @classmethod
     def wrap_field_statistics_in_list(
@@ -542,16 +559,28 @@ class JoinToolRunner(BaseToolRunner[JoinToolParams]):
           unless a count statistic is configured, then one column per
           statistic (join fields are not added);
         - otherwise (one-to-many, or one-to-one keeping the first match): the
-          target columns, then each picked join field as ``join_<field>``, in
-          the join layer's order. Nothing is added while "add join fields" is
-          off, which a left join forces on; with it on and no list given,
-          every join field but the geometry is (see ``_join_fields``).
+          target columns, then each picked join field, in the join layer's
+          order. Nothing is added while "add join fields" is off, which a left
+          join forces on; with it on and no list given, every join field but
+          the geometry is (see ``_join_fields``).
+
+        The names follow ``field_naming``. ``original``: each field keeps its
+        name under the user's ``join_fields_prefix``, and a name already in the
+        result gets ``_2``, ``_3``, ... (statistic columns too). ``legacy``, or
+        a step without the setting: ``join_<field>``, and a clashing statistic
+        name gets ``_1`` as the database numbers it.
         """
         columns = dict(input_schemas.get("target_layer_id", {}))
         join_layer = input_schemas.get("join_layer_id", {})
+        original = params.get("field_naming", FieldNaming.legacy) == "original"
+        prefix = (params.get("join_fields_prefix") or "") if original else ""
 
         def add(name: str, dtype: str) -> None:
-            columns[cls.unique_column_name(columns, name)] = dtype
+            if original:
+                (name,) = numbered_names(columns, [name])
+            else:
+                name = cls.unique_column_name(columns, name)
+            columns[name] = dtype
 
         if (
             params.get("use_spatial_relationship")
@@ -588,9 +617,16 @@ class JoinToolRunner(BaseToolRunner[JoinToolParams]):
             picked = set(params.get("join_fields") or [])
         else:
             picked = {c for c, t in join_layer.items() if not _is_geometry(c, t)}
-        for col, dtype in join_layer.items():
-            if col in picked:
-                add(f"join_{col}", dtype)
+        carried = [(col, dtype) for col, dtype in join_layer.items() if col in picked]
+        if original:
+            names = numbered_names(columns, [c for c, _ in carried], prefix)
+        else:
+            names = [f"join_{c}" for c, _ in carried]
+        for name, (_, dtype) in zip(names, carried):
+            if original:
+                columns[name] = dtype
+            else:
+                add(name, dtype)
         return columns
 
     def get_layer_style(
@@ -693,6 +729,8 @@ class JoinToolRunner(BaseToolRunner[JoinToolParams]):
             if params.calculate_statistics
             else None,
             join_fields=_join_fields(params, join_path),
+            field_naming=params.field_naming,
+            join_fields_prefix=params.join_fields_prefix,
         )
 
 

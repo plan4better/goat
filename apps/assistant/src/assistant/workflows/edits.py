@@ -62,6 +62,7 @@ from assistant.workflows.draft import (
     viewport,
 )
 from assistant.workflows.runs import Setting, step_settings
+from assistant.workflows.sql_steps import sql_settings_problem
 
 MAX_OPERATIONS = 30
 #: The characters of a name or a condition's text value the view shows.
@@ -342,6 +343,9 @@ class EditContext:
     toolbox: frozenset[str]
     salt: str
     draft_ids: Mapping[str, str] = field(default_factory=dict)
+    # Tool id -> the settings a step added to the workflow starts with
+    # (``tool_info.new_step_settings``).
+    new_step_settings: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -472,6 +476,9 @@ class _Planner:
     def _refuse_layer_settings(
         self, tool: str | None, settings: Mapping[str, Any]
     ) -> None:
+        problem = sql_settings_problem(tool, settings)
+        if problem:
+            raise EditError(f"{problem}.")
         handles = self.context.layer_inputs.get(tool or "", frozenset())
         named = [key for key in settings if key in handles]
         if named:
@@ -508,6 +515,7 @@ class _Planner:
             regions=self.context.regions,
             titles=self.context.titles,
             salt=self.context.salt,
+            new_step_settings=self.context.new_step_settings,
         )
         if isinstance(step, DatasetStep):
             self.layers[node] = (step.layer, data.get("label"))
@@ -749,6 +757,9 @@ class FilterView(BaseModel):
 
     #: The area's name, as the editor shows it; set_layer takes a nuts_id.
     area: str | None = None
+    #: The features of another project layer as the area (``area_layer`` of
+    #: ``StepFilter``): its layer_project_id, name and conditions.
+    area_layer: dict[str, Any] | None = None
     where: list[dict[str, Any]] | None = None
     #: Conditions the draft's operators do not express.
     other: int | None = None
@@ -883,6 +894,38 @@ def _area_name(value: Any) -> str:
     return _text(label) or "an area"
 
 
+def _where(expressions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for expression in expressions:
+        op = _OPERATORS.get(str(expression.get("expression")))
+        if expression.get("type") == "logical" and op is not None:
+            found.append(
+                {
+                    "field": expression.get("attribute"),
+                    "op": op,
+                    "value": _literal(expression.get("value")),
+                }
+            )
+    return found
+
+
+def _area_layer_view(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The first layer of an area row that names layers, in the draft's terms."""
+    layers = _items(row.get("layers"))
+    if not layers:
+        return None
+    layer = layers[0]
+    inner = layer.get("filter")
+    where = _where(_items(inner.get("expressions"))) if isinstance(inner, dict) else []
+    view: dict[str, Any] = {
+        "layer": layer.get("projectLayerId"),
+        "name": _text(layer.get("name")) or "a layer",
+    }
+    if where:
+        view["where"] = where
+    return view
+
+
 def _filter_view(data: Mapping[str, Any]) -> FilterView | None:
     filter_ = data.get("filter")
     expressions = (
@@ -895,6 +938,12 @@ def _filter_view(data: Mapping[str, Any]) -> FilterView | None:
     other = 0
     for expression in expressions:
         op = _OPERATORS.get(str(expression.get("expression")))
+        if expression.get("type") == "spatial" and view.area_layer is None:
+            view.area_layer = _area_layer_view(expression)
+            if view.area_layer is not None:
+                if expression.get("value"):
+                    view.area = _area_name(expression.get("value"))
+                continue
         if expression.get("type") == "spatial" and view.area is None:
             view.area = _area_name(expression.get("value"))
         elif expression.get("type") == "logical" and op is not None:

@@ -36,6 +36,12 @@ EXPORT_SIZE_FIELDS = {
     "f/goat/tools/bundle_export": "file_size_bytes",
     "f/goat/tools/project_export": "file_size",
 }
+# Results that say whether a run did work: a refresh of a kept-updated copy
+# reports its outcome, and one that found nothing new or was skipped (out of
+# credits, waited too long in the queue) is not charged (spec 17). A held
+# refresh read the source and is charged.
+RESULT_FIELDS = {"f/goat/tools/layer_update": "outcome"}
+FREE_OUTCOMES = frozenset({"unchanged", "skipped"})
 # Windmill's job list: at most 100 per page; 100 pages are 10,000 tool jobs
 # a day, far above what runs.
 _PAGE_SIZE = 100
@@ -78,8 +84,9 @@ def select_chargeable(jobs: list[dict], already_charged: set[str]) -> list[Charg
     """Pick the leaf tool jobs to charge, excluding all 'waiting' and non-billable jobs.
 
     Excludes: scheduled/maintenance jobs (trigger_kind set), failures, orchestrators
-    (spawned children, or the workflow_runner path), already-charged job_ids, and jobs
-    with no user. Duration is the job's execution time (queue wait already excluded by
+    (spawned children, or the workflow_runner path), free tools, runs whose result
+    outcome is free (`RESULT_FIELDS`, `FREE_OUTCOMES`), already-charged job_ids, and
+    jobs with no user. Duration is the job's execution time (queue wait already excluded by
     using duration_ms).
     """
     items: list[ChargeItem] = []
@@ -93,6 +100,11 @@ def select_chargeable(jobs: list[dict], already_charged: set[str]) -> list[Charg
         if j.get("runnable_path") == WORKFLOW_RUNNER_PATH:
             continue
         if tool_from_path(j.get("runnable_path")) in FREE_TOOLS:
+            continue
+        if (
+            j.get("runnable_path") in RESULT_FIELDS
+            and j.get("result_outcome") in FREE_OUTCOMES
+        ):
             continue
         job_id = j["job_id"]
         if job_id in already_charged:
@@ -209,9 +221,9 @@ def _needs_details(job: dict) -> bool:
 
 async def _add_details(wm: "httpx.AsyncClient", jobs: list[dict]) -> list[dict]:
     """Read each job's arguments (every job runs as the same Windmill user, so
-    who ran it is only in its user_id argument) and each export's file size
-    from its result. A job whose details cannot be read is left for the next
-    run rather than charged without them."""
+    who ran it is only in its user_id argument), each export's file size and
+    each refresh's outcome from its result. A job whose details cannot be
+    read is left for the next run rather than charged without them."""
     kept = []
     for job in jobs:
         if not _needs_details(job):
@@ -221,14 +233,18 @@ async def _add_details(wm: "httpx.AsyncClient", jobs: list[dict]) -> list[dict]:
             resp = await wm.get(f"/jobs_u/get_args/{job_id}")
             resp.raise_for_status()
             args = resp.json()
-            field = EXPORT_SIZE_FIELDS.get(job["runnable_path"])
-            if field:
+            size_field = EXPORT_SIZE_FIELDS.get(job["runnable_path"])
+            outcome_field = RESULT_FIELDS.get(job["runnable_path"])
+            if size_field or outcome_field:
                 resp = await wm.get(f"/jobs_u/completed/get_result/{job_id}")
                 resp.raise_for_status()
                 result = resp.json()
-                job["export_size"] = (
-                    result.get(field) if isinstance(result, dict) else None
-                )
+                if not isinstance(result, dict):
+                    result = {}
+                if size_field:
+                    job["export_size"] = result.get(size_field)
+                if outcome_field:
+                    job["result_outcome"] = result.get(outcome_field)
         except Exception:  # noqa: BLE001 — retried next run
             logger.warning("compute_rollup: details of job %s not read", job_id)
             continue

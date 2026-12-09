@@ -93,6 +93,11 @@ MAX_RESULT_READS = 6
 #: fixed text ``runs/turn.py`` gives an answer without text once its retries
 #: are used up.
 READ_CALLS = ANSWER_CALLS + 1
+#: The calls a map left to compose after a run keeps beside them: the focus
+#: layer's style and the map change (``RunBudget.spent`` with ``compose``).
+#: Without them a heavy answer reached the map with no room, and the user saw
+#: every layer the workflow saved in its default style.
+COMPOSE_CALLS = 2
 #: Characters per token for the results a call sends that no model has seen
 #: yet. Tool results are JSON full of ids, numbers and German words, which
 #: tokenizers split into short pieces, and each result also brings the framing
@@ -308,7 +313,12 @@ class RunBudget:
     max_tool_calls: int
 
     def spent(
-        self, usage: RunUsage, call: NextCall, tool_calls: int | None = None
+        self,
+        usage: RunUsage,
+        call: NextCall,
+        tool_calls: int | None = None,
+        *,
+        compose: bool = False,
     ) -> bool:
         """Time to answer: few tool calls left, or one more look-up and what
         has to follow it might not fit in the tokens left. ``call`` is the
@@ -331,7 +341,9 @@ class RunBudget:
         # After it, the read step and the answer step start from a context
         # larger by up to the run's largest step.
         after = self._answering(
-            call.raw + max(call.growth, GROWTH_FLOOR), call, READ_CALLS
+            call.raw + max(call.growth, GROWTH_FLOOR),
+            call,
+            READ_CALLS + (COMPOSE_CALLS if compose else 0),
         )
         return weighted_tokens(usage) + look_up + after > self.max_tokens
 

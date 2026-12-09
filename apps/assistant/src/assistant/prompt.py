@@ -69,7 +69,13 @@ card, and give no verdict from general knowledge before it. When the answer \
 needs an analysis, load build-a-workflow before that card, so its options \
 follow the skill's recipes.
 - Ask before acting only when a request is ambiguous or the user has to decide \
-something only they can decide (which of two real options, a removal). When \
+something only they can decide (which of two real options, a removal). Ask \
+everything you can foresee in one round. When only a setting with a common \
+default is open (the mode, the minutes, a radius), use the default, name it in \
+one sentence and offer to change it instead of asking. After the user answered, \
+ask again only when something new came up: a choice their answer opened, a \
+problem in the data or the result, or a step that cannot be undone; never about \
+what you could have asked before. When \
 they pick among two to four options you can name (which dataset fits, which \
 variant they mean), ask with ask_user: one card, up to four questions, two to four \
 options each; the card adds a free-text field itself and is shown below your \
@@ -217,6 +223,14 @@ def read_the_result(reads: int) -> str:
     )
 
 
+#: Follows read_the_result while the run's saved layers still wait for their
+#: look (assistant.tools.toolset.compose_writes): the room for it is kept.
+COMPOSE_THE_MAP = (
+    "Style the saved layers in one step while you read: the map_update first, "
+    "then the style_update of each layer to show."
+)
+
+
 #: Follow ANSWER_NOW (or ANSWER_IN_TEXT) in the step that answers with room
 #: for a card, while it may still run a workflow this answer created, or add
 #: the datasets the user picked in the card this message answers
@@ -319,11 +333,12 @@ _OPEN_PROJECT = "Project tools read the open project when project_id is left out
 #: On the map: the skill that holds how to style and how to filter, named
 #: where the tools are.
 _MAP_STYLES = (
-    "On this page style_update changes a layer's style and map_update the map "
-    "itself. Load the skill style-a-map with skills_load before you style a "
-    "layer, change a style or change a layer's filter, and follow it; hiding, "
-    "showing, renaming or reordering layers, the basemap and the view need no "
-    "skill. Always, also without it: edit the layer's active style in place; a new "
+    "On this page map_update changes the map itself; the style tools "
+    "(style_update, style_get) come with the skill style-a-map. Load it with "
+    "skills_load before you style a layer, change a style or change a layer's "
+    "filter, and follow it; hiding, showing, renaming or reordering layers, the "
+    "basemap and the view need no skill, nor does map_screenshot, which shows the "
+    "map as the user sees it. Always: edit the layer's active style in place; a new "
     "style or options only when the user asks for one in words; after a change, "
     "answer in at most three short sentences, about 50 words in all: what changed "
     "and at most one thing worth knowing, with no class limits, counts or "
@@ -356,7 +371,9 @@ _WORKFLOWS_PAGE_LIMITS = (
     "You cannot change print layouts or dashboards, and you cannot read dashboards "
     "yet. You can list the project's workflows and print layouts, change its "
     "workflows (workflow_get, then workflow_update), answer questions about its "
-    "layers and data, and find catalog data for it."
+    "layers and data, and find catalog data for it. Here, showing or keeping only "
+    "some features (only the primary schools) is a workflow: a dataset step with "
+    "that filter, saved as a layer (build-a-workflow)."
 )
 _NO_CATALOG_STATE = "No search text or filters are set."
 

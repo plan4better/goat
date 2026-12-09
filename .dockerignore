@@ -65,8 +65,10 @@ apps/assistant/e2e
 # without this every change to the worker Dockerfile rebuilt the processes
 # image. BuildKit still reads a Dockerfile that is ignored here.
 apps/processes/workers
-# ...except the print worker's fontconfig file, which worker-print copies in.
+# ...except the print worker's fontconfig file, which worker-print copies in,
+# and the nsjail wrapper of the worker base.
 !apps/processes/workers/fonts
+!apps/processes/workers/nsjail-goat.sh
 
 # Large data directories
 data/

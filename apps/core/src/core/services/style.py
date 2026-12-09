@@ -34,7 +34,12 @@ from goatlib.style.defaults import default_style
 from goatlib.style.fingerprint import fingerprint, is_stale, layer_fingerprint
 from goatlib.style.ids import assign_ids, existing_ids
 from goatlib.style.issues import Issue, read_issue
-from goatlib.style.map_rows import MAX_DOCUMENT_BYTES, MAX_STYLES, json_bytes
+from goatlib.style.map_rows import (
+    MAX_DOCUMENT_BYTES,
+    MAX_STYLES,
+    json_bytes,
+    layer_filter,
+)
 from goatlib.style.merge import apply, diff, keep_current_where_errors
 from goatlib.style.migrate import context_for, migrate_style
 from goatlib.style.parse import blocking, check_version
@@ -43,7 +48,7 @@ from goatlib.style.upgrade import upgrade
 from goatlib.style.validate import validate
 from goatlib.style.version import stamp
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 #: Revisions kept per named style, only to merge saves based on an older one (13.1).
@@ -84,6 +89,13 @@ class StoredStyle:
     catalog_version: str | None
     data_type: str | None = None
     url: str | None = None
+    #: The project layer's saved filter (`layer_project.query`); classes are computed over what it keeps.
+    query: dict[str, Any] | None = None
+
+    @property
+    def filter_cql(self) -> dict[str, Any] | None:
+        """The saved CQL2 filter of the project layer this style belongs to, if any."""
+        return layer_filter(self.query) if self.layer_project_id is not None else None
 
     @property
     def named(self) -> bool:
@@ -203,7 +215,7 @@ async def read_stored(session: AsyncSession, style_id: UUID) -> StoredStyle:
                 SELECT s.id, s.name, s.position, s.revision, s.document, s.layer_project_id,
                        l.id AS dataset_id, l.type AS layer_type,
                        l.feature_layer_geometry_type AS geometry, l.data_snapshot, l.catalog_version,
-                       l.data_type::text AS data_type, l.url
+                       l.data_type::text AS data_type, l.url, lp.query AS query
                 FROM {schema}.layer_style s
                 LEFT JOIN {schema}.layer_project lp ON lp.id = s.layer_project_id
                 JOIN {schema}.layer l ON l.id = coalesce(s.layer_id, lp.layer_id)
@@ -229,6 +241,7 @@ async def read_stored(session: AsyncSession, style_id: UUID) -> StoredStyle:
         catalog_version=row.catalog_version,
         data_type=row.data_type,
         url=row.url,
+        query=row.query,
     )
 
 
@@ -254,6 +267,7 @@ async def check_document(
             access_token=access_token,
             compute=compute,
             stored=False,
+            filter_cql=stored.filter_cql,
         )
         return result["document"], [read_issue(i) for i in result.get("issues", [])]
     return document, await run_in_threadpool(validate, document, ctx)
@@ -357,6 +371,7 @@ async def read_style(
             access_token=access_token,
             compute=refresh,
             stored=True,
+            filter_cql=stored.filter_cql,
         )
     except StyleCheckUnavailable:
         return stored.read(document, stale=stale)
@@ -404,28 +419,39 @@ async def read_style(
     return fresh.read(current, stale=current_stale)
 
 
-async def write_document(
-    session: AsyncSession,
-    stored: StoredStyle,
+async def store_document(
+    db: AsyncSession | AsyncConnection,
+    style_id: UUID,
     document: dict[str, Any],
     actor_id: UUID | None,
+    *,
+    named: bool,
+    read: int | None,
 ) -> int | None:
-    """Stores the document if the style is still at the revision it was read at, in
-    ONE statement: the update, the revision row and the pruning of old revisions.
-    Returns the new revision, or None when another write got in first."""
+    """The one statement every rewrite of a stored style runs: the document, the
+    revision raised, and for a named style the revision row kept for merging and
+    the old ones pruned to `KEPT_REVISIONS`. With `read`, only while the style is
+    still at that revision (a save, `write_document`); with None, whatever it is
+    at, for a caller that read and locked the row in its own transaction (the
+    Review dialog's replacements). Returns the new revision, or None when another
+    write got in first. Commits nothing."""
     schema = settings.SCHEMA
-    params = {
-        "id": stored.id,
-        "read": stored.revision,
+    update = (
+        f"UPDATE {schema}.layer_style "
+        "SET document = CAST(:doc AS jsonb), revision = revision + 1, "
+        "updated_at = now(), updated_by = :actor "
+        "WHERE id = :id" + (" AND revision = :read" if read is not None else "")
+    )
+    params: dict[str, Any] = {
+        "id": style_id,
         "doc": json.dumps(document),
         "actor": actor_id,
+        **({"read": read} if read is not None else {}),
     }
-    if stored.named:
+    if named:
         sql = f"""
             WITH u AS (
-                UPDATE {schema}.layer_style
-                SET document = CAST(:doc AS jsonb), revision = revision + 1, updated_at = now(), updated_by = :actor
-                WHERE id = :id AND revision = :read
+                {update}
                 RETURNING id, revision, document
             ),
             i AS (
@@ -439,13 +465,29 @@ async def write_document(
             SELECT revision FROM u
         """
     else:
-        sql = f"""
-            UPDATE {schema}.layer_style
-            SET document = CAST(:doc AS jsonb), revision = revision + 1, updated_at = now(), updated_by = :actor
-            WHERE id = :id AND revision = :read
-            RETURNING revision
-        """
-    revision = (await session.execute(text(sql), params)).scalar_one_or_none()
+        sql = f"{update} RETURNING revision"
+    revision: int | None = (await db.execute(text(sql), params)).scalar_one_or_none()
+    return revision
+
+
+async def write_document(
+    session: AsyncSession,
+    stored: StoredStyle,
+    document: dict[str, Any],
+    actor_id: UUID | None,
+) -> int | None:
+    """Stores the document if the style is still at the revision it was read at, in
+    ONE statement (`store_document`): the update, the revision row and the pruning
+    of old revisions. Returns the new revision, or None when another write got in
+    first."""
+    revision = await store_document(
+        session,
+        stored.id,
+        document,
+        actor_id,
+        named=stored.named,
+        read=stored.revision,
+    )
     await session.commit()
     return revision
 

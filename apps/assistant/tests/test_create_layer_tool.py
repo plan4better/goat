@@ -33,11 +33,13 @@ RESULT = {
 }
 
 
-def _hit(label: str, lon: float, lat: float, layer: str, match: str) -> dict:
+def _hit(
+    label: str, lon: float, lat: float, layer: str, match: str, **props: str
+) -> dict:
     return {
         "type": "Feature",
         "geometry": {"type": "Point", "coordinates": [lon, lat]},
-        "properties": {"label": label, "layer": layer, "match_type": match},
+        "properties": {"label": label, "layer": layer, "match_type": match, **props},
     }
 
 
@@ -52,6 +54,32 @@ def _pelias(request: httpx.Request) -> httpx.Response:
         ],
         # An address with a number found only as its postcode: not found.
         "Nirgendwo 1": [_hit("53111 Bonn", 7.1, 50.73, "postalcode", "fallback")],
+        # Pelias, the number missing from its data: another one on a street of
+        # that name in another town, still rated exact.
+        "Am Wiesenring 25, Landsberg am Lech": [
+            _hit("9 Am Wiesenring", 10.92, 48.05, "address", "exact", housenumber="9")
+        ],
+        # A Kita not in its data: another Kita, still rated exact.
+        "Kinderkrippe Lechwichtel, Landsberg am Lech": [
+            _hit(
+                "Kinderkrippe Zwergenstadl",
+                10.81,
+                48.12,
+                "venue",
+                "exact",
+                name="Kinderkrippe Zwergenstadl",
+            )
+        ],
+        "Kinderhaus an der Römerauterrasse, Landsberg": [
+            _hit(
+                "Kinderhaus an der Römerauterrasse",
+                10.854,
+                48.048,
+                "venue",
+                "exact",
+                name="Kinderhaus an der Römerauterrasse",
+            )
+        ],
     }.get(text, [])
     return httpx.Response(200, json={"features": features})
 
@@ -414,6 +442,32 @@ async def test_rows_that_do_not_fit_create_nothing(change: dict, message: str) -
     assert services.processes.requests == []
 
 
+async def test_a_hit_that_is_not_what_was_asked_counts_as_not_found() -> None:
+    """Live (Landsberg Pelias, 07.12.2026): Pelias rated another house number
+    and another Kita exact. Such a row is left out and named, never placed."""
+    services = Services()
+    result = await execute(
+        CREATE_LAYER,
+        services.env(),
+        {
+            "name": "Kitas",
+            "geometry_type": "point",
+            "rows": [
+                {"address": "Am Wiesenring 25, Landsberg am Lech"},
+                {"address": "Kinderkrippe Lechwichtel, Landsberg am Lech"},
+                {"address": "Kinderhaus an der Römerauterrasse, Landsberg"},
+            ],
+        },
+    )
+    assert result["not_found"] == [
+        "Am Wiesenring 25, Landsberg am Lech",
+        "Kinderkrippe Lechwichtel, Landsberg am Lech",
+    ]
+    assert services.query("SELECT geocoded_address FROM t") == [
+        ("Kinderhaus an der Römerauterrasse",)
+    ]
+
+
 async def test_no_address_found_creates_nothing() -> None:
     services = Services()
     with pytest.raises(ToolFailed, match="None of the addresses was found"):
@@ -487,7 +541,7 @@ async def test_rows_are_placed_by_address_only_through_pelias() -> None:
 
 async def test_a_viewer_is_told_and_a_failed_import_says_why() -> None:
     viewer = Services(execute=httpx.Response(403, json={"detail": "no write access"}))
-    with pytest.raises(ToolFailed, match="not add layers"):
+    with pytest.raises(ToolFailed, match="did not accept the new layer"):
         await execute(CREATE_LAYER, viewer.env(), POINT)
     failed = Services(
         job=[{"jobID": "job-1", "status": "failed", "message": "Invalid geometry"}]
@@ -534,3 +588,21 @@ async def test_only_a_storage_url_from_core_is_uploaded_to() -> None:
 def test_the_tool_is_on_the_map_only() -> None:
     assert CREATE_LAYER.surfaces == frozenset({"project.map"})
     assert (CREATE_LAYER.risk, CREATE_LAYER.scope) == ("write", "goat:write")
+
+
+def test_a_place_written_another_way_is_still_what_was_asked() -> None:
+    """"St." for "Sankt" and "ss" for "ß" name the same place; another
+    name is still another place."""
+    from assistant.tools.address import AddressHit
+    from assistant.tools.layers import _not_what_was_asked
+
+    def venue(name: str) -> AddressHit:
+        return AddressHit.model_construct(kind="venue", name=name, housenumber=None)
+
+    assert not _not_what_was_asked(
+        "Kindergarten Sankt Martin", venue("Kindergarten St. Martin")
+    )
+    assert not _not_what_was_asked("Kita Lindenstraße", venue("Kita Lindenstrasse"))
+    assert _not_what_was_asked(
+        "Kinderkrippe Lechwichtel", venue("Kinderkrippe Sonnenschein")
+    )

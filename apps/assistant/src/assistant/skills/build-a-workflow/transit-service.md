@@ -15,22 +15,28 @@ with a `where` on its official code field, never with `filter.area`.
   "name": "Residents per public transport quality class",
   "steps": [
     {"id": "districts", "kind": "dataset", "label": "Districts", "layer": 15},
-    {"id": "people", "kind": "dataset", "label": "Residents", "layer": 13, "filter": {"area": "DE212"}},
+    {"id": "people", "kind": "dataset", "label": "Residents", "layer": 13,
+     "filter": {"where": [{"field": "ags", "op": "=", "value": "09162000"}]}},
     {"id": "classes", "kind": "tool", "tool": "oev_gueteklassen", "label": "Quality classes, weekdays 7 to 9",
      "settings": {"weekday": "weekday", "from_time": 25200, "to_time": 32400}},
-    {"id": "split", "kind": "tool", "tool": "union", "label": "Classes per district"},
-    {"id": "count", "kind": "tool", "tool": "aggregate_points", "label": "Residents per class and district",
-     "settings": {"area_type": "polygon",
-                  "column_statistics": [{"operation": "sum", "field": "einwohner"}]}},
-    {"id": "save", "kind": "export", "name": "Residents per quality class and district"}
+    {"id": "split", "kind": "tool", "tool": "union", "label": "Classes per district",
+     "settings": {"field_naming": "original"}},
+    {"id": "join", "kind": "tool", "tool": "join", "label": "Class and district of each resident point",
+     "settings": {"use_spatial_relationship": true, "use_attribute_relationship": false,
+                  "spatial_relationship": "intersects", "join_type": "left",
+                  "join_operation": "one_to_one", "add_join_fields": true,
+                  "join_fields": ["pt_class", "pt_class_label", "name"], "field_naming": "original"}},
+    {"id": "save_classes", "kind": "export", "name": "Public transport quality classes"},
+    {"id": "save_people", "kind": "export", "name": "Residents with their quality class"}
   ],
   "connections": [
     {"from": "districts", "to": "classes", "input": "reference_area_layer_id"},
     {"from": "classes", "to": "split", "input": "input_layer_id"},
     {"from": "districts", "to": "split", "input": "overlay_layer_id"},
-    {"from": "split", "to": "count", "input": "area_layer_id"},
-    {"from": "people", "to": "count", "input": "source_layer_id"},
-    {"from": "count", "to": "save"}
+    {"from": "people", "to": "join", "input": "target_layer_id"},
+    {"from": "split", "to": "join", "input": "join_layer_id"},
+    {"from": "classes", "to": "save_classes"},
+    {"from": "join", "to": "save_people"}
   ]
 }
 ```
@@ -39,14 +45,24 @@ with a `where` on its official code field, never with `filter.area`.
   `pt_class_label`. They never overlap: a worse class has the better ones cut
   out, so each census point lies in one piece and counts once. union keeps
   the district's fields under their own names, and a district's area in no
-  class becomes pieces with an empty `pt_class_label`. Residents, never km²
-  per class.
-- Read it with project_group_statistics: the sum of `einwohner_sum`, group_by
-  `pt_class_label`, share_of the same saved layer without a filter; the row
-  without group is the residents in no class. Per district: group_by its name
-  field, then_by `pt_class_label`, share_of the same layer group_by the name
-  field; the rows without then are no class, a row without group the class
-  pieces beyond the districts.
+  class becomes pieces with an empty `pt_class_label`.
+- The residents are joined onto the pieces, not summed into them: each
+  census point keeps its residents and gets its class and district, so the
+  saved points answer the numbers and show on the map where the people of each
+  class live. A left join keeps every point; the residents keep only the
+  place's points, so they add up to its census total: by a `where` on their
+  official municipality code field (`ags`, `ags_gemeinde`), which reads fewer
+  rows and which the canvas counts, else by `filter.area_layer` on the
+  districts. Residents, never km² per class.
+- Read it with project_group_statistics on the saved residents: the sum of
+  `einwohner`, group_by `pt_class_label`, share_of the same layer without a
+  filter; the row without group is the residents in no class, worse than F.
+  "Worse than D" is E, F and no class together. Per district: group_by its
+  name field, then_by `pt_class_label`, share_of the same layer group_by the
+  name field; the rows without then are no class.
+- Without districts, the place's boundary takes their role (reference area,
+  `area_layer` of the residents) and union is left out: the residents join
+  the classes directly, and a point in no class keeps an empty class.
 - Weekdays 7 to 9 are the tool's defaults (`from_time` and `to_time` in
   seconds after midnight): state the window. Only stops inside the reference
   area are rated, so classes along its border can come out a little low.

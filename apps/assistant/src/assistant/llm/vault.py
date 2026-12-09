@@ -6,18 +6,21 @@ configured key and encrypts with the first, which is what rotation needs: put
 the new key first, keep the old one behind it, run ``rotate``, then drop the
 old key.
 
+The encryption itself lives in ``goatlib.secrets``; this module keys it from
+``ASSISTANT_SECRETS_KEY`` and re-encrypts the assistant's stored connections.
+
 Command: ``python -m assistant.llm.vault rotate`` (exit code 1 when a stored
 value could not be read with any configured key).
 """
 
 import argparse
 import asyncio
-import json
 import logging
 import sys
-from collections.abc import Mapping
 
-from cryptography.fernet import Fernet, InvalidToken, MultiFernet
+# goatlib ships no type information (no py.typed): its names are Any here.
+from goatlib.secrets import CredentialsUnreadable as CredentialsUnreadable
+from goatlib.secrets import SecretBox as _SecretBox
 
 from assistant.config import AssistantSettings
 from assistant.db import Database
@@ -25,43 +28,13 @@ from assistant.db import Database
 logger = logging.getLogger(__name__)
 
 
-class CredentialsUnreadable(Exception):  # noqa: N818
-    """The stored credentials cannot be decrypted with the configured keys."""
-
-
-class SecretBox:
-    def __init__(self, keys: list[str]) -> None:
-        if not keys:
-            raise ValueError("SecretBox needs at least one key")
-        self._fernet = MultiFernet([Fernet(key.encode()) for key in keys])
+class SecretBox(_SecretBox):  # type: ignore[misc]
+    """goatlib's ``SecretBox`` keyed from the assistant's settings."""
 
     @classmethod
     def from_settings(cls, settings: AssistantSettings) -> "SecretBox | None":
-        keys = settings.secrets_keys()
-        return cls(keys) if keys else None
-
-    def encrypt(self, data: Mapping[str, str]) -> str:
-        payload = json.dumps(dict(data), sort_keys=True).encode()
-        return self._fernet.encrypt(payload).decode()
-
-    def decrypt(self, token: str) -> dict[str, str]:
-        try:
-            raw = self._fernet.decrypt(token.encode())
-        except InvalidToken as exc:
-            raise CredentialsUnreadable() from exc
-        try:
-            value = json.loads(raw)
-        except ValueError as exc:
-            raise CredentialsUnreadable() from exc
-        if not isinstance(value, dict):
-            raise CredentialsUnreadable()
-        return {str(key): str(item) for key, item in value.items()}
-
-    def rotate(self, token: str) -> str:
-        try:
-            return self._fernet.rotate(token.encode()).decode()
-        except InvalidToken as exc:
-            raise CredentialsUnreadable() from exc
+        box: SecretBox | None = cls.from_keys(settings.secrets_keys())
+        return box
 
 
 async def rotate_all(db: Database, box: SecretBox) -> tuple[int, int]:

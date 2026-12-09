@@ -1,0 +1,20 @@
+{{- if include "goat.windmill.maintenance.enabled" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "goat.serviceFullname" (dict "context" . "component" "windmill-worker-maintenance") }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "goat.serviceLabels" (dict "context" . "component" "windmill-worker-maintenance") | nindent 4 }}
+data:
+  {{- range $k, $v := .Values.windmill.workers.maintenance.config }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}
+  {{- if not (include "goat.env.userSet" (dict "values" .Values.windmill.workers.maintenance "key" "DATABASE_CONNECTIONS")) }}
+  DATABASE_CONNECTIONS: {{ .Values.windmill.workers.databaseConnections | quote }}
+  {{- end }}
+  {{- if and (include "goat.caBundle.enabled" .) (not (include "goat.env.userSet" (dict "values" .Values.windmill.workers.maintenance "key" "GOAT_CA_BUNDLE"))) }}
+  GOAT_CA_BUNDLE: {{ include "goat.caBundle.path" . | quote }}
+  {{- end }}
+  {{- include "goat.worker.jailConfig" (dict "values" .Values.windmill.workers.maintenance "sandbox" false) | trim | nindent 2 }}
+{{- end }}

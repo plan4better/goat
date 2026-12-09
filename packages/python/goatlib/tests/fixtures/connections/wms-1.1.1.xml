@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE WMT_MS_Capabilities SYSTEM "http://schemas.opengis.net/wms/1.1.1/WMS_MS_Capabilities.dtd"
+ [
+ <!ELEMENT VendorSpecificCapabilities EMPTY>
+ ]>  <!-- end of DOCTYPE declaration -->
+<WMT_MS_Capabilities version="1.1.1" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <Service>
+    <Name>OGC:WMS</Name>
+    <Title>Digitale Orthophotos NRW</Title>
+    <ContactInformation><ContactPersonPrimary><ContactOrganization>Geobasis NRW</ContactOrganization></ContactPersonPrimary></ContactInformation>
+  </Service>
+  <Capability>
+    <Request>
+      <GetMap><Format>image/png</Format><DCPType><HTTP><Get><OnlineResource xlink:type="simple" xlink:href="https://geo.example.org/geobasis/wms_nw_dop?"/></Get></HTTP></DCPType></GetMap>
+    </Request>
+    <Layer>
+      <Title>Orthophotos NRW</Title>
+      <SRS>EPSG:25832</SRS>
+      <LatLonBoundingBox minx="5.8" miny="50.3" maxx="9.5" maxy="52.6"/>
+      <Layer>
+        <Title>Orthophotos</Title>
+        <SRS>EPSG:3857</SRS>
+        <Layer queryable="0">
+          <Name>nw_dop_rgb</Name>
+          <Title>DOP colour</Title>
+          <Abstract>True-colour aerial imagery.</Abstract>
+          <Style><Name>default</Name><Title>default</Title><LegendURL width="64" height="64"><Format>image/png</Format><OnlineResource xlink:type="simple" xlink:href="https://geo.example.org/legend/dop.png"/></LegendURL></Style>
+        </Layer>
+        <Layer>
+          <Name>nw_dop_cir</Name>
+          <Title>DOP colour infrared</Title>
+        </Layer>
+      </Layer>
+      <Layer>
+        <Name>nw_dop_nir</Name>
+        <Title>DOP near infrared</Title>
+        <Style><Name>default</Name><Title>default</Title></Style>
+      </Layer>
+    </Layer>
+  </Capability>
+</WMT_MS_Capabilities>

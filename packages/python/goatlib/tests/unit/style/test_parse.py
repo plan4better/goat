@@ -46,7 +46,7 @@ def test_a_key_a_model_refuses_says_why() -> None:
     _, issues = parse(ByAttributeColor, color)
     assert [i.message for i in issues] == [
         '"revers" is not a key here. Keys here: field, palette, reverse, scale, '
-        "domain, no_data, title, computed."
+        "domain, no_data, title, unit, format, computed."
     ]
 
 
@@ -167,3 +167,35 @@ def test_each_form_is_named_once() -> None:
     assert [(i.code, i.path, i.message) for i in issues] == [
         ("invalid_value", "/value", "Input should be an object or 'auto'")
     ]
+
+
+def test_an_outline_inside_a_marker_points_to_the_part_beside_it() -> None:
+    from goatlib.style.parse import parse_for_write
+
+    doc = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {"marker": {"color": "#336699", "outline": {"width": 1}}},
+    }
+    _, issues = parse_for_write(doc)
+    [issue] = [i for i in issues if i.code == "unknown_key"]
+    assert issue.path == "/symbol/marker/outline"
+    assert issue.message == (
+        '"outline" is not a key of marker. It is a part of symbol beside it: '
+        "set /symbol/outline (color, width and opacity draw the ring around a marker)."
+    )
+
+
+def test_a_misplaced_part_elsewhere_gets_the_same_hint() -> None:
+    from goatlib.style.parse import parse_for_write
+
+    doc = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {"line": {"color": "#336699", "casing": {"width": 1}}},
+    }
+    _, issues = parse_for_write(doc)
+    [issue] = [i for i in issues if i.code == "unknown_key"]
+    assert issue.message == (
+        '"casing" is not a key of line. It is a part of symbol beside it: set /symbol/casing.'
+    )

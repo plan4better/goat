@@ -3,8 +3,8 @@
 import hashlib
 from typing import Any
 
-from goatlib.style.catalog import palette_colors
 from goatlib.style.context import DataContext
+from goatlib.style.theme import MapTheme, active_theme
 
 #: The reference defaults (spec section 18): what an absent key means. Documents
 #: stay as their author wrote them, so only renderers apply these; they are
@@ -134,34 +134,42 @@ REFERENCE_DEFAULTS: dict[str, Any] = {
 RASTER_POPUP_ON_BY_DEFAULT = ("continuous", "categorical", "hillshade")
 
 
-#: The look of new layers: a color from this palette, picked by the layer id
-#: instead of at random, so the same layer always gets the same color.
-DEFAULT_PALETTE = "carto:Bold"
-
-
-def _color(seed: str | None) -> str:
-    colors = palette_colors(DEFAULT_PALETTE) or ["#2bb381"]
+def _color(seed: str | None, theme: MapTheme) -> str:
     if seed is None:
-        return colors[0]
-    return colors[hashlib.sha256(seed.encode()).digest()[0] % len(colors)]
+        return theme.focus_color
+    return theme.cat[hashlib.sha256(seed.encode()).digest()[0] % len(theme.cat)]
 
 
-def default_style(ctx: DataContext, *, seed: str | None = None) -> dict[str, Any]:
-    """A minimal valid document for a dataset; `seed` (the layer id) picks the color."""
+def default_style(
+    ctx: DataContext, *, seed: str | None = None, theme: MapTheme | None = None
+) -> dict[str, Any]:
+    """A minimal valid document for a dataset; `seed` (the layer id) picks the
+    color from the theme's categorical colours (calm by default), so a map of
+    several new layers stays quiet and the same layer always gets the same color.
+    A point layer with many points starts as small muted circles."""
+    theme = theme or active_theme()
     if ctx.kind == "raster":
         # Files and map services draw at full opacity, so the colors on the map match the legend.
         return {"version": "1.0.0", "kind": "raster", "render": {"type": "image"}}
-    color = _color(seed)
+    color = _color(seed, theme)
     if ctx.geometry == "point":
-        symbol: dict[str, Any] = {
-            "marker": {"shape": "circle", "color": color, "size": 10}
-        }
+        if ctx.feature_count is not None and ctx.feature_count > theme.many_points:
+            marker: dict[str, Any] = {
+                "shape": "circle",
+                "color": theme.many_points_color,
+                "size": theme.many_points_size,
+                "opacity": theme.many_points_opacity,
+            }
+        else:
+            marker = {"shape": "circle", "color": color, "size": theme.point_size}
+        symbol: dict[str, Any] = {"marker": marker}
     elif ctx.geometry == "line":
-        symbol = {"line": {"color": color, "width": 2}}
+        symbol = {"line": {"color": color, "width": theme.line_width}}
     else:
-        # A thin outline in a darker shade of the fill, which follows the fill's color.
+        # A light fill, so the basemap shows through, with a thin outline in a
+        # darker shade of the fill, which follows the fill's color.
         symbol = {
-            "fill": {"color": color, "opacity": 0.8},
+            "fill": {"color": color, "opacity": theme.new_fill_opacity},
             "outline": {"color": "auto", "width": 1},
         }
     return {"version": "1.0.0", "kind": "vector", "symbol": symbol}

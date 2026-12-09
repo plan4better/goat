@@ -9,8 +9,9 @@ import { useSWRConfig } from "swr";
 
 import { type MapResponse, projectMapUrl, withStyleReply } from "@/lib/api/map";
 import { PROJECTS_API_BASE_URL, projectLayerGroupsKey, projectLayersKey } from "@/lib/api/projects";
-import { registerMapBridge } from "@/lib/assistant/mapBridge";
+import { keepPendingView, registerMapBridge, takePendingView } from "@/lib/assistant/mapBridge";
 import type { MapChange, ViewTarget } from "@/lib/assistant/mapEdits";
+import { type SnapshotMap, captureMap } from "@/lib/assistant/mapSnapshot";
 import { type MapLike, applyViewTarget } from "@/lib/assistant/mapView";
 import type { StyleChange } from "@/lib/assistant/styleEdits";
 import type { UndoFn } from "@/lib/assistant/types";
@@ -145,6 +146,14 @@ export default function AssistantMapBridge({
     });
   };
 
+  const snapshot = async (): Promise<Blob | null> => {
+    const page = mapRef.current as (MapLike & { getMap?: () => SnapshotMap }) | null;
+    if (!page || redux.getState().map.mapMode !== "data") return null;
+    // react-map-gl's ref hands out MapLibre's map, which draws the canvas.
+    const map = page.getMap?.() ?? (page as unknown as SnapshotMap);
+    return captureMap(map);
+  };
+
   // The pending style saves and the scene's go out together: a later save of either would write over what the
   // assistant or an Undo stores.
   const settle = async (timeoutMs?: number): Promise<void> => {
@@ -155,9 +164,9 @@ export default function AssistantMapBridge({
     ]);
   };
 
-  const latest = useRef({ followStyles, followMap, applyView, settle });
+  const latest = useRef({ followStyles, followMap, applyView, settle, snapshot });
   useLayoutEffect(() => {
-    latest.current = { followStyles, followMap, applyView, settle };
+    latest.current = { followStyles, followMap, applyView, settle, snapshot };
   });
   // One call at a time: a later change is weighed against the map as the earlier one left it, and a cache write
   // of one does not discard a map request of another.
@@ -168,14 +177,19 @@ export default function AssistantMapBridge({
       queue.current = run.catch(() => undefined);
       return run;
     };
-    return registerMapBridge({
+    const unregister = registerMapBridge({
       projectId,
       isEditor,
       followStyles: (changes) => queued(() => latest.current.followStyles(changes)),
       settle: (timeoutMs) => latest.current.settle(timeoutMs).catch(() => undefined),
       followMap: (change) => queued(() => latest.current.followMap(change)),
       applyView: (target) => latest.current.applyView(target),
+      snapshot: () => latest.current.snapshot(),
     });
+    // A view an answer asked for while this map was not drawn: shown now if the map is ready, else when it loads.
+    const pending = takePendingView(projectId);
+    if (pending && !latest.current.applyView(pending)) keepPendingView(projectId, pending);
+    return unregister;
   }, [projectId, isEditor, registry]);
   return null;
 }

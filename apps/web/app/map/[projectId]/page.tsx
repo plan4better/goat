@@ -22,11 +22,12 @@ import {
   useProjectInitialViewState,
   useProjectLayerGroups,
 } from "@/lib/api/projects";
+import { getMapBridge, keepPendingView, takePendingView } from "@/lib/assistant/mapBridge";
 import { DrawProvider } from "@/lib/providers/DrawProvider";
 import { MeasureProvider } from "@/lib/providers/MeasureProvider";
-import { initView, setSelectedBuilderItem } from "@/lib/store/map/slice";
 import { shownMode } from "@/lib/scene/support";
 import { openingMode, openingTilt, storableView } from "@/lib/scene/view";
+import { initView, setSelectedBuilderItem } from "@/lib/store/map/slice";
 import { StyleStoresProvider, useEditedLayers } from "@/lib/style/editor/StyleStores";
 import { basemapTone } from "@/lib/style/tone";
 import { createSnapToCursorModifier } from "@/lib/utils/dnd-modifier";
@@ -97,6 +98,24 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
   const mapRef = useRef<MapRef | null>(null);
   // Read ?loc= once on mount; it wins over the project's saved initial view.
   const urlLoc = useMemo(() => getLocFromUrl(), []);
+  // Where the map was left in this session. Workflows and Reports unmount the map, and coming back mounts it again
+  // from its initial view: the ?loc= read on opening and the saved view as SWR first cached it (a save does not update
+  // that cache), so the map jumped back to where the project opened (task 4079). The last view wins over both.
+  // It names its project: another project starts from its own view, also when the map mounts in the same render
+  // as the switch.
+  const lastViewRef = useRef<{
+    projectId: string;
+    longitude: number;
+    latitude: number;
+    zoom: number;
+    pitch: number;
+    bearing: number;
+  } | null>(null);
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+  const lastView = lastViewRef.current?.projectId === projectId ? lastViewRef.current : null;
+  // The map whose camera changes are followed: a style reload fires onLoad again on the same map.
+  const followedMapRef = useRef<unknown>(null);
   const mapMode = useAppSelector((state) => state.map.mapMode);
   // The Explorer has its own bottom bar and is not a feature-editing session.
   const explorerActive = useAppSelector((state) => state.explorer.active);
@@ -265,24 +284,27 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
 
   const updateViewState = useMemo(
     () =>
-      debounce((view: { zoom: number; latitude: number; longitude: number; pitch: number; bearing: number }) => {
-        // Inside what core stores: Globe zooms out below 0, a dragged map can pass the date line and the pole.
-        // A saved 3D view shown in 2D (3D drawn in software) keeps its tilt and heading.
-        const kept = viewMode !== shownMode(viewMode);
-        const camera = storableView({
-          longitude: view.longitude,
-          latitude: view.latitude,
-          zoom: view.zoom,
-          pitch: kept ? (initialView?.pitch ?? 0) : view.pitch,
-          bearing: kept ? (initialView?.bearing ?? 0) : view.bearing,
-          min_zoom: initialView?.min_zoom,
-          max_zoom: initialView?.max_zoom,
-        });
-        // A background save: a refused or lost one is logged, the next move saves again.
-        updateProjectInitialViewState(projectId, { ...camera, mode: viewMode, projection }).catch((error) =>
-          console.warn("The map view was not saved", error)
-        );
-      }, UPDATE_VIEW_STATE_DEBOUNCE_TIME),
+      debounce(
+        (view: { zoom: number; latitude: number; longitude: number; pitch: number; bearing: number }) => {
+          // Inside what core stores: Globe zooms out below 0, a dragged map can pass the date line and the pole.
+          // A saved 3D view shown in 2D (3D drawn in software) keeps its tilt and heading.
+          const kept = viewMode !== shownMode(viewMode);
+          const camera = storableView({
+            longitude: view.longitude,
+            latitude: view.latitude,
+            zoom: view.zoom,
+            pitch: kept ? (initialView?.pitch ?? 0) : view.pitch,
+            bearing: kept ? (initialView?.bearing ?? 0) : view.bearing,
+            min_zoom: initialView?.min_zoom,
+            max_zoom: initialView?.max_zoom,
+          });
+          // A background save: a refused or lost one is logged, the next move saves again.
+          updateProjectInitialViewState(projectId, { ...camera, mode: viewMode, projection }).catch((error) =>
+            console.warn("The map view was not saved", error)
+          );
+        },
+        UPDATE_VIEW_STATE_DEBOUNCE_TIME
+      ),
     [
       initialView?.max_zoom,
       initialView?.min_zoom,
@@ -296,6 +318,8 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
 
   const handleMoveEnd = useCallback(
     (e: ViewStateChangeEvent) => {
+      const { longitude, latitude, zoom, pitch, bearing } = e.viewState;
+      lastViewRef.current = { projectId: projectIdRef.current, longitude, latitude, zoom, pitch, bearing };
       writeLocToUrl(e.viewState);
       if (isProjectEditor) {
         updateViewState(e.viewState);
@@ -328,6 +352,26 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
     const map = mapRef.current?.getMap();
     if (!map) return;
     writeMapLocToUrl(map);
+    // Every camera change, also one that ends without a moveend (a drag eased out by a wheel zoom) or that GOAT AI
+    // flew to: the map mounted again after Workflows or Reports opens where it was left (lastViewRef).
+    // A view an answer asked for while this map was not drawn (Workflows or Reports open during a run).
+    const pending = takePendingView(projectIdRef.current);
+    if (pending && !getMapBridge(projectIdRef.current)?.applyView(pending)) {
+      keepPendingView(projectIdRef.current, pending);
+    }
+    if (followedMapRef.current === map) return;
+    followedMapRef.current = map;
+    map.on("move", () => {
+      const centre = map.getCenter();
+      lastViewRef.current = {
+        projectId: projectIdRef.current,
+        longitude: centre.lng,
+        latitude: centre.lat,
+        zoom: map.getZoom(),
+        pitch: map.getPitch(),
+        bearing: map.getBearing(),
+      };
+    });
   }, []);
 
   const handleJobSuccess = useCallback(() => {
@@ -589,184 +633,199 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
       {isLoading && <LoadingPage />}
       {!isLoading && !hasError && project && (
         <MapProvider>
-          <SceneStoreProvider projectId={projectId} initial={projectMap?.map.scene} editable={isProjectEditor}>
-          <StyleStoresProvider>
-            <AssistantMapBridge projectId={projectId} isEditor={!!isProjectEditor} mapRef={mapRef} />
-            <DrawProvider>
-              <MeasureProvider>
-                <Stack component="div" width="100%" height="100%" overflow="hidden">
-                  {isProjectEditor && (
-                    <>
-                      <MapDropTarget projectId={projectId} />
-                      <TransferToasts />
-                    </>
-                  )}
-                  <Header
-                    showHambugerMenu={false}
-                    mapHeader={true}
-                    project={project}
-                    onProjectUpdate={handleProjectUpdate}
-                    viewOnly={!isProjectEditor}
-                  />
-                  <Box
-                    sx={{
-                      display: "flex",
-                      flex: 1,
-                      minHeight: 0,
-                      width: "100%",
-                      [theme.breakpoints.down("sm")]: {
-                        marginLeft: "0",
-                        width: `100%`,
-                      },
-                    }}>
-                    <DndContext
-                      onDragOver={handleDragOver}
-                      onDragStart={handleDragStart}
-                      onDragEnd={handleDragEnd}
-                      autoScroll>
-                      {mapMode === "data" && (
-                        <DataProjectLayout project={project} onProjectUpdate={handleProjectUpdate} />
-                      )}
-                      {mapMode === "reports" && (
-                        <ReportsLayout
-                          project={project}
-                          projectLayers={reportLayers}
-                          onProjectUpdate={handleProjectUpdate}
-                          layoutRequest={layoutRequest}
-                        />
-                      )}
-                      {mapMode === "workflows" && (
-                        <WorkflowsLayout
-                          project={project}
-                          projectLayers={allProjectLayersIncludingTables}
-                          projectLayerGroups={projectLayerGroups}
-                          onProjectUpdate={handleProjectUpdate}
-                        />
-                      )}
-                      {mapMode !== "reports" && mapMode !== "workflows" && (
-                        <Box
-                          sx={{
-                            display: "flex",
-                            flexDirection: "column",
-                            padding: mapMode === "builder" ? "20px" : "0",
-                            width: "100%",
-                            height: "100%",
-                            position: "relative",
-                          }}>
-                          <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
-                            <ThemeProvider theme={mapMode === "builder" ? brandedTheme : theme}>
-                              <EditingMapViewer
-                                projectId={projectId}
-                                containerSx={{ zIndex: 0 }}
-                                layers={mapLayers}
-                                locale={projectMap?.map.locale}
-                                mapRef={mapRef}
-                                maxExtent={project?.max_extent || undefined}
-                                initialViewState={{
-                                  zoom: urlLoc?.zoom ?? initialView?.zoom ?? 3,
-                                  latitude: urlLoc?.latitude ?? initialView?.latitude ?? 48.13,
-                                  longitude: urlLoc?.longitude ?? initialView?.longitude ?? 11.57,
-                                  // A 3D view opens tilted, at the URL's or the saved tilt.
-                                  pitch: openingTilt(
-                                    initialView,
-                                    urlLoc?.pitch,
-                                    urlLoc?.zoom ?? initialView?.zoom ?? 3,
-                                    projection
-                                  ),
-                                  bearing: urlLoc?.bearing ?? initialView?.bearing ?? 0,
-                                  fitBoundsOptions: {
-                                    minZoom: initialView?.min_zoom ?? 0,
-                                    maxZoom: initialView?.max_zoom ?? 24,
-                                  },
-                                }}
-                                mapStyle={mapStyle}
-                                mode={shownMode(viewMode)}
-                                projection={projection}
-                                scene={projectMap?.map.scene}
-                                basemap={activeBasemap}
-                                layerTone={basemapTone(activeBasemap)}
-                                onMoveEnd={handleMoveEnd}
-                                onLoad={handleMapLoaded}
-                                isEditor={isProjectEditor}
-                              />
-                            </ThemeProvider>
-                            {!explorerActive && (
-                              <>
-                                <DataPanel
-                                  projectLayers={allProjectLayersIncludingTables}
-                                  isEditor={isProjectEditor}
-                                />
-                                <EditModeHalo />
-                              </>
-                            )}
-                          </Box>
-                          {mapMode === "builder" && dashboardSaves.conflict && (
-                            <ConflictBanner
-                              document="dashboard"
-                              conflict={dashboardSaves.conflict}
-                              onReload={dashboardSaves.reload}
-                              onKeepMine={dashboardSaves.keepMine}
-                            />
-                          )}
-                          {mapMode === "builder" && (
-                            <Box
-                              sx={{
-                                position: "absolute",
-                                inset: "20px",
-                                zIndex: 1,
-                                pointerEvents: "none",
-                              }}>
-                              <ThemeProvider theme={brandedTheme}>
-                                <GlobalStyles
-                                  styles={{
-                                    "html body .goat-dashboard-preview ::-webkit-scrollbar-thumb": {
-                                      backgroundColor: brandedTheme.palette.grey[400],
-                                    },
-                                    "html body .goat-dashboard-preview ::-webkit-scrollbar-track": {
-                                      background: "transparent",
+          <SceneStoreProvider
+            projectId={projectId}
+            initial={projectMap?.map.scene}
+            editable={isProjectEditor}>
+            <StyleStoresProvider>
+              <AssistantMapBridge projectId={projectId} isEditor={!!isProjectEditor} mapRef={mapRef} />
+              <DrawProvider>
+                <MeasureProvider>
+                  <Stack component="div" width="100%" height="100%" overflow="hidden">
+                    {isProjectEditor && (
+                      <>
+                        <MapDropTarget projectId={projectId} />
+                        <TransferToasts />
+                      </>
+                    )}
+                    <Header
+                      showHambugerMenu={false}
+                      mapHeader={true}
+                      project={project}
+                      onProjectUpdate={handleProjectUpdate}
+                      viewOnly={!isProjectEditor}
+                    />
+                    <Box
+                      sx={{
+                        display: "flex",
+                        flex: 1,
+                        minHeight: 0,
+                        width: "100%",
+                        [theme.breakpoints.down("sm")]: {
+                          marginLeft: "0",
+                          width: `100%`,
+                        },
+                      }}>
+                      <DndContext
+                        onDragOver={handleDragOver}
+                        onDragStart={handleDragStart}
+                        onDragEnd={handleDragEnd}
+                        autoScroll>
+                        {mapMode === "data" && (
+                          <DataProjectLayout project={project} onProjectUpdate={handleProjectUpdate} />
+                        )}
+                        {mapMode === "reports" && (
+                          <ReportsLayout
+                            project={project}
+                            projectLayers={reportLayers}
+                            onProjectUpdate={handleProjectUpdate}
+                            layoutRequest={layoutRequest}
+                          />
+                        )}
+                        {mapMode === "workflows" && (
+                          <WorkflowsLayout
+                            project={project}
+                            projectLayers={allProjectLayersIncludingTables}
+                            projectLayerGroups={projectLayerGroups}
+                            onProjectUpdate={handleProjectUpdate}
+                          />
+                        )}
+                        {mapMode !== "reports" && mapMode !== "workflows" && (
+                          <Box
+                            sx={{
+                              display: "flex",
+                              flexDirection: "column",
+                              padding: mapMode === "builder" ? "20px" : "0",
+                              width: "100%",
+                              height: "100%",
+                              position: "relative",
+                            }}>
+                            <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+                              <ThemeProvider theme={mapMode === "builder" ? brandedTheme : theme}>
+                                <EditingMapViewer
+                                  projectId={projectId}
+                                  containerSx={{ zIndex: 0 }}
+                                  layers={mapLayers}
+                                  locale={projectMap?.map.locale}
+                                  mapRef={mapRef}
+                                  maxExtent={project?.max_extent || undefined}
+                                  initialViewState={{
+                                    zoom: lastView?.zoom ?? urlLoc?.zoom ?? initialView?.zoom ?? 3,
+                                    latitude:
+                                      lastView?.latitude ??
+                                      urlLoc?.latitude ??
+                                      initialView?.latitude ??
+                                      48.13,
+                                    longitude:
+                                      lastView?.longitude ??
+                                      urlLoc?.longitude ??
+                                      initialView?.longitude ??
+                                      11.57,
+                                    // A 3D view opens tilted, at the URL's or the saved tilt; back from another mode,
+                                    // at the tilt it was left at.
+                                    pitch:
+                                      lastView?.pitch ??
+                                      openingTilt(
+                                        initialView,
+                                        urlLoc?.pitch,
+                                        urlLoc?.zoom ?? initialView?.zoom ?? 3,
+                                        projection
+                                      ),
+                                    bearing:
+                                      lastView?.bearing ?? urlLoc?.bearing ?? initialView?.bearing ?? 0,
+                                    fitBoundsOptions: {
+                                      minZoom: initialView?.min_zoom ?? 0,
+                                      maxZoom: initialView?.max_zoom ?? 24,
                                     },
                                   }}
+                                  mapStyle={mapStyle}
+                                  mode={shownMode(viewMode)}
+                                  projection={projection}
+                                  scene={projectMap?.map.scene}
+                                  basemap={activeBasemap}
+                                  layerTone={basemapTone(activeBasemap)}
+                                  onMoveEnd={handleMoveEnd}
+                                  onLoad={handleMapLoaded}
+                                  isEditor={isProjectEditor}
                                 />
-                                <Box
-                                  className="goat-dashboard-preview"
-                                  sx={{ color: "text.primary", height: "100%", width: "100%" }}>
-                                  <PublicProjectLayout
-                                    projectLayers={widgetProjectLayers}
-                                    mapLayers={mapLayers}
-                                    projectLayerGroups={projectLayerGroups}
-                                    project={project}
-                                    onProjectUpdate={handleProjectUpdate}
-                                  />
-                                </Box>
                               </ThemeProvider>
+                              {!explorerActive && (
+                                <>
+                                  <DataPanel
+                                    projectLayers={allProjectLayersIncludingTables}
+                                    isEditor={isProjectEditor}
+                                  />
+                                  <EditModeHalo />
+                                </>
+                              )}
                             </Box>
-                          )}
-                        </Box>
-                      )}
-                      {mapMode === "builder" && (
-                        <BuilderConfigPanel
-                          project={project}
-                          onProjectUpdate={handleProjectUpdate}
-                          projectLayers={allProjectLayersIncludingTables}
-                          projectLayerGroups={projectLayerGroups}
-                        />
-                      )}
+                            {mapMode === "builder" && dashboardSaves.conflict && (
+                              <ConflictBanner
+                                document="dashboard"
+                                conflict={dashboardSaves.conflict}
+                                onReload={dashboardSaves.reload}
+                                onKeepMine={dashboardSaves.keepMine}
+                              />
+                            )}
+                            {mapMode === "builder" && (
+                              <Box
+                                sx={{
+                                  position: "absolute",
+                                  inset: "20px",
+                                  zIndex: 1,
+                                  pointerEvents: "none",
+                                }}>
+                                <ThemeProvider theme={brandedTheme}>
+                                  <GlobalStyles
+                                    styles={{
+                                      "html body .goat-dashboard-preview ::-webkit-scrollbar-thumb": {
+                                        backgroundColor: brandedTheme.palette.grey[400],
+                                      },
+                                      "html body .goat-dashboard-preview ::-webkit-scrollbar-track": {
+                                        background: "transparent",
+                                      },
+                                    }}
+                                  />
+                                  <Box
+                                    className="goat-dashboard-preview"
+                                    sx={{ color: "text.primary", height: "100%", width: "100%" }}>
+                                    <PublicProjectLayout
+                                      projectLayers={widgetProjectLayers}
+                                      mapLayers={mapLayers}
+                                      projectLayerGroups={projectLayerGroups}
+                                      project={project}
+                                      onProjectUpdate={handleProjectUpdate}
+                                    />
+                                  </Box>
+                                </ThemeProvider>
+                              </Box>
+                            )}
+                          </Box>
+                        )}
+                        {mapMode === "builder" && (
+                          <BuilderConfigPanel
+                            project={project}
+                            onProjectUpdate={handleProjectUpdate}
+                            projectLayers={allProjectLayersIncludingTables}
+                            projectLayerGroups={projectLayerGroups}
+                          />
+                        )}
 
-                      {mapMode === "builder" && (
-                        <DragOverlay
-                          dropAnimation={null}
-                          modifiers={[createSnapToCursorModifier("topCenter")]}>
-                          {activeWidget?.config?.type ? (
-                            <DraggableItem widgetType={activeWidget?.config?.type} isDragging={true} />
-                          ) : null}
-                        </DragOverlay>
-                      )}
-                    </DndContext>
-                  </Box>
-                </Stack>
-              </MeasureProvider>
-            </DrawProvider>
-          </StyleStoresProvider>
+                        {mapMode === "builder" && (
+                          <DragOverlay
+                            dropAnimation={null}
+                            modifiers={[createSnapToCursorModifier("topCenter")]}>
+                            {activeWidget?.config?.type ? (
+                              <DraggableItem widgetType={activeWidget?.config?.type} isDragging={true} />
+                            ) : null}
+                          </DragOverlay>
+                        )}
+                      </DndContext>
+                    </Box>
+                  </Stack>
+                </MeasureProvider>
+              </DrawProvider>
+            </StyleStoresProvider>
           </SceneStoreProvider>
         </MapProvider>
       )}

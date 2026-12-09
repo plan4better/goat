@@ -172,12 +172,19 @@ Konfigurieren Sie sowohl die <code>Räumliche Zuordnung</code> (räumliche Bezie
   <ul>
     <li><code>Operation auswählen</code>: <code>Anzahl</code>, <code>Summe</code>, <code>Min</code>, <code>Max</code>, <code>Durchschnitt</code> oder <code>Standardabweichung</code>.</li>
     <li><code>Feld auswählen</code>: wählen Sie das numerische Feld aus dem Join-Layer, das aggregiert werden soll (ausgeblendet bei <code>Anzahl</code>).</li>
-    <li><code>Name der Ergebnisspalte</code> (optional): Name für die Ausgabespalte. Leer lassen für Standardname (z. B. <code>count</code> oder <code>Feldname_Operation</code>).</li>
+    <li><code>Name der Ergebnisspalte</code> (optional): Name für die Ausgabespalte. Leer lassen für Standardname (z. B. <code>count</code> oder `Feldname_Operation`).</li>
   </ul>
   </div>
 </div>
 
 <div class="step">
   <div class="step-number">8</div>
+  <div class="content">
+  Lassen Sie unter <code>Feldnamen</code> die Option `Originalnamen (_2 bei Konflikt)` gewählt: Die aus dem Join-Layer hinzugefügten Felder behalten ihre Namen. Ein Name, der im Ergebnis schon vorkommt, erhält das Suffix `_2` (dann `_3` usw.), sodass auch verkettete Joins lesbar bleiben (<code>name</code>, `name_2`, `name_3`). Um zu kennzeichnen, woher die Felder stammen, geben Sie ein eigenes <code>Präfix für hinzugefügte Felder</code> ein (zum Beispiel `zone_`); standardmäßig ist es leer. Vor dieser Option gespeicherte Schritte behalten ihre alten Namen, bei denen jedes hinzugefügte Feld mit `join_` beginnt.
+  </div>
+</div>
+
+<div class="step">
+  <div class="step-number">9</div>
   <div class="content">Klicken Sie auf <code>Ausführen</code>, um die Verknüpfung durchzuführen. Der Ergebnis-Layer wird der Karte hinzugefügt.</div>
 </div>

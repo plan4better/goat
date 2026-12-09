@@ -79,12 +79,16 @@ class ModelResolver:
     def encrypt(self, credentials: Mapping[str, str]) -> str:
         if self.secrets is None:
             raise CredentialsUnreadable()
-        return self.secrets.encrypt(credentials)
+        encrypted: str = self.secrets.encrypt(credentials)
+        return encrypted
 
     def decrypt(self, connection: Mapping[str, Any]) -> dict[str, str]:
         if self.secrets is None:
             raise CredentialsUnreadable()
-        return self.secrets.decrypt(connection["credentials_encrypted"])
+        credentials: dict[str, str] = self.secrets.decrypt(
+            connection["credentials_encrypted"]
+        )
+        return credentials
 
     def target_for(self, connection: Mapping[str, Any]) -> Target:
         return Target(

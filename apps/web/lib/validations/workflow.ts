@@ -143,6 +143,16 @@ export type FilterExpression = {
   expression: string;
   value: string | number | (string | number)[];
   metadata?: { intersection?: { label: string; geom_type?: string } };
+  /** An area row (`s_intersects`) only: the layers whose features it also takes, as references the run reads, never
+   * as geometry. `filter` limits a layer's features, in the rows of the dataset step's own filter. */
+  layers?: {
+    layerId: string;
+    projectLayerId?: number;
+    name?: string;
+    filter?: { op: "and" | "or"; expressions: FilterExpression[] };
+  }[];
+  /** An area row only: which regions of `value` are which piece (`lib/filter/area.ts`). */
+  notes?: object;
 };
 
 /**
@@ -351,7 +361,11 @@ export const workflowCanvasConfigSchema = z
         const seen = new Set<string>();
         nodes.forEach((node, index) => {
           if (seen.has(node.id)) {
-            ctx.addIssue({ code: z.ZodIssueCode.custom, path: [index, "id"], message: "Two steps share this id" });
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: [index, "id"],
+              message: "Two steps share this id",
+            });
           }
           seen.add(node.id);
         });

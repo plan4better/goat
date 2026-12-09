@@ -174,7 +174,9 @@ role (CREATEDB via managed.roles). Uses the Postgres image the Cluster
 already runs (`postgresql.cluster.image`, which ships psql) as its `postgres`
 user (uid 26). Waits for Postgres and the role to be reachable, creates the
 database only if missing (an "already exists" from a racing sibling counts as
-success), then pins the owner's search_path in it (idempotent).
+success), then pins the owner's search_path in it and takes PUBLIC's CONNECT
+on it back: a tools job's own login may connect to GOAT's database, not to
+Windmill's (idempotent; the owner keeps its own).
 
 Params: the root context.
 */}}
@@ -230,7 +232,8 @@ Params: the root context.
         exit 1
       fi
       psql -Xq -v ON_ERROR_STOP=1 -v db="$WINDMILL_DB" -v owner="$PGUSER" <<'SQL'
-      ALTER ROLE :"owner" IN DATABASE :"db" SET search_path = public
+      ALTER ROLE :"owner" IN DATABASE :"db" SET search_path = public;
+      REVOKE CONNECT ON DATABASE :"db" FROM PUBLIC;
       SQL
   env:
     - name: PGHOST

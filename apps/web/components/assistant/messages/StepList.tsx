@@ -14,6 +14,7 @@ import {
   type StepNames,
   type StepRow,
   foldRepeatedWrites,
+  recoveredSteps,
   stepFailed,
   stepLabel,
   stepNames,
@@ -65,9 +66,10 @@ export const rowSx = {
 /**
  * A step's state: done, failed, running (GOAT's mark, or a spinner with
  * reduced motion), stopped (the answer ended before the step returned), or
+ * adjusted (a failure the answer recovered from: quiet, not red), or
  * undone (a change the answer's Undo took back).
  */
-type StepStatus = "done" | "running" | "spinning" | "failed" | "stopped" | "undone";
+type StepStatus = "done" | "running" | "spinning" | "failed" | "adjusted" | "stopped" | "undone";
 
 /** A step's state in one 14px slot. */
 function StatusIcon({ state }: { state: StepStatus }) {
@@ -100,7 +102,7 @@ function StatusIcon({ state }: { state: StepStatus }) {
         iconName={
           failed
             ? ICON_NAME.CLOSE
-            : state === "stopped"
+            : state === "stopped" || state === "adjusted"
               ? ICON_NAME.MINUS
               : state === "undone"
                 ? ICON_NAME.UNDO
@@ -131,6 +133,7 @@ export default function StepList({
   rows: only,
   running = false,
   names: known,
+  answerSteps,
 }: {
   /** The group's steps: they name the layers, also those of rows not shown here. */
   steps: DynamicToolUIPart[];
@@ -139,6 +142,8 @@ export default function StepList({
   running?: boolean;
   /** The names the whole answer's steps returned; the group's own when absent. */
   names?: StepNames;
+  /** All of the answer's steps, which tell a failure the answer recovered from; the group's own when absent. */
+  answerSteps?: DynamicToolUIPart[];
 }) {
   const { t } = useTranslation("common");
   const theme = useTheme();
@@ -146,6 +151,7 @@ export default function StepList({
   const [open, setOpen] = useState<string | null>(null);
   const undo = useUndoRows();
   const names = known ?? stepNames(steps);
+  const recovered = recoveredSteps(answerSteps ?? steps);
   // The labels carry the call's arguments (search words, layer names): React escapes them as text.
   const translate = plainTranslate(t);
   const rows = only ?? foldRepeatedWrites(stepRows(steps), names, translate);
@@ -169,15 +175,20 @@ export default function StepList({
         const expanded = open === step.toolCallId;
         const undone = !!undo?.undone && isChange(row);
         const carries = !!undo && step.toolCallId === carrier;
-        const failed = stepFailed(step);
+        const failedCall = stepFailed(step);
+        // A failure the answer went on from: shown quietly, its error text in the details.
+        const adjusted = failedCall && recovered.has(step.toolCallId);
+        const failed = failedCall && !adjusted;
         const unreturned = stepRunning(step);
         const underWay = running && unreturned;
         const stopped = !running && unreturned;
         const result = failed
           ? t("assistant_step_failed")
-          : stopped
-            ? t("assistant_step_stopped")
-            : stepResult(step, translate);
+          : adjusted
+            ? t("assistant_step_adjusted")
+            : stopped
+              ? t("assistant_step_stopped")
+              : stepResult(step, translate);
         // A line with a count keeps to it: its details show the corrected attempts.
         const extras = [
           result,
@@ -192,9 +203,11 @@ export default function StepList({
             ? "stopped"
             : failed
               ? "failed"
-              : undone
-                ? "undone"
-                : "done";
+              : adjusted
+                ? "adjusted"
+                : undone
+                  ? "undone"
+                  : "done";
         const line = (
           <ButtonBase
             onClick={() => setOpen(expanded ? null : step.toolCallId)}
@@ -276,6 +289,13 @@ export default function StepList({
                       ];
                     }
                     const returned = (call as { output?: unknown }).output;
+                    const errorText = (call as { errorText?: unknown }).errorText;
+                    if (adjusted && call === step && typeof errorText === "string") {
+                      return [
+                        `${t("assistant_step_input")}\n${pretty(call.input)}`,
+                        `${t("assistant_step_adjusted")}\n${errorText.slice(0, JSON_CHARS)}`,
+                      ];
+                    }
                     return [
                       `${t("assistant_step_input")}\n${pretty(call.input)}`,
                       ...(returned === undefined

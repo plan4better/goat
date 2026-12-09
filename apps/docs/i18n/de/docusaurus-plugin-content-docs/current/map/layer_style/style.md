@@ -9,7 +9,7 @@ import TabItem from '@theme/TabItem';
 
 # Stil
 
-**Das Stil-Panel legt fest, wie ein Layer auf der Karte aussieht.** GOAT gibt jedem neuen Layer einen Stil, der zu seinen Daten passt (Punkte, Linien, Polygone oder ein Raster). Im Panel ändern Sie Farben, Breiten, Symbole und Beschriftungen, gestalten sie nach Ihren Daten, legen mehrere Stile je Layer an und wechseln zwischen ihnen. Jede Änderung erscheint sofort auf der Karte und wird automatisch gespeichert. Rasterdateien und Kartendienste beschreibt [Raster-Layer](./raster.md).
+**Das Stil-Panel legt fest, wie ein Layer auf der Karte aussieht.** GOAT gibt jedem neuen Layer einen ruhigen Stil, der zu seinen Daten passt: eine gedeckte Farbe, Flächen mit heller Füllung und dünner Umrandung, Punkte mit 6 px und kleine Kreise bei mehr als 1.000 Punkten. Im Panel ändern Sie Farben, Breiten, Symbole und Beschriftungen, gestalten sie nach Ihren Daten, legen mehrere Stile je Layer an und wechseln zwischen ihnen. Jede Änderung erscheint sofort auf der Karte und wird automatisch gespeichert. Rasterdateien und Kartendienste beschreibt [Raster-Layer](./raster.md).
 
 ## Das Stil-Panel öffnen {#open-the-style-panel}
 
@@ -335,6 +335,8 @@ Bei einem Zahlenfeld zeigt ein Histogramm die Klassengrenzen: Ziehen Sie eine Gr
 Jede Klasse hat eine Zeile mit ihrem Wert, ihrem Namen, der Zahl der Objekte darin, einem Auge zum Ausblenden und einem Stift, um [die Klasse zu gestalten](#style-one-class). Klicken Sie auf den Wert, um ihn zu ändern, und geben Sie einen Namen ein, der statt des Bereichs in der Legende erscheint, etwa <code>Hoch</code>. <code>Andere</code> umfasst Werte in keiner Klasse, <code>Keine Daten</code> Objekte ohne Wert.
 
 Bei <code>Kategorien</code> klicken Sie auf den Namen einer Klasse, um ihre Werte zu wählen, und ziehen Klassen, um sie neu anzuordnen; die Legende folgt. Klassen, die Sie von Hand ändern, bleiben, wenn sich die Daten ändern.
+
+GOAT berechnet die Klassen aus den Objekten, die der [Filter](../filter.md) des Layers behält, und rundet ihre Grenzen, sodass sie rund lesen: Aus `1.957,385` wird `2.000`. Ändern Sie den Filter später, bleiben die Klassen, und das Panel weist darauf hin; ein Filter in einem Dashboard oder auf einer öffentlichen Karte ändert sie nie.
 
 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
   <img src={require('/img/map/layer_style/class_list_de.webp').default} alt="Die Klassenliste einer Klassifizierung nach Quantilen, mit den Anzahlen und den Aktionen zum Bearbeiten" style={{ maxHeight: "auto", maxWidth: "316px", objectFit: "cover"}}/>

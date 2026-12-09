@@ -360,7 +360,8 @@ async def test_a_style_that_cannot_convert_does_not_stop_the_migration(
         "SELECT document FROM {S}.layer_style WHERE layer_id = :id",
         id=style_world.layer_id,
     )
-    assert default.document["symbol"]["fill"]["opacity"] == 0.8
+    # goatlib's default for a new polygon layer: a light fill (calm defaults).
+    assert default.document["symbol"]["fill"]["opacity"] == 0.5
 
 
 @pytest.mark.asyncio
@@ -443,7 +444,8 @@ async def test_rows_the_new_release_wrote_stay_visible_through_downgrade_and_upg
         "SELECT document FROM {S}.layer_style WHERE layer_id = :id",
         id=style_world.layer_id,
     )
-    assert default.document["symbol"]["fill"]["opacity"] == 0.8
+    # goatlib's default for a new polygon layer: a light fill (calm defaults).
+    assert default.document["symbol"]["fill"]["opacity"] == 0.5
     link = await one(
         db_session,
         "SELECT s.document, s.id = lp.active_style_id AS active FROM {S}.layer_style s "

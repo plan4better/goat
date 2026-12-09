@@ -37,14 +37,15 @@ MESSAGE_LANGUAGE_WORDS = 2
 
 #: What the language of a text is not read from: code, bold or italic text
 #: (names and titles), link texts, quotes and table rows (and titles in a
-#: list, ``_LIST_ITEM``).
+#: list, ``_LIST_ITEM``). A table row ends at its line: with ``re.S`` a ``.``
+#: would take the prose after the table too.
 _NOT_PROSE = re.compile(
     r"```.*?```"
     r"|`[^`\n]*`"
     r"|\*\*[^*\n]+\*\*|__[^_\n]+__|(?<!\w)[*_][^*_\n]+[*_](?!\w)"
     r"|\[[^\]\n]*\]\([^)\n]*\)"
     r'|"[^"\n]*"|„[^“\n]*“|“[^”\n]*”'
-    r"|^\s*\|.*$",
+    r"|^[ \t]*\|[^\n]*$",
     re.S | re.M,
 )
 
@@ -107,6 +108,18 @@ def clear_language(text: str, minimum: int) -> Locale | None:
     if counts[lead] < minimum or counts[other] * 5 > counts[lead]:
         return None
     return lead
+
+
+def pure_language(text: str, minimum: int) -> Locale | None:
+    """English or German when the text's prose holds at least ``minimum``
+    grammar words of one language and none of the other: a short sentence
+    around a table or a list shows its language although it has few words."""
+    counts = _counts(_prose(text))
+    pairs: tuple[tuple[Locale, Locale], ...] = (("en", "de"), ("de", "en"))
+    for lead, other in pairs:
+        if counts[lead] >= minimum and counts[other] == 0:
+            return lead
+    return None
 
 
 def shows_no_language(message: str) -> bool:

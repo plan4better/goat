@@ -603,3 +603,212 @@ def test_a_fitted_tool_default_is_computed_again_unchanged(tied_layer) -> None:
     )
     assert same_ignoring_stamps(result["document"], stored)
     assert result["document"]["classify"][0]["computed"]["data"] == "ducklake:3"
+
+
+FILTER = {"op": ">=", "args": [{"property": "density"}, 5000]}
+OTHER_FILTER = {"op": "<", "args": [{"property": "density"}, 5000]}
+
+
+def test_classes_are_computed_over_the_features_the_saved_filter_keeps(
+    catalog_layer,
+) -> None:
+    from goatlib.style.filter_scope import filter_fingerprint
+
+    result = catalog_layer.style_check(
+        collection=LAYER,
+        document=QUANTILE_DOC,
+        geometry="polygon",
+        compute=True,
+        stored=False,
+        fingerprint="ducklake:3",
+        filter_cql=FILTER,
+    )
+    computed = result["document"]["classify"][0]["computed"]
+    assert computed["domain"] == [5000, 9900]
+    assert (computed["scope"], computed["filter"]) == (
+        "filter",
+        filter_fingerprint(FILTER),
+    )
+    assert result["feature_count"] == 100
+    assert "filter_changed" not in {i["code"] for i in result["issues"]}
+
+
+def test_without_a_filter_the_classes_cover_the_whole_dataset(catalog_layer) -> None:
+    result = check(catalog_layer, QUANTILE_DOC)
+    computed = result["document"]["classify"][0]["computed"]
+    assert computed["domain"] == [0, 9900]
+    assert computed["scope"] == "dataset"
+
+
+def test_a_changed_filter_gives_an_info_and_leaves_the_style(catalog_layer) -> None:
+    first = catalog_layer.style_check(
+        collection=LAYER,
+        document=QUANTILE_DOC,
+        geometry="polygon",
+        compute=True,
+        stored=False,
+        fingerprint="ducklake:3",
+        filter_cql=FILTER,
+    )["document"]
+    again = catalog_layer.style_check(
+        collection=LAYER,
+        document=first,
+        geometry="polygon",
+        compute=False,
+        stored=True,
+        fingerprint="ducklake:3",
+        filter_cql=OTHER_FILTER,
+    )
+    assert again["document"] == first
+    [info] = [i for i in again["issues"] if i["code"] == "filter_changed"]
+    assert info["level"] == "info" and info["path"] == "/classify/density"
+
+
+def test_the_input_takes_a_filter() -> None:
+    from processes.services.analytics_registry import StyleCheckProcessInput
+
+    parsed = StyleCheckProcessInput.model_validate(
+        {"collection": LAYER, "document": {}, "filter": FILTER}
+    )
+    assert parsed.filter == FILTER
+
+
+def _locked_connections(spatial: bool = False) -> MagicMock:
+    """One non-reentrant lock for every connection, as the DuckLake manager has
+    (goatlib `BaseDuckLakeManager`): a second `connection()` taken while one is
+    open waits for ever. The tests above give every call a connection of its
+    own and would never notice."""
+    import threading
+
+    lock = threading.Lock()
+    manager = MagicMock()
+
+    @contextlib.contextmanager
+    def connection():
+        if not lock.acquire(timeout=5):
+            raise AssertionError("connection() taken again while one is open")
+        con = duckdb.connect()
+        if spatial:
+            con.execute("LOAD spatial")
+        try:
+            yield con
+        finally:
+            con.close()
+            lock.release()
+
+    manager.connection = connection
+    return manager
+
+
+@pytest.fixture
+def locked_layer(tmp_path, monkeypatch) -> AnalyticsService:
+    """Points with an `amount`, behind a manager with one shared lock."""
+    monkeypatch.setenv("CATALOG_LAYERS_DIR", str(tmp_path))
+    con = duckdb.connect()
+    con.execute("LOAD spatial")
+    con.execute(
+        "COPY (SELECT ST_Point(11 + i * 0.01, 48) AS geom, (i * 100)::DOUBLE AS "
+        "density FROM range(100) r(i)) "
+        f"TO '{tmp_path / f'{TABLE}.parquet'}' (FORMAT PARQUET)"
+    )
+    con.close()
+    with patch(
+        "processes.services.analytics_service.ducklake_manager",
+        _locked_connections(spatial=True),
+    ):
+        yield AnalyticsService()
+
+
+def _filtered_check(
+    service: AnalyticsService, document: dict[str, Any], filter_cql: Any
+) -> dict[str, Any]:
+    return service.style_check(
+        collection=LAYER,
+        document=document,
+        geometry="point",
+        compute=True,
+        stored=False,
+        fingerprint="ducklake:3",
+        filter_cql=filter_cql,
+    )
+
+
+def test_a_check_with_a_saved_filter_does_not_wait_for_its_own_connection(
+    locked_layer,
+) -> None:
+    result = _filtered_check(locked_layer, QUANTILE_DOC, FILTER)
+    assert result["document"]["classify"][0]["computed"]["domain"] == [5000, 9900]
+
+
+def test_a_saved_filter_the_layer_cannot_read_does_not_fail_the_check(
+    locked_layer,
+) -> None:
+    broken = {"op": ">=", "args": [{"property": "removed"}, 1]}
+    result = _filtered_check(locked_layer, QUANTILE_DOC, broken)
+    computed = result["document"]["classify"][0]["computed"]
+    assert computed["domain"] == [0, 9900]
+    assert (computed["scope"], computed["filter"]) == ("dataset", "none")
+    [info] = [i for i in result["issues"] if i["code"] == "filter_unreadable"]
+    assert info["level"] == "info"
+    assert "filter_changed" not in {i["code"] for i in result["issues"]}
+
+
+H3_DOC = {
+    "version": "1.0.0",
+    "kind": "vector",
+    "render": {
+        "type": "h3",
+        "resolution": 6,
+        "value": {"op": "sum", "field": "density"},
+        "classify": {"method": "quantile", "count": 3},
+    },
+}
+
+
+def test_an_h3_style_on_a_filtered_layer_gets_its_cells_from_the_kept_rows(
+    locked_layer,
+) -> None:
+    from goatlib.style.filter_scope import filter_fingerprint
+
+    whole = _filtered_check(locked_layer, H3_DOC, None)["document"]["render"]
+    kept = _filtered_check(locked_layer, H3_DOC, FILTER)
+    computed = kept["document"]["render"]["computed"]
+    cells = computed["resolutions"]["6"]
+    assert cells["min"] is not None and cells["breaks"]
+    assert cells["min"] > whole["computed"]["resolutions"]["6"]["min"]
+    assert (computed["scope"], computed["filter"]) == (
+        "filter",
+        filter_fingerprint(FILTER),
+    )
+    assert "unknown_key" not in {i["code"] for i in kept["issues"]}
+
+
+def test_a_style_computed_before_filters_were_recorded_keeps_its_scope(
+    locked_layer,
+) -> None:
+    legacy = _filtered_check(locked_layer, QUANTILE_DOC, None)["document"]
+    del legacy["classify"][0]["computed"]["filter"]
+    again = _filtered_check(locked_layer, legacy, FILTER)
+    computed = again["document"]["classify"][0]["computed"]
+    assert computed["domain"] == [0, 9900]
+    assert computed["scope"] == "dataset" and "filter" not in computed
+    assert "filter_changed" not in {i["code"] for i in again["issues"]}
+
+
+def test_a_new_style_and_one_that_carries_the_key_use_the_filter(
+    locked_layer,
+) -> None:
+    from goatlib.style.filter_scope import filter_fingerprint
+
+    first = _filtered_check(locked_layer, QUANTILE_DOC, FILTER)["document"]
+    assert first["classify"][0]["computed"]["domain"] == [5000, 9900]
+    # The key is there now: a recompute (new data stamp) is over the filter again.
+    again = locked_layer.style_check(
+        collection=LAYER,
+        document=first,
+        geometry="point",
+        fingerprint="ducklake:4",
+        filter_cql=FILTER,
+    )["document"]["classify"][0]["computed"]
+    assert again["domain"] == [5000, 9900]
+    assert again["filter"] == filter_fingerprint(FILTER)

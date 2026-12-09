@@ -71,6 +71,8 @@ Entfernen Sie `garage` aus `COMPOSE_PROFILES` und setzen Sie:
 
 `GARAGE_RPC_SECRET` und `GARAGE_ADMIN_TOKEN` werden ohne das mitgelieferte Garage nicht verwendet.
 
+`JOB_STORAGE_ISSUER`, `JOB_STORAGE_ADMIN_URL` und `JOB_STORAGE_ADMIN_TOKEN` nennen den Speicher, über den processes künftig Speicherschlüssel für jeden einzelnen Analyse-Job anlegt, und seine Admin-API ([Konfigurationsreferenz](./configuration.md#storage)). Sie zeigen standardmäßig auf das mitgelieferte Garage, und processes verwendet sie noch nicht: Analyse-Jobs lesen und schreiben Ihren Speicher mit `S3_ACCESS_KEY_ID`. Mit eigenem Speicher lassen Sie sie, wie sie sind.
+
 ## Eigenes Keycloak {#keycloak}
 
 GOAT kann statt des mitgelieferten Keycloak ein Keycloak verwenden, das Sie bereits betreiben.
@@ -269,6 +271,28 @@ SELECT organization_id FROM assistant.organization_settings WHERE data_policy = 
 ```
 
 Informieren Sie deren Admins, damit sie KI ausschalten oder eine eigene Verbindung wählen können, wenn sie das nicht möchten. Führen Sie die Abfrage vor dem Upgrade aus: Sobald eine Organisation ihre KI-Einstellungen im neuen Release speichert, steht in ihrer Zeile `standard`.
+
+## Gespeicherte Verbindungen {#connections}
+
+Benutzer speichern [Verbindungen](../../data/connections.md) zu WMS-, WMTS-, XYZ-, COG- und WFS-Diensten. Verbindungen ohne Anmeldung brauchen keine Einstellung: Die Browser der Betrachter laden ihre Karten direkt vom Dienst. Ein COG ist die Ausnahme: geoapi liest die Datei und zeichnet sie wie jeden Rasterlayer. Liegt die Datei eines COG auf einem Host in Ihrem eigenen Netz, gehört dieser Host daher für die Kacheln in `RASTER_PRIVATE_HOSTS` und zusätzlich für die Ausdehnung („Auf Layer zoomen“) in `CONNECTION_PRIVATE_HOSTS`, denn die liest geoapi über das Gateway der Verbindungen aus dem Header der Datei (siehe [Konfigurationsreferenz](./configuration.md#integrations)). Auch dann gehört GOATs eigener Objektspeicher nie in `CONNECTION_PRIVATE_HOSTS`.
+
+**Anmeldungen und der Schlüssel.** Eine Verbindung zu einem WMS-, WMTS-, XYZ- oder WFS-Dienst kann eine Anmeldung tragen: Benutzername und Passwort oder einen API-Schlüssel. Core verschlüsselt sie mit `CONNECTION_SECRETS_KEY`, den `setup.sh` erzeugt; geoapi entschlüsselt sie mit demselben Wert, ebenso processes, nur um die Anmeldung in den Job zu versiegeln, der den Dienst kopiert. Das Paket gibt den Schlüssel nur an diese drei Dienste: Kein Windmill-Worker hat ihn. Ohne Schlüssel sehen Benutzer statt der Anmeldung *Für die Anmeldung braucht dieser Server einen Schlüssel zum Verschlüsseln*: Es lässt sich keine Anmeldung speichern, und ein Dienst, den Browser nicht laden können, lässt sich nicht über GOAT anzeigen. Verbindungen, die die Browser laden, COG-Layer und WFS-Kopien ohne Anmeldung funktionieren wie bisher. Bewahren Sie den Schlüssel mit Ihren Backups auf; wie Sie ihn ersetzen, steht unter [Der Schlüssel gespeicherter Verbindungen](./operations.md#connection-key).
+
+**Über GOAT angezeigt.** Eine Verbindung mit Anmeldung oder ein Dienst, den Browser nicht laden dürfen, wird über geoapi angezeigt. Der Browser fragt geoapi einmal pro Layer; geoapi prüft den Zugriff, antwortet mit Kachel- und Legenden-Adressen, die 15 Minuten lang gültig signiert sind, holt dann jede Kachel vom Dienst und fügt die Anmeldung hinzu, die nie einen Browser erreicht. Diese Adressen erhalten nur Mitglieder der Organisation, der die Verbindung gehört, die den Layer sehen dürfen, sowie alle, die ein veröffentlichtes Projekt ansehen, sofern bei der Verbindung *Darf in veröffentlichten Projekten gezeigt werden* eingeschaltet ist. Eine WFS-Kopie läuft in einem tools-Worker, der den Dienst auf dieselbe Weise liest.
+
+**Ausgehender Verkehr.** geoapi und der Windmill-Worker `tools` verbinden sich selbst mit den Diensten und brauchen daher ausgehendes HTTP(S) zu deren Hosts. Einen Proxy aus `HTTP_PROXY` oder `HTTPS_PROXY` verwenden sie nicht: GOAT prüft die Adresse, mit der es sich verbindet, und ein Proxy würde sich an seiner Stelle verbinden. Eine Installation, die das Internet nur über einen Proxy erreicht, kann daher weder Verbindungen über GOAT anzeigen noch WFS-Layer kopieren; Verbindungen, die die Browser direkt laden, funktionieren weiter.
+
+**Firmen-CA.** Stammt das Zertifikat eines Dienstes von einer privaten CA, setzen Sie `GOAT_CA_BUNDLE` wie unter [Firmen-CA](./https.md#company-ca) beschrieben: geoapi und der Worker `tools` vertrauen ihr dann zusätzlich zu den öffentlichen CAs. Ohne sie kann GOAT einen solchen Dienst weder anzeigen noch kopieren; Verbindungen, die die Browser direkt laden, funktionieren weiter, solange die Browser der CA vertrauen.
+
+**Dienste im eigenen Netz.** geoapi und der Worker `tools` lehnen einen Host ab, der auf eine private, Loopback- oder Link-Local-Adresse auflöst, damit eine Verbindung GOAT nicht aus Ihrem Netz lesen lassen kann. Tragen Sie die Hosts, die sie trotzdem erreichen dürfen, etwa einen WMS im Intranet, durch Kommas getrennt in `CONNECTION_PRIVATE_HOSTS` ein:
+
+```bash
+CONNECTION_PRIVATE_HOSTS=maps.intranet.example.org
+```
+
+Eine Anmeldung darf dann zu diesen Hosts auch einfaches `http` verwenden, was core beim Speichern der Anmeldung prüft; jede andere Anmeldung braucht `https`. Die Liste ist getrennt von `RASTER_PRIVATE_HOSTS`, den Hosts, von denen GOATs eigene Rasterdateien kommen dürfen: Tragen Sie GOATs eigenen Objektspeicher nie in `CONNECTION_PRIVATE_HOSTS` ein, sonst könnte jeder, der eine Verbindung anlegen darf, ihn erreichen. Ohne Eintrag funktioniert ein solcher Dienst ohne Anmeldung trotzdem, wenn die Browser der Betrachter ihn erreichen: Sie laden seine Karten und lesen für GOAT seine Layerliste.
+
+Mit `OTEL_ENABLED` exportiert geoapi, was über es läuft, nach Organisation, Art des Dienstes und Ergebnis: Anfragen, an Browser gesendete Bytes und die Zeit, die die Dienste brauchten. Verkehr, den Browser direkt von einem Dienst laden, erreicht GOAT nie und wird nicht gezählt. Übernehmen Sie Änderungen mit `docker compose up -d`.
 
 ## Optionale Integrationen {#integrations}
 

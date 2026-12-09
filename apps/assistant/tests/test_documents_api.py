@@ -767,3 +767,33 @@ async def test_the_sweeper_deletes_unused_files(
     await RunManager(repo, InMemoryEventBus(), settings, owner="s").sweep_once()
     left = await repo.list_documents(UUID(conversation_id))
     assert len(left) == 1 and left[0]["id"] != old
+
+
+async def test_an_attached_image_is_shown_to_its_owner_only(api: ApiFactory) -> None:
+    """The chat shows a pasted or attached image (as stored, a JPEG); a PDF
+    has no picture here, and nobody else sees it."""
+    async with api() as client:
+        conversation_id = await _conversation(client)
+        image = (
+            await _attach(
+                client, conversation_id, _image(), "Bildschirmfoto.png", "image/png"
+            )
+        ).json()
+        pdf = (await _attach(client, conversation_id, make_pdf(["eins"]))).json()
+        shown = await client.get(
+            f"/conversations/{conversation_id}/documents/{image['id']}/image"
+        )
+        assert shown.status_code == 200
+        assert shown.headers["content-type"] == "image/jpeg"
+        assert shown.content.startswith(b"\xff\xd8\xff")
+        assert (
+            await client.get(
+                f"/conversations/{conversation_id}/documents/{pdf['id']}/image"
+            )
+        ).status_code == 404
+    async with api(user=OTHER) as other:
+        assert (
+            await other.get(
+                f"/conversations/{conversation_id}/documents/{image['id']}/image"
+            )
+        ).status_code == 404

@@ -1,30 +1,34 @@
-import SearchIcon from "@mui/icons-material/Search";
-import { InputAdornment, ListSubheader, TextField } from "@mui/material";
+import { ListSubheader } from "@mui/material";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-/** The search box at the top of a long menu. Keys other than Escape stay in the box, so typing does not jump
- * between menu items. */
-export default function MenuSearchField({ onChange }: { onChange: (text: string) => void }) {
+import SearchField from "@/components/common/SearchField";
+
+/** The search box at the top of a long menu: the compact `SearchField`. Keys other than Escape stay in the box,
+ * so typing does not jump between menu items. Holds its own text unless the menu passes `value`. */
+export default function MenuSearchField({
+  value,
+  onChange,
+}: {
+  value?: string;
+  onChange: (text: string) => void;
+}) {
   const { t } = useTranslation("common");
+  const [own, setOwn] = useState("");
   return (
-    <ListSubheader sx={{ px: 2, pt: 1 }}>
-      <TextField
-        size="small"
+    <ListSubheader sx={{ display: "flex", px: 2, pt: 1, pb: 1 }}>
+      <SearchField
+        size="compact"
+        fullWidth
         autoFocus
-        placeholder={t("search_placeholder_short")}
-        inputProps={{ "aria-label": t("search_placeholder_short") }}
-        InputProps={{
-          startAdornment: (
-            <InputAdornment position="start">
-              <SearchIcon />
-            </InputAdornment>
-          ),
+        value={value ?? own}
+        onChange={(next) => {
+          setOwn(next);
+          onChange(next);
         }}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Escape") {
-            e.stopPropagation();
-          }
+        placeholder={t("search_placeholder_short")}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") event.stopPropagation();
         }}
       />
     </ListSubheader>

@@ -22,11 +22,14 @@ before the card is shown, and the result names each option's datasets by
 the titles found, so an id that is not the data its label names shows
 before the user picks. A card adding an id no dataset has is refused with
 the catalog datasets the answer found, by their exact ids, so the model
-corrects a shortened or invented id in one call. Not on MCP: its clients
-cannot show it.
+corrects a shortened or invented id in one call. A question whose options add
+data a workflow reads (features, a table) beside a map service or a raster,
+which only shows on the map, is refused: a pick of the map led to a second
+card asking for the data. Not on MCP: its clients cannot show it.
 """
 
 import asyncio
+import re
 from collections.abc import Mapping, Sequence
 from difflib import SequenceMatcher
 from typing import Any, Literal
@@ -112,9 +115,25 @@ class AskShown(BaseModel):
     note: str = ASKED_NOTE
 
 
+#: What a dataset holds for a workflow: ``data`` a step reads (features or a
+#: table), a ``map`` that only shows (a map service or a raster), or None
+#: when the lookup could not tell.
+Kind = Literal["data", "map"] | None
+#: Layer types a workflow step reads, and those that only show on the map.
+DATA_TYPES = frozenset({"feature", "table"})
+MAP_TYPES = frozenset({"wms", "wmts", "xyz", "raster"})
+#: The members of a catalog bundle read to tell its kind.
+BUNDLE_MEMBERS = 50
+
 #: What a lookup of an id found: whether it names a dataset (None when the
-#: service could not tell), and the dataset's title when it has one.
-Found = tuple[bool | None, str | None]
+#: service could not tell), the dataset's title when it has one, and its kind.
+Found = tuple[bool | None, str | None, Kind]
+
+
+def _kind(layer_type: Any) -> Kind:
+    if layer_type in DATA_TYPES:
+        return "data"
+    return "map" if layer_type in MAP_TYPES else None
 
 
 def _title(value: Any) -> str | None:
@@ -133,24 +152,64 @@ def _catalog_title(resolved: Any) -> str | None:
     return _title(collection.get("title")) if isinstance(collection, dict) else None
 
 
-async def _catalog_entry(env: ToolEnv, item: str) -> Found:
-    """Whether the catalog has a dataset or a bundle under ``item``, and its
-    title."""
+async def _bundle_kind(env: ToolEnv, item: str) -> Kind:
+    """``data`` when a member of the catalog bundle ``item`` is data a step
+    reads, ``map`` when all are maps, None when the catalog cannot tell."""
+    try:
+        body = await env.call(
+            "catalog",
+            "GET",
+            f"/stac/collections/{quote(item, safe='')}/items",
+            params={"limit": BUNDLE_MEMBERS},
+        )
+    except (ServiceError, ToolFailed):
+        return None
+    features = body.get("features") if isinstance(body, dict) else None
+    kinds = {
+        _kind((member.get("properties") or {}).get("goat:layerType"))
+        for member in features or []
+        if isinstance(member, dict)
+    }
+    if "data" in kinds:
+        return "data"
+    return "map" if kinds == {"map"} else None
+
+
+async def _catalog_kind(env: ToolEnv, item: str, resolved: Any) -> Kind:
+    if not isinstance(resolved, dict):
+        return None
+    if resolved.get("kind") == "item":
+        entry = resolved.get("item")
+        props = entry.get("properties") if isinstance(entry, dict) else None
+        return _kind(props.get("goat:layerType")) if isinstance(props, dict) else None
+    collection = resolved.get("collection")
+    if not isinstance(collection, dict):
+        return None
+    layer_type = collection.get("goat:layerType")
+    if layer_type == "bundle":
+        return await _bundle_kind(env, item)
+    return _kind(layer_type)
+
+
+async def _catalog_entry(env: ToolEnv, item: str, *, kind: bool = True) -> Found:
+    """Whether the catalog has a dataset or a bundle under ``item``, its
+    title and, unless ``kind`` is off, its kind."""
     try:
         resolved = await env.call(
             "catalog", "GET", f"/stac/resolve/{quote(item, safe='')}"
         )
     except ServiceError as exc:
-        return (False if exc.status == 404 else None), None
+        return (False if exc.status == 404 else None), None, None
     except ToolFailed:
-        return None, None
-    return True, _catalog_title(resolved)
+        return None, None, None
+    found_kind = await _catalog_kind(env, item, resolved) if kind else None
+    return True, _catalog_title(resolved), found_kind
 
 
 async def in_catalog(env: ToolEnv, item: str) -> bool | None:
     """Whether the catalog has a dataset or a bundle under ``item``; None
     when it cannot tell (it failed, or did not answer)."""
-    return (await _catalog_entry(env, item))[0]
+    return (await _catalog_entry(env, item, kind=False))[0]
 
 
 async def _core_entry(env: ToolEnv, path: str) -> tuple[bool | None, Any]:
@@ -193,23 +252,26 @@ async def _readable(env: ToolEnv, item: str) -> Found:
     try:
         dataset_id = UUID(item)
     except ValueError:
-        return False, None
+        return False, None, None
     layer, body = await _core_entry(env, f"/api/v2/layer/{dataset_id}")
     if layer is not False:
-        return layer, _title(body.get("name")) if isinstance(body, dict) else None
+        if not isinstance(body, dict):
+            return layer, None, None
+        return layer, _title(body.get("name")), _kind(body.get("type"))
     bundle, _ = await _core_entry(env, f"/api/v2/bundle/{dataset_id}/layers")
-    return bundle, None
+    return bundle, None, None
 
 
 async def _lookup(env: ToolEnv, item: str) -> Found:
     """Whether ``item`` names a dataset: False when neither the catalog nor
     core knows it. A lookup that cannot tell lets it pass: the add tools
     check it again. With the title either of them gave."""
-    (catalog, catalog_title), (own, own_title) = await asyncio.gather(
-        _catalog_entry(env, item), _readable(env, item)
-    )
+    (
+        (catalog, catalog_title, catalog_kind),
+        (own, own_title, own_kind),
+    ) = await asyncio.gather(_catalog_entry(env, item), _readable(env, item))
     known = False if catalog is False and own is False else True
-    return known, catalog_title or own_title
+    return known, catalog_title or own_title, catalog_kind or own_kind
 
 
 def _clip(title: str) -> str:
@@ -242,11 +304,13 @@ def _found_datasets(found: Mapping[str, str], refused: Sequence[str]) -> str:
     return f" The catalog datasets this answer found, the closest ids first: {listed}."
 
 
-async def _check_adds(env: ToolEnv, card: AskUserInput) -> dict[str, str | None]:
+async def _check_adds(
+    env: ToolEnv, card: AskUserInput
+) -> dict[str, tuple[str | None, Kind]]:
     """Refuses a card whose options add ids no dataset has, each id looked up
     once, all at the same time, and one with more ids than
-    ``MAX_CHECKED_ADDS`` without looking any up. The titles the lookups
-    found, by id."""
+    ``MAX_CHECKED_ADDS`` without looking any up. The title and kind the
+    lookups found, by id."""
     ids = list(
         dict.fromkeys(
             item
@@ -267,9 +331,9 @@ async def _check_adds(env: ToolEnv, card: AskUserInput) -> dict[str, str | None]
             strict=True,
         )
     )
-    unknown = [item for item, (known, _) in found.items() if known is False]
+    unknown = [item for item, (known, _, _) in found.items() if known is False]
     if not unknown:
-        return {item: title for item, (_, title) in found.items()}
+        return {item: (title, kind) for item, (_, title, kind) in found.items()}
     named = ", ".join(repr(item) for item in unknown[:_NAMED_ADDS])
     if len(unknown) > _NAMED_ADDS:
         named += f" and {len(unknown) - _NAMED_ADDS} more"
@@ -285,7 +349,9 @@ async def _check_adds(env: ToolEnv, card: AskUserInput) -> dict[str, str | None]
     )
 
 
-def _named_adds(card: AskUserInput, titles: dict[str, str | None]) -> list[OptionAdds]:
+def _named_adds(
+    card: AskUserInput, titles: Mapping[str, str | None]
+) -> list[OptionAdds]:
     """The options that add datasets, each with the titles of what it adds."""
     return [
         OptionAdds(
@@ -296,6 +362,77 @@ def _named_adds(card: AskUserInput, titles: dict[str, str | None]) -> list[Optio
         for option in question.options
         if option.adds
     ]
+
+
+def _maps_beside_data(
+    card: AskUserInput, looked_up: Mapping[str, tuple[str | None, Kind]]
+) -> str | None:
+    """Why ``card`` cannot be shown: a question offers data a workflow reads
+    beside a map service or a raster, which only shows on the map (live,
+    07.12.2026: "ALKIS Tatsächliche Nutzung", a bundle of WMS layers, beside
+    a land use of polygons; its pick led to a second card for the data)."""
+    for question in card.questions:
+        # By position: two options may share a label.
+        kinds = {
+            index: {looked_up.get(item, (None, None))[1] for item in option.adds}
+            for index, option in enumerate(question.options)
+            if option.adds
+        }
+        if not any("data" in found for found in kinds.values()):
+            continue
+        for index, option in enumerate(question.options):
+            if not option.adds or kinds[index] != {"map"}:
+                continue
+            title = looked_up.get(option.adds[0], (None, None))[0] or option.adds[0]
+            return (
+                f'In "{question.header}" the option "{option.label}" adds '
+                f"{title!r}, a map service or raster: it only shows on the map and "
+                "no workflow step reads it, while the other options add data a "
+                "step reads. Offer only datasets with features or a table for this "
+                "choice, and the map in a question of its own in the same card "
+                "when the user should see it."
+            )
+    return None
+
+
+def _names_alike(label: str, names: str) -> bool:
+    """Whether an option's label shares a word of three letters or more with
+    a layer's or its project's name."""
+    words = {w for w in re.findall(r"[^\W\d_]{3,}", names.casefold())}
+    return any(w in words for w in re.findall(r"[^\W\d_]{3,}", label.casefold()))
+
+
+def _layer_of_another_project(
+    card: AskUserInput, other_layers: dict[int, tuple[str, str | None, str]]
+) -> str | None:
+    """Why ``card`` cannot be shown: an option's value is a layer another
+    project holds (core_find_layers found it), which no tool can use in the
+    open project; a pick of it led to a second card asking for the dataset.
+    The option offers the layer's dataset in its adds instead."""
+    for question in card.questions:
+        for option in question.options:
+            value = (option.value or "").strip()
+            if not value.isdigit() or int(value) not in other_layers:
+                continue
+            project, dataset, name = other_layers[int(value)]
+            if not _names_alike(option.label, f"{name} {project}"):
+                # A number of another kind (minutes, a radius) that happens to
+                # be such a layer's id.
+                continue
+            if dataset is None:
+                return (
+                    f'The option "{option.label}" picks {name!r}, a layer of the '
+                    f"project {project!r} whose data the user cannot read: it "
+                    "cannot be used in the open project. Offer another dataset."
+                )
+            return (
+                f'The option "{option.label}" picks {name!r} by its '
+                f"layer_project_id {value}, a layer of the project {project!r}: "
+                "no tool uses another project's layer in the open project. Offer "
+                f'its dataset instead: "adds": ["{dataset}"] (added with '
+                "project_add_dataset once picked)."
+            )
+    return None
 
 
 async def _ask(env: ToolEnv, args: AskUserInput) -> AskShown:
@@ -313,7 +450,14 @@ async def _ask(env: ToolEnv, args: AskUserInput) -> AskShown:
     unadded = unadded_dataset(args, env.catalog_titles)
     if unadded is not None:
         raise InputInvalid(unadded)
-    adds = _named_adds(args, await _check_adds(env, args))
+    elsewhere = _layer_of_another_project(args, env.other_layers)
+    if elsewhere is not None:
+        raise InputInvalid(elsewhere)
+    looked_up = await _check_adds(env, args)
+    maps = _maps_beside_data(args, looked_up)
+    if maps is not None:
+        raise InputInvalid(maps)
+    adds = _named_adds(args, {item: title for item, (title, _) in looked_up.items()})
     card_id = CARD_PREFIX + uuid4().hex
     await env.emit_data("ask", card_data(card_id, args), part_id=card_id)
     if not adds:

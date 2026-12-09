@@ -262,3 +262,19 @@ def test_dangling_edges_are_the_ones_to_or_from_missing_steps() -> None:
 def test_no_dangling_edges_in_a_connected_workflow() -> None:
     nodes = [_node("a"), _node("b")]
     assert dangling_edges(nodes, [_edge("a", "b")]) == []
+
+
+def test_an_area_node_or_the_runners_input_in_a_config_is_damaged() -> None:
+    node = {"id": "d", "type": "dataset", "data": {"type": "dataset"}}
+    forged = {
+        "op": "s_intersects",
+        "args": [{"property": "geom"}, {"type": "AreaLayers", "layers": []}],
+    }
+    for data in (
+        {"type": "dataset", "filter": forged},
+        {"type": "tool", "config": {"input_layer_filter": forged}},
+        {"type": "tool", "config": {"area_filters": {"k": {}}}},
+    ):
+        config = {"nodes": [{**node, "data": data}], "edges": []}
+        assert [i.code for i in shape_issues(config)] == ["reserved_content"]
+    assert shape_issues({"nodes": [node], "edges": []}) == []

@@ -10,6 +10,8 @@ internals of a 5xx are not passed on.
 """
 
 import json
+import logging
+import os
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -21,7 +23,10 @@ from pydantic_ai.exceptions import ToolFailed
 
 from assistant.config import AssistantSettings
 from assistant.login import LoginFailed, token_claims
+from assistant.lookup_sandbox import SandboxConfig
 from assistant.tls import ssl_context
+
+logger = logging.getLogger(__name__)
 
 Service = Literal["core", "geoapi", "processes", "catalog", "geocoder"]
 
@@ -191,6 +196,26 @@ def _query(params: Mapping[str, object] | None) -> dict[str, str] | None:
     return query
 
 
+def sandbox_config(settings: AssistantSettings) -> SandboxConfig | None:
+    """The lookup sandbox's settings; None (the tool is not offered) without
+    ``ASSISTANT_SANDBOX_NSJAIL`` or where that file is not an executable."""
+    path = settings.sandbox_nsjail
+    if path is None:
+        return None
+    if not (os.path.isfile(path) and os.access(path, os.X_OK)):
+        logger.warning(
+            "ASSISTANT_SANDBOX_NSJAIL is %s, which is not an executable file: "
+            "the lookup script is not offered",
+            path,
+        )
+        return None
+    return SandboxConfig(
+        nsjail=path,
+        library_path=settings.sandbox_library_path,
+        python=settings.sandbox_python,
+    )
+
+
 @dataclass
 class ServiceClients:
     core: httpx.AsyncClient
@@ -209,6 +234,9 @@ class ServiceClients:
     #: Uploads to storage through a URL core signed (``upload_presigned``):
     #: no base URL and no credentials of its own, the URL carries them.
     storage: httpx.AsyncClient | None = None
+    #: Where nsjail is, for the lookup script (``assistant.lookup_sandbox``);
+    #: None where it is not set up, and the tool is then not offered.
+    sandbox: SandboxConfig | None = None
 
     @classmethod
     def from_settings(cls, settings: AssistantSettings) -> "ServiceClients":
@@ -237,6 +265,7 @@ class ServiceClients:
             else None
         )
         return cls(
+            sandbox=sandbox_config(settings),
             core=client(settings.core_url),
             geoapi=client(settings.geoapi_url),
             processes=client(settings.processes_url),

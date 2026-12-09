@@ -3,7 +3,7 @@ import * as z from "zod";
 export const spaceKind = z.enum(["personal", "team", "organization"]);
 export const spaceDefaultRole = z.enum(["viewer", "editor"]);
 export const contentRole = z.enum(["owner", "editor", "viewer"]);
-export const contentType = z.enum(["layer", "project", "folder", "bundle", "template"]);
+export const contentType = z.enum(["layer", "project", "folder", "bundle", "template", "connection"]);
 export const contentView = z.enum(["space", "shared_with_me", "shared_with_space", "recent"]);
 
 export const spaceSchema = z.object({
@@ -59,6 +59,8 @@ export const contentItemSchema = z.object({
   is_linked: z.boolean().optional(),
   /** Layers only: the host a linked layer is drawn from, or a WFS import was copied from. */
   source_host: z.string().nullable().optional(),
+  /** Layers only: the saved connection the layer is drawn from, its id and name, when the reader may read it. */
+  connection: z.object({ id: z.string(), name: z.string() }).nullable().optional(),
   is_shortcut: z.boolean().default(false),
   restricted: z.boolean().default(false),
   restricted_inherited: z.boolean().default(false),
@@ -76,6 +78,10 @@ export const contentItemSchema = z.object({
    * shipped, catalog-origin dataset (T5). Optional for the same reason as
    * `template_kinds` above — read as `item.template_ships_data ?? false`. */
   template_ships_data: z.boolean().optional(),
+  /** `type: "connection"` rows only: the service kind (wms, wmts, xyz, cog, wfs). */
+  connection_kind: z.string().nullable().optional(),
+  /** `type: "connection"` rows only: the last check's outcome (ok, failed, needs_sign_in, unknown). */
+  connection_status: z.string().nullable().optional(),
 });
 
 export const contentPageSchema = z.object({
@@ -136,6 +142,8 @@ export const transferResultSchema = z.object({
     project: z.number().int().default(0),
     layer: z.number().int().default(0),
     bundle: z.number().int().default(0),
+    template: z.number().int().default(0),
+    connection: z.number().int().default(0),
   }),
   shortcuts: z.number().int(),
   trashed_moved: z.number().int(),

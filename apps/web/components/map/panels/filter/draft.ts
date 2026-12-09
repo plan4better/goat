@@ -74,8 +74,13 @@ export const typeOfRow = (row: FilterCondition, fields: Fields): FieldType | und
 export const isUnfinished = (row: FilterRow, fields: Fields) =>
   rowToCql(row, typeOfRow(row, fields), { orEmpty: true }) === null;
 
-/** What a model saves, as text to compare. */
-export const writtenText = (model: FilterModel, fields: Fields) => JSON.stringify(writeFilter(model, fields));
+/** What a model saves, as text to compare. A workflow step's area refers to a layer's features: a piece with no
+ * polygons, which the CQL does not hold, counts too. */
+export const writtenText = (model: FilterModel, fields: Fields) =>
+  JSON.stringify([
+    writeFilter(model, fields),
+    model.area?.enabled ? model.area.pieces.filter((piece) => !piece.polygons.length) : undefined,
+  ]);
 
 export class DraftStore {
   private model: FilterModel;

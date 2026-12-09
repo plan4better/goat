@@ -1031,3 +1031,105 @@ async def test_synthesized_end_carries_the_run_error(
         "type": "error",
         "errorText": "model unreachable",
     }
+
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+
+async def test_a_map_picture_reaches_the_run_waiting_for_it(
+    db: Database, settings: AssistantSettings, gate: Gate
+) -> None:
+    """``map.screenshot``: the run asks the page for a picture (a data part)
+    and the page posts it back for the running answer only."""
+    async with (
+        _services(db, settings, _gated(gate)) as services,
+        _client(settings, services) as client,
+    ):
+        conversation_id = await _new_conversation(client)
+        first = asyncio.create_task(
+            client.post(f"/conversations/{conversation_id}/runs", json=RUN)
+        )
+        await gate.at_first_token()
+        active = await services.repo.active_run(UUID(conversation_id))
+        assert active is not None
+        run_id = active["id"]
+        emitted: list[dict[str, Any]] = []
+
+        async def emit(
+            name: str, data: dict[str, Any], *, part_id: str | None = None
+        ) -> str:
+            emitted.append(data)
+            return part_id or ""
+
+        waiting = asyncio.create_task(services.runs._request_snapshot(run_id, emit))
+        await _until(lambda: bool(emitted))
+        request_id = emitted[0]["request_id"]
+        url = f"/conversations/{conversation_id}/runs/{run_id}/snapshots/{request_id}"
+        # Only a JPEG or PNG, and only for the running answer.
+        assert (await client.post(url, content=b"<svg/>")).status_code == 415
+        other = f"/conversations/{conversation_id}/runs/{UUID(int=9)}/snapshots/{request_id}"
+        assert (await client.post(other, content=JPEG)).status_code == 404
+        assert (await client.post(url, content=JPEG)).status_code == 202
+        assert await asyncio.wait_for(waiting, WAIT) == JPEG
+        # A page without its map drawn says so, and the run goes on at once.
+        emitted.clear()
+        waiting = asyncio.create_task(services.runs._request_snapshot(run_id, emit))
+        await _until(lambda: bool(emitted))
+        none = f"/conversations/{conversation_id}/runs/{run_id}/snapshots/{emitted[0]['request_id']}"
+        assert (
+            await client.post(none, params={"unavailable": "true"})
+        ).status_code == 202
+        assert await asyncio.wait_for(waiting, WAIT) is None
+        gate.set()
+        await first
+
+
+async def test_a_map_picture_for_a_run_elsewhere_goes_over_the_control_channel(
+    db: Database, settings: AssistantSettings
+) -> None:
+    bus = InMemoryEventBus()
+    repo = Repository(db)
+    here = RunManager(repo, bus, settings, owner="here")
+    there = RunManager(repo, bus, settings, owner="there")
+    await here.start()
+    await there.start()
+    try:
+        run_id = UUID(int=5)
+        emitted: list[dict[str, Any]] = []
+
+        async def emit(
+            name: str, data: dict[str, Any], *, part_id: str | None = None
+        ) -> str:
+            emitted.append(data)
+            return ""
+
+        waiting = asyncio.create_task(there._request_snapshot(run_id, emit))
+        await _until(lambda: bool(emitted))
+        await here.deliver_snapshot(run_id, emitted[0]["request_id"], JPEG)
+        assert await asyncio.wait_for(waiting, WAIT) == JPEG
+    finally:
+        await here.stop()
+        await there.stop()
+
+
+async def test_a_tab_without_the_map_does_not_win_over_one_with_it(
+    db: Database, settings: AssistantSettings
+) -> None:
+    bus = InMemoryEventBus()
+    runs = RunManager(Repository(db), bus, settings, owner="here")
+    run_id = UUID(int=6)
+    emitted: list[dict[str, Any]] = []
+
+    async def emit(
+        name: str, data: dict[str, Any], *, part_id: str | None = None
+    ) -> str:
+        emitted.append(data)
+        return ""
+
+    waiting = asyncio.create_task(runs._request_snapshot(run_id, emit))
+    await _until(lambda: bool(emitted))
+    request_id = emitted[0]["request_id"]
+    # The tab without the map answers first, the one with it a moment later.
+    await runs.deliver_snapshot(run_id, request_id, None)
+    await runs.deliver_snapshot(run_id, request_id, JPEG)
+    assert await asyncio.wait_for(waiting, WAIT) == JPEG

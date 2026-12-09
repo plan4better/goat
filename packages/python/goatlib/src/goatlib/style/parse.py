@@ -274,13 +274,62 @@ _BOUNDS = {
 }
 
 
+#: The parts of `symbol`: a key of one of them named like another part sits in the wrong place.
+_PART_NAMES = frozenset(
+    {"fill", "outline", "line", "casing", "arrows", "marker", "label", "extrude"}
+)
+
+
+def _class_label_slip(segments: list[str], error: dict[str, Any]) -> str | None:
+    """A class's legend text written as its `label`, which draws a text on the
+    map: a text in place of the label object, or a `name` inside it."""
+    if (
+        len(segments) >= 2
+        and segments[-1] == "label"
+        and isinstance(error.get("input"), str)
+    ):
+        record = segments[:-1]
+    elif len(segments) >= 3 and segments[-2:] == ["label", "name"]:
+        record = segments[:-2]
+    else:
+        return None
+    in_record = (len(record) >= 2 and record[-2] == "classes") or (
+        bool(record) and record[-1] in ("other", "no_data")
+    )
+    if not in_record:
+        return None
+    return (
+        f'A class\'s legend text is its "name" (/{"/".join([*record, "name"])}); '
+        '"label" draws a text on the map.'
+    )
+
+
 def _message(code: str, segments: list[str], error: dict[str, Any], model: Any) -> str:
     key = segments[-1] if segments else ""
+    slip = _class_label_slip(segments, error)
+    if slip is not None:
+        return slip
     if code == "unknown_key":
         # A model that refuses a key itself (`PydanticCustomError`) says why.
         if error["type"] == "unknown_key":
             return str(error["msg"])
         keys = _keys_at(model, error["loc"])
+        if (
+            key in _PART_NAMES
+            and len(segments) >= 3
+            and segments[-3] == "symbol"
+            and segments[-2] != key
+        ):
+            # A part written inside another part: the model's most common slip.
+            return (
+                f'"{key}" is not a key of {segments[-2]}. It is a part of symbol beside it: '
+                f"set /symbol/{key}"
+                + (
+                    " (color, width and opacity draw the ring around a marker)."
+                    if key == "outline" and segments[-2] == "marker"
+                    else "."
+                )
+            )
         if not keys:
             return f'"{key}" is not a key here.'
         named = ", ".join(keys[:MAX_KEYS_NAMED])

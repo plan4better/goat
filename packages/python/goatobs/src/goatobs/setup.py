@@ -28,6 +28,7 @@ no SDK initialised, no logging changes, no env mutations.
 
 import logging
 import os
+from typing import Any, Callable, Sequence
 
 from opentelemetry.sdk.resources import Resource
 
@@ -54,6 +55,7 @@ def setup_observability(
     *,
     service_name: str,
     fastapi_app: object | None = None,
+    extra_log_processors: Sequence[Callable[[Any, str, Any], Any]] = (),
 ) -> None:
     """Bootstrap structlog + OTel tracing + OTel metrics if OTEL_ENABLED.
 
@@ -61,7 +63,12 @@ def setup_observability(
     instrumentation attaches to the actual app — without it,
     FastAPIInstrumentor falls back to class-level monkey-patching,
     which doesn't reach apps already constructed via
-    `from fastapi import FastAPI; app = FastAPI(...)`."""
+    `from fastapi import FastAPI; app = FastAPI(...)`.
+
+    `extra_log_processors` go to `setup_logging(extra_processors=...)`:
+    structlog processors that run on every record after its exception is
+    rendered to text and before the renderer (geoapi passes goatlib's
+    `redact_exception_text`)."""
     if not _is_truthy(os.environ.get("OTEL_ENABLED")):
         return
 
@@ -91,6 +98,7 @@ def setup_observability(
         environment=environment,
         json_output=json_output,
         level=log_level,
+        extra_processors=extra_log_processors,
     )
     meter_provider = setup_metrics(
         resource=resource,

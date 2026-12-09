@@ -19,8 +19,10 @@ from core.db.models.organization import Organization
 from core.db.models.space import Space, SpaceKind
 from core.db.models.team import Team
 from core.db.models.user import User
+from fastapi import HTTPException
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from tests.authz.conftest import insert_connection
 
 S = settings.SCHEMA
 
@@ -353,6 +355,128 @@ async def test_leaver_with_only_templates_needs_an_heir_and_keeps_them(
         )
     ).one()
     assert row == (heir_space_id, heir_id), "the template moved to the heir"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("trashed", [False, True], ids=["live", "trashed"])
+async def test_team_with_a_connection_cannot_be_deleted(
+    trashed: bool,
+    db_session: AsyncSession,
+    roles: dict[str, UUID],
+    make_user: Callable[..., Awaitable[User]],
+    make_org: Callable[[], Awaitable[Organization]],
+    make_team: Callable[..., Awaitable[Team]],
+) -> None:
+    """`connection.space_id` is ON DELETE CASCADE like the other content
+    tables, so a connection alone, live or still in the trash, must keep the
+    team alive rather than go with its space."""
+    org = await make_org()
+    lead = await make_user(org.id)
+    team = await make_team(lead, org=org)
+    space = await crud_space.ensure_team(db_session, team.id)
+    root_id = await crud_space.ensure_root_folder(db_session, space.id)
+    cid = await insert_connection(db_session, space.id, root_id, lead.id)
+    if trashed:
+        await db_session.execute(
+            text(f"UPDATE {S}.connection SET deleted_at = now() WHERE id = :c"),
+            {"c": cid},
+        )
+    await db_session.commit()
+
+    with pytest.raises(HTTPException) as e:
+        await crud_team.delete_team(db=db_session, team_id=team.id)
+    assert e.value.status_code == 409
+    assert (
+        await db_session.execute(
+            text(f"SELECT count(*) FROM {S}.connection WHERE id = :c"), {"c": cid}
+        )
+    ).scalar_one() == 1
+
+
+@pytest.mark.asyncio
+async def test_leaver_with_only_connections_needs_an_heir_and_keeps_them(
+    db_session: AsyncSession,
+    roles: dict[str, UUID],
+    make_user: Callable[..., Awaitable[User]],
+    make_org: Callable[[], Awaitable[Organization]],
+    make_folder: Callable[..., Awaitable[Folder]],
+) -> None:
+    """D2: `connection.space_id` is ON DELETE CASCADE, so a member whose only
+    content is connections must be refused without `reassign_to`. With an
+    heir the connections move like layers (connections spec section 7): to
+    the heir's personal space and ownership, in the folder that moved with
+    them, with the sign-in token unchanged. Another user's pin stays; the
+    leaver's own pin goes with the account."""
+    org = await make_org()
+    leaver, heir = await make_user(org.id), await make_user(org.id)
+    await _org_role(db_session, leaver, roles)
+    folder = await make_folder(leaver, "services")
+    token = "sbx1.secret-token-bytes"
+    cid = await insert_connection(
+        db_session,
+        folder.space_id,
+        folder.id,
+        leaver.id,
+        auth_kind="basic",
+        secret_encrypted=token,
+    )
+    for pinned_by in (leaver.id, heir.id):
+        await db_session.execute(
+            text(
+                f"INSERT INTO {S}.connection_user (connection_id, user_id, pinned_at) "
+                "VALUES (:c, :u, now())"
+            ),
+            {"c": cid, "u": pinned_by},
+        )
+    await db_session.commit()
+    leaver_id, heir_id, folder_id = leaver.id, heir.id, folder.id
+
+    with pytest.raises(ValueError) as refused:
+        await crud_organization.remove_user(
+            db=db_session, organization_id=str(org.id), user_id=str(leaver_id)
+        )
+    assert "reassign" in str(refused.value).lower()
+
+    await crud_organization.remove_user(
+        db=db_session,
+        organization_id=str(org.id),
+        user_id=str(leaver_id),
+        reassign_to=str(heir_id),
+    )
+    db_session.expire_all()
+    heir_space_id = (
+        await db_session.execute(
+            text(f"SELECT id FROM {S}.space WHERE user_id = :u"), {"u": heir_id}
+        )
+    ).scalar_one()
+    row = (
+        await db_session.execute(
+            text(
+                f"SELECT space_id, user_id, folder_id, secret_encrypted "
+                f"FROM {S}.connection WHERE id = :c"
+            ),
+            {"c": cid},
+        )
+    ).one()
+    assert tuple(row) == (
+        heir_space_id,
+        heir_id,
+        folder_id,
+        token,
+    ), "the connection moved to the heir as stored"
+    pins = (
+        (
+            await db_session.execute(
+                text(
+                    f"SELECT user_id FROM {S}.connection_user WHERE connection_id = :c"
+                ),
+                {"c": cid},
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert pins == [heir_id]
 
 
 @pytest.mark.asyncio

@@ -1,9 +1,9 @@
 // The area a layer covers, for zoom to layer and every map that opens on a layer: its stored extent where that
-// says something, else what the data, the file or the service tells.
+// says something, else what the data, the file or the service's description tells.
 import { getExtent } from "@/lib/api/processes";
 import { fetchRasterBounds } from "@/lib/api/rasters";
 import { isCatalogLayer } from "@/lib/utils/catalog-layer";
-import { parseCapabilities, selectionBounds } from "@/lib/utils/externalService";
+import { boundsWithCourier } from "@/lib/utils/courier";
 import { type Bounds, asBounds, boundsOfExtent, storedBounds } from "@/lib/utils/map/extentBounds";
 
 /** What the helpers read of a layer: a project layer, a dataset or a layer tree node all have it. */
@@ -15,106 +15,28 @@ export interface ExtentLayer {
   extent?: string | null;
   other_properties?: Record<string, unknown> | null;
   query?: { cql?: Record<string, unknown> | null } | null;
+  /** The saved connection a map service layer is drawn from, which knows the service's area. */
+  connection_id?: string | null;
+  connection?: unknown;
 }
 
-/** OGC request parameters GOAT writes itself; a server's own (MapServer's `map=`) are kept. */
-const OGC_PARAMS = new Set([
-  "bbox",
-  "service",
-  "request",
-  "layers",
-  "layer",
-  "styles",
-  "style",
-  "format",
-  "transparent",
-  "width",
-  "height",
-  "srs",
-  "crs",
-  "version",
-  "dpi",
-  "map_resolution",
-  "format_options",
-  "tilematrixset",
-  "tilematrix",
-  "tilerow",
-  "tilecol",
-]);
-
-const parseUrl = (address: string | null | undefined): URL | undefined => {
-  if (!address) return undefined;
-  try {
-    const url = new URL(address);
-    return url.protocol === "http:" || url.protocol === "https:" ? url : undefined;
-  } catch {
-    return undefined;
-  }
-};
-
-const kvpCapabilities = (url: URL, service: "WMS" | "WMTS") => {
-  const kept = new URLSearchParams();
-  url.searchParams.forEach((value, key) => {
-    if (!OGC_PARAMS.has(key.toLowerCase())) kept.append(key, value);
-  });
-  kept.append("SERVICE", service);
-  kept.append("REQUEST", "GetCapabilities");
-  return `${url.origin}${url.pathname}?${kept.toString()}`;
-};
-
-/** A WMS layer's capabilities address, from the GetMap address it draws from. */
-export function wmsCapabilitiesUrl(address: string | null | undefined): string | undefined {
-  const url = parseUrl(address);
-  return url ? kvpCapabilities(url, "WMS") : undefined;
-}
-
-/**
- * A WMTS layer's capabilities address, from the tile address it draws from: a KVP GetTile address asks the same
- * endpoint; a RESTful one keeps them at `{base}/1.0.0/WMTSCapabilities.xml`, with its tiles under `{base}/1.0.0/` or
- * `{base}/tile/1.0.0/`. A bare tile template has none.
- */
-export function wmtsCapabilitiesUrl(address: string | null | undefined): string | undefined {
-  const url = parseUrl(address);
-  if (!url) return undefined;
-  const request = [...url.searchParams.entries()].find(([key]) => key.toLowerCase() === "request")?.[1];
-  if (request?.toLowerCase() === "gettile") return kvpCapabilities(url, "WMTS");
-  const path = decodeURIComponent(url.pathname);
-  const at = path.indexOf("/1.0.0/");
-  if (at < 0) return undefined;
-  const base = path.slice(0, at).replace(/\/tile$/, "");
-  return `${url.origin}${base}/1.0.0/WMTSCapabilities.xml`;
-}
+/** A WMS or WMTS layer drawn from a saved connection: the gateway reads its area from the service's description.
+ * One the backfill could not link (it named no service layer) has nothing to ask. */
+const isServiceWithConnection = (layer: ExtentLayer) =>
+  (layer.data_type === "wms" || layer.data_type === "wmts") && !!(layer.connection_id || layer.connection);
 
 /**
  * Whether zoom to layer can ever work for `layer`, decided before anything is fetched: not for a table (no geometry),
- * nor for a raster layer stored without an extent that nothing could tell (an XYZ tile template, a WMTS tile
- * template whose capabilities cannot be found).
+ * nor for a raster layer stored without an extent that nothing could tell (an XYZ tile template, a map service
+ * layer without a connection).
  */
 export function canZoomTo(layer: ExtentLayer): boolean {
   if (layer.type === "table") return false;
   if (storedBounds(layer) || layer.type !== "raster") return true;
-  switch (layer.data_type) {
-    case "cog":
-      return true;
-    case "wms":
-      return !!wmsCapabilitiesUrl(layer.url);
-    case "wmts":
-      return !!wmtsCapabilitiesUrl(layer.url);
-    default:
-      return false;
-  }
+  return layer.data_type === "cog" || isServiceWithConnection(layer);
 }
 
-/** The service layer names a WMS or WMTS layer draws: stored with it, else in its address's `LAYERS`. */
-const serviceLayerNames = (layer: ExtentLayer): string[] => {
-  const stored = layer.other_properties?.["layers"];
-  if (Array.isArray(stored) && stored.length) return stored.map(String);
-  const url = parseUrl(layer.url);
-  const param = url && [...url.searchParams.entries()].find(([key]) => /^layers?$/i.test(key))?.[1];
-  return param ? param.split(",").filter(Boolean) : [];
-};
-
-/** Lookups already made, by what they asked: a service's capabilities or a file's header is read once. */
+/** Lookups already made, by what they asked: a layer's bounds or a file's header is read once. */
 const lookups = new Map<string, Promise<Bounds | undefined>>();
 
 /** Forget the lookups (tests). */
@@ -136,37 +58,26 @@ const once = (key: string, lookup: () => Promise<Bounds | undefined>): Promise<B
   return pending;
 };
 
-const serviceBounds = (capabilitiesUrl: string, names: string[]) =>
-  once(`service:${capabilitiesUrl}:${names.join(",")}`, async () => {
-    if (!names.length) return undefined;
-    const response = await fetch(capabilitiesUrl, { headers: { Accept: "application/xml, text/xml, */*" } });
-    if (!response.ok) return undefined;
-    const service = parseCapabilities(capabilitiesUrl, await response.text());
-    return asBounds(selectionBounds(service, names));
-  });
-
 /**
  * The area `layer` covers, or undefined where nothing tells.
  *
  * - A feature layer: its rows, measured, when a filter hides some of them, when it is a catalog layer (whose stored
  *   extent is the bbox its provider published, often a whole territory) or when it is stored without an extent;
  *   else, and when measuring fails, the stored extent.
- * - A raster layer: its stored extent; else a COG file's bounds (geoapi reads them from its header), a WMS or
- *   WMTS layer's bounds from the service's capabilities. An XYZ layer has none.
+ * - A raster layer: its stored extent; else a COG file's bounds (geoapi reads them from its header), or a WMS or
+ *   WMTS layer's bounds from its connection's description (the gateway stores them as the layer's extent on the
+ *   first answer, so the next load has them). An XYZ layer, and a map service layer without a connection, has none.
  */
 export async function resolveLayerBounds(layer: ExtentLayer): Promise<Bounds | undefined> {
   const stored = storedBounds(layer);
   if (layer.type === "raster") {
     if (stored) return stored;
-    if (layer.data_type === "cog" && layer.layer_id) {
-      const id = layer.layer_id;
+    const id = layer.layer_id;
+    if (!id) return undefined;
+    if (layer.data_type === "cog")
       return once(`cog:${id}`, async () => asBounds(await fetchRasterBounds(id)));
-    }
-    if (layer.data_type === "wms" || layer.data_type === "wmts") {
-      const capabilities =
-        layer.data_type === "wms" ? wmsCapabilitiesUrl(layer.url) : wmtsCapabilitiesUrl(layer.url);
-      return capabilities ? serviceBounds(capabilities, serviceLayerNames(layer)) : undefined;
-    }
+    if (isServiceWithConnection(layer))
+      return once(`bounds:${id}`, async () => asBounds(await boundsWithCourier(id)));
     return undefined;
   }
   if (layer.type === "table") return undefined;

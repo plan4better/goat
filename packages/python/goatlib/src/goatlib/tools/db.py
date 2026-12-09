@@ -9,8 +9,10 @@ These operations are shared across all tools (buffer, clip, join, etc.)
 to avoid code duplication in Windmill scripts.
 """
 
+import datetime as dt
 import json
 import logging
+import os
 import uuid as uuid_module
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -20,6 +22,8 @@ from typing import Any, Literal, Self
 import asyncpg
 from pydantic import BaseModel, Field, model_validator
 
+from goatlib.connections.resources import parse_resource
+from goatlib.connections.schedule import Schedule, next_refresh_at
 from goatlib.models.bundle import (
     BundleArtifactBuildStatus,
     BundleStatus,
@@ -51,6 +55,21 @@ def _decode_jsonb(value: Any) -> dict[str, Any] | None:
         logger.warning("Could not decode JSONB value: %r", value)
         return None
     return decoded if isinstance(decoded, dict) else None
+
+
+def _connection_link_json(
+    connection_id: str | None, resource: dict[str, Any] | None
+) -> str | None:
+    """The `connection_layer.resource` of a WFS copy as JSON, the resource
+    validated (`parse_resource`, as every writer of the row does); None for a
+    layer that is no copy from a connection."""
+    if connection_id is None and resource is None:
+        return None
+    if connection_id is None or resource is None:
+        raise ValueError("A connection layer needs its connection and its resource")
+    uuid_module.UUID(str(connection_id))
+    parsed = parse_resource("wfs", resource)
+    return json.dumps(parsed.model_dump(mode="json", exclude_none=True))
 
 
 def normalize_geometry_type(geom_type: str | None) -> str | None:
@@ -184,7 +203,9 @@ class ToolDatabaseService:
 
     async def user_can(
         self: Self,
-        resource_type: Literal["layer", "project", "bundle", "folder", "template"],
+        resource_type: Literal[
+            "layer", "project", "bundle", "folder", "template", "connection"
+        ],
         resource_id: str,
         user_id: str,
         action: Literal["read", "write", "share", "delete"],
@@ -300,6 +321,10 @@ class ToolDatabaseService:
         job_id: str | None = None,
         description: str | None = None,
         data_snapshot: int | None = None,
+        connection_id: str | None = None,
+        resource: dict[str, Any] | None = None,
+        source_version: str | None = None,
+        schedule: dict[str, Any] | None = None,
     ) -> dict[str, Any] | None:
         """Create a layer record in customer.layer, with its default style.
 
@@ -324,10 +349,31 @@ class ToolDatabaseService:
             data_snapshot: The DuckLake snapshot that wrote the layer's data, which
                 the fingerprint of its computed style values names (spec 12)
             description: The layer's description, as an import was given it
+            connection_id: The saved WFS connection the layer's features were
+                copied from; its `connection_layer` row is written with the
+                layer, in the same transaction. Given together with `resource`.
+            source_version: The copy's content fingerprint
+                (`refresh_job.content_fingerprint`), stored on that row so
+                the first refresh can find the source unchanged. The row's
+                last good read (`last_success_at`) is the database's now()
+                either way.
+            resource: What the layer copied of that connection's service, a
+                WFS resource (`{"type_name", "srs"}`), validated before
+                anything is written.
+            schedule: The copy's Keep updated schedule (a `Schedule`, checked
+                before anything is written), stored on that row with its
+                first slot after the database's now(), in the schedule's zone
+                or else the worker's `TZ`, as the refresh job computes slots.
+                None leaves the copy Off.
 
         Returns:
             The default style written, None for a table
         """
+        link_json = _connection_link_json(connection_id, resource)
+        kept = Schedule.model_validate(schedule) if schedule is not None else None
+        if kept is not None and link_json is None:
+            raise ValueError("Only a copy from a connection has a schedule")
+
         # Normalize geometry type (POINT -> point, LINESTRING -> line, etc.)
         normalized_geom = normalize_geometry_type(geometry_type)
 
@@ -401,6 +447,47 @@ class ToolDatabaseService:
             )
             if record.type != "table":
                 await insert_dataset_default(conn, self.schema, record.id, style)
+            if link_json is not None:
+                kept = kept or Schedule(freq="off")
+                await conn.execute(
+                    f"""
+                    INSERT INTO {self.schema}.connection_layer
+                        (layer_id, connection_id, resource, schedule_freq,
+                         schedule_time, schedule_weekday, schedule_monthday,
+                         schedule_tz)
+                    VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8)
+                    """,
+                    record.id,
+                    uuid_module.UUID(str(connection_id)),
+                    link_json,
+                    kept.freq,
+                    dt.time.fromisoformat(kept.time) if kept.time else None,
+                    kept.weekday,
+                    kept.monthday,
+                    kept.tz,
+                )
+                # The import is the copy's last good read, with or without
+                # a fingerprint. A job inserts only the link's columns and
+                # its schedule; the refresh columns are updated
+                # (goat_job_grants). now() is the layer's updated_at above:
+                # no edit since, and the first slot comes after it.
+                now = await conn.fetchval("SELECT now()")
+                await conn.execute(
+                    f"""
+                    UPDATE {self.schema}.connection_layer
+                    SET source_version = $2, last_success_at = now(),
+                        next_refresh_at = $3
+                    WHERE layer_id = $1
+                    """,
+                    record.id,
+                    source_version,
+                    next_refresh_at(
+                        kept,
+                        record.id,
+                        after=now,
+                        default_tz=os.environ.get("TZ") or None,
+                    ),
+                )
         logger.info(
             f"Created layer: {layer_id} ({name}) in folder {folder_id} "
             f"with {feature_count} features, size={size} bytes"

@@ -182,3 +182,64 @@ tests:
     asserts:
       - matchRegexRaw:
           pattern: "reachable for the web app at https://goat\\.example\\.org/assistant\\."
+
+  # Saved connections store sign-ins only with connections.secretsKey.
+  - it: says saved connections cannot store sign-ins without the secrets key
+    asserts:
+      - matchRegexRaw:
+          pattern: "Saved connections cannot store sign-ins yet: set connections\\.secretsKey\\.existingSecret\\."
+  - it: does not mention the secrets key once it names a Secret
+    set:
+      connections.secretsKey.existingSecret: goat-connections
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "Saved connections cannot store sign-ins"
+  - it: does not mention the secrets key when core.extraEnv sets it
+    set:
+      core.extraEnv:
+        - name: CONNECTION_SECRETS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: own-secret
+              key: own-key
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "Saved connections cannot store sign-ins"
+  - it: does not mention the secrets key without core
+    set:
+      core.enabled: false
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "Saved connections cannot store sign-ins"
+
+  # A cluster an earlier chart created lacks the job role admin; with an
+  # external Postgres the chart refuses to render without it
+  # (processes_deployment_test.yaml).
+  - it: names the one command that creates the job role admin on a bundled cluster an earlier chart created
+    release:
+      upgrade: true
+    set:
+      windmill.workers.tools.enabled: true
+    asserts:
+      - matchRegexRaw:
+          pattern: "kubectl -n goat exec -i goat-pg-1 -c postgres -- psql -v ON_ERROR_STOP=1 -d postgres"
+      - matchRegexRaw:
+          pattern: "kubectl -n goat rollout restart deploy/goat-processes"
+  - it: does not name it on a fresh install
+    set:
+      windmill.workers.tools.enabled: true
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "goat-pg-1 -c postgres"
+  - it: does not name it with an external Postgres
+    release:
+      upgrade: true
+    set:
+      postgresql.cluster.enabled: false
+      postgresql.external.host: pg.example.com
+      postgresql.external.existingSecret: pg-secret
+      windmill.workers.tools.enabled: true
+      processes.jobCredentials.roleAdmin.existingSecret: goat-job-admin
+    asserts:
+      - notMatchRegexRaw:
+          pattern: "goat-pg-1 -c postgres"

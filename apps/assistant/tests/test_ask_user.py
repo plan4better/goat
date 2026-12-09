@@ -861,6 +861,80 @@ async def test_a_card_adding_a_truncated_catalog_id_is_refused() -> None:
     assert shown == []
 
 
+#: Catalog bundles: a land use of polygon layers, and one of WMS layers.
+LAND_USE = "6582dd96-b294-4e90-836b-d556a7cce4c4"
+LAND_USE_MAP = "823f1569-20c4-45e3-b286-8667506c48c5"
+FLOW_PATHS = "09236378-8927-40e3-b95c-c72b7a9ebf4e"
+
+
+def _bundle(title: str) -> dict[str, Any]:
+    return {
+        "kind": "collection",
+        "collection": {"title": title, "goat:layerType": "bundle"},
+    }
+
+
+def _members(member_type: str) -> dict[str, Any]:
+    return {"features": [{"properties": {"goat:layerType": member_type}}] * 3}
+
+
+def _land_use_card(*options: tuple[str, str]) -> dict[str, Any]:
+    return {
+        "questions": [
+            {
+                "question": "Which land use should the workflow read?",
+                "header": "Nutzung",
+                "options": [
+                    {"label": label, "value": label, "adds": [item]}
+                    for label, item in options
+                ],
+            }
+        ]
+    }
+
+
+def _land_use_catalog() -> Recorder:
+    return Recorder(
+        {
+            ("GET", f"/stac/resolve/{LAND_USE}"): _bundle("Landnutzung in Bayern"),
+            ("GET", f"/stac/collections/{LAND_USE}/items"): _members("feature"),
+            ("GET", f"/stac/resolve/{LAND_USE_MAP}"): _bundle(
+                "ALKIS®-Tatsächliche Nutzung"
+            ),
+            ("GET", f"/stac/collections/{LAND_USE_MAP}/items"): _members("wms"),
+            ("GET", f"/stac/resolve/{FLOW_PATHS}"): {
+                "kind": "collection",
+                "collection": {
+                    "title": "Potentielle Fließwege",
+                    "goat:layerType": "wms",
+                },
+            },
+        }
+    )
+
+
+async def test_a_map_offered_beside_data_is_refused() -> None:
+    """Live (Landsberg, 07.12.2026): a land use of WMS layers beside one of
+    polygons; the pick of the map led to a second card asking for the data."""
+    env, shown = _adds_env(_land_use_catalog())
+    card = _land_use_card(("Landnutzung", LAND_USE), ("ALKIS Nutzung", LAND_USE_MAP))
+    with pytest.raises(InputInvalid) as refused:
+        await execute(ASK_USER, env, card, tool_call_id="c1")
+    assert refused.value.message.startswith(
+        'In "Nutzung" the option "ALKIS Nutzung" adds \'ALKIS®-Tatsächliche '
+        "Nutzung', a map service or raster: it only shows on the map"
+    )
+    assert shown == []
+
+
+async def test_a_question_of_maps_only_is_shown() -> None:
+    # Maps to show (the heavy rain hint maps) are a question of their own.
+    env, shown = _adds_env(_land_use_catalog())
+    card = _land_use_card(("Fließwege", FLOW_PATHS), ("ALKIS Nutzung", LAND_USE_MAP))
+    result = await execute(ASK_USER, env, card, tool_call_id="c1")
+    assert result["status"] == "asked" and shown == ["ask"]
+
+
 #: A catalog dataset's id and one the model shortened from it.
 POPULATION = "52ec5eb6-46f7-4d1c-aab3-28a063207aeb"
 SHORTENED_ID = "52ec5eb6-46f7-aab3-28a063207aeb"
@@ -2874,3 +2948,59 @@ async def test_a_read_in_the_response_that_ran_the_workflow_takes_none_of_its_re
         False
     ]
     assert reads[0].content == LOOK_UPS_USED_UP
+
+
+def test_a_layer_of_another_project_is_offered_as_its_dataset() -> None:
+    """Landsberg: the card offered a layer of the demo project by its
+    layer_project_id; no tool could use it, and a second card asked for the
+    dataset. The card names the dataset to put in adds instead."""
+    from assistant.tools.ask import _layer_of_another_project
+
+    card = AskUserInput.model_validate(
+        {
+            "questions": [
+                _question(
+                    options=[
+                        {"label": "POI ÖPNV Stationen - GTFS", "value": "84393"},
+                        {"label": "Zensus layer"},
+                    ]
+                )
+            ]
+        }
+    )
+    found = {84393: ("Landsberg Demo", "5d2e1afb-c078-4e01-a00d-b1a98e9f5b9d", "POI")}
+    refusal = _layer_of_another_project(card, found)
+    assert refusal is not None and '"adds": ["5d2e1afb' in refusal
+    locked = {84393: ("Landsberg Demo", None, "POI")}
+    assert "cannot read" in (_layer_of_another_project(card, locked) or "")
+    assert _layer_of_another_project(card, {}) is None
+
+
+def test_a_number_that_is_another_projects_layer_id_is_no_pick_of_it() -> None:
+    """A card offering 10 minutes was refused after core_find_layers had
+    found layer 10 of another project (review, 09.12.2026): only an option
+    named like that layer picks it."""
+    from assistant.asks import AskUserInput
+    from assistant.tools.ask import _layer_of_another_project
+
+    other = {10: ("Stadtplanung", "eval-kitas", "Kitas Landsberg")}
+
+    def card(label: str) -> AskUserInput:
+        return AskUserInput.model_validate(
+            {
+                "questions": [
+                    {
+                        "question": "Which one?",
+                        "header": "Pick",
+                        "options": [
+                            {"label": label, "value": "10"},
+                            {"label": "Twenty minutes", "value": "20"},
+                        ],
+                    }
+                ]
+            }
+        )
+
+    assert _layer_of_another_project(card("10 minutes"), other) is None
+    refused = _layer_of_another_project(card("Kitas (Stadtplanung)"), other)
+    assert refused is not None and "eval-kitas" in refused

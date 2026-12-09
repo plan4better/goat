@@ -16,8 +16,11 @@ from goatlib.analysis.accessibility.heatmap_v2 import MAX_SEED_POINTS_TOTAL
 from goatlib.tools.if_node import IF_FALSE_HANDLE, IF_TRUE_HANDLE
 from goatlib.workflows.checks import Issue
 
+from processes.models.processes import InputDescription, ProcessDescription
 from processes.services.workflow_checks import (
     MAX_LISTED_FIELDS,
+    ProjectLayer,
+    _form_values,
     check_workflow,
     step_name,
 )
@@ -916,6 +919,17 @@ def joined_then_grouped(
 JOIN_FIELDS = FakeFields({LAYER: ["residents"], OTHER: ["district_name"]})
 
 
+async def test_a_join_under_the_original_rule_keeps_the_field_name() -> None:
+    """A step saved with `field_naming` original keeps the join layer's name,
+    so naming the field as it is is no issue (a step without the setting runs
+    as legacy, which the tests above cover)."""
+    nodes, edges = joined_then_grouped(["district_name"])
+    join = next(node for node in nodes if node["id"] == "join")
+    join["data"]["config"]["field_naming"] = "original"
+
+    assert await check(nodes, edges, fields=JOIN_FIELDS) == []
+
+
 async def test_a_field_the_join_renamed_is_an_error_naming_the_joined_field() -> None:
     """A join names the fields it adds join_<field>; a step after it that
     names the field as the join layer has it fails when it runs."""
@@ -1375,7 +1389,12 @@ async def test_a_custom_sql_step_whose_output_cannot_be_predicted_judges_nothing
     nodes, edges = sql_chain("SELECT name FROM a_table_that_does_not_exist")
     fields = FakeFields({LAYER: ["id", "name", "width", "geometry"]})
 
-    assert await check(nodes, edges, fields=fields) == []
+    # Only the broken query itself is reported; the buffer after it is not
+    # judged against columns that cannot be predicted.
+    issues = await check(nodes, edges, fields=fields)
+
+    assert codes(issues) == ["sql_invalid"]
+    assert issues[0].node_ids == ("sql",)
 
 
 async def test_the_steps_output_is_predicted_off_the_event_loop(
@@ -1781,3 +1800,353 @@ async def test_the_size_of_an_unreadable_layer_is_never_looked_up() -> None:
 
     assert "too_many_destinations" not in codes(issues)
     assert counts.asked == []
+
+
+# -- custom SQL -----------------------------------------------------------------
+
+SCHOOLS = ["id", "geometry", "name", "pupils"]
+
+
+def sql_workflow(
+    query: str, variables: list[dict[str, Any]] | None = None
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    nodes = [dataset(), tool("sql", "custom_sql", {"sql_query": query})]
+    return nodes, [edge("data", "sql", "input_layer_1_id")], variables or []
+
+
+async def sql_issues(
+    query: str,
+    *,
+    fields: list[str] | None = SCHOOLS,
+    variables: list[dict[str, Any]] | None = None,
+) -> list[Issue]:
+    nodes, edges, variables = sql_workflow(query, variables)
+    known = FakeFields({LAYER: fields} if fields is not None else {})
+    return await check(nodes, edges, variables, fields=known)
+
+
+async def test_a_query_that_binds_has_no_sql_issue() -> None:
+    query = (
+        "SELECT id, geometry, ST_Area(geometry) AS area, pupils * 2 AS p FROM input_1"
+    )
+
+    assert await sql_issues(query) == []
+
+
+async def test_a_query_with_a_syntax_error_is_reported_on_the_step() -> None:
+    issue = only(await sql_issues("SELECT id frm input_1"), "sql_invalid")
+
+    assert issue.level == "error"
+    assert issue.node_ids == ("sql",)
+    assert issue.field == "sql_query"
+    assert issue.params["step"] == "Custom SQL"
+    assert "syntax error" in issue.params["reason"]
+    assert issue.message.startswith("Custom SQL: the SQL query does not run: ")
+
+
+async def test_a_column_the_input_does_not_have_names_the_candidates() -> None:
+    issue = only(await sql_issues("SELECT students FROM input_1"), "sql_invalid")
+
+    assert 'Referenced column "students" not found' in issue.params["reason"]
+    assert "pupils" in issue.params["reason"]
+
+
+async def test_a_column_of_an_input_with_unknown_fields_is_not_judged() -> None:
+    assert await sql_issues("SELECT students FROM input_1", fields=None) == []
+
+
+async def test_a_query_reading_an_input_nothing_feeds() -> None:
+    issue = only(await sql_issues("SELECT * FROM input_2"), "sql_invalid")
+
+    assert "input_2" in issue.params["reason"]
+    assert "no layer is connected" in issue.params["reason"]
+
+
+async def test_a_query_reading_a_table_that_is_not_an_input() -> None:
+    issue = only(await sql_issues("SELECT * FROM schools"), "sql_invalid")
+
+    assert "schools" in issue.params["reason"]
+
+
+async def test_a_function_that_does_not_exist() -> None:
+    issue = only(await sql_issues("SELECT no_such_fn(id) FROM input_1"), "sql_invalid")
+
+    assert "no_such_fn" in issue.params["reason"]
+
+
+async def test_a_workflow_variable_in_the_query_passes() -> None:
+    variables = [{"name": "min_pupils", "type": "number", "defaultValue": 100}]
+
+    issues = await sql_issues(
+        "SELECT id, geometry FROM input_1 WHERE pupils > {{@min_pupils}}",
+        variables=variables,
+    )
+
+    assert issues == []
+
+
+async def test_a_variable_that_does_not_exist_is_the_only_issue() -> None:
+    issues = await sql_issues("SELECT id FROM input_1 WHERE pupils > {{@missing}}")
+
+    assert codes(issues) == ["variable_undefined"]
+
+
+async def test_a_type_dependent_error_is_left_to_the_run() -> None:
+    # The mock table knows column names only, so VARCHAR + VARCHAR would not bind.
+    assert await sql_issues("SELECT pupils + pupils AS twice FROM input_1") == []
+
+
+async def test_a_single_connected_input_reads_as_input_1() -> None:
+    nodes = [
+        dataset(),
+        tool("sql", "custom_sql", {"sql_query": "SELECT id FROM input_1"}),
+    ]
+    edges = [edge("data", "sql", "input_layer_2_id")]
+
+    assert await check(nodes, edges, fields=FakeFields({LAYER: SCHOOLS})) == []
+
+
+async def test_the_columns_of_a_sql_step_feed_the_next_one() -> None:
+    nodes = [
+        dataset(),
+        tool("first", "custom_sql", {"sql_query": "SELECT id, geometry FROM input_1"}),
+        tool("second", "custom_sql", {"sql_query": "SELECT name FROM input_1"}),
+    ]
+    edges = [
+        edge("data", "first", "input_layer_1_id"),
+        edge("first", "second", "input_layer_1_id"),
+    ]
+
+    issues = await check(nodes, edges, fields=FakeFields({LAYER: SCHOOLS}))
+
+    assert only(issues, "sql_invalid").node_ids == ("second",)
+
+
+async def test_an_additional_layer_the_query_reads_is_no_issue() -> None:
+    nodes, edges, _ = sql_workflow(
+        "SELECT input_1.id, buildings.height FROM input_1 JOIN buildings ON true"
+    )
+    nodes[1]["data"]["config"]["additional_layers"] = [
+        {"layerId": OTHER, "alias": "buildings", "layerName": "Buildings"}
+    ]
+    fields = FakeFields({LAYER: SCHOOLS})
+
+    assert await check(nodes, edges, fields=fields) == []
+
+    nodes[1]["data"]["config"]["sql_query"] = "SELECT id frm input_1"
+    assert codes(await check(nodes, edges, fields=fields)) == ["sql_invalid"]
+
+
+async def test_an_empty_query_is_not_an_issue() -> None:
+    assert await sql_issues("") == []
+
+
+# -- the area of a dataset step -----------------------------------------------
+
+AREAS = "33333333-3333-3333-3333-333333333333"
+
+
+def area_dataset(
+    layers: list[dict[str, Any]] | None = None, **extra: Any
+) -> dict[str, Any]:
+    row = {
+        "id": "area",
+        "type": "spatial",
+        "attribute": "geom",
+        "expression": "s_intersects",
+        "value": "",
+        "layers": layers
+        if layers is not None
+        else [{"layerId": AREAS, "name": "Districts"}],
+    }
+    return dataset(filter={"op": "and", "expressions": [row]}, **extra)
+
+
+def project_of(layers: dict[str, ProjectLayer]) -> Any:
+    async def known() -> dict[str, ProjectLayer]:
+        return layers
+
+    return known
+
+
+async def check_area(
+    node: dict[str, Any],
+    project: dict[str, ProjectLayer] | None,
+    *,
+    unreadable: frozenset[str] = frozenset(),
+    fields: FakeFields | None = None,
+) -> list[Issue]:
+    async def unknown() -> None:
+        return None
+
+    return await check_workflow(
+        [node, tool("buffer", "buffer", {"distances": [100], "units": "meters"})],
+        [edge("data", "buffer", "input_layer_id")],
+        [],
+        language="en",
+        unreadable_layer_ids=unreadable,
+        layer_fields=fields or FakeFields(),
+        project_layers=project_of(project) if project is not None else unknown,
+    )
+
+
+POLYGONS = ProjectLayer("feature", "polygon")
+
+
+async def test_a_polygon_layer_of_the_project_is_a_valid_area() -> None:
+    assert await check_area(area_dataset(), {AREAS: POLYGONS}) == []
+
+
+async def test_an_area_layer_not_in_the_project() -> None:
+    issues = await check_area(area_dataset(), {OTHER: POLYGONS})
+
+    issue = only(issues, "area_layer_not_in_project")
+    assert (issue.level, issue.node_ids) == ("error", ("data",))
+    assert issue.params == {"step": "Schools", "layer": "Districts"}
+
+
+async def test_an_area_layer_that_is_not_polygon() -> None:
+    for layer in (ProjectLayer("feature", "point"), ProjectLayer("table", None)):
+        issues = await check_area(area_dataset(), {AREAS: layer})
+        assert codes(issues) == ["area_layer_not_polygon"]
+
+
+async def test_an_area_layer_that_cannot_be_read() -> None:
+    issues = await check_area(
+        area_dataset(), {AREAS: POLYGONS}, unreadable=frozenset({AREAS})
+    )
+
+    assert codes(issues) == ["area_layer_not_readable"]
+
+
+async def test_an_area_condition_on_a_missing_field() -> None:
+    condition = {
+        "op": "and",
+        "expressions": [
+            {
+                "id": "c",
+                "type": "logical",
+                "attribute": "nope",
+                "expression": "is",
+                "value": "x",
+            }
+        ],
+    }
+    node = area_dataset([{"layerId": AREAS, "name": "Districts", "filter": condition}])
+
+    issues = await check_area(
+        node, {AREAS: POLYGONS}, fields=FakeFields({AREAS: ["name"]})
+    )
+
+    assert only(issues, "area_condition_invalid").params["layer"] == "Districts"
+    ok = await check_area(node, {AREAS: POLYGONS}, fields=FakeFields({AREAS: ["nope"]}))
+    assert ok == []
+
+
+async def test_an_area_condition_that_does_not_convert() -> None:
+    condition = {
+        "op": "and",
+        "expressions": [
+            {
+                "id": "c",
+                "type": "logical",
+                "attribute": "n",
+                "expression": "is_between",
+                "value": [1],
+            }
+        ],
+    }
+    node = area_dataset([{"layerId": AREAS, "filter": condition}])
+
+    issues = await check_area(node, {AREAS: POLYGONS})
+
+    assert codes(issues) == ["area_condition_invalid"]
+
+
+async def test_a_table_cannot_be_filtered_by_an_area() -> None:
+    issues = await check_area(area_dataset(layerType="table"), {AREAS: POLYGONS})
+
+    assert codes(issues) == ["area_needs_geometry"]
+
+
+async def test_without_project_layers_only_the_step_itself_is_judged() -> None:
+    assert await check_area(area_dataset(), None) == []
+
+
+async def test_an_area_inside_an_area_layers_condition_is_refused() -> None:
+    inner = {
+        "op": "and",
+        "expressions": [
+            {
+                "id": "area",
+                "type": "spatial",
+                "value": "",
+                "layers": [{"layerId": OTHER}],
+            }
+        ],
+    }
+    node = area_dataset([{"layerId": AREAS, "name": "Districts", "filter": inner}])
+
+    issues = await check_area(node, {AREAS: POLYGONS})
+
+    assert only(issues, "area_condition_invalid").params["reason"] == (
+        "it cannot hold an area."
+    )
+
+
+async def test_a_condition_row_that_is_not_an_object_is_refused() -> None:
+    node = area_dataset(
+        [{"layerId": AREAS, "filter": {"op": "and", "expressions": ["x"]}}]
+    )
+
+    issues = await check_area(node, {AREAS: POLYGONS})
+
+    assert codes(issues) == ["area_condition_invalid"]
+
+
+async def test_an_if_step_over_a_dataset_with_an_area_layer_is_reported() -> None:
+    condition = {"op": "and", "expressions": [COUNT_ROW]}
+    nodes = [area_dataset(), if_step(condition=condition)]
+    nodes.append(tool("buffer", "buffer", {"distances": [100]}))
+    edges = [edge("data", "if"), edge("if", "buffer", "input_layer_id")]
+
+    issues = await check(nodes, edges)
+
+    found = only(issues, "area_not_supported")
+    assert found.node_ids == ("if",)
+    plain = await check([dataset(), *nodes[1:]], edges)
+    assert "area_not_supported" not in codes(plain)
+
+
+async def test_an_area_layer_that_is_not_chosen_is_reported() -> None:
+    for ref in ({"name": "Districts"}, {"layerId": "", "unresolved": True}):
+        issues = await check_area(area_dataset([ref]), {AREAS: POLYGONS})
+        assert codes(issues) == ["area_layer_not_chosen"]
+        assert only(issues, "area_layer_not_chosen").node_ids == ("data",)
+
+
+def test_form_values_read_a_saved_step_without_the_setting_as_the_tool_does() -> None:
+    """The visibility of a setting follows `when_absent` for a step that does
+    not store the setting, the default for one that does."""
+    description = ProcessDescription(
+        id="t",
+        title="T",
+        version="1",
+        inputs={
+            "field_naming": InputDescription(
+                title="Naming",
+                schema={
+                    "type": "string",
+                    "default": "original",
+                    "x-ui": {"widget_options": {"when_absent": "legacy"}},
+                },
+            ),
+            "distance": InputDescription(title="D", schema={"default": 5}),
+        },
+    )
+    assert _form_values(description, {}, set()) == {
+        "field_naming": "legacy",
+        "distance": 5,
+    }
+    stored = _form_values(description, {"field_naming": "original"}, set())
+    assert stored["field_naming"] == "original"

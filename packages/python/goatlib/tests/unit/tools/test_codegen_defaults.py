@@ -12,6 +12,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from goatlib import grants
 from goatlib.tools.codegen import generate_windmill_script
 from goatlib.tools.registry import TOOL_REGISTRY
 
@@ -36,6 +37,8 @@ def _job(monkeypatch: pytest.MonkeyPatch, tool: str, **args: Any) -> Any:
     module = __import__(definition.module_path, fromlist=["main"])
     assert isinstance(module, ModuleType)
     monkeypatch.setattr(module, "main", lambda params: params)
+    # The job's grant is not what these tests look at (test_codegen_grants).
+    monkeypatch.setattr(grants, "enter_grant", lambda grant_id, grant_key: None)
     script = generate_windmill_script(
         definition.module_path, definition.get_params_class()
     )

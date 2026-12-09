@@ -110,6 +110,31 @@ def test_other_tools_and_odd_sizes_carry_no_data_transfer():
     ] == [0, 0, 0]
 
 
+def test_rollup_skips_unchanged():
+    """A refresh that found nothing new, or was skipped, is not charged
+    (spec 17); a held or ok refresh is."""
+    path = "f/goat/tools/layer_update"
+    for free in ("unchanged", "skipped"):
+        assert (
+            select_chargeable([_job(runnable_path=path, result_outcome=free)], set())
+            == []
+        )
+    charged = select_chargeable(
+        [
+            _job(job_id="ok", runnable_path=path, result_outcome="ok"),
+            _job(job_id="held", runnable_path=path, result_outcome="held"),
+            _job(job_id="upload", runnable_path=path, result_outcome=None),
+        ],
+        set(),
+    )
+    assert [i.job_id for i in charged] == ["ok", "held", "upload"]
+
+
+def test_only_layer_update_outcomes_are_free():
+    other = _job(runnable_path="f/goat/tools/buffer", result_outcome="unchanged")
+    assert len(select_chargeable([other], set())) == 1
+
+
 # --- main(): selection window and per-job transactions -----------------------
 
 
@@ -348,3 +373,39 @@ def test_dry_run_charges_nothing(monkeypatch):
     assert core.calls == []
     assert summary["charged"] == 0
     assert summary["failed"] == 0
+
+
+def test_a_refresh_has_its_outcome_read(monkeypatch):
+    core = _FakeCore()
+    wm = _FakeWm(
+        jobs=[
+            _api_job("same", path="f/goat/tools/layer_update"),
+            _api_job("new", path="f/goat/tools/layer_update"),
+            _api_job("late", path="f/goat/tools/layer_update"),
+            _api_job("buf"),
+        ],
+        results={
+            "same": {"updated": False, "outcome": "unchanged"},
+            "new": {"updated": True, "outcome": "ok"},
+            "late": {
+                "error": "The job waited too long in the queue.",
+                "outcome": "skipped",
+            },
+        },
+    )
+    summary, _ = _run_main(monkeypatch, core, wm=wm)
+    result_reads = sorted(path for path, _ in wm.requests if "get_result" in path)
+    assert result_reads == [
+        "/jobs_u/completed/get_result/late",
+        "/jobs_u/completed/get_result/new",
+        "/jobs_u/completed/get_result/same",
+    ]
+    assert core.calls == [("layer_update", "new"), ("buffer", "buf")]
+
+
+def test_a_refresh_whose_result_cannot_be_read_waits_for_the_next_run(monkeypatch):
+    core = _FakeCore()
+    wm = _FakeWm(jobs=[_api_job("x", path="f/goat/tools/layer_update")], results={})
+    summary, _ = _run_main(monkeypatch, core, wm=wm)
+    assert core.calls == []
+    assert summary["charged"] == 0

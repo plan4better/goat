@@ -38,7 +38,14 @@ import statistics
 import sys
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import ModuleType
@@ -58,8 +65,9 @@ from goatlib.tools.workflow_runner import (
 from goatlib.workflows.checks import Issue, dangling_edges, find_loops, shape_issues
 from goatlib.workflows.visibility import is_shown
 from pydantic import ValidationError
-from shapely.geometry import shape
+from shapely.geometry import mapping, shape
 from shapely.geometry.base import BaseGeometry
+from shapely.wkt import loads as wkt_loads
 
 from assistant.tools.http import ServiceClients
 from assistant.tools.testing import Recorder, RecordingTransport, fake_clients
@@ -69,6 +77,7 @@ from assistant.workflows.tool_info import (
     NOT_SETTING_WIDGETS,
     OPPORTUNITIES,
 )
+from evals.shapes import shape_features
 from evals.tasks import Oracle
 
 if TYPE_CHECKING:
@@ -523,7 +532,9 @@ class FixtureLayer:
     name: str
     geometry: str  # point, line, polygon; empty for a table
     fields: Mapping[str, str]  # name -> JSON type
-    features: tuple[dict[str, Any], ...]  # properties plus "_at": (lon, lat)
+    #: Properties plus "_at": (lon, lat), a representative point, and for a
+    #: line or polygon layer its shape as WKT in "_geom" (``evals.shapes``).
+    features: tuple[dict[str, Any], ...]
     locked: bool = False
     group_id: int | None = None
     layer_type: str = "feature"
@@ -642,7 +653,15 @@ def _build_layers() -> tuple[FixtureLayer, ...]:
     )
 
 
-FIXTURE_LAYERS = _build_layers()
+def _shaped(layers: Iterable[FixtureLayer]) -> tuple[FixtureLayer, ...]:
+    """The layers with the shapes ``evals.shapes`` gives their features."""
+    return tuple(
+        replace(layer, features=shape_features(layer.layer_project_id, layer.features))
+        for layer in layers
+    )
+
+
+FIXTURE_LAYERS = _shaped(_build_layers())
 
 # ---- workflow projects ---------------------------------------------------------
 
@@ -723,7 +742,298 @@ def _build_workflow_layers() -> tuple[FixtureLayer, ...]:
     )
 
 
-WORKFLOW_LAYERS = _build_workflow_layers()
+STOP_DEPARTURES = (
+    420,
+    380,
+    350,
+    310,
+    290,
+    260,
+    240,
+    210,
+    190,
+    170,
+    150,
+    120,
+    90,
+    60,
+    40,
+    20,
+)
+
+
+def _build_more_workflow_layers() -> tuple[FixtureLayer, ...]:
+    """The layers the later workflow tasks need (stops with departures, parks,
+    pharmacies and doctors, childcare, buildings, exclusion areas, a table of
+    bands, ...), with a generator of their own so the layers above keep their
+    features. Layer ids from 51."""
+    rng = random.Random(13)
+
+    def make(
+        number: int,
+        name: str,
+        geometry: str,
+        fields: dict[str, str],
+        rows: Iterable[dict[str, Any]],
+    ) -> FixtureLayer:
+        return FixtureLayer(
+            number,
+            f"e2000000-0000-0000-0000-{number:012d}",
+            name,
+            geometry,
+            fields,
+            tuple({**row, "_at": _at(rng)} for row in rows),
+            layer_type="feature" if geometry else "table",
+        )
+
+    def named(prefix: str, count: int, **more: Any) -> list[dict[str, Any]]:
+        return [{"name": f"{prefix} {n}", **more} for n in range(1, count + 1)]
+
+    kinds = ("Bus", "Tram", "Bahn", "Bus")
+    stops = [
+        {"name": f"Haltestelle {n}", "art": kinds[n % 4], "abfahrten": departures}
+        for n, departures in enumerate(STOP_DEPARTURES, start=1)
+    ]
+    stations = [
+        {"name": name}
+        for name in ("Hauptbahnhof", "Bahnhof Nord", "Bahnhof Süd", "Bahnhof Ost")
+    ]
+    doctors = [
+        {"name": f"Praxis {n}", "fachrichtung": kind, "kapazitaet": 40 + 10 * (n % 4)}
+        for n, kind in enumerate(
+            ["Hausarzt", "Hausarzt", "Kinderarzt", "Hausarzt", "Zahnarzt", "Hausarzt"],
+            start=1,
+        )
+    ]
+    buildings = [
+        {
+            "baujahr": 1950 + 3 * n,
+            "heizung": ("Öl", "Gas", "Fernwärme", "Holz")[n % 4],
+            "waermebedarf": 60.0 + 7 * n,
+        }
+        for n in range(24)
+    ]
+    bands: list[dict[str, Any]] = [
+        {"von": 0, "bis": 400, "klasse": "klein"},
+        {"von": 400, "bis": 800, "klasse": "mittel"},
+        {"von": 800, "bis": None, "klasse": "gross"},
+    ]
+    return (
+        make(
+            51,
+            "Haltestellen",
+            "point",
+            {"name": "string", "art": "string", "abfahrten": "integer"},
+            stops,
+        ),
+        make(52, "Bahnhöfe", "point", {"name": "string"}, stations),
+        make(
+            53,
+            "Parks",
+            "polygon",
+            {"name": "string", "flaeche_m2": "number"},
+            [
+                {"name": f"Park {n}", "flaeche_m2": float(area)}
+                for n, area in enumerate((3500, 9000, 24000, 60000, 1500, 15000), 1)
+            ],
+        ),
+        make(54, "Apotheken", "point", {"name": "string"}, named("Apotheke", 6)),
+        make(
+            55,
+            "Ärzte",
+            "point",
+            {"name": "string", "fachrichtung": "string", "kapazitaet": "integer"},
+            doctors,
+        ),
+        make(
+            56,
+            "Kitas",
+            "point",
+            {"name": "string", "plaetze": "integer"},
+            [{"name": f"Kita {n}", "plaetze": 30 + 10 * (n % 5)} for n in range(1, 9)],
+        ),
+        make(
+            57,
+            "Kinder Raster",
+            "polygon",
+            {"kinder_u6": "integer"},
+            [{"kinder_u6": rng.randint(0, 60)} for _ in range(30)],
+        ),
+        make(
+            58,
+            "Freie Grundstücke",
+            "point",
+            {"name": "string", "flaeche_m2": "number"},
+            [
+                {"name": f"Grundstück {n}", "flaeche_m2": 800.0 + 150 * n}
+                for n in range(1, 11)
+            ],
+        ),
+        make(
+            59,
+            "Gebäude",
+            "polygon",
+            {"baujahr": "integer", "heizung": "string", "waermebedarf": "number"},
+            buildings,
+        ),
+        make(60, "Fernwärmegebiet", "polygon", {"name": "string"}, named("Gebiet", 2)),
+        make(
+            61,
+            "Naturschutzgebiete",
+            "polygon",
+            {"name": "string"},
+            named("Naturschutzgebiet", 3),
+        ),
+        make(
+            62,
+            "Schutzgebiete",
+            "polygon",
+            {"name": "string", "art": "string"},
+            [
+                {"name": f"Schutzgebiet {n}", "art": kind}
+                for n, kind in enumerate(("FFH", "Wasser", "Landschaft"), 1)
+            ],
+        ),
+        make(
+            63,
+            "Überschwemmungsgebiete HQ100",
+            "polygon",
+            {"name": "string"},
+            named("Gebiet", 2),
+        ),
+        make(
+            64,
+            "Freiflächen",
+            "polygon",
+            {"name": "string", "flaeche_m2": "number"},
+            [
+                {"name": f"Fläche {n}", "flaeche_m2": 20000.0 + 5000 * n}
+                for n in range(1, 9)
+            ],
+        ),
+        make(65, "Spielplätze", "point", {"name": "string"}, named("Spielplatz", 14)),
+        make(
+            66,
+            "Flurstücke",
+            "polygon",
+            {"flurstueck": "string", "flaeche_m2": "number"},
+            [
+                {"flurstueck": f"{n}/1", "flaeche_m2": 500.0 + 100 * n}
+                for n in range(1, 13)
+            ],
+        ),
+        make(
+            67,
+            "Filialen",
+            "point",
+            {"name": "string", "verkaufsflaeche_m2": "integer"},
+            [
+                {"name": f"Filiale {n}", "verkaufsflaeche_m2": 150 * n}
+                for n in range(1, 9)
+            ],
+        ),
+        make(
+            68,
+            "Verkaufsflächenklassen",
+            "",
+            {"von": "integer", "bis": "integer", "klasse": "string"},
+            bands,
+        ),
+        make(
+            69,
+            "Planung Standorte",
+            "point",
+            {"name": "string", "status": "string"},
+            [{"name": f"Standort {n}", "status": "geplant"} for n in range(1, 3)],
+        ),
+        make(
+            70,
+            "Seniorenanteil Raster",
+            "polygon",
+            {"anteil_senioren": "number"},
+            [{"anteil_senioren": round(rng.uniform(0.05, 0.35), 2)} for _ in range(30)],
+        ),
+        make(
+            71,
+            "Radwege",
+            "line",
+            {"name": "string", "art": "string"},
+            [
+                {"name": f"Radweg {n}", "art": ("Radweg", "Radfahrstreifen")[n % 2]}
+                for n in range(1, 21)
+            ],
+        ),
+        make(72, "Hochwasserzone", "polygon", {"name": "string"}, named("Zone", 1)),
+        make(
+            73,
+            "Flächennutzung",
+            "polygon",
+            {"nutzung": "string"},
+            [{"nutzung": use} for use in ("Wohnen", "Gewerbe", "Grün", "Verkehr") * 3],
+        ),
+        make(
+            74,
+            "Bezirksstatistik",
+            "",
+            {
+                "bezirk_nr": "integer",
+                "bevoelkerung": "integer",
+                "arbeitslose": "integer",
+            },
+            [
+                {
+                    "bezirk_nr": n,
+                    "bevoelkerung": 20_000 + 7_500 * n,
+                    "arbeitslose": 700 + 90 * n,
+                }
+                for n in range(1, 11)
+            ],
+        ),
+        make(
+            75,
+            "Statistische Bezirke",
+            "polygon",
+            {"name": "string", "stadtbezirk": "string", "bezirk_nr": "integer"},
+            [
+                {
+                    "name": f"Statistischer Bezirk {n}",
+                    "stadtbezirk": BEZIRKE[(n - 1) % 10],
+                    "bezirk_nr": (n - 1) % 10 + 1,
+                }
+                for n in range(1, 21)
+            ],
+        ),
+        make(
+            76,
+            "Adressen",
+            "",
+            {"strasse": "string", "plz": "string", "ort": "string"},
+            [
+                {"strasse": f"{street} {n}", "plz": "04109", "ort": "Leipzig"}
+                for n, street in enumerate(
+                    ("Markt", "Grimmaische Straße", "Petersstraße", "Katharinenstraße"),
+                    start=1,
+                )
+            ],
+        ),
+        make(
+            77,
+            "Messpunkte",
+            "",
+            {"name": "string", "latitude": "number", "longitude": "number"},
+            [
+                {
+                    "name": f"Messpunkt {n}",
+                    "latitude": 51.30 + 0.01 * n,
+                    "longitude": 12.30 + 0.01 * n,
+                }
+                for n in range(1, 7)
+            ],
+        ),
+    )
+
+
+WORKFLOW_LAYERS = _shaped((*_build_workflow_layers(), *_build_more_workflow_layers()))
 #: Residents per district and band: what a run of a saved workflow saves for
 #: each of its export steps.
 RESULT_ROWS: tuple[tuple[str, int, int], ...] = (
@@ -737,6 +1047,9 @@ RESULT_ROWS: tuple[tuple[str, int, int], ...] = (
     ("Süd", 10, 1700),
     ("Süd", 15, 2900),
 )
+#: The first layer_project_id of the layers a run saves from a SQL step's rows.
+_FIRST_SQL_RESULT = 101
+
 RESULT_LAYER = FixtureLayer(
     37,
     "e2000000-0000-0000-0000-000000000037",
@@ -1086,6 +1399,21 @@ def _feature_geometry(
     row."""
     if layer.geometry not in ("point", "line", "polygon") or "_at" not in feature:
         return None
+    return _shape_of(layer, feature)
+
+
+@functools.lru_cache(maxsize=4096)
+def _wkt_geometry(wkt: str) -> str:
+    return json.dumps(mapping(wkt_loads(wkt)))
+
+
+def _shape_of(layer: FixtureLayer, feature: Mapping[str, Any]) -> dict[str, Any]:
+    """The geometry the stand-ins serve for a feature: its shape when it has
+    one (``"_geom"``), else the one drawn around its point (``_geometry``)."""
+    wkt = feature.get("_geom")
+    if wkt:
+        shape: dict[str, Any] = json.loads(_wkt_geometry(wkt))
+        return shape
     return _geometry(layer, feature["_at"])
 
 
@@ -1256,7 +1584,7 @@ def _layer_routes(layer: FixtureLayer) -> dict[tuple[str, str], Any]:
             {
                 "type": "Feature",
                 "id": ids[id(feature)],
-                "geometry": _geometry(layer, feature["_at"]),
+                "geometry": _shape_of(layer, feature),
                 "properties": _public(feature, fields),
             }
             for feature in selected[:limit]
@@ -1276,17 +1604,39 @@ def _layer_routes(layer: FixtureLayer) -> dict[tuple[str, str], Any]:
     }
 
 
-def _geoapi_routes() -> dict[tuple[str, str], Any]:
+def _geoapi_routes(hidden: Collection[str] = ()) -> dict[tuple[str, str], Any]:
+    """geoapi's routes for every fixed layer but those whose layer id is in
+    ``hidden`` (a task's project does not hold them)."""
     routes: dict[tuple[str, str], Any] = {}
     for layer in _BY_ID.values():
-        routes.update(_layer_routes(layer))
+        if layer.layer_id not in hidden:
+            routes.update(_layer_routes(layer))
     return routes
 
 
 def _bbox(layer: FixtureLayer, features: list[dict[str, Any]]) -> list[float]:
+    if features and all(f.get("_geom") for f in features):
+        bounds = [wkt_loads(f["_geom"]).bounds for f in features]
+        return [
+            min(b[0] for b in bounds),
+            min(b[1] for b in bounds),
+            max(b[2] for b in bounds),
+            max(b[3] for b in bounds),
+        ]
     lons = [f["_at"][0] for f in features] + [f["_at"][0] + 0.02 for f in features]
     lats = [f["_at"][1] for f in features] + [f["_at"][1] + 0.02 for f in features]
     return [min(lons), min(lats), max(lons), max(lats)]
+
+
+def _area_m2(feature: Mapping[str, Any]) -> float:
+    """A feature's area: its ``flaeche_m2`` field, else the area of its shape."""
+    if feature.get("flaeche_m2") is not None:
+        return float(feature["flaeche_m2"])
+    if feature.get("_geom"):
+        shape_ = wkt_loads(feature["_geom"])
+        # Degrees to meters at the latitude of the fixture area.
+        return float(shape_.area) * 111_190.0 * 69_500.0
+    return 0.0
 
 
 def _histogram(
@@ -1395,7 +1745,7 @@ def _process(
         operation = str(inputs["operation"])
 
         def area_of(features: list[dict[str, Any]]) -> dict[str, Any]:
-            areas = [float(f.get("flaeche_m2", 0.0)) for f in features]
+            areas = [_area_m2(f) for f in features]
             stats = {
                 "sum": sum(areas),
                 "min": min(areas, default=None),
@@ -1550,7 +1900,7 @@ def _processes_routes(layer_of: LayerOf) -> dict[tuple[str, str], Any]:
 
 def _run_routes(
     saved: list[dict[str, Any]],
-    add_result: Callable[[str, str], FixtureLayer],
+    add_result: Callable[..., FixtureLayer],
     layer_of: LayerOf,
 ) -> dict[tuple[str, str], Any]:
     """Processes' runs for one task. As processes' execute does, a run first
@@ -1559,9 +1909,16 @@ def _run_routes(
     every issue, and nothing is submitted. Any other run of a workflow core
     saved finishes at once and saves, for each export step, the result layer
     of its project (``add_result``, given the project and the export's
-    name: RESULT_LAYER, or the map project's own). Job ids are j-1, j-2, ...
-    in the order runs start."""
+    name: RESULT_LAYER, or the map project's own). A custom SQL step that can
+    be computed (``sql_backends.run_sql_steps``) runs its query in DuckDB, and
+    a clip, intersection, difference, buffer, centroid, union, dissolve, join
+    or merge step runs goatlib's own tool (``tool_backends``) over the layers
+    and rows before it: the export after such a step saves its rows, and a
+    step that fails at run time fails the job with its error. Job ids are j-1, j-2, ... in the order
+    runs start."""
     jobs: list[dict[str, Any]] = []
+    #: The layers runs saved from a SQL step's rows.
+    sql_made: list[FixtureLayer] = []
     fields = _fields_of(layer_of)
 
     def found(workflow_id: str) -> tuple[dict[str, Any], str] | None:
@@ -1589,6 +1946,10 @@ def _run_routes(
                         }
                     },
                 )
+            # Imported here: sql_backends builds on this module.
+            from evals import sql_backends
+
+            sql_runs = sql_backends.run_sql_steps(config, layer_of)
             job_id = f"j-{len(jobs) + 1}"
             at = f"2026-10-23T09:{len(jobs):02d}:00Z"
             job: dict[str, Any] = {
@@ -1599,22 +1960,63 @@ def _run_routes(
                 "started": at,
             }
             results: dict[str, Any] = {}
+            sources = {
+                str(edge.get("target")): str(edge.get("source"))
+                for edge in config.get("edges") or []
+            }
+            failures = {
+                node_id: run.error for node_id, run in sql_runs.items() if run.error
+            }
             for node in config.get("nodes") or []:
                 data = node.get("data") or {}
+                sql_run = sql_runs.get(str(node["id"]))
+                if failures:
+                    continue
                 if data.get("type") == "tool":
-                    results[node["id"]] = {
-                        "status": "success",
-                        "feature_count": len(RESULT_ROWS),
-                    }
+                    # A computed step reports as many features as its export
+                    # saves: counts that disagree made models distrust the run
+                    # (wf-59, 08.12.2026).
+                    rows = (
+                        len(sql_run.table.rows)
+                        if sql_run is not None and sql_run.table is not None
+                        else len(RESULT_ROWS)
+                    )
+                    results[node["id"]] = {"status": "success", "feature_count": rows}
                 elif data.get("type") == "export":
                     name = str(data.get("datasetName") or "")
-                    layer = add_result(project_id, name)
+                    made = sql_runs.get(sources.get(str(node["id"]), ""))
+                    number = _FIRST_SQL_RESULT + len(sql_made)
+                    computed = (
+                        sql_backends.result_layer(
+                            made.table, RESULT_LAYER, name, number
+                        )
+                        if made is not None and made.table is not None
+                        else None
+                    )
+                    layer = add_result(project_id, name, computed)
+                    if computed is not None:
+                        sql_made.append(layer)
                     results[node["id"]] = {
                         "layer_id": layer.layer_id,
                         "layer_name": name or layer.name,
                         "layer_project_id": layer.layer_project_id,
                         "feature_count": len(layer.features),
                     }
+            if failures:
+                job.update(
+                    status="failed",
+                    node_errors=failures,
+                    result={"status": "failed", "errors": list(failures.values())},
+                )
+                jobs.append(job)
+                return httpx.Response(
+                    200,
+                    json={
+                        "job_id": job_id,
+                        "workflow_id": workflow_id,
+                        "status": "submitted",
+                    },
+                )
             job.update(
                 status="successful",
                 result={
@@ -1661,14 +2063,23 @@ def _run_routes(
     return routes
 
 
+_FIXTURES = Path(__file__).resolve().parents[1] / "tests" / "fixtures"
 PROCESSES: dict[str, Any] = json.loads(
-    (
-        Path(__file__).resolve().parents[1]
-        / "tests"
-        / "fixtures"
-        / "process_descriptions.json"
-    ).read_text(encoding="utf-8")
+    (_FIXTURES / "process_descriptions.json").read_text(encoding="utf-8")
 )
+#: Tools the tasks use that the shared captured set lacks (difference, merge,
+#: the 2SFCA heatmap), captured the same way, and custom SQL: processes lists
+#: it as hidden from the toolbox (``x-ui-toolbox-hidden``) and describes it.
+_EXTRA: dict[str, Any] = json.loads(
+    (_FIXTURES / "process_descriptions_extra.json").read_text(encoding="utf-8")
+)
+_CUSTOM_SQL: dict[str, Any] = json.loads(
+    (_FIXTURES / "custom_sql_description.json").read_text(encoding="utf-8")
+)
+for _language in ("en", "de"):
+    PROCESSES["list"][_language] += [*_EXTRA["list"][_language], _CUSTOM_SQL["list"]]
+PROCESSES["descriptions"].update(_EXTRA["descriptions"])
+PROCESSES["descriptions"]["custom_sql"] = _CUSTOM_SQL["description"]
 
 # ---- the stand-in for processes' workflow check ------------------------------
 #
@@ -2049,6 +2460,11 @@ class _StepCheck:
                     )
         issues += self.invalid_settings(step, process_id, described, values, issues)
         issues += self.field_issues(step, described, config, values, handles)
+        if process_id == "custom_sql":
+            # Imported here: sql_backends builds on this module.
+            from evals import sql_backends
+
+            issues += sql_backends.sql_issues(self, step)
         return issues
 
     def values(
@@ -2206,11 +2622,16 @@ class _StepCheck:
         if set(schemas) != {"target_layer_id", "join_layer_id"}:
             return None
         described = PROCESSES["descriptions"]["join"]["inputs"]
-        defaults = {
-            name: _schema(entry)["default"]
-            for name, entry in described.items()
-            if "default" in _schema(entry)
-        }
+        defaults = {}
+        for name, entry in described.items():
+            schema = _schema(entry)
+            if "default" in schema:
+                # A step saved without the setting runs with its `when_absent`.
+                options = _ui(schema).get("widget_options")
+                absent = (
+                    options.get("when_absent") if isinstance(options, dict) else None
+                )
+                defaults[name] = schema["default"] if absent is None else absent
         settings = {**defaults, **(data.get("config") or {})}
         runner = get_tool("join").get_runner_class()
         if runner is None:
@@ -2459,6 +2880,7 @@ def _workflow_core_routes(
     saved: list[dict[str, Any]],
     results: dict[str, list[FixtureLayer]],
     builds_in: Sequence[str] = (),
+    project_layers: Sequence[FixtureLayer] = WORKFLOW_LAYERS,
 ) -> dict[tuple[str, str], Any]:
     """Core for the workflow suite's projects, fresh for each task: adding a
     catalog dataset or the user's own (``ORG_DATASET``) puts its layers into
@@ -2467,13 +2889,14 @@ def _workflow_core_routes(
     ``results`` holds, by project id, the layers the task's runs saved, which
     the project's list ends with. ``builds_in`` names projects whose other
     routes are answered elsewhere (the map project): a workflow is created
-    and read there the same way."""
+    and read there the same way. ``project_layers`` are the layers the
+    workflow projects hold: the task's own (``EvalTask.layers``)."""
     layers: dict[str, list[FixtureLayer]] = {
-        WF_PROJECT_ID: list(WORKFLOW_LAYERS),
-        VIEWER_PROJECT_ID: list(WORKFLOW_LAYERS),
+        WF_PROJECT_ID: list(project_layers),
+        VIEWER_PROJECT_ID: list(project_layers),
         EMPTY_PROJECT_ID: [],
-        RUN_PROJECT_ID: list(WORKFLOW_LAYERS),
-        EDIT_PROJECT_ID: list(WORKFLOW_LAYERS),
+        RUN_PROJECT_ID: list(project_layers),
+        EDIT_PROJECT_ID: list(project_layers),
     }
     names = {
         WF_PROJECT_ID: WF_PROJECT_NAME,
@@ -2789,12 +3212,17 @@ class Backends:
         self.catalog.state.store.snapshot().con.close()
 
     def clients(
-        self, maps: Mapping[str, "MapState"] | None = None
+        self,
+        maps: Mapping[str, "MapState"] | None = None,
+        layers: Collection[int] | None = None,
     ) -> tuple[ServiceClients, dict[str, list[httpx.Request]], list[dict[str, Any]]]:
         """Fresh services for one task, the requests they get, and the
         workflows core saves while the task runs. ``maps`` holds, by project
         id, the state core keeps of a map project in this task (where the
-        graders read it); a map project left out starts afresh."""
+        graders read it); a map project left out starts afresh. ``layers``
+        names, by layer_project_id, the workflow layers the task's projects
+        hold (``EvalTask.layers``); None keeps all of them. A layer left out
+        is in no project's list and unknown to geoapi and processes."""
         # map_backends builds on this module, so it is imported here.
         from evals import map_backends, map_fixture
 
@@ -2805,7 +3233,13 @@ class Backends:
                 map_fixture.MAP_VIEW_PROJECT_ID,
             )
         }
-        geoapi = Recorder(_geoapi_routes())
+        held = [
+            layer
+            for layer in WORKFLOW_LAYERS
+            if layers is None or layer.layer_project_id in layers
+        ]
+        hidden = {layer.layer_id for layer in WORKFLOW_LAYERS if layer not in held}
+        geoapi = Recorder(_geoapi_routes(hidden))
         added: dict[str, FixtureLayer] = {}
         saved: list[dict[str, Any]] = []
         results: dict[str, list[FixtureLayer]] = {}
@@ -2815,17 +3249,22 @@ class Backends:
             geoapi.routes.update(_layer_routes(layer))
 
         def layer_of(layer_id: str) -> FixtureLayer | None:
+            if layer_id in hidden:
+                return None
             return _BY_ID.get(layer_id) or added.get(layer_id)
 
-        def add_result(project_id: str, name: str) -> FixtureLayer:
+        def add_result(
+            project_id: str, name: str, computed: FixtureLayer | None = None
+        ) -> FixtureLayer:
             """The layer a run saves in a project: the map project keeps it
-            in its state, any other in its list."""
+            in its state, any other in its list. ``computed`` is the layer of
+            a SQL step's rows (not kept in the map project)."""
             state = states.get(project_id)
             if state is not None:
                 layer = map_fixture.MAP_RESULT_LAYER
                 state.add_result(layer, name or layer.name)
             else:
-                layer = RESULT_LAYER
+                layer = computed or RESULT_LAYER
                 if layer not in results.setdefault(project_id, []):
                     results[project_id].append(layer)
             register(layer)
@@ -2843,6 +3282,7 @@ class Backends:
                     saved,
                     results,
                     builds_in=[map_fixture.MAP_PROJECT_ID],
+                    project_layers=held,
                 ),
             },
             [

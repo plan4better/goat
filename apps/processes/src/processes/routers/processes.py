@@ -53,6 +53,11 @@ from processes.models.processes import (
     StatusCode,
     StatusInfo,
 )
+from processes.routers.refresh import (
+    REFRESH_ROUTE_HINT,
+    kept_updated_conflict,
+    linked_copy,
+)
 from processes.services.access import (
     RasterFile,
     analytics_references,
@@ -70,6 +75,14 @@ from processes.services.analytics_registry import (
 )
 from processes.services.analytics_service import AnalyticsService
 from processes.services.beta_access import get_beta_email_domains, is_beta_user_email
+from processes.services.grants import ConnectionNotAllowed, GrantIssueError
+from processes.services.job_submit import (
+    GRANT_ARGS,
+    ParentRecordError,
+    StorageScopeRefused,
+    connection_input,
+    submit_job,
+)
 from processes.services.public_search_config import get_public_sql_scope
 from processes.services.tool_registry import tool_registry
 from processes.services.user_session import user_session_inputs
@@ -362,6 +375,7 @@ def _execute_analytics_sync(
                 compute=style_input.compute,
                 stored=style_input.stored,
                 fingerprint=style_input.fingerprint,
+                filter_cql=style_input.filter,
                 raster_file=raster_file,
                 issue_params=issue_params,
             )
@@ -665,6 +679,25 @@ def _require_document_size(inputs: dict[str, Any]) -> None:
         )
 
 
+async def _refuse_connection_copy_updates(inputs: dict[str, Any]) -> None:
+    """A connection copy is refreshed only through its refresh route (409
+    naming it), and a copy kept updated takes no new upload (409, P7). Asked
+    after the access check, so only a caller who may write the layer learns
+    that it is a copy."""
+    if not (inputs.get("refresh_wfs") or inputs.get("s3_key")):
+        return
+    copy = await linked_copy(inputs.get("layer_id"))
+    if copy is None:
+        return
+    if inputs.get("refresh_wfs"):
+        raise HTTPException(status_code=409, detail=REFRESH_ROUTE_HINT)
+    if copy.schedule_freq != "off":
+        raise HTTPException(
+            status_code=409,
+            detail=kept_updated_conflict(copy.connection_id, copy.connection_name),
+        )
+
+
 @router.post(
     "/processes/{process_id}/execution",
     summary="Execute a process",
@@ -874,11 +907,26 @@ async def execute_process(
             },
         )
 
+    # A refresh run is started and finished only by the dispatcher and the
+    # refresh routes: no caller names the run a layer_update finishes.
+    if tool_info.name == "layer_update" and "run_id" in execute_request.inputs:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "type": OGC_EXCEPTION_INVALID_PARAMETER,
+                "title": "Invalid parameter",
+                "status": 422,
+                "detail": "run_id is not an input of layer_update",
+            },
+        )
+
     # The tool runs with service credentials: check here that the caller may
     # read every layer it names and write where it puts its result.
     await ensure_allowed(
         user_id, tool_references(tool_info.name, execute_request.inputs, user_id)
     )
+    if tool_info.name == "layer_update":
+        await _refuse_connection_copy_updates(execute_request.inputs)
     empty_copy = empty_copy_of_template(tool_info.name, execute_request.inputs)
     if empty_copy:
         await ensure_empty_copy_of_template(*empty_copy)
@@ -943,12 +991,17 @@ async def execute_process(
 
     await assert_credits_available(user_id, process_id)
 
-    # Submit job to Windmill
-    # Note: Worker tag is configured on the script during sync, not per-job
+    # Submit job to Windmill, with its grant when it runs on the tools
+    # workers. The worker tag is configured on the script during sync; the
+    # registry names the same one.
     try:
-        job_id = await windmill_client.run_script_async(
-            script_path=script_path,
-            args=job_inputs,
+        job_id = await submit_job(
+            script_path,
+            job_inputs,
+            user_id=user_id,
+            worker_tag=tool_info.worker_tag,
+            connection_id=connection_input(job_inputs),
+            windmill=windmill_client,
         )
 
         logger.info(f"Job {job_id} created for process {process_id} by user {user_id}")
@@ -983,6 +1036,32 @@ async def execute_process(
             headers={"Location": f"{base_url}/jobs/{job_id}"},
         )
 
+    except ParentRecordError:
+        logger.error("Job of %s could not be recorded", process_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The job could not be started, try again",
+        )
+    except StorageScopeRefused:
+        logger.info("storage refused process=%s user=%s", process_id, user_id)
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed")
+    except ConnectionNotAllowed:
+        # As the access check answers: "not yours" looks like "not there".
+        logger.info("connection refused process=%s user=%s", process_id, user_id)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found"
+        )
+    except GrantIssueError as e:
+        logger.error(f"No grant for {process_id}: {e}")
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "type": "http://www.opengis.net/def/exceptions/ogcapi-processes-1/1.0/job-execution-failed",
+                "title": "Execution failed",
+                "status": 500,
+                "detail": str(e),
+            },
+        )
     except WindmillError as e:
         logger.error(f"Windmill error executing {process_id}: {e}")
         raise HTTPException(
@@ -1062,6 +1141,14 @@ def _node_errors(job: dict[str, Any]) -> dict[str, str]:
     return found
 
 
+def _shown_inputs(args: Any) -> Any:
+    """A job's arguments as its status shows them: without the grant's id
+    and key, which belong to the job alone."""
+    if not isinstance(args, dict):
+        return args
+    return {key: value for key, value in args.items() if key not in GRANT_ARGS}
+
+
 def _windmill_job_to_status_info(job: dict[str, Any], base_url: str) -> StatusInfo:
     """Convert Windmill job to OGC StatusInfo."""
     job_id = job.get("id", "")
@@ -1134,7 +1221,7 @@ def _windmill_job_to_status_info(job: dict[str, Any], base_url: str) -> StatusIn
         created=created,
         started=started,
         finished=finished,
-        inputs=job.get("args"),
+        inputs=_shown_inputs(job.get("args")),
         hidden=hidden,
         links=links,
         workflow_as_code_status=job.get("flow_status", {}).get(

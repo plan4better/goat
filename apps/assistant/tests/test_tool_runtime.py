@@ -448,3 +448,26 @@ async def test_sample_properties_keep_their_nulls_and_typed_fields_drop_them() -
         {"feature_id": 1, "properties": {"art": "Radweg", "notiz": None}}
     ]
     assert "number_matched" not in sample
+
+
+async def test_the_map_left_to_compose_reaches_the_answer_through_the_calls_copy() -> (
+    None
+):
+    """Each call runs on its own copy of the environment. A run that leaves a
+    map to compose, and each style or map write after it, change the
+    answer's count: kept as a number on the copy it never reached the
+    answer, and the budget never kept the room (Landsberg, 07.12.2026)."""
+
+    async def run_saved(env: ToolEnv, args: EchoIn) -> EchoOut:
+        env.compose_left = 2
+        return EchoOut(echoed=args.text)
+
+    async def styled(env: ToolEnv, args: EchoIn) -> EchoOut:
+        env.compose_left = max(0, env.compose_left - 1)
+        return EchoOut(echoed=args.text)
+
+    env = tool_env(fake_clients())
+    await execute(_spec(run_saved), env, {"text": "run"}, tool_call_id="c1")
+    assert env.compose_left == 2
+    await execute(_spec(styled), env, {"text": "style"}, tool_call_id="c2")
+    assert env.compose_left == 1

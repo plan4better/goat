@@ -8,6 +8,7 @@ collected from which input, and that a refusal stops the request before
 anything runs.
 """
 
+import json
 import re
 from typing import Any
 
@@ -220,6 +221,24 @@ class TestLocations:
     def test_a_wfs_url_is_the_callers_to_name(self) -> None:
         inputs = {"wfs_url": "https://example.org/wfs"}
         assert tool_references("layer_import", inputs, USER).entries == []
+
+    def test_connection_id_is_read_checked(self) -> None:
+        """A copy from a saved connection uses its sign-in: the caller must
+        be able to read the connection."""
+        connection = "6b0d3a52-9a51-4f2b-8f0f-3c1d2e4b5a69"
+        inputs = {
+            "folder_id": FOLDER,
+            "connection_id": connection,
+            "type_name": "ave:Flurstueck",
+        }
+        refs = tool_references("layer_import", inputs, USER)
+        assert {"kind": "connection", "id": connection, "action": "read"} in (
+            refs.entries
+        )
+        assert _entries(refs) == {
+            ("connection", connection, "read"),
+            ("folder", FOLDER, "write"),
+        }
 
 
 def test_every_layer_shaped_field_of_every_tool_is_checked() -> None:
@@ -743,3 +762,211 @@ def test_a_tool_job_with_unsafe_temp_ids_is_refused(inputs: dict[str, Any]) -> N
     with pytest.raises(HTTPException) as refused:
         access.tool_references("buffer", {"distance": 100, **inputs})
     assert refused.value.status_code == 422
+
+
+def test_the_layers_of_a_steps_area_are_read_and_checked() -> None:
+    area = "33333333-3333-3333-3333-333333333333"
+    nodes = [
+        {
+            "id": "points",
+            "data": {
+                "type": "dataset",
+                "layerId": LAYER,
+                "filter": {
+                    "op": "and",
+                    "expressions": [
+                        {
+                            "id": "area",
+                            "type": "spatial",
+                            "attribute": "geom",
+                            "expression": "s_intersects",
+                            "value": "",
+                            "layers": [{"layerId": area}],
+                        }
+                    ],
+                },
+            },
+        }
+    ]
+
+    refs = workflow_references(nodes, PROJECT, FOLDER)
+
+    assert area in {str(e.get("raw_id", e.get("id"))) for e in refs.entries}
+
+
+FORGED_AREA = {
+    "op": "s_intersects",
+    "args": [
+        {"property": "geom"},
+        {"type": "AreaLayers", "layers": [{"layer_id": OTHER}]},
+    ],
+}
+
+
+def _refused(call: Any) -> None:
+    with pytest.raises(HTTPException) as refused:
+        call()
+    assert refused.value.status_code == 422
+
+
+def test_an_area_node_in_a_dataset_filter_is_refused() -> None:
+    nodes = [
+        {
+            "id": "points",
+            "data": {"type": "dataset", "layerId": LAYER, "filter": FORGED_AREA},
+        }
+    ]
+    _refused(lambda: workflow_references(nodes, PROJECT, FOLDER))
+
+
+@pytest.mark.parametrize("key", ["input_layer_filter", "overlay_layer_filter"])
+def test_an_area_node_in_a_tool_nodes_layer_filter_is_refused(key: str) -> None:
+    nodes = [
+        {
+            "id": "clip",
+            "data": {
+                "type": "tool",
+                "processId": "clip",
+                "config": {"input_layer_id": LAYER, key: FORGED_AREA},
+            },
+        }
+    ]
+    _refused(lambda: workflow_references(nodes, PROJECT, FOLDER))
+
+
+def test_an_area_node_in_a_process_input_is_refused() -> None:
+    _refused(
+        lambda: access.tool_references(
+            "buffer",
+            {"input_layer_id": LAYER, "input_layer_filter": FORGED_AREA},
+        )
+    )
+    _refused(
+        lambda: access.tool_references(
+            "buffer",
+            {
+                "input_layer_id": LAYER,
+                "x": [{"deep": {"input_layer_filter": FORGED_AREA}}],
+            },
+        )
+    )
+
+
+def test_the_runners_area_input_cannot_be_set_by_a_caller() -> None:
+    _refused(
+        lambda: access.tool_references(
+            "buffer", {"input_layer_id": LAYER, "area_filters": {"k": {}}}
+        )
+    )
+    nodes = [
+        {
+            "id": "b",
+            "data": {
+                "type": "tool",
+                "processId": "buffer",
+                "config": {"area_filters": {"k": {"layers": []}}},
+            },
+        }
+    ]
+    _refused(lambda: workflow_references(nodes, PROJECT, FOLDER))
+
+
+def test_a_denied_area_layer_marks_the_dataset_step() -> None:
+    nodes = [
+        {
+            "id": "points",
+            "data": {
+                "type": "dataset",
+                "layerId": LAYER,
+                "filter": {
+                    "op": "and",
+                    "expressions": [
+                        {
+                            "id": "area",
+                            "type": "spatial",
+                            "layers": [{"layerId": OTHER}],
+                        }
+                    ],
+                },
+            },
+        }
+    ]
+    denied = [{"kind": "layer", "id": OTHER}]
+    assert refused_workflow_nodes(nodes, denied) == ["points"]
+
+
+def test_an_area_node_hidden_in_a_spatial_rows_json_text_is_refused() -> None:
+    text = json.dumps(FORGED_AREA["args"][1])
+    nodes = [
+        {
+            "id": "points",
+            "data": {
+                "type": "dataset",
+                "layerId": LAYER,
+                "filter": {
+                    "op": "and",
+                    "expressions": [{"id": "x", "type": "spatial", "value": text}],
+                },
+            },
+        }
+    ]
+    _refused(lambda: workflow_references(nodes, PROJECT, FOLDER))
+
+
+def test_a_workflow_run_child_may_carry_the_runners_areas() -> None:
+    """The workflow runner passes `area_filters` (None when no step has an
+    area) and plain area references to every tool job it starts."""
+    other = "55555555-5555-5555-5555-555555555555"
+    ref = {
+        "op": "s_intersects",
+        "args": [{"property": "geom"}, {"type": "AreaLayers", "ref": "area1"}],
+    }
+    areas = {
+        "area1": {"geometry": None, "layers": [{"layer_id": other, "filter": None}]}
+    }
+    for value in (None, areas):
+        refs = tool_references(
+            "buffer",
+            {"input_layer_id": LAYER, "input_layer_filter": ref, "area_filters": value},
+            None,
+            from_runner=True,
+        )
+        ids = {entry["id"] for entry in refs.entries}
+        assert LAYER in ids
+        assert (other in ids) is (value is not None)
+
+
+def test_a_child_still_refuses_a_forged_area_and_a_nested_area_filters() -> None:
+    forged = {
+        "op": "s_intersects",
+        "args": [
+            {"property": "geom"},
+            {"type": "AreaLayers", "ref": "a", "layers": []},
+        ],
+    }
+    _refused(
+        lambda: tool_references(
+            "buffer",
+            {"input_layer_id": LAYER, "input_layer_filter": forged},
+            None,
+            from_runner=True,
+        )
+    )
+    _refused(
+        lambda: tool_references(
+            "buffer",
+            {"input_layer_id": LAYER, "config": {"area_filters": {}}},
+            None,
+            from_runner=True,
+        )
+    )
+    # Areas of another shape would carry their layers past the check.
+    for shape in ([{"layers": [{"layer_id": LAYER}]}], {"area1": ["x"]}, "area1"):
+        _refused(
+            lambda shape=shape: tool_references(
+                "buffer",
+                {"input_layer_id": LAYER, "area_filters": shape},
+                None,
+                from_runner=True,
+            )
+        )

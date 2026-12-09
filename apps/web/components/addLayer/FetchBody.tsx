@@ -36,7 +36,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from "react-i18next";
 import { MapProvider } from "react-map-gl/maplibre";
 
-import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
+import { ICON_NAME, ICON_SIZE, Icon } from "@p4b/ui/components/Icon";
 
 import {
   type MirrorValue,
@@ -67,6 +67,7 @@ import {
 import { usePTModeItems } from "@/hooks/map/ToolsHooks";
 
 import UploadDestinationPill from "@/components/addLayer/UploadDestinationPill";
+import SearchField from "@/components/common/SearchField";
 import { SpatialPickerMap } from "@/components/dashboard/catalog/CatalogSpatialPicker";
 import MaskLayer from "@/components/map/MaskLayer";
 import SegmentedControl from "@/components/map/panels/common/SegmentedControl";
@@ -638,9 +639,6 @@ const PickerSkeleton = () => {
 };
 
 /** A row in a dropdown's list: a name and how often it occurs here, optionally ticked. */
-/** The icon sizes this body uses, by role: no other icon size appears in it. */
-const ICON_SIZE = { tiny: "8px", small: "11px", medium: "14px", large: "18px" } as const;
-
 const PickerRow = ({
   label,
   count,
@@ -798,15 +796,14 @@ const KeyDropdown = ({
   const searchLabel = t(isOsm ? "fetch_features_search_tags" : "fetch_features_search_attributes");
   return (
     <FieldDropdown place={place} width={KEY_DROPDOWN.width} label={searchLabel} onClose={onClose}>
-      <Box sx={{ p: 2 }}>
-        <TextField
-          size="small"
+      <Box sx={{ display: "flex", p: 2 }}>
+        <SearchField
+          size="compact"
           fullWidth
           autoFocus
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={setQuery}
           placeholder={searchLabel}
-          inputProps={{ "aria-label": searchLabel }}
         />
       </Box>
       <Box role="listbox" sx={{ flex: 1, minHeight: 0, overflowY: "auto", pb: 1 }}>
@@ -899,15 +896,14 @@ const ValuesDropdown = ({
           {t("fetch_features_what_is_this")}
         </Link>
       </Stack>
-      <Box sx={{ px: 2, pt: 0.5, pb: 1 }}>
-        <TextField
-          size="small"
+      <Box sx={{ display: "flex", px: 2, pt: 0.5, pb: 1 }}>
+        <SearchField
+          size="compact"
           fullWidth
           autoFocus
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={setQuery}
           placeholder={t("fetch_features_search_values")}
-          inputProps={{ "aria-label": t("fetch_features_search_values") }}
         />
       </Box>
       <PickerRow

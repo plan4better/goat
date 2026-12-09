@@ -144,3 +144,27 @@ tests:
     asserts:
       - notExists:
           path: data.ALLOW_ORGANIZATION_CREATION
+
+  # global.timeZone: the zone of a copy's schedule set without a browser
+  # time zone. Empty (the default) renders nothing: UTC.
+  - it: has no time zone by default
+    asserts:
+      - notExists:
+          path: data.TZ
+
+  - it: gets global.timeZone as TZ
+    set:
+      global.timeZone: Europe/Berlin
+    asserts:
+      - equal:
+          path: data.TZ
+          value: Europe/Berlin
+
+  - it: a TZ in core.config wins and renders once
+    set:
+      global.timeZone: Europe/Berlin
+      core.config.TZ: Europe/Vienna
+    asserts:
+      - equal:
+          path: data.TZ
+          value: Europe/Vienna

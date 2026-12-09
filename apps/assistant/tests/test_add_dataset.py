@@ -22,7 +22,6 @@ from assistant.tools.workflows import (
     NOT_PICKED_DATASET,
     NOT_READABLE,
     VIEWER_LAYERS,
-    catalog_dataset,
 )
 
 PROJECT = "00000000-0000-0000-0000-0000000005e4"
@@ -111,7 +110,7 @@ async def test_added_after_a_pick() -> None:
         }
     ]
     assert out["project_id"] == PROJECT
-    assert out["note"] == "Added to the project."
+    assert out["note"].startswith("Added to the project")
     # The read check comes first; core links the one dataset.
     read, add = core.requests
     assert (read.method, read.url.path) == ("GET", READ)
@@ -303,22 +302,34 @@ async def test_bundle_lookups_are_capped() -> None:
 CATALOG_RESOLVE = f"/stac/resolve/{DATASET}"
 
 
-async def test_a_catalog_dataset_is_sent_to_the_catalog_add_tool() -> None:
-    """A catalog id picked in a card's adds and given to this tool: the
-    error names the tool that adds it."""
-    core = _core(**{f"GET {READ}": httpx.Response(404, json={"detail": "no"})})
+async def test_a_catalog_dataset_given_here_is_added_as_such() -> None:
+    """A catalog id picked in a card's adds and given to this tool is added
+    by the catalog's path, under the same pick rule, instead of a refusal the
+    model has to answer with the other tool."""
+    added = [
+        {
+            "id": 31,
+            "name": "Boundary",
+            "type": "feature",
+            "feature_layer_geometry_type": "polygon",
+        }
+    ]
+    core = _core(
+        **{
+            f"GET {READ}": httpx.Response(404, json={"detail": "no"}),
+            f"POST /api/v2/project/{PROJECT}/layer-catalog": added,
+        }
+    )
     catalog = Recorder(
         {("GET", CATALOG_RESOLVE): {"kind": "item", "item": {"id": DATASET}}}
     )
     env = tool_env(fake_clients(core=core, catalog=catalog), page=PAGE)
     env.asks = _picked("boundary", adds=[DATASET])
-    with pytest.raises(ToolFailed) as caught:
-        await execute(ADD_DATASET, env, {"dataset_id": DATASET})
-    assert caught.value.message == catalog_dataset(DATASET)
-    # The catalog resolves a bundle's id as well.
-    assert "is a catalog dataset or bundle" in caught.value.message
-    assert "project_add_catalog_layer adds it" in caught.value.message
-    assert not _posted(core)
+    out = await execute(ADD_DATASET, env, {"dataset_id": DATASET})
+    assert [layer["layer_project_id"] for layer in out["layers"]] == [31]
+    posted = [r for r in core.requests if r.method == "POST"]
+    assert [r.url.path for r in posted] == [f"/api/v2/project/{PROJECT}/layer-catalog"]
+    assert posted[0].url.params.get("catalog_ids") == DATASET
 
 
 @pytest.mark.parametrize("status", [403, 404])
@@ -343,3 +354,33 @@ async def test_an_add_the_user_can_read_asks_the_catalog_nothing() -> None:
     env.asks = _picked(DATASET)
     await execute(ADD_DATASET, env, {"dataset_id": DATASET})
     assert catalog.requests == []
+
+
+async def test_the_added_layer_comes_with_its_fields_and_count() -> None:
+    """The fields and the feature count are what the model asked for next:
+    read right after the add, so it needs no further call for them."""
+    geoapi = Recorder(
+        {
+            ("GET", f"/collections/{DATASET}/queryables"): {
+                "properties": {
+                    "name": {"type": "string"},
+                    "pupils": {"type": "integer"},
+                    "geometry": {"$ref": "#/geometry"},
+                }
+            }
+        }
+    )
+    processes = Recorder(
+        {("POST", "/processes/feature-count/execution"): {"count": 87}}
+    )
+    env = tool_env(
+        fake_clients(core=_core(), geoapi=geoapi, processes=processes), page=PAGE
+    )
+    env.asks = _picked(DATASET)
+    out = await execute(ADD_DATASET, env, {"dataset_id": DATASET})
+    [layer] = out["layers"]
+    assert layer["fields"] == [
+        {"name": "name", "type": "string"},
+        {"name": "pupils", "type": "integer"},
+    ]
+    assert layer["feature_count"] == 87

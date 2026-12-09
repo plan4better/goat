@@ -11,8 +11,8 @@ import type { SourceRef } from "@/lib/assistant/types";
 
 import { accentSoft, accentText, mutedText } from "@/components/assistant/styles";
 import { MenuRow } from "@/components/common/MenuRow";
+import SearchField from "@/components/common/SearchField";
 import ContentThumbnail from "@/components/dashboard/common/ContentThumbnail";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 
 export const SEARCH_DEBOUNCE_MS = 250;
 
@@ -83,9 +83,9 @@ export default function SourcePicker({
         },
       }}>
       <Box sx={{ p: "10px", borderBottom: 1, borderColor: "divider" }}>
-        <SearchInput
+        <SearchField
           ref={field}
-          size="toolbar"
+          size="compact"
           fullWidth
           autoFocus
           value={search}

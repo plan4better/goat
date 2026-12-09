@@ -31,6 +31,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 from pydantic_ai.exceptions import ToolFailed
+from pydantic_ai.messages import ModelMessage
 
 from assistant.asks import AskHistory
 from assistant.clock import AnswerClock
@@ -121,6 +122,13 @@ def client_secrets(settings: AssistantSettings) -> list[str]:
 
 
 @dataclass
+class ComposeLeft:
+    """The writes left of composing the map after a run (``ToolEnv.compose``)."""
+
+    left: int = 0
+
+
+@dataclass
 class ToolEnv:
     """What a tool may use: the services, the user's login and the run's
     settings. Built once per run (or per MCP request)."""
@@ -143,6 +151,13 @@ class ToolEnv:
     read_scans: (
         Callable[[list[tuple[int, bytes]]], Awaitable[dict[int, str]]] | None
     ) = None
+    #: Looks at an image with the answer's model (``assistant.documents.ocr.look``),
+    #: counted with the answer: (image, what to look for) to text. None over MCP.
+    look_at: Callable[[bytes, str], Awaitable[str]] | None = None
+    #: Asks the open map page for a picture of its map and waits for it
+    #: (``RunManager``): the image, or None when no map page answers in time.
+    #: None over MCP.
+    request_snapshot: Callable[[], Awaitable[bytes | None]] | None = None
     #: Emits a data part (a proposal) into the run; None over MCP.
     emit_data: EmitData | None = None
     #: Where the audit rows go; None writes none (unit tests).
@@ -164,8 +179,25 @@ class ToolEnv:
     #: (``assistant.tools.skills.loaded_skills``); ``skills_load`` adds to it.
     #: None over MCP and in tests that give none.
     skills: set[str] | None = None
+    #: The messages the model has so far, as it sees them (the conversation's
+    #: earlier answers as they are sent back, and this answer's calls); the
+    #: toolset sets it on each call. ``skills_load`` reads it to see whether
+    #: a skill's text is in them already. None over MCP and in tests that
+    #: give none.
+    history: Sequence[ModelMessage] | None = field(default=None, repr=False)
+    #: The skills and reference files, as (name, file), whose full text this
+    #: answer returned: two calls in one response of the model see no result
+    #: of each other in ``history``, and the second gets the short note.
+    skills_loaded_now: set[tuple[str, str | None]] = field(default_factory=set)
     #: The notes given once per answer that this answer gave already.
     notes_given: set[str] = field(default_factory=set)
+    #: Feature counts of layers core keeps none for (a workflow's result, an
+    #: upload), by layer id, counted once per answer for the house check
+    #: (``assistant.styles.house.counted_points``).
+    feature_counts: dict[str, int] = field(default_factory=dict)
+    #: The views this answer handed to the page (``set_view``), as text, the
+    #: last one at the end: the same view is not sent twice in a row.
+    views: list[str] = field(default_factory=list)
     #: The answer's clock, for a tool that waits (a workflow run); None over
     #: MCP and in tests that give none.
     clock: AnswerClock | None = None
@@ -179,6 +211,17 @@ class ToolEnv:
     #: titles by id (``assistant.tools.catalog``): a card option that names
     #: one adds it (``assistant.asks.unadded_dataset``).
     catalog_titles: dict[str, str] = field(default_factory=dict)
+    #: Layers of other projects this answer's core_find_layers found:
+    #: (project name, dataset id or None when locked, layer name) by
+    #: layer_project_id. A card cannot offer one as a layer of the open
+    #: project (``assistant.tools.ask``).
+    other_layers: dict[int, tuple[str, str | None, str]] = field(default_factory=dict)
+    #: The writes left of composing the map after a run of this answer saved
+    #: layers on the Map page (``compose_left``), in an object every copy of
+    #: the environment shares: ``execute`` gives each call its own copy, and
+    #: a number set on it never reached the answer's environment, so the
+    #: budget never kept the room (Landsberg, 07.12.2026).
+    compose: ComposeLeft = field(default_factory=ComposeLeft)
     #: The catalog datasets this answer found picked in a card
     #: (``assistant.tools.workflows.catalog_picked``): a later check of the
     #: same dataset does not look its bundles up again.
@@ -206,6 +249,15 @@ class ToolEnv:
     #: The undo record of the call's landed writes (``LandedUndo``);
     #: ``execute`` sets a new one on the copy each call gets.
     landed: LandedUndo = field(default_factory=LandedUndo, repr=False)
+
+    @property
+    def compose_left(self) -> int:
+        """The writes left of composing the map (``compose``)."""
+        return self.compose.left
+
+    @compose_left.setter
+    def compose_left(self, value: int) -> None:
+        self.compose.left = value
 
     def secrets(self) -> list[str]:
         """Everything to mask in this run's errors, logs and audit rows."""
@@ -310,6 +362,13 @@ class ToolSpec(Generic[In, Out]):
     only_with_documents: bool = False
     #: Offered only where a geocoder is set up (``ServiceClients.geocoder``).
     only_with_geocoder: bool = False
+    #: Offered only where the lookup sandbox is set up
+    #: (``ServiceClients.sandbox``).
+    only_with_sandbox: bool = False
+    #: Set on a read tool that decides for itself whether a repeated call needs
+    #: its whole result again (``skills_load``): the toolset runs every call
+    #: and never answers a repeat with the first call's result.
+    reruns: bool = False
 
     @property
     def wire_name(self) -> str:

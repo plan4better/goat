@@ -3,7 +3,7 @@ import type { DynamicToolUIPart } from "ai";
 import { type ReactNode, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type MapBridge, registerMapBridge } from "@/lib/assistant/mapBridge";
+import { type MapBridge, registerMapBridge, takePendingView } from "@/lib/assistant/mapBridge";
 import type { ViewTarget } from "@/lib/assistant/mapEdits";
 import {
   createSurfaceOwner,
@@ -85,6 +85,7 @@ function openMap(undo: UndoFn | null = vi.fn(), projectId = PROJECT) {
     settle: vi.fn(async () => undefined),
     followMap: vi.fn(async () => undefined),
     applyView: vi.fn(() => undo ?? undefined),
+    snapshot: vi.fn(async () => null),
   };
   unregister.push(registerMapBridge(bridge));
   return bridge;
@@ -212,6 +213,23 @@ describe("useFollowMapEdits", () => {
     const replay = mount([asked], [asked]);
     replay.rerender({ list: [asked, updated("a1", "c1", { view: VIEW })] });
     expect(page.applyView).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a view the open page could not draw for when its map is drawn again", () => {
+    // Live, 09.12.2026: a run ended while Workflows was open, and the map came back at Germany's view.
+    openMap(null);
+    const view = mount([asked], [asked]);
+    view.rerender({ list: [asked, updated("a1", "c1", { view: VIEW })] });
+    expect(takePendingView(PROJECT)).toEqual(VIEW);
+    // Taken once.
+    expect(takePendingView(PROJECT)).toBeNull();
+  });
+
+  it("keeps no view for a project whose map page is not open", () => {
+    openMap(undefined, "p2");
+    const view = mount([asked], [asked]);
+    view.rerender({ list: [asked, updated("a1", "c1", { view: VIEW })] });
+    expect(takePendingView(PROJECT)).toBeNull();
   });
 
   it("does not count a view as applied that the page could not show", () => {

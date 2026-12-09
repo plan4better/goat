@@ -12,6 +12,8 @@ interface MarkBlockProps {
   kind: MarkKind;
   /** The data's shape, where the item states one. */
   geometryType?: string | null;
+  /** The service a connection reaches (wms, wfs, ...), which picks its glyph. */
+  connectionKind?: string | null;
   /** The square's side; its glyph and corner scale with it. */
   size?: number;
   /** Overlaid on the block's bottom-right corner — the "external" bubble a
@@ -26,7 +28,7 @@ interface MarkBlockProps {
  * it holds before its label is read, and it draws the same glyph the full
  * thumbnail would.
  */
-const MarkBlock = ({ kind, geometryType, size = 32, badge }: MarkBlockProps) => {
+const MarkBlock = ({ kind, geometryType, connectionKind, size = 32, badge }: MarkBlockProps) => {
   const theme = useTheme();
   const color = toneColorOf(theme, toneFor(kind));
 
@@ -44,7 +46,7 @@ const MarkBlock = ({ kind, geometryType, size = 32, badge }: MarkBlockProps) => 
         justifyContent: "center",
       }}>
       <Icon
-        iconName={markFor({ kind, geometryType })}
+        iconName={markFor({ kind, geometryType, connectionKind })}
         style={{ fontSize: Math.round(size * 0.5) }}
         htmlColor={color}
       />

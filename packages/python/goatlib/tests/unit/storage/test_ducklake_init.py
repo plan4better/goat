@@ -9,6 +9,11 @@ creates the catalog must use that host too.
 from typing import Any
 
 import pytest
+from goatlib.io.config import (
+    PARQUET_COMPRESSION,
+    PARQUET_ROW_GROUP_SIZE,
+    PARQUET_VERSION,
+)
 from goatlib.storage import ducklake_init
 
 
@@ -88,3 +93,24 @@ def test_the_catalog_uses_the_direct_port_when_set(
     ducklake_init.bootstrap_from_env()
 
     assert "host=primary port=5432 " in _attach(connection)
+
+
+@pytest.mark.unit
+def test_the_bootstrap_stores_the_parquet_options_after_attaching(
+    connection: _RecordingConnection,
+) -> None:
+    """The owner stores them once: a tools job's own login only reads the
+    catalog's metadata and cannot store them itself."""
+    ducklake_init.bootstrap_from_env()
+
+    attach_at = connection.executed.index(_attach(connection))
+    calls = [
+        sql
+        for sql in connection.executed[attach_at + 1 :]
+        if sql.startswith("CALL lake.set_option")
+    ]
+    assert calls == [
+        f"CALL lake.set_option('parquet_compression', '{PARQUET_COMPRESSION}')",
+        f"CALL lake.set_option('parquet_version', '{PARQUET_VERSION}')",
+        f"CALL lake.set_option('parquet_row_group_size', '{PARQUET_ROW_GROUP_SIZE}')",
+    ]

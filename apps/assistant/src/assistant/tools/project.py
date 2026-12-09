@@ -388,6 +388,23 @@ class StyleBrief(BaseModel):
     others: list[NamedStyle] = []
 
 
+class LayerField(BaseModel):
+    name: str
+    type: str
+
+
+class LayersInput(ProjectInput):
+    with_fields: bool = Field(
+        default=False,
+        description="true adds every readable layer's fields and count.",
+    )
+
+
+#: The layers whose fields one with_fields call reads, and the fields listed each.
+MAX_FIELD_LAYERS = 15
+MAX_LAYER_FIELDS = 40
+
+
 class LayerInfo(BaseModel):
     layer_project_id: int
     name: str
@@ -415,6 +432,10 @@ class LayerInfo(BaseModel):
     style: StyleBrief | None = None
     #: The layer's filter in this project, row by row, when it has one.
     filter: FilterBrief | None = None
+    #: Its fields, with ``with_fields`` (a readable feature layer or table).
+    fields: list[LayerField] | None = None
+    #: How many fields it has beyond those listed: none of them is missing.
+    more_fields: int | None = None
 
 
 class GroupInfo(BaseModel):
@@ -636,7 +657,45 @@ def _map_brief(page: ProjectMapContext, read: MapRead) -> MapBrief:
     )
 
 
-async def _get_layers(env: ToolEnv, args: ProjectInput) -> ProjectLayers:
+async def layer_fields_and_count(
+    env: ToolEnv, layer_id: str
+) -> tuple[list[LayerField] | None, int | None, int | None]:
+    """One layer's fields (the first MAX_LAYER_FIELDS), its feature count and
+    how many more fields it has than are listed, best effort. No field read
+    is None, not an empty list: a catalog copy still in progress answers so,
+    and an empty list would read as a layer without the field asked for."""
+
+    async def fields() -> tuple[list[LayerField] | None, int | None]:
+        try:
+            doc = await env.call("geoapi", "GET", f"/collections/{layer_id}/queryables")
+        except ToolFailed:
+            return None, None
+        properties = doc.get("properties") if isinstance(doc, dict) else None
+        if not isinstance(properties, dict):
+            return None, None
+        found = [
+            LayerField(name=name, type=field_kind(schema))
+            for name, schema in properties.items()
+            if isinstance(schema, dict) and "$ref" not in schema
+        ]
+        if not found:
+            return None, None
+        more = len(found) - MAX_LAYER_FIELDS
+        return found[:MAX_LAYER_FIELDS], more if more > 0 else None
+
+    async def count() -> int | None:
+        try:
+            reply = await _analytics(env, "feature-count", {"collection": layer_id})
+        except ToolFailed:
+            return None
+        value = reply.get("count") if isinstance(reply, dict) else None
+        return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+    (found, more), counted = await asyncio.gather(fields(), count())
+    return found, counted, more
+
+
+async def _get_layers(env: ToolEnv, args: LayersInput) -> ProjectLayers:
     project_id = _project_id(env, args.project_id)
     read = await read_map(env, project_id)
     group_names = {group["id"]: group["name"] for group in read.groups}
@@ -692,6 +751,27 @@ async def _get_layers(env: ToolEnv, args: ProjectInput) -> ProjectLayers:
                 filter=filters.get(link),
             )
         )
+    if args.with_fields:
+        readable = [
+            (index, read.rows[layer.layer_project_id]["layer_id"])
+            for index, layer in enumerate(layers)
+            if not layer.locked
+            and layer.type in ("feature", "table")
+            and isinstance(read.rows[layer.layer_project_id].get("layer_id"), str)
+        ][:MAX_FIELD_LAYERS]
+        found = await asyncio.gather(
+            *(layer_fields_and_count(env, layer_id) for _, layer_id in readable)
+        )
+        for (index, _), (fields, counted, more) in zip(readable, found, strict=True):
+            layers[index] = layers[index].model_copy(
+                update={
+                    "fields": fields,
+                    "more_fields": more,
+                    "feature_count": layers[index].feature_count
+                    if layers[index].feature_count is not None
+                    else counted,
+                }
+            )
     return ProjectLayers(
         project_id=project_id,
         name=read.project.get("name") or str(project_id),
@@ -714,7 +794,7 @@ async def _get_layers(env: ToolEnv, args: ProjectInput) -> ProjectLayers:
     )
 
 
-GET_LAYERS: ToolSpec[ProjectInput, ProjectLayers] = ToolSpec(
+GET_LAYERS: ToolSpec[LayersInput, ProjectLayers] = ToolSpec(
     name="project.get_layers",
     description=(
         "List a project's layers and groups in the layer tree's order: names, "
@@ -729,7 +809,7 @@ GET_LAYERS: ToolSpec[ProjectInput, ProjectLayers] = ToolSpec(
         "the 3D scene. Call this first; other project tools take the "
         "layer_project_id it returns."
     ),
-    input_model=ProjectInput,
+    input_model=LayersInput,
     output_model=ProjectLayers,
     run=_get_layers,
     surfaces=PROJECT_SURFACES,
@@ -1415,7 +1495,8 @@ class ShareOf(BaseModel):
         default="sum", description="Its statistic, as operation."
     )
     field: str | None = Field(
-        default=None, description="Its field the statistic is of; left out for count."
+        default=None,
+        description="Its field; none for count (same layer: the first one).",
     )
     group_by: str | None = Field(
         default=None,
@@ -1481,6 +1562,17 @@ class GroupStatisticsInput(FilteredLayerInput):
 
     @model_validator(mode="after")
     def _groups_need_group_by(self) -> "GroupStatisticsInput":
+        share = self.share_of
+        if (
+            share is not None
+            and share.field is None
+            and share.operation != "count"
+            and share.layer_project_id == self.layer_project_id
+            and self.field is not None
+        ):
+            # The share of the same layer's own total: the same field (the
+            # model leaves it out as often as it writes it).
+            self.share_of = share.model_copy(update={"field": self.field})
         if self.order_by == "share" and self.share_of is None:
             raise ValueError("order_by share needs share_of: the shares it ranks by")
         if self.group_by is None:
@@ -1916,6 +2008,142 @@ GROUP_STATISTICS: ToolSpec[GroupStatisticsInput, GroupStatistics] = ToolSpec(
     run=_group_statistics,
     surfaces=PROJECT_SURFACES,
 )
+
+# -- project.query ---------------------------------------------------------------
+
+#: Rows a query returns at most, and the default.
+MAX_QUERY_ROWS = 200
+#: A value longer than this is cut: a query is for numbers and names, not texts.
+MAX_QUERY_VALUE = 200
+#: Words an alias may not be: DuckDB would read them as SQL.
+_SQL_WORDS = frozenset(
+    "SELECT FROM WHERE GROUP ORDER BY LIMIT JOIN ON AS AND OR NOT IN IS NULL "
+    "HAVING UNION ALL DISTINCT CASE WHEN THEN ELSE END WITH TABLE".split()
+)
+#: Column types left out of a query's rows: shapes are no numbers to read.
+_SHAPE_TYPES = ("GEOMETRY", "BLOB", "WKB")
+
+
+class QueryInput(ProjectInput):
+    sql: str = Field(
+        min_length=1,
+        max_length=4000,
+        description=(
+            "One DuckDB SELECT that reads the layers by their alias in layers, "
+            "e.g. SELECT bezirk, SUM(einwohner) AS einwohner FROM people GROUP BY "
+            "bezirk ORDER BY 2 DESC. Field names as project_get_fields lists them; "
+            "spatial functions (ST_Area, ST_Intersects) work on geometry."
+        ),
+    )
+    layers: dict[str, int] = Field(
+        min_length=1,
+        max_length=5,
+        description=(
+            "Alias (letters, digits, _) to layer_project_id of a feature or table "
+            "layer of the project."
+        ),
+    )
+    limit: int = Field(default=50, ge=1, le=MAX_QUERY_ROWS, description="Rows at most.")
+
+
+class QueryResult(BaseModel):
+    columns: list[str]
+    rows: list[list[Any]]
+    #: More rows than ``limit`` matched.
+    more: bool = False
+    note: str | None = None
+
+
+def _query_value(value: Any) -> Any:
+    if isinstance(value, str) and len(value) > MAX_QUERY_VALUE:
+        return value[:MAX_QUERY_VALUE] + "…"
+    return value
+
+
+async def _query(env: ToolEnv, args: QueryInput) -> QueryResult:
+    """One read-only SQL query over a project's layers, run by processes'
+    preview-sql (the dashboards' table widget): it allows one SELECT over the
+    layers it declares, with the user's access to each checked there. One
+    query answers what took a statistic call per group and field."""
+    for alias in args.layers:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,40}", alias):
+            raise InputInvalid(
+                f"The alias {alias!r} is no name: letters, digits and _."
+            )
+        if alias.upper() in _SQL_WORDS:
+            raise InputInvalid(
+                f"The alias {alias!r} is a SQL word: name the layer otherwise."
+            )
+    found = await asyncio.gather(
+        *(
+            _readable_layer(
+                env, LayerInput(layer_project_id=layer, project_id=args.project_id)
+            )
+            for layer in args.layers.values()
+        )
+    )
+    answer = await _analytics(
+        env,
+        "preview-sql",
+        {
+            "sql_query": args.sql,
+            "layers": {
+                alias: layer.layer_id
+                for alias, layer in zip(args.layers, found, strict=True)
+            },
+            "limit": args.limit,
+        },
+    )
+    if not isinstance(answer, dict):
+        raise ToolFailed("The analytics service answered without rows.")
+    if not answer.get("success"):
+        raise InputInvalid(
+            f"The query failed: {answer.get('error') or 'no reason given'}"
+        )
+    columns = [
+        column
+        for column in answer.get("columns") or []
+        if isinstance(column, dict) and isinstance(column.get("name"), str)
+    ]
+    shapes = [
+        c["name"]
+        for c in columns
+        if any(t in str(c.get("type", "")).upper() for t in _SHAPE_TYPES)
+    ]
+    kept = [c["name"] for c in columns if c["name"] not in shapes]
+    rows = [
+        [_query_value((row.get("values") or {}).get(name)) for name in kept]
+        for row in answer.get("rows") or []
+        if isinstance(row, dict)
+    ]
+    note = (
+        f"Left out the shape columns {', '.join(shapes)}: read areas and lengths "
+        "with ST_Area or ST_Length instead."
+        if shapes
+        else None
+    )
+    return QueryResult(
+        columns=kept, rows=rows, more=bool(answer.get("has_more")), note=note
+    )
+
+
+#: Offered in the lookup script only (``goat.query``): the map page's tools are
+#: capped (tests/test_tool_registry.py), and a query is a look-up of its own.
+QUERY: ToolSpec[QueryInput, QueryResult] = ToolSpec(
+    name="project.query",
+    description=(
+        "Run one read-only SQL SELECT (DuckDB) over up to five layers of the "
+        "project, each named by an alias: sums, counts and shares by group, "
+        "joins of two layers, in one call where the statistics tools take one "
+        "call per field and group. Answers the columns and up to limit rows; "
+        "shapes are left out. The layers' saved filters do not apply."
+    ),
+    input_model=QueryInput,
+    output_model=QueryResult,
+    run=_query,
+    surfaces=PROJECT_SURFACES,
+)
+
 
 PROJECT_TOOLS: tuple[ToolSpec[Any, Any], ...] = (
     GET_LAYERS,

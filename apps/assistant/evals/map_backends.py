@@ -19,6 +19,7 @@ from the file (``RASTER_BANDS``); nothing reads pixels.
 import copy
 import dataclasses
 import functools
+import hashlib
 import json
 import re
 from collections.abc import Callable
@@ -29,6 +30,7 @@ from uuid import UUID
 
 import duckdb
 import httpx
+from goatlib.style.catalog import palette_colors
 from goatlib.style.compute import needed_stats
 from goatlib.style.context import BandInfo, DataContext, MapContext, raster_fields
 from goatlib.style.data import compute_into, describe
@@ -295,6 +297,26 @@ def _shaped(layer_project_id: int, document: dict[str, Any]) -> dict[str, Any]:
     return document
 
 
+def _busy_look(document: dict[str, Any], seed: str) -> dict[str, Any]:
+    """The look new layers had before the calm defaults: a saturated color of
+    carto:Bold picked by the layer id, polygons at 0.8, points of 10, lines of
+    2. The map project is a busy one on purpose: the tasks (and the house style
+    check) start from it, whatever goatlib's defaults are now."""
+    colors = palette_colors("carto:Bold") or []
+    color = colors[hashlib.sha256(seed.encode()).digest()[0] % len(colors)]
+    symbol = document.get("symbol")
+    if not isinstance(symbol, dict):
+        return document
+    for part, extra in (
+        ("fill", {"opacity": 0.8}),
+        ("line", {"width": 2}),
+        ("marker", {"size": 10}),
+    ):
+        if isinstance(symbol.get(part), dict):
+            symbol[part] = {**symbol[part], "color": color, **extra}
+    return document
+
+
 @functools.cache
 def _starting_documents() -> dict[int, dict[str, Any]]:
     """Every layer's first named style, as core's ``ensure_styles`` gives it:
@@ -308,6 +330,7 @@ def _starting_documents() -> dict[int, dict[str, Any]]:
             document = default_style(
                 _context(layer, {"kind": kind}), seed=layer.layer_id
             )
+            document = _busy_look(document, layer.layer_id)
             document = assign_ids(_shaped(layer.layer_project_id, document))
             document, issues = _check(lambda: con, layer, document)
             errors = [i for i in issues if i.level in ("error", "damaged")]

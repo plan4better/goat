@@ -366,6 +366,18 @@ describe("CreditsDetail", () => {
     expect(lastCall("layer")).toEqual(expect.objectContaining({ member: TIM, offset: 0 }));
   });
 
+  it("names the traffic of connection previews, which has no layer, apart from deleted layers", async () => {
+    api.rows.layer = [
+      row(null, { service: "connections", name: null, owner_id: null, owner: null, requests: 9, credits: 5 }),
+      row(null, { service: "downloads", name: null, owner_id: null, owner: null, requests: 1, credits: 1 }),
+    ];
+    renderDetail();
+    await userEvent.click(groupBy().getByRole("button", { name: "Layers" }));
+    expect(screen.getByText("Connection previews")).toBeInTheDocument();
+    expect(screen.getByText("9 requests")).toBeInTheDocument();
+    expect(screen.getByText("Deleted layer")).toBeInTheDocument();
+  });
+
   it("pages tools in the browser", async () => {
     api.rows.tool = [
       ...Array.from({ length: 23 }, (_, i) =>

@@ -27,9 +27,9 @@ import { useNow } from "@/hooks/assistant/useNow";
 import { useOrganizationId } from "@/hooks/settings/useOrganizationId";
 
 import { DialogLoadFailed, orLoadFailed } from "@/components/assistant/LoadFailed";
+import SearchField from "@/components/common/SearchField";
 import PageHeader from "@/components/dashboard/common/PageHeader";
 import PillMenu from "@/components/dashboard/common/PillMenu";
-import SearchInput from "@/components/dashboard/common/SearchInput";
 import ToolPill from "@/components/dashboard/common/ToolPill";
 import RoleMenu from "@/components/settings/common/RoleMenu";
 import RolePill from "@/components/settings/common/RolePill";
@@ -406,8 +406,8 @@ export default function MembersPage() {
         </Alert>
       )}
       <UsageToolbar>
-        <SearchInput
-          size="toolbar"
+        <SearchField
+          size="list"
           value={query}
           onChange={restart(setQuery)}
           onClear={() => restart(setQuery)("")}

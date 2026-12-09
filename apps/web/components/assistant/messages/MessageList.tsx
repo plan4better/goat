@@ -2,7 +2,7 @@
 
 import { Box, Button, Stack, Typography, useTheme } from "@mui/material";
 import type { DynamicToolUIPart, TextUIPart } from "ai";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { GOATLogoIconOnlyGreen } from "@p4b/ui/assets/svg/GOATLogoIconOnlyGreen";
@@ -11,6 +11,8 @@ import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 import { answerChanges, hasChanges, savesChange } from "@/lib/assistant/answerChanges";
 import { type AskCardState, askCardOf, askCardState, askStepReturned } from "@/lib/assistant/ask";
 import { contextChips, plainTranslate } from "@/lib/assistant/chips";
+import { answerHtml } from "@/lib/assistant/copy";
+import { isImageType } from "@/lib/assistant/documents";
 import { CREATE_WORKFLOW_TOOLS, SHOW_TOOLS, itemKey, shownGroups, uniqueGroups } from "@/lib/assistant/items";
 import { mapEdit, viewUndoKey } from "@/lib/assistant/mapEdits";
 import { messageTime } from "@/lib/assistant/messageTimes";
@@ -29,6 +31,7 @@ import { runsUndoneByWords, typedRestores } from "@/lib/assistant/undoReply";
 import AnswerDetails from "@/components/assistant/messages/AnswerDetails";
 import AskCard from "@/components/assistant/messages/AskCard";
 import CaveatNote from "@/components/assistant/messages/CaveatNote";
+import { AttachedImage, MapSnapshotImage } from "@/components/assistant/messages/ChatImage";
 import ContextChips from "@/components/assistant/messages/ContextChips";
 import CopyAnswer from "@/components/assistant/messages/CopyAnswer";
 import DocumentChip from "@/components/assistant/messages/DocumentChip";
@@ -96,10 +99,12 @@ function UserMessage({
   message,
   projectName,
   time,
+  conversationId,
 }: {
   message: AssistantMessage;
   projectName: string | null;
   time: number | null;
+  conversationId: string;
 }) {
   const { t } = useTranslation("common");
   const text = message.parts
@@ -140,14 +145,23 @@ function UserMessage({
       </Box>
       {(chips.length > 0 || documents.length > 0) && (
         <Stack direction="row" flexWrap="wrap" gap="6px" justifyContent="flex-end">
-          {documents.map((document) => (
-            <DocumentChip
-              key={document.id}
-              name={document.name}
-              pages={document.pages}
-              mediaType={document.media_type}
-            />
-          ))}
+          {documents.map((document) =>
+            isImageType(document.media_type) ? (
+              <AttachedImage
+                key={document.id}
+                conversationId={conversationId}
+                documentId={document.id}
+                name={document.name}
+              />
+            ) : (
+              <DocumentChip
+                key={document.id}
+                name={document.name}
+                pages={document.pages}
+                mediaType={document.media_type}
+              />
+            )
+          )}
           <ContextChips chips={chips} />
         </Stack>
       )}
@@ -268,6 +282,8 @@ function Answer({
   restoredByWords?: Restored[];
 }) {
   const { t } = useTranslation("common");
+  // The answer as rendered, for Copy's formatted text (its tables, lists and bold).
+  const answerRef = useRef<HTMLDivElement>(null);
   const blocks: ReactNode[] = [];
   let tools: DynamicToolUIPart[] = [];
   // Text the run asked for again in the message's language: the answer after it replaces it.
@@ -390,6 +406,9 @@ function Answer({
       blocks.push(<CaveatNote key={index} data={part.data} />);
     } else if (part.type === "data-run-status") {
       blocks.push(<RunStatusNote key={index} data={part.data} />);
+    } else if (part.type === "data-map-snapshot") {
+      // The picture of the map the answer looked at, as this tab took it.
+      blocks.push(<MapSnapshotImage key={part.id ?? index} requestId={part.data.request_id} />);
     } else if (part.type === "data-workflow-run") {
       const card = itemKey({
         kind: "workflow",
@@ -427,6 +446,7 @@ function Answer({
     !running && (text.trim() || !ended || charged || removedOnly || (undoable && time !== null));
   return (
     <Stack
+      ref={answerRef}
       gap="14px"
       sx={{
         // The newest answer shows its actions; older ones on hover or keyboard focus, and
@@ -458,7 +478,7 @@ function Answer({
           alignItems="center"
           flexWrap="wrap"
           sx={{ mt: "-8px", ml: "-6px" }}>
-          <CopyAnswer text={text} />
+          <CopyAnswer text={text} html={() => answerHtml(answerRef.current)} />
           {(!ended || charged) && <AnswerDetails usage={message.metadata?.usage} />}
           {!ended && (
             <FeedbackButtons conversationId={conversationId} messageId={message.id} initial={feedback} />
@@ -497,6 +517,7 @@ export default function MessageList(props: MessageListProps) {
             message={message}
             projectName={props.projectName}
             time={timeOf(message, false)}
+            conversationId={props.conversationId}
           />
         ) : message.role === "assistant" ? (
           <Answer

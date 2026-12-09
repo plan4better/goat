@@ -22,6 +22,7 @@ import {
   thumbnailView,
 } from "@/lib/utils/map/thumbnail";
 
+import { allAnswered, gatewayLayerOf, useGatewayAccess, withGateway } from "@/hooks/map/useGatewayAccess";
 import { useScene } from "@/hooks/map/useScene";
 
 import { StyledLayers } from "@/components/map/StyledLayers";
@@ -110,7 +111,11 @@ export default function ThumbnailPage() {
   }, [thumbnailData]);
 
   const viewLayers = useMemo(() => thumbnailLayers(thumbnailData?.layers), [thumbnailData]);
-  const layersToRender = useMemo(() => renderLayersOf(viewLayers), [viewLayers]);
+  // Layers drawn through GOAT load from the gateway's signed paths (asked with the print token the renderer may
+  // put in localStorage); the capture waits until each was answered.
+  const access = useGatewayAccess(useMemo(() => viewLayers.map(gatewayLayerOf), [viewLayers]));
+  const accessAnswered = allAnswered(access);
+  const layersToRender = useMemo(() => renderLayersOf(withGateway(viewLayers, access)), [viewLayers, access]);
 
   const bounds = useMemo(() => {
     return thumbnailData?.bounds ?? null;
@@ -204,7 +209,7 @@ export default function ThumbnailPage() {
     // Raster layers that color values draw once their descriptions are loaded (a failed one is not waited for).
     const valuesReady = layersToRender.length === 0 || !valuesPending;
 
-    if (isDataLoaded && mapLoaded && sceneReady && valuesReady) {
+    if (isDataLoaded && mapLoaded && sceneReady && valuesReady && accessAnswered) {
       // Give additional delay for map tiles to fully render
       const timer = setTimeout(() => {
         setIsReady(true);
@@ -213,7 +218,15 @@ export default function ThumbnailPage() {
       }, 1500); // 1.5 second delay to allow map tiles to render
       return () => clearTimeout(timer);
     }
-  }, [thumbnailData, mapLoaded, view.mode, appliedScene, layersToRender.length, valuesPending]);
+  }, [
+    thumbnailData,
+    mapLoaded,
+    view.mode,
+    appliedScene,
+    layersToRender.length,
+    valuesPending,
+    accessAnswered,
+  ]);
 
   // Show empty placeholder during SSR/initial mount to avoid hydration mismatch
   if (!mounted) {

@@ -31,8 +31,8 @@ The legend lists what the map draws: one swatch for a layer without classes, one
 In <code>Contents</code>, each classification has:
 
 - <code>In legend</code>: off leaves it out.
-- <code>Heading</code>: the title of its section, by default the field's name.
-- <code>Unit</code> and <code>Numbers</code>: a unit such as km² and the number format of the class bounds.
+- <code>Heading</code>: the title of its section, by default the field's name. On the result of a tool, GOAT writes it when the tool runs, in the language you use GOAT in.
+- <code>Unit</code> and <code>Numbers</code>: a unit such as km² and the number format of the class bounds, with the formats labels and popups use: with <code>Percent</code>, a share of 0.25 reads <code>25%</code>.
 - <code>Order</code>: the order of the sections, which is also the order in which the classifications apply.
 
 For raster layers, see [Raster layers](./raster.md#legend).

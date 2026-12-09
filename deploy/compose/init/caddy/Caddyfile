@@ -20,11 +20,12 @@
 		-Server
 	}
 
+	# Caddy runs `handle` before a top-level `respond`, so the closed paths
+	# below answer inside the `handle` blocks that would otherwise proxy them.
 	@keycloak_admin {
 		path /keycloak/admin*
 		not remote_ip {$GOAT_ADMIN_ALLOW_CIDRS}
 	}
-	respond @keycloak_admin 403
 
 	# S3 API for presigned uploads and downloads. The bucket name is the path
 	# and the request is signed over host and path, so neither may change.
@@ -50,6 +51,12 @@
 	handle /geoapi/* {
 		reverse_proxy geoapi:8000
 	}
+	# Grant redemption and child jobs are for Windmill jobs, which call
+	# processes on the internal network; never through here. Of two `handle`
+	# blocks the longer path wins.
+	handle /processes/internal/* {
+		respond 403
+	}
 	handle /processes/* {
 		reverse_proxy processes:8000
 	}
@@ -68,6 +75,7 @@
 		}
 	}
 	handle /keycloak/* {
+		respond @keycloak_admin 403
 		reverse_proxy keycloak:8080
 	}
 

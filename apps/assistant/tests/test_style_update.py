@@ -1779,7 +1779,7 @@ async def test_a_viewer_a_locked_layer_and_a_table_are_refused_in_plain_words_be
         with pytest.raises(ToolFailed) as raised:
             await _update(viewer, layer_project_id=31, **args)
         assert raised.value.message == VIEWER_STYLES
-        assert VIEWER_STYLES == "The user can view this project but not change it."
+        assert "ask the owner" in VIEWER_STYLES and "may be the owner" in VIEWER_STYLES
     assert viewer_state.snapshot() == before
 
     state = MapState()
@@ -1871,7 +1871,14 @@ async def test_legend_numbers_come_for_the_touched_classification_only() -> None
         operations=[{"op": "set", "path": "/opacity", "value": 0.5}],
     )
     assert result.get("legend", []) == [] and "legend_note" not in result
-    assert quiet.processes.requests == []
+    # The house check may count other point layers of the map (busy_points);
+    # nothing is asked about the edited layer.
+    edited = map_layer(34).layer_id
+    assert not [
+        r
+        for r in quiet.processes.requests
+        if json.loads(r.content or b"{}").get("inputs", {}).get("collection") == edited
+    ]
 
 
 def test_the_touched_classifications_are_read_from_the_changed_paths() -> None:

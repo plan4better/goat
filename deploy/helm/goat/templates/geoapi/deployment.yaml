@@ -98,6 +98,8 @@ spec:
             {{- /* With global.caBundle: GDAL and boto3 trust the file the
                    ca-bundle init container builds. */}}
             {{- include "goat.caBundle.trustEnv" (dict "root" $ "values" .Values.geoapi) | nindent 12 }}
+            {{- /* Decrypts saved connections' sign-ins and signs their tile URLs. */}}
+            {{- include "goat.connections.secretsKeyEnv" (dict "root" $ "values" .Values.geoapi) | trim | nindent 12 }}
             {{- with .Values.geoapi.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -121,6 +123,9 @@ spec:
             {{- include "goat.data.mounts.full" . | nindent 12 }}
             {{- end }}
             {{- if $caBundle }}
+            {{- /* GOAT_CA_BUNDLE (saved connections' map servers) reads the
+                   company CA itself; GDAL and boto3 read the combined file. */}}
+            {{- include "goat.caBundle.mount" . | nindent 12 }}
             {{- include "goat.caBundle.trustMount" . | nindent 12 }}
             {{- end }}
             {{- with .Values.geoapi.extraVolumeMounts }}

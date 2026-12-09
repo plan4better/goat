@@ -1,17 +1,4 @@
-import ClearIcon from "@mui/icons-material/Clear";
-import {
-  Box,
-  Button,
-  Divider,
-  IconButton,
-  InputAdornment,
-  Stack,
-  Tab,
-  Tabs,
-  TextField,
-  Typography,
-  useTheme,
-} from "@mui/material";
+import { Box, Button, Divider, Stack, Tab, Tabs, Typography, useTheme } from "@mui/material";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -22,6 +9,7 @@ import { MAKI_ICONS_BASE_URL, MAKI_ICON_SIZE, MAKI_ICON_TYPES } from "@/lib/cons
 import { assetTypeEnum } from "@/lib/validations/assets";
 import type { Marker } from "@/lib/validations/layer";
 
+import SearchField from "@/components/common/SearchField";
 import NoValuesFound from "@/components/map/common/NoValuesFound";
 import { ManageIconsDialog } from "@/components/map/panels/style/marker/ManageIconDialog";
 import { UploadIconDialog } from "@/components/map/panels/style/marker/UploadIconDialog";
@@ -169,22 +157,13 @@ const MarkerGallery = (props: MarkerGalleryProps) => {
       {/* Search bar */}
       {(tab === "library" || (tab === "custom" && customMarkers.length > 0)) && (
         <>
-          <Box sx={{ px: 2, pt: 4 }}>
-            <TextField
-              size="small"
+          <Box sx={{ display: "flex", px: 2, pt: 4 }}>
+            <SearchField
+              size="compact"
               placeholder={t("search_icons")}
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={setSearch}
               fullWidth
-              InputProps={{
-                endAdornment: search && (
-                  <InputAdornment position="end">
-                    <IconButton size="small" onClick={() => setSearch("")}>
-                      <ClearIcon fontSize="small" />
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              }}
             />
           </Box>
           <Divider sx={{ py: 1 }} />

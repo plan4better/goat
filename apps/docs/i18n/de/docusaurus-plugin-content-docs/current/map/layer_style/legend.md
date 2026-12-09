@@ -31,8 +31,8 @@ Die Legende führt auf, was die Karte zeichnet: ein Feld für einen Layer ohne K
 Unter <code>Inhalt</code> hat jede Klassifizierung:
 
 - <code>In der Legende</code>: ausgeschaltet lässt sie weg.
-- <code>Überschrift</code>: der Titel ihres Abschnitts, standardmäßig der Name des Feldes.
-- <code>Einheit</code> und <code>Zahlen</code>: eine Einheit wie km² und das Zahlenformat der Klassengrenzen.
+- <code>Überschrift</code>: der Titel ihres Abschnitts, standardmäßig der Name des Feldes. Beim Ergebnis eines Werkzeugs schreibt GOAT sie, wenn das Werkzeug läuft, in der Sprache, in der Sie GOAT nutzen.
+- <code>Einheit</code> und <code>Zahlen</code>: eine Einheit wie km² und das Zahlenformat der Klassengrenzen, mit den Formaten von Beschriftungen und Popups: Mit <code>Prozent</code> erscheint ein Anteil von 0,25 als <code>25 %</code>.
 - <code>Reihenfolge</code>: die Reihenfolge der Abschnitte, zugleich die Reihenfolge, in der die Klassifizierungen gelten.
 
 Für Raster-Layer siehe [Raster-Layer](./raster.md#legend).

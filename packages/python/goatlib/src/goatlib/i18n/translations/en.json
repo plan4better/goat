@@ -854,6 +854,22 @@
     },
     "pt_count_weekday": {
       "description": "Type of day for the analysis. The most common timetable for this day-type is considered per line."
+    },
+    "field_naming": {
+      "label": "Field names",
+      "description": "Original names keep each field's name and add _2, _3, ... only when the name is already in the result. Steps saved earlier keep their older naming."
+    },
+    "join_fields_prefix": {
+      "label": "Prefix for added fields",
+      "description": "A short prefix of your own for every field the join adds. Empty by default."
+    },
+    "carry_starting_point_fields": {
+      "label": "Carry fields from the starting points",
+      "description": "Carry fields of the starting points into the result under their own names, so no join back to the points is needed"
+    },
+    "starting_point_fields": {
+      "label": "Starting point fields",
+      "description": "Fields of the starting points to carry into the result. Without a pick: the reference field and a name field of the layer."
     }
   },
   "enums": {
@@ -1028,6 +1044,10 @@
       "infrastructure_points": "Infrastructure (points)",
       "infrastructure_lines": "Infrastructure (lines)",
       "infrastructure_areas": "Infrastructure (areas)"
+    },
+    "field_naming": {
+      "original": "Original names (_2 on a clash)",
+      "legacy": "As in older steps"
     }
   },
   "tools": {

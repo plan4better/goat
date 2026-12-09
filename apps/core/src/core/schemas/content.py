@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-ResourceType = Literal["layer", "project", "folder", "bundle", "template"]
+ResourceType = Literal["layer", "project", "folder", "bundle", "template", "connection"]
 ContentView = Literal["space", "shared_with_me", "shared_with_space", "recent"]
 # The sort keys and directions the feed accepts. `crud_content._validate_order`
 # holds the same allow-list and maps each to the SQL it formats into the
@@ -75,9 +75,17 @@ class ContentCreator(BaseModel):
     avatar: str | None = None
 
 
+class ContentConnection(BaseModel):
+    """The saved connection a feed layer is drawn from: its id and name only,
+    never its address or settings."""
+
+    id: UUID
+    name: str
+
+
 class ContentItem(BaseModel):
-    """One row in the unified feed (`GET /content`) — a folder, project,
-    layer or bundle the caller may read."""
+    """One row in the unified feed (`GET /content`): a folder, project,
+    layer, bundle, template or connection the caller may read."""
 
     type: ResourceType
     id: UUID
@@ -116,15 +124,22 @@ class ContentItem(BaseModel):
     )
     is_linked: bool = Field(
         default=False,
-        description="Layers only: drawn live from someone else's service (a "
-        "stored `url`), rather than held by GOAT. A WFS import is a copy, so "
-        "it is not linked.",
+        description="Layers only: drawn live from someone else's service "
+        "rather than held by GOAT: a stored `url`, or a raster layer drawn "
+        "from a saved connection through GOAT, which stores none. A WFS "
+        "import is a copy, so it is not linked.",
     )
     source_host: str | None = Field(
         default=None,
         description="Layers only: the host a linked layer is drawn from, or a "
         "WFS import was copied from; only for an http(s) address. The host "
         "alone: a full tile URL can carry an API key.",
+    )
+    connection: ContentConnection | None = Field(
+        default=None,
+        description="Layers only: the saved connection the layer is drawn "
+        "from, its id and name, when the caller may read it and it is not "
+        "trashed; None otherwise, and the row says the kind alone.",
     )
     is_shortcut: bool = Field(
         default=False,
@@ -166,6 +181,16 @@ class ContentItem(BaseModel):
         description="`type: template` rows only: true once any declared "
         "input (T5) is a shipped, catalog-origin dataset. Always False for "
         "every other row.",
+    )
+    connection_kind: str | None = Field(
+        default=None,
+        description="`type: connection` rows only: the service kind (wms, "
+        "wmts, xyz, cog or wfs). None for every other row.",
+    )
+    connection_status: str | None = Field(
+        default=None,
+        description="`type: connection` rows only: the last check's outcome "
+        "(ok, failed, needs_sign_in or unknown). None for every other row.",
     )
 
 

@@ -488,6 +488,29 @@
      "default": null,
      "title": "Title"
     },
+    "unit": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Unit"
+    },
+    "format": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/NumberFormat"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
+    },
     "computed": {
      "anyOf": [
       {
@@ -584,6 +607,29 @@
      ],
      "default": null,
      "title": "Title"
+    },
+    "unit": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Unit"
+    },
+    "format": {
+     "anyOf": [
+      {
+       "$ref": "#/$defs/NumberFormat"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null
     },
     "computed": {
      "anyOf": [
@@ -1207,6 +1253,11 @@
     "fit": {
      "default": false,
      "title": "Fit",
+     "type": "boolean"
+    },
+    "round": {
+     "default": false,
+     "title": "Round",
      "type": "boolean"
     },
     "target": {
@@ -1915,10 +1966,25 @@
      "type": "string"
     },
     "scope": {
-     "const": "dataset",
      "default": "dataset",
+     "enum": [
+      "dataset",
+      "filter"
+     ],
      "title": "Scope",
      "type": "string"
+    },
+    "filter": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Filter"
     },
     "domain": {
      "anyOf": [
@@ -2784,10 +2850,25 @@
      "type": "string"
     },
     "scope": {
-     "const": "dataset",
      "default": "dataset",
+     "enum": [
+      "dataset",
+      "filter"
+     ],
      "title": "Scope",
      "type": "string"
+    },
+    "filter": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Filter"
     },
     "resolutions": {
      "additionalProperties": {

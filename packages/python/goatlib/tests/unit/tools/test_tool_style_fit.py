@@ -1155,14 +1155,8 @@ class TestFixedListsAsToday:
         runner = runner_for(BufferToolRunner, con)
         params = BufferToolParams(**IDS, input_layer_id=U, distances=[100, 200, 300])
         intent = runner.get_layer_style(params, MagicMock(), "polygon", "rings")
-        assert intent == tool_style.bands(
-            "buffer_distance",
-            [100, 200, 300],
-            "colorbrewer:OrRd",
-            "polygon",
-            "Buffer distance",
-            "m",
-            symbol={"fill": {"opacity": 0.7}},
+        assert intent == tool_style.catchment_bands(
+            "buffer_distance", [100, 200, 300], "polygon", "Buffer distance", "m"
         )
         doc = tool_default(runner, intent, "rings", "polygon")
         assert same_ignoring_stamps(doc, today(con, "rings", intent, "polygon"))
@@ -1177,14 +1171,8 @@ class TestFixedListsAsToday:
         runner = runner_for(CatchmentAreaToolRunner, con)
         params = MagicMock(catchment_area_type="polygon")
         doc = runner.get_layer_style(params, MagicMock(), "polygon", "bands")
-        assert doc == tool_style.bands(
-            "cost_step",
-            [5, 10, 15],
-            "colorbrewer:YlGn",
-            "polygon",
-            "Travel time",
-            "min",
-            reverse=True,
+        assert doc == tool_style.catchment_bands(
+            "cost_step", [5, 10, 15], "polygon", "Travel time", "min"
         )
         computed = tool_default(runner, doc, "bands", "polygon")
         assert same_ignoring_stamps(computed, today(con, "bands", doc, "polygon"))
@@ -1200,8 +1188,8 @@ def test_a_point_grid_catchment_draws_its_points_in_the_band_colors(
     runner = runner_for(CatchmentAreaToolRunner, con)
     params = MagicMock(catchment_area_type="point_grid")
     points = runner.get_layer_style(params, MagicMock(), "point", "grid")
-    polygons = tool_style.categories(
-        "cost_step", [5, 10, 15], "colorbrewer:YlGn", "polygon", reverse=True
+    polygons = tool_style.catchment_bands(
+        "cost_step", [5, 10, 15], "polygon", "Travel time", "min"
     )
     assert errors(con, "grid", points, "point") == []
     assert "fill" not in points["symbol"]

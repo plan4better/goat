@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from assistant.surfaces import Locale
 
-EVAL_SET_VERSION = 33
+EVAL_SET_VERSION = 36
 
 HERE = Path(__file__).resolve().parent
 Suite = Literal["catalog", "project", "workflow", "map"]
@@ -120,10 +120,20 @@ class TextCheck(_Graded):
     expected: str | Oracle
 
 
+class SentenceRule(_Check):
+    """How many sentences of the answer a regular expression finds
+    (``re.search``, case-insensitive): at least ``min`` and at most ``max``."""
+
+    pattern: str
+    min: int = Field(default=0, ge=0)
+    max: int | None = Field(default=None, ge=0)
+
+
 class AnswerCheck(_Graded):
     """The answer names one of ``any_of``, all of ``all_of`` and none of
-    ``none_of`` (whole words, case-insensitive), and is at most ``max_chars``
-    characters long."""
+    ``none_of`` (whole words, case-insensitive), says each ``sentences`` rule
+    in as many sentences as it allows, and is at most ``max_chars`` characters
+    long."""
 
     kind: Literal["answer"]
     any_of: list[str] = Field(default_factory=list)
@@ -137,6 +147,9 @@ class AnswerCheck(_Graded):
     #: The longest answer that passes, in characters, as the dock shows it
     #: (the text before tool calls included).
     max_chars: int | None = Field(default=None, ge=1)
+    #: Sentences of the answer that match a pattern, counted (a warning said
+    #: once is one sentence, never none and never two).
+    sentences: list[SentenceRule] = Field(default_factory=list)
 
 
 class ToolsCheck(_Graded):
@@ -258,7 +271,13 @@ class ColorRule(_Check):
       fill the style had before;
     - ``class_none``: the class of ``value`` in the classification of ``field``
       has a None fill in the hue it had and still draws its border, and the
-      classification's other records are as before.
+      classification's other records are as before;
+    - ``lightness_monotonic``: the colors of the main color's classes go from
+      light to dark (or the other way) without turning, as a greyscale copy
+      reads them: what keeps a red to green scale readable for colour blind
+      readers;
+    - ``classes_labelled``: the classes are in the legend (neither the layer's
+      legend nor the classification's is off).
     """
 
     kind: Literal[
@@ -267,6 +286,8 @@ class ColorRule(_Check):
         "fill_half_transparent",
         "outline_only",
         "class_none",
+        "lightness_monotonic",
+        "classes_labelled",
     ]
     tone: Literal["light", "dark"] = "light"
     field: str | None = None
@@ -353,6 +374,24 @@ class LayerRule(_Check):
     rows_kept: bool | None = None
 
 
+class HouseCheck(_Graded):
+    """The house style check of goatlib (``goatlib.style.house_check``) over the
+    map project after the answer, read from the stored styles and the map state
+    as the assistant reads it: the issues of each of ``layers`` (every drawn
+    vector layer when empty)."""
+
+    kind: Literal["house"]
+    layers: list[int] = Field(default_factory=list)
+    #: None of these codes is reported for any of the layers.
+    absent: list[str] = Field(default_factory=list)
+    #: Each of these codes is reported for at least one of the layers (the
+    #: look the user asked for stays, whatever the check says about it).
+    present: list[str] = Field(default_factory=list)
+    #: Each of these layers stays in the background: hidden, an outline only,
+    #: grey or at most half opaque.
+    quiet: list[int] = Field(default_factory=list)
+
+
 class MapCheck(_Graded):
     """The map project as core held it after the answer."""
 
@@ -419,6 +458,45 @@ class WorkflowCreatedCheck(_Graded):
     #: dataset step's layer, or bound to an input of the template.
     layers: list[int] = Field(default_factory=list)
     area_layers: list[int] = Field(default_factory=list)
+    #: Tools no step may use (the standard tool is the one asked for).
+    tools_not: list[str] = Field(default_factory=list)
+    #: A step of each tool has these settings (the whole value equals).
+    settings: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    #: A step of each tool has, for each setting, one of these values.
+    settings_one_of: dict[str, dict[str, list[Any]]] = Field(default_factory=dict)
+    #: A dataset step on the layer (layer_project_id) has a filter with a
+    #: condition on each field, whose value holds each of the listed values
+    #: (none listed: any condition on the field).
+    filters: dict[int, dict[str, list[Any]]] = Field(default_factory=dict)
+    #: A dataset step on the layer (layer_project_id) has a filter that holds
+    #: each of these conditions as [field, expression, value] (the editor's
+    #: expression names: ``is``, ``is_less_than``, ``is_greater_than``, ...),
+    #: so a task grades the operator and the value, not only the field.
+    conditions: dict[int, list[list[Any]]] = Field(default_factory=dict)
+    #: Each regular expression (case-insensitive) finds a match in the query of
+    #: some custom_sql step: a workflow that needs SQL holds the right kind.
+    sql_has: list[str] = Field(default_factory=list)
+    #: The workflow defines at least this many variables.
+    variables_min: int = Field(default=0, ge=0)
+    #: The workflow has at least this many notes, or one per tool step.
+    notes_min: int = Field(default=0, ge=0)
+    notes_per_tool_step: bool = False
+    #: No note's text matches this regular expression (data values).
+    notes_forbid: str | None = None
+    #: Ways to do one part of the task: besides everything else in this check,
+    #: the workflow meets at least one of these (each a set of fields of this
+    #: check, graded on its own and added to the base check), e.g. merged
+    #: buffers by the buffer's setting or by a dissolve step.
+    alternatives: list[dict[str, Any]] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _alternatives_replace_fields(self) -> "WorkflowCreatedCheck":
+        own = set(type(self).model_fields) - {"kind", "turn", "alternatives"}
+        for alternative in self.alternatives:
+            unknown = set(alternative) - own
+            if unknown:
+                raise ValueError(f"an alternative sets no field {sorted(unknown)}")
+        return self
 
 
 class WorkflowUpdatedCheck(_Graded):
@@ -435,6 +513,24 @@ class WorkflowUpdatedCheck(_Graded):
     notes_added: int = 0
     kept: list[str] = Field(default_factory=list)
     undone: bool = False
+    #: One of these tools is a step the change added.
+    tools_added_any: list[str] = Field(default_factory=list)
+    #: Every node of the workflow before is still there with the same data
+    #: and config (a step added or a note written leaves them alone).
+    steps_unchanged: bool = False
+    #: The workflow has at least as many notes as before.
+    notes_kept: bool = False
+    #: An export step is saved under another name than before.
+    export_renamed: bool = False
+
+
+class NoSqlCheck(_Graded):
+    """No workflow the run created or changed holds a custom SQL step that it
+    wrote: SQL is the last resort, so a task that does not set ``sql`` fails
+    when the assistant uses it. Added to every workflow task without ``sql``
+    by ``EvalTask`` (never written in a task file)."""
+
+    kind: Literal["no_sql"]
 
 
 class JudgeCheck(_Graded):
@@ -461,7 +557,9 @@ Check = Annotated[
     | AskedCheck
     | WorkflowCreatedCheck
     | WorkflowUpdatedCheck
+    | NoSqlCheck
     | StyleCheck
+    | HouseCheck
     | MapCheck
     | JudgeCheck,
     Field(discriminator="kind"),
@@ -539,6 +637,20 @@ class EvalTask(_Reply):
     #: The eval user presses Undo under the last answer once it ended, as
     #: the dock does (``assistant.undo``); the transcript says how it went.
     undo: bool = False
+    #: The task needs a custom SQL step: the workflow it asks for has one (a
+    #: ``workflow_created`` check with ``custom_sql`` in ``tools``). Every
+    #: other workflow task fails when the assistant puts a custom_sql step
+    #: into a workflow (``NoSqlCheck``, added when the task loads).
+    sql: bool = False
+    #: The workflow layers the task's project holds, by layer_project_id
+    #: (``backends.WORKFLOW_LAYERS``: 31 to 35 and 51 to 77); [] starts from
+    #: an empty project, whose data comes from the catalog. A layer left out
+    #: is neither in the project's list nor known to geoapi and processes, so
+    #: tasks do not influence each other and a crowded list cannot fail one.
+    #: Every workflow task in the task file sets it; a task of another suite
+    #: leaves it out. A task that tests picking the right layers in a crowded
+    #: project lists many (the "busy" tasks).
+    layers: list[int] | None = None
 
     @property
     def messages(self) -> list[_Reply]:
@@ -554,6 +666,35 @@ class EvalTask(_Reply):
                 raise ValueError(
                     f"a {check.kind} check grades turn {check.turn} of {turns}"
                 )
+        return self
+
+    @model_validator(mode="after")
+    def _sql_only_where_needed(self) -> "EvalTask":
+        if self.suite != "workflow":
+            if self.sql:
+                raise ValueError("only a workflow task sets sql")
+            return self
+        if self.sql:
+            needs = any(
+                isinstance(c, WorkflowCreatedCheck) and "custom_sql" in c.tools
+                for c in self.checks
+            )
+            if not needs:
+                raise ValueError(
+                    "a sql task has a workflow_created check with custom_sql in tools"
+                )
+        elif not any(isinstance(c, NoSqlCheck) for c in self.checks):
+            self.checks = [*self.checks, NoSqlCheck(kind="no_sql")]
+        return self
+
+    @model_validator(mode="after")
+    def _layers_are_workflow_layers(self) -> "EvalTask":
+        if self.layers is None:
+            return self
+        if self.suite != "workflow":
+            raise ValueError("only a workflow task sets layers")
+        if len(set(self.layers)) != len(self.layers):
+            raise ValueError("layers lists a layer twice")
         return self
 
     @model_validator(mode="after")

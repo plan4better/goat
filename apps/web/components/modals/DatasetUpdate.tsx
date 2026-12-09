@@ -10,6 +10,7 @@ import { updateLayerDataset } from "@/lib/api/layers";
 import { useJobs } from "@/lib/api/processes";
 import { uploadFileToS3 } from "@/lib/services/s3";
 import { setRunningJobIds } from "@/lib/store/jobs/slice";
+import type { Layer } from "@/lib/validations/layer";
 
 import type { ContentDialogBaseProps } from "@/types/dashboard/content";
 
@@ -30,6 +31,11 @@ const DatasetUpdateModal: React.FC<ContentDialogBaseProps> = ({ open, onClose, c
     read: false,
   });
   const runningJobIds = useAppSelector((state) => state.jobs.runningJobIds);
+  // A copy of a WFS feature type: one made from a saved connection is read again through it (it keeps no data type
+  // and no address of its own), an older one from the address its properties keep.
+  const connection = (content as Layer).connection;
+  const linkedCopy = connection?.kind === "wfs" ? connection : undefined;
+  const fromService = !!linkedCopy || content?.data_type === "wfs";
   const handleOnClose = () => {
     setIsBusy(false);
     setFileValue(undefined);
@@ -41,7 +47,7 @@ const DatasetUpdateModal: React.FC<ContentDialogBaseProps> = ({ open, onClose, c
       setIsBusy(true);
       let s3Key: string | undefined;
 
-      if (content?.data_type === "wfs") {
+      if (fromService) {
         // Direct WFS refresh via OGC API Processes
         const response = await updateLayerDataset(content.id, { refresh_wfs: true });
         // OGC Job response has jobID not job_id
@@ -92,12 +98,17 @@ const DatasetUpdateModal: React.FC<ContentDialogBaseProps> = ({ open, onClose, c
           onCancel={handleOnClose}
           primaryLabel={t("update")}
           onPrimary={() => void handleUpdate()}
-          primaryDisabled={isBusy || (!fileValue && content.data_type !== "wfs")}
+          primaryDisabled={isBusy || (!fileValue && !fromService)}
           primaryLoading={isBusy}
         />
       }>
       <Stack direction="column" spacing={4} sx={{ my: 1 }}>
-        {content.data_type === "wfs" && (
+        {linkedCopy && (
+          <Typography variant="body2">
+            <b>{t("connection")}:</b> {linkedCopy.name}
+          </Typography>
+        )}
+        {!linkedCopy && content.data_type === "wfs" && (
           <>
             <Typography variant="body2">
               <b>{t("url")}:</b> {content.other_properties?.url}
@@ -107,7 +118,7 @@ const DatasetUpdateModal: React.FC<ContentDialogBaseProps> = ({ open, onClose, c
             </Typography>
           </>
         )}
-        {!content.data_type && (
+        {!content.data_type && !linkedCopy && (
           <>
             <Typography variant="caption" color="text.secondary" sx={{ lineHeight: 1.6 }}>
               {t("supported")} <b>GeoPackage</b>, <b>GeoJSON</b>, <b>Shapefile (.zip)</b>, <b>KML</b>,{" "}

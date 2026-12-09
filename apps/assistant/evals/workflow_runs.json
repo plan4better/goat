@@ -250,7 +250,7 @@
               "label": "Einwohner im Schulumfeld je Bezirk",
               "datasetName": "Einwohner im Schulumfeld je Bezirk",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           }
         ],
@@ -429,7 +429,7 @@
                     "type": "spatial",
                     "attribute": "geom",
                     "expression": "s_intersects",
-                    "value": "{\"type\":\"Polygon\",\"coordinates\":[[[12.25,51.25],[12.55,51.25],[12.55,51.45],[12.25,51.45],[12.25,51.25]]],\"properties\":{\"type\":\"boundary\",\"label\":\"Leipzig, Kreisfreie Stadt\"}}"
+                    "value": "{\"type\":\"Polygon\",\"coordinates\":[[[12.25,51.25],[12.55,51.25],[12.55,51.45],[12.25,51.45],[12.25,51.25]]],\"properties\":{\"type\":\"boundary\",\"label\":\"Leipzig, Kreisfreie Stadt\",\"nuts_id\":\"DED51\"}}"
                   },
                   {
                     "id": "be3e3834-227e-5122-905d-c5d45c1f1a1d",
@@ -491,7 +491,7 @@
               "label": "Gymnasien mit Bezirk",
               "datasetName": "Gymnasien mit Bezirk",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           }
         ],
@@ -764,7 +764,7 @@
               "label": "Einwohner im Fußweg je Bezirk",
               "datasetName": "Einwohner im Fußweg je Bezirk",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           }
         ],
@@ -1040,7 +1040,7 @@
               "label": "Einwohner je Bezirk in 5, 10 und 15 Minuten zu Fuß",
               "datasetName": "Einwohner je Bezirk in 5, 10 und 15 Minuten zu Fuß",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           }
         ],
@@ -1181,7 +1181,7 @@
               "label": "ÖPNV ab Supermärkten",
               "datasetName": "ÖPNV ab Supermärkten",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           }
         ],

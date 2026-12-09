@@ -941,3 +941,92 @@ class TestJoinFieldsTriState:
 
         join_cols = [c for c in cols if c.startswith("join_")]
         assert join_cols == ["join_min_salary"], join_cols
+
+
+def test_the_distance_join_box_keeps_every_pair_within_the_distance() -> None:
+    """The box test that lets DuckDB use its spatial join keeps the pairs the
+    measured distance keeps, east-west at 60 degrees north (a degree of
+    longitude half as long) and north-south at the equator."""
+    params = JoinParams(
+        target_path="t.parquet",
+        join_path="j.parquet",
+        output_path="o.parquet",
+        use_spatial_relationship=True,
+        use_attribute_relationship=False,
+        spatial_relationship=SpatialRelationshipType.within_distance,
+        distance=100.0,
+        distance_units="meters",
+        join_operation=JoinOperationType.one_to_one,
+        multiple_matching_records=MultipleMatchingRecordsType.first_record,
+        join_type=JoinType.left,
+        sort_configuration=None,
+    )
+    condition = JoinTool()._build_spatial_condition(params, "geometry", "geometry")
+    exact = condition[condition.index("ST_Distance(") :]
+    con = duckdb.connect()
+    con.execute("INSTALL spatial; LOAD spatial;")
+    # 95 to 105 m apart: metres per degree of longitude at 60 N and of
+    # latitude at the equator.
+    pairs = [(10.0, 60.0, 10.0 + m / 55800.0, 60.0) for m in (95, 99, 101, 105)] + [
+        (10.0, 0.0, 10.0, m / 110574.0) for m in (95, 99, 101, 105)
+    ]
+    con.execute("CREATE TABLE target (i INT, geometry GEOMETRY)")
+    con.execute("CREATE TABLE join_data (i INT, geometry GEOMETRY)")
+    for i, (x1, y1, x2, y2) in enumerate(pairs):
+        con.execute("INSERT INTO target VALUES (?, ST_Point(?, ?))", [i, x1, y1])
+        con.execute("INSERT INTO join_data VALUES (?, ST_Point(?, ?))", [i, x2, y2])
+
+    def kept(where: str) -> list[int]:
+        return [
+            row[0]
+            for row in con.execute(
+                f"SELECT target.i FROM target JOIN join_data ON target.i = join_data.i "
+                f"AND {where} ORDER BY 1"
+            ).fetchall()
+        ]
+
+    assert kept(condition) == kept(exact) and len(kept(exact)) == 4
+
+
+def test_the_distance_join_box_keeps_far_pairs_toward_the_pole() -> None:
+    """A target up to the distance nearer the pole than the join feature lies
+    where a degree of longitude is shorter: the box reaches far enough there
+    too (100 km at 75 degrees north)."""
+    params = JoinParams(
+        target_path="t.parquet",
+        join_path="j.parquet",
+        output_path="o.parquet",
+        use_spatial_relationship=True,
+        use_attribute_relationship=False,
+        spatial_relationship=SpatialRelationshipType.within_distance,
+        distance=100.0,
+        distance_units="kilometers",
+        join_operation=JoinOperationType.one_to_one,
+        multiple_matching_records=MultipleMatchingRecordsType.first_record,
+        join_type=JoinType.left,
+        sort_configuration=None,
+    )
+    condition = JoinTool()._build_spatial_condition(params, "geometry", "geometry")
+    exact = condition[condition.index("ST_Distance(") :]
+    con = duckdb.connect()
+    con.execute("INSTALL spatial; LOAD spatial;")
+    con.execute("CREATE TABLE target (i INT, geometry GEOMETRY)")
+    con.execute("CREATE TABLE join_data (i INT, geometry GEOMETRY)")
+    for i, dx in enumerate([0.5 + 0.25 * k for k in range(16)]):
+        con.execute(
+            "INSERT INTO target VALUES (?, ST_Point(?, ?))", [i, 10.0 + dx, 75.6]
+        )
+        con.execute("INSERT INTO join_data VALUES (?, ST_Point(10.0, 75.0))", [i])
+
+    def kept(where: str) -> list[int]:
+        return [
+            row[0]
+            for row in con.execute(
+                f"SELECT target.i FROM target JOIN join_data ON target.i = join_data.i "
+                f"AND {where} ORDER BY 1"
+            ).fetchall()
+        ]
+
+    within = kept(exact)
+    assert 0 < len(within) < 16
+    assert kept(condition) == within

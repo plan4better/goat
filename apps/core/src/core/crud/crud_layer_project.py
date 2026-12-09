@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.core.config import settings
 from core.core.layer_address import shortened_layers
+from core.crud.crud_connection import layer_links, layer_read_fields
 from core.db.models._link_model import LayerProjectGroup, LayerProjectLink
 from core.db.models.layer import Layer
 from core.db.models.project import Project
@@ -194,6 +195,7 @@ matched AS MATERIALIZED (
     SELECT c.project_id, r.name AS project_name, r.updated_at AS project_updated_at,
            c.layer_project_id, c.layer_name,
            CASE WHEN c.locked THEN NULL ELSE c.dataset_name END AS dataset_name,
+           CASE WHEN c.locked THEN NULL ELSE c.layer_id END AS dataset_id,
            c.layer_type, c.geometry_type, c.locked
       FROM checked c
       JOIN reach r ON r.id = c.project_id
@@ -367,6 +369,17 @@ class CRUDLayerProject(CRUDBase):
             ],
         )
 
+        # What the layers' connections say (spec 10.6): one query for the
+        # page, never one per layer. A locked row gets none of it.
+        links = await layer_links(
+            async_session,
+            [
+                layer.id
+                for layer, _ in layers_project
+                if not (locked_by_layer_id and locked_by_layer_id.get(layer.id))
+            ],
+        )
+
         # Loop through layer and layer projects
         for layer_project_tuple in layers_project:
             layer = layer_project_tuple[0]
@@ -412,6 +425,8 @@ class CRUDLayerProject(CRUDBase):
                         can_edit=False,
                     )
                 )
+            # Set before the locked filter below, which drops them again.
+            layer_dict.update(layer_read_fields(links.get(layer.id)))
             if locked_by_layer_id and locked_by_layer_id.get(layer.id):
                 # A locked row is rebuilt from LOCKED_ROW_KEYS only, so a field
                 # added to the layer or the link later cannot leak through it.

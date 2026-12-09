@@ -106,6 +106,8 @@ DID = {
     "project_add_catalog_layer": "added a dataset from the catalog to the project",
     "project_add_dataset": "added a dataset to the project",
     "project_create_layer": "created a layer in the project",
+    "project_fetch_features": "loaded a layer from OpenStreetMap or Overture",
+    "project_fetch_pt_network": "cut the public transport network into a bundle",
     "workflow_create": "created a workflow",
     "workflow_create_from_template": "created a workflow",
     "workflow_run": "ran a workflow",

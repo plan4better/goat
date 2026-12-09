@@ -17,7 +17,9 @@ from assistant.documents.pdf import (
 from assistant.documents.search import search, terms
 
 #: An image block on a page with text: what it shows ("text": white with
-#: black lines, as a scanned clause; "photo": colours) and where, in points.
+#: black lines, as a scanned clause; "photo": colours; "masked": the text
+#: lines as the soft mask of black pixels, as some reports export a table)
+#: and where, in points.
 Block = tuple[str, float, float, float, float]
 
 #: A page of make_pdf: its text, None for a scan, or its text with image blocks.
@@ -26,11 +28,13 @@ Page = str | None | tuple[str, list[Block]]
 _SIDE = 120  # pixels of the text and photo images
 
 
-def _image(width: int, height: int, colour_space: bytes, pixels: bytes) -> bytes:
+def _image(
+    width: int, height: int, colour_space: bytes, pixels: bytes, extra: bytes = b""
+) -> bytes:
     return (
         b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace %s "
-        b"/BitsPerComponent 8 /Length %d >>\nstream\n"
-        % (width, height, colour_space, len(pixels))
+        b"/BitsPerComponent 8 %s/Length %d >>\nstream\n"
+        % (width, height, colour_space, extra, len(pixels))
         + pixels
         + b"\nendstream"
     )
@@ -70,6 +74,18 @@ def make_pdf(pages: list[Page], invisible_text: bool = False) -> bytes:
             ),
         )
     )
+    # Opaque where the text image is black: black lines on the white page.
+    mask = add(_image(_SIDE, _SIDE, b"/DeviceGray", bytes(255 - b for b in text_rows)))
+    masked = add(
+        _image(
+            _SIDE,
+            _SIDE,
+            b"/DeviceRGB",
+            b"\x00" * 3 * _SIDE * _SIDE,
+            b"/SMask %d 0 R " % mask,
+        )
+    )
+    names = {"text": b"/Im2", "photo": b"/Im3", "masked": b"/Im4"}
     kids = []
     for entry in pages:
         blocks: list[Block] = []
@@ -91,7 +107,7 @@ def make_pdf(pages: list[Page], invisible_text: bool = False) -> bytes:
                 ops.append(b"(" + escaped + b") Tj T*")
             ops.append(b"ET")
             for kind, x, y, width, height in blocks:
-                name = b"/Im2" if kind == "text" else b"/Im3"
+                name = names[kind]
                 ops.append(
                     b"q %g 0 0 %g %g %g cm %s Do Q" % (width, height, x, y, name)
                 )
@@ -103,8 +119,8 @@ def make_pdf(pages: list[Page], invisible_text: bool = False) -> bytes:
             add(
                 b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 595 842] /Contents %d 0 R "
                 b"/Resources << /Font << /F1 %d 0 R >> "
-                b"/XObject << /Im1 %d 0 R /Im2 %d 0 R /Im3 %d 0 R >> >> >>"
-                % (page_tree, stream, font, scan, text_image, photo)
+                b"/XObject << /Im1 %d 0 R /Im2 %d 0 R /Im3 %d 0 R /Im4 %d 0 R >> >> >>"
+                % (page_tree, stream, font, scan, text_image, photo, masked)
             )
         )
     objects[catalog - 1] = b"<< /Type /Catalog /Pages %d 0 R >>" % page_tree
@@ -256,6 +272,39 @@ def test_an_image_on_a_page_as_png() -> None:
     assert _png_size(image_png(data, 1, 3, max_pixels=50)) == (40, 40)
     with pytest.raises(ValueError):
         image_png(data, 1, 4)
+
+
+def test_small_images_cost_no_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A report's logo on every page must not use up the checks before the
+    # table on page 47: only images large enough to hold text are decoded.
+    from assistant.documents import pdf
+
+    monkeypatch.setattr(pdf, "MAX_IMAGE_CHECKS", 1)
+    stamps: list[Block] = [("text", 400, 60 + 50 * n, 40, 40) for n in range(3)]
+    (page,) = read_pages(
+        make_pdf([(PLAN_TEXT, [*stamps, ("masked", 50, 150, 230, 400)])])
+    )
+    assert page.text_images == (3,)
+
+
+def _png_rows(data: bytes) -> list[bytes]:
+    """The RGB rows of a PNG that `png` wrote (filter 0 on every row)."""
+    width, height = _png_size(data)
+    idat_len = struct.unpack(">I", data[33:37])[0]
+    raw = zlib.decompress(data[41 : 41 + idat_len])
+    line = 1 + 3 * width
+    return [raw[y * line + 1 : (y + 1) * line] for y in range(height)]
+
+
+def test_text_in_an_image_mask_is_read_as_drawn() -> None:
+    # A table exported as black pixels whose letters are the image's soft
+    # mask: stored, a plain fill; drawn on the page, text to read.
+    data = make_pdf([(PLAN_TEXT, [("masked", 50, 150, 230, 400)])])
+    (page,) = read_pages(data)
+    assert not page.needs_ocr and page.text_images == (0,)
+    drawn = image_png(data, 1, 0)
+    assert max(_png_size(drawn)) == _SIDE  # drawn at its stored size
+    assert looks_like_text(_png_rows(drawn))
 
 
 def test_terms() -> None:

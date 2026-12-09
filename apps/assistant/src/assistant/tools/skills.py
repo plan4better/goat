@@ -2,13 +2,21 @@
 reference files. The core pack: offered on every page.
 
 The result stays whole in the conversation's history (``history.KEPT_TOOLS``),
-so a skill loaded once is still there in later answers.
+so a skill loaded once is still there in later answers. A model still asks for
+it again (a skill's text is about 10,000 tokens, and one answer has asked for it
+eight times), so a load of what the model's messages hold already (this
+answer's, or an earlier answer's as it is sent back) returns a short note
+instead of the text. The check reads the messages the model has
+(``ToolEnv.history``), not the stored rows: an answer that was cancelled or
+failed keeps no skill text in the model's history, and a load after it brings
+the text again.
 """
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
+from pydantic_ai.messages import ModelMessage, ToolReturnPart
 
 from assistant.skills import BUILT_IN, Skill
 from assistant.surfaces import SURFACES
@@ -41,6 +49,38 @@ class LoadedSkill(BaseModel):
     text: str
     #: With the instructions: the reference files the skill has.
     files: list[str] | None = None
+    #: True (else left out) when ``text`` is only a note that the model has the text already.
+    already_loaded: bool | None = None
+
+
+def already_loaded_note(name: str, file: str | None) -> str:
+    what = f"{name}/{file}" if file else name
+    return (
+        f"{what} is already loaded in this conversation; follow the "
+        "instructions above, do not load it again."
+    )
+
+
+def in_history(messages: Sequence[ModelMessage], name: str, file: str | None) -> bool:
+    """Whether the messages hold the whole text of a skill (``file`` None: its
+    instructions, else that reference file) as the model gets them
+    (``ctx.messages`` is the processed history, in which a skill result stays
+    whole), and not a note, a shortened result or a failure."""
+    for message in messages:
+        for part in getattr(message, "parts", ()):
+            content = part.content if isinstance(part, ToolReturnPart) else None
+            if (
+                isinstance(part, ToolReturnPart)
+                and part.tool_name == SKILLS_LOAD.wire_name
+                and isinstance(content, dict)
+                and content.get("name") == name
+                and content.get("file") == file
+                and not content.get("already_loaded")
+                and not content.get("shortened")
+                and content.get("text")
+            ):
+                return True
+    return False
 
 
 def load_from(
@@ -51,7 +91,20 @@ def load_from(
         if skill is None:
             listed = ", ".join(sorted(skills)) or "none"
             raise InputInvalid(f"There is no skill {args.name!r}. Skills: {listed}.")
+        again = (skill.name, args.file) in env.skills_loaded_now or (
+            env.history is not None and in_history(env.history, skill.name, args.file)
+        )
+        if again:
+            if args.file is None and env.skills is not None:
+                env.skills.add(skill.name)
+            return LoadedSkill(
+                name=skill.name,
+                file=args.file,
+                text=already_loaded_note(skill.name, args.file),
+                already_loaded=True,
+            )
         if args.file is None:
+            env.skills_loaded_now.add((skill.name, None))
             if env.skills is not None:
                 env.skills.add(skill.name)
             return LoadedSkill(
@@ -65,6 +118,7 @@ def load_from(
             raise InputInvalid(
                 f"The skill {skill.name!r} has no file {args.file!r}. Its files: {listed}."
             )
+        env.skills_loaded_now.add((skill.name, args.file))
         return LoadedSkill(name=skill.name, file=args.file, text=text)
 
     return run
@@ -81,6 +135,7 @@ SKILLS_LOAD: ToolSpec[SkillsLoadInput, LoadedSkill] = ToolSpec(
     output_model=LoadedSkill,
     run=load_from(BUILT_IN),
     surfaces=frozenset(SURFACES),
+    reruns=True,
 )
 
 

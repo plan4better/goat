@@ -63,14 +63,27 @@ def test_each_authz_sql_file_exists_and_starts_with_create_or_replace_function()
 
 
 def test_the_install_is_the_last_thing_the_chain_head_does() -> None:
-    """A regression that moves the install before the template table would
-    break it (`restricted_applies` is a SQL function reading
-    `customer.template`), and one that removes it would leave the previous
-    generation of function bodies reading the dropped tables."""
+    """The install runs once 0005 has built its own schema, the template
+    table included, so the installed bodies match the tables beside them
+    when the revision ends. Body checks are off during the install (see
+    below), so the order no longer decides whether CREATE succeeds; removing
+    the install would leave the previous generation of function bodies
+    reading the dropped tables."""
     source = INSTALL_PATH.read_text()
     install_pos = source.index("    _replace_previous_generation_authz()\n")
     template_pos = source.index("    _create_template_table()\n")
     assert template_pos < install_pos
+
+
+def test_the_install_runs_without_body_checks_and_restores_them() -> None:
+    """The current files name tables later revisions create (`connection`,
+    0026), so the install turns body checks off first and sets them back
+    after the loop, so the rest of the revision's transaction is checked."""
+    source = INSTALL_PATH.read_text()
+    off_pos = source.index("set_config('check_function_bodies', 'off', true)")
+    loop_pos = source.index("    for name in AUTHZ_SQL_FILES:\n")
+    restore_pos = source.index("set_config('check_function_bodies', :checked, true)")
+    assert off_pos < loop_pos < restore_pos
 
 
 def test_the_revision_that_drops_the_tables_comes_before_the_install() -> None:

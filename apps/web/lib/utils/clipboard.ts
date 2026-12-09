@@ -28,6 +28,38 @@ export async function copyText(value: string): Promise<boolean> {
   return copyBySelection(value);
 }
 
+/**
+ * Copies a text with its formatting: `html` for apps that paste formatted text (Word, Outlook, Google Docs keep
+ * tables, lists and bold), `text` for those that paste plain text (an editor gets the Markdown). Only the Clipboard
+ * API can put both on the clipboard; without it (plain http, a refusal, no `ClipboardItem`) the text alone is copied
+ * the way `copyText` does.
+ *
+ * @returns whether anything was copied.
+ */
+export async function copyRich(text: string, html: string | null): Promise<boolean> {
+  if (!text) return false;
+  const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
+  if (
+    html &&
+    clipboard?.write &&
+    typeof ClipboardItem !== "undefined" &&
+    (typeof window === "undefined" || window.isSecureContext !== false)
+  ) {
+    try {
+      await clipboard.write([
+        new ClipboardItem({
+          "text/plain": new Blob([text], { type: "text/plain" }),
+          "text/html": new Blob([html], { type: "text/html" }),
+        }),
+      ]);
+      return true;
+    } catch {
+      // Refused: the text alone may still be copied.
+    }
+  }
+  return copyText(text);
+}
+
 /** Elements whose children are not shown (or that have none), so a span in them cannot be selected: it goes beside
  * them, in the same parent, instead. */
 const NO_CHILDREN = new Set([

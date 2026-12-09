@@ -656,6 +656,31 @@ def _at_or_under(path: str, written: Sequence[str]) -> bool:
     return any(path == pointer or path.startswith(f"{pointer}/") for pointer in written)
 
 
+def field_names_as_errors(issues: Iterable[Any]) -> list[Any]:
+    """``issues`` with a label text that is a field's bare name as an error.
+    goatlib warns, since a person may mean the word; a model never does, and
+    a warning it passed over put the word "sb_name" on every district of
+    Munich (09.12.2026). As an error, the save is refused with its fix
+    (``{sb_name}``)."""
+    return [
+        {**issue, "level": "error"} if _bare_field_label(issue) else issue
+        for issue in issues
+    ]
+
+
+def _bare_field_label(issue: Any) -> bool:
+    if not isinstance(issue, dict) or issue.get("code") != "template_syntax":
+        return False
+    fix = issue.get("fix")
+    value = fix.get("value") if isinstance(fix, dict) else None
+    return (
+        issue.get("level") == "warning"
+        and isinstance(value, str)
+        and value.startswith("{")
+        and value.endswith("}")
+    )
+
+
 def added_errors(
     issues: Iterable[Any], known: set[tuple[str, str]], written: Sequence[str] = ()
 ) -> list[dict[str, Any]]:

@@ -38,7 +38,7 @@ from assistant.tools.ask import in_catalog, users_dataset
 from assistant.tools.core import ShownItem, ShownItemGroup
 from assistant.tools.filters import FeatureFilter, field_kind, to_cql2
 from assistant.tools.http import SIGN_IN_EXPIRED, ServiceError, sign_in_expired
-from assistant.tools.project import layer_extent
+from assistant.tools.project import LayerField, layer_extent, layer_fields_and_count
 from assistant.tools.runtime import InputInvalid, ToolEnv, ToolSpec
 from assistant.tools.workflow_tools import (
     WORKFLOW_SURFACES,
@@ -66,6 +66,7 @@ from assistant.workflows.edits import step_name
 from assistant.workflows.issues import (
     DraftIssue,
     area_issues,
+    area_layer_key,
     band_issues,
     counted_steps,
     draft_issues,
@@ -74,6 +75,11 @@ from assistant.workflows.issues import (
     note_issues,
     split_issues,
     starting_point_issues,
+)
+from assistant.workflows.sql_steps import (
+    sql_advice,
+    sql_note_issues,
+    sql_settings_problem,
 )
 
 #: The description of each workflow the assistant creates, in the interface
@@ -101,8 +107,9 @@ NO_CONSENT = (
 )
 ADDED_NOTE = (
     "Added to the project. Its data is copied in the background: until it is "
-    "ready, the check does not judge the fields of steps that read it. Read its "
-    "fields with project_get_fields before you create a workflow that reads it."
+    "ready, the check does not judge the fields of steps that read it. Its "
+    "fields, feature count and extent are listed with the layer when they could "
+    "be read already; read them with project_get_fields only when they are not."
 )
 NOT_PICKED_DATASET = (
     "Not added: the user has not picked this dataset in a card. Ask with ask_user, "
@@ -111,7 +118,10 @@ NOT_PICKED_DATASET = (
 )
 CANNOT_READ_DATASET = "Not added: the user cannot read this dataset."
 #: The note on an added dataset of the user's: its data is in GOAT already.
-ADDED_DATASET_NOTE = "Added to the project."
+ADDED_DATASET_NOTE = (
+    "Added to the project, with its fields, feature count and extent: no "
+    "further read of them is needed."
+)
 NO_TEMPLATE = "There is no such template; find one with workflow_find_templates."
 MAX_TEMPLATES = 10
 #: Core finds a template whose name or description holds the search text as
@@ -185,9 +195,18 @@ NOTE_RULE = (
     "Give every workflow you create one short note (notes) of at most three "
     "short lines: what it answers and how to read its results, e.g. which "
     "result holds the answer or what the bands mean. State only what the steps "
-    "fix, such as a join's `join_` prefix. Never put data values or personal "
+    "fix, such as the names of the fields a join adds. Never put data values or personal "
     "data in a note, nor counts that come from the data (rows, classes or "
     "features)."
+)
+#: The naming rule of the tools that carry fields from a second layer.
+FIELD_NAMES_RULE = (
+    "Set `field_naming` to `original` on every new join, intersection and union "
+    "step: the added fields then keep their names, and one the result has "
+    "already gets `_2`, `_3` (a step without the setting keeps the old `join_` "
+    "and `intersection_` prefixes). A separated catchment writes the reference "
+    "field's value as `origin`; set `carry_starting_point_fields` to true to "
+    "carry fields of its starting points under their own names."
 )
 TEMPLATE_NOT_CHECKED = (
     "Not created: the workflow the template makes could not be checked right "
@@ -334,6 +353,15 @@ def _refuse_tools_outside(draft: Draft, toolbox: frozenset[str]) -> None:
         )
 
 
+def new_step_settings(descriptions: Descriptions | None) -> dict[str, dict[str, Any]]:
+    """Tool id -> the settings a new step stores (``tool_info.new_step_settings``)."""
+    return {
+        tool: found
+        for tool, described in (descriptions or {}).items()
+        if described and (found := tool_info.new_step_settings(described))
+    }
+
+
 def tool_titles(descriptions: Descriptions | None) -> dict[str, str]:
     return {
         tool: str(described["title"])
@@ -361,6 +389,15 @@ def _refuse_layer_settings(draft: Draft, descriptions: Descriptions) -> None:
                 "and connect a dataset step to that input instead (a connection "
                 f'with "to": "{step.id}" and "input": "{named[0]}").'
             )
+
+
+def _refuse_sql_settings(draft: Draft) -> None:
+    """A SQL step reads its connected inputs only (``sql_steps``)."""
+    for step in draft.steps:
+        if isinstance(step, ToolStep):
+            problem = sql_settings_problem(step.tool, step.settings)
+            if problem:
+                raise InputInvalid(f"step {step.id!r}: {problem}.")
 
 
 @dataclass(frozen=True)
@@ -399,6 +436,7 @@ async def prepare(env: ToolEnv, project_id: UUID, draft: Draft) -> Prepared:
                 "user has no access to its data. Choose another layer or leave the "
                 "step open (layer null)."
             )
+    _refuse_sql_settings(draft)
     if descriptions is not None:
         _refuse_layer_settings(draft, descriptions)
     try:
@@ -411,6 +449,7 @@ async def prepare(env: ToolEnv, project_id: UUID, draft: Draft) -> Prepared:
             regions=regions,
             titles=tool_titles(descriptions),
             salt=uuid4().hex,
+            new_step_settings=new_step_settings(descriptions),
         )
     except DraftError as exc:
         raise InputInvalid(str(exc)) from exc
@@ -453,6 +492,16 @@ async def _filter_fields(
         for step in _dataset_steps(prepared.draft)
         if step.layer is not None and step.filter is not None and step.filter.where
     ]
+    # The conditions on an area layer name that layer's fields, under
+    # ``issues.area_layer_key``.
+    filtered += [
+        (area_layer_key(step.id), prepared.layers[step.filter.area_layer.layer])
+        for step in _dataset_steps(prepared.draft)
+        if step.filter is not None
+        and step.filter.area_layer is not None
+        and step.filter.area_layer.where
+        and step.filter.area_layer.layer in prepared.layers
+    ]
     found = await asyncio.gather(*(layer_fields(env, layer) for _, layer in filtered))
     return {
         step_id: fields for (step_id, _), fields in zip(filtered, found, strict=True)
@@ -488,6 +537,10 @@ async def _count(
     cannot be counted now: its conditions' fields cannot be read or do not
     take them, or processes answers without a count."""
     if step.layer is None:
+        return None
+    # The features of another layer are read when the workflow runs: no count
+    # without them.
+    if step.filter is not None and step.filter.area_layer is not None:
         return None
     if step.filter is not None and step.filter.where and fields is None:
         return None
@@ -602,6 +655,7 @@ async def check(
         + filter_field_issues(prepared.draft, names, labels)
         + starting_point_issues(prepared.draft, counts, labels)
         + matrix_pair_issues(prepared.draft, counts, labels)
+        + sql_note_issues(prepared.draft, labels)
     )
 
 
@@ -768,6 +822,7 @@ def _advice(prepared: Prepared) -> list[DraftIssue]:
     return [
         *band_issues(draft),
         *note_issues(draft),
+        *sql_advice(draft, prepared.converted.labels),
         *area_issues(draft, prepared.converted, prepared.layers, prepared.regions),
     ]
 
@@ -798,7 +853,10 @@ CHECK_DRAFT: ToolSpec[DraftInput, DraftCheck] = ToolSpec(
     description=(
         "Check a workflow draft the way the Workflows editor checks a workflow, "
         "before creating it. The issues come back by your step ids; a one-step "
-        "issue's message starts with the step's name. Nothing is saved. " + NOTE_RULE
+        "issue's message starts with the step's name. Nothing is saved. "
+        + NOTE_RULE
+        + " "
+        + FIELD_NAMES_RULE
     ),
     input_model=DraftInput,
     output_model=DraftCheck,
@@ -944,7 +1002,7 @@ CREATE: ToolSpec[DraftInput, WorkflowCreated] = ToolSpec(
         "it; workflow_update takes either), the issues left open for the user, "
         "and warnings on the draft for you. When it answers, the workflow exists: "
         "never create it again for a warning, and mention a warning in your "
-        "answer when it matters. " + NOTE_RULE
+        "answer when it matters. " + NOTE_RULE + " " + FIELD_NAMES_RULE
     ),
     input_model=DraftInput,
     output_model=WorkflowCreated,
@@ -1684,6 +1742,14 @@ class AddedLayer(BaseModel):
     name: str
     type: str | None = None
     geometry_type: str | None = None
+    #: Read right after the add, so the model needs no project_get_fields or
+    #: project_count_features for them; left out when they could not be read
+    #: yet (a catalog copy still in progress).
+    fields: list[LayerField] | None = None
+    #: How many fields it has beyond those listed: none of them is missing.
+    more_fields: int | None = None
+    feature_count: int | None = None
+    extent: list[float] | None = None
 
 
 class AddedLayers(BaseModel):
@@ -1699,23 +1765,41 @@ class AddedLayers(BaseModel):
         }
 
 
-def _added_layers(project_id: UUID, rows: Any, note: str) -> AddedLayers:
-    """The project layers core's add answered with: its rows that have a
-    layer_project_id."""
-    return AddedLayers(
-        project_id=str(project_id),
-        layers=[
-            AddedLayer(
-                layer_project_id=row["id"],
-                name=str(row.get("name") or ""),
-                type=row.get("type"),
-                geometry_type=row.get("feature_layer_geometry_type"),
-            )
-            for row in rows or []
-            if isinstance(row, dict) and isinstance(row.get("id"), int)
-        ],
-        note=note,
+async def _described(env: ToolEnv, row: Mapping[str, Any]) -> AddedLayer:
+    """An added layer with its fields and feature count, read best effort
+    right after the add: they are what the model asked for next."""
+    layer = AddedLayer(
+        layer_project_id=row["id"],
+        name=str(row.get("name") or ""),
+        type=row.get("type"),
+        geometry_type=row.get("feature_layer_geometry_type"),
+        extent=layer_extent(row),
     )
+    layer_id = row.get("layer_id")
+    if (
+        row.get("locked")
+        or row.get("type") not in ("feature", "table")
+        or not isinstance(layer_id, str)
+    ):
+        return layer
+    fields, counted, more = await layer_fields_and_count(env, layer_id)
+    return layer.model_copy(
+        update={"fields": fields, "more_fields": more, "feature_count": counted}
+    )
+
+
+async def _added_layers(
+    env: ToolEnv, project_id: UUID, rows: Any, note: str
+) -> AddedLayers:
+    """The project layers core's add answered with (its rows that have a
+    layer_project_id), each with its fields and feature count."""
+    kept = [
+        row
+        for row in rows or []
+        if isinstance(row, dict) and isinstance(row.get("id"), int)
+    ]
+    layers = await asyncio.gather(*(_described(env, row) for row in kept))
+    return AddedLayers(project_id=str(project_id), layers=list(layers), note=note)
 
 
 async def catalog_picked(
@@ -1739,12 +1823,60 @@ async def catalog_picked(
     return picked
 
 
+#: A catalog bundle with more datasets than this is added member by member:
+#: the Starkregen answer of 07.12.2026 added "Landnutzung in Bayern" whole,
+#: 21 layers shown at once, of which the question used two.
+MAX_BUNDLE_ADD = 6
+#: The members a refusal lists by id and title.
+LISTED_MEMBERS = 30
+
+
+async def _large_bundle(env: ToolEnv, catalog_id: str) -> str | None:
+    """The refusal of adding a catalog bundle of more than ``MAX_BUNDLE_ADD``
+    datasets whole, with its members to add one by one (the pick of the
+    bundle covers them); None for a dataset, a smaller bundle, or a catalog
+    that does not answer."""
+    if not _may_be_bundle(catalog_id):
+        return None
+    try:
+        resolved = await env.call(
+            "catalog", "GET", f"/stac/resolve/{quote(catalog_id, safe='')}"
+        )
+    except (ServiceError, ToolFailed):
+        return None
+    if not isinstance(resolved, dict) or resolved.get("kind") != "collection":
+        return None
+    members = [m for m in resolved.get("items") or [] if isinstance(m, dict)]
+    count = resolved.get("goat:member_count")
+    count = count if isinstance(count, int) else len(members)
+    if count <= MAX_BUNDLE_ADD:
+        return None
+    collection = resolved.get("collection")
+    title = collection.get("title") if isinstance(collection, dict) else None
+    listed = "; ".join(
+        f"{m.get('id')} {(m.get('properties') or {}).get('title') or ''}".strip()
+        for m in members[:LISTED_MEMBERS]
+        if m.get("id")
+    )
+    return (
+        f"{title or catalog_id!r} is a bundle of {count} datasets. Add only those "
+        "this answer uses, each with its own id (the user's pick of the bundle "
+        f"covers them), and to show all of them, add each: {listed}."
+    )
+
+
 async def _add_catalog_layer(env: ToolEnv, args: AddCatalogLayerInput) -> AddedLayers:
     project_id = open_project(env)
     # The user's pick in a card, read from the stored conversation: never the
     # model's word, never a typed reply (spec §5.3).
     if not await catalog_picked(env, args.catalog_id):
         raise ToolFailed(NO_CONSENT)
+    # Only an id picked itself can be a bundle: a member reached through its
+    # bundle's pick is one dataset, and needs no lookup.
+    if args.catalog_id in recent_picked_ids(env.asks):
+        whole = await _large_bundle(env, args.catalog_id)
+        if whole is not None:
+            raise InputInvalid(whole)
     try:
         rows = await env.call(
             "core",
@@ -1763,22 +1895,26 @@ async def _add_catalog_layer(env: ToolEnv, args: AddCatalogLayerInput) -> AddedL
         # trashed project; only the first is the model's to fix.
         if exc.status == 404 and exc.detail.startswith("Catalog item not found"):
             if await users_dataset(env, args.catalog_id):
-                raise InputInvalid(own_dataset(args.catalog_id)) from exc
+                # One of the user's own: added as such, under the same pick
+                # rule, instead of a refusal the model has to answer.
+                return await _add_dataset(
+                    env, AddDatasetInput(dataset_id=UUID(args.catalog_id))
+                )
             raise InputInvalid(
                 f"The catalog has no dataset {args.catalog_id!r}."
             ) from exc
         if exc.status == 404:
             raise ToolFailed(NOT_READABLE) from exc
         raise
-    return _added_layers(project_id, rows, ADDED_NOTE)
+    return await _added_layers(env, project_id, rows, ADDED_NOTE)
 
 
 ADD_CATALOG_LAYER: ToolSpec[AddCatalogLayerInput, AddedLayers] = ToolSpec(
     name="project.add_catalog_layer",
     description=(
-        "Add a catalog dataset to the open project, only one the user picked in "
-        "your ask_user card (its option's value or adds, or a bundle it belongs "
-        "to). Answers with the new layers and their layer_project_ids."
+        "Add a dataset the user picked in your ask_user card (an option's "
+        "value or adds, or their bundle) to the open project, catalog or own. "
+        "Naming one in the message is no pick: offer it in the card."
     ),
     input_model=AddCatalogLayerInput,
     output_model=AddedLayers,
@@ -1798,23 +1934,6 @@ def _is_uuid(item: str) -> bool:
     except ValueError:
         return False
     return True
-
-
-def catalog_dataset(item: str) -> str:
-    """The failure of ``project_add_dataset`` for an id the catalog has."""
-    return (
-        f"Not added: {item!r} is a catalog dataset or bundle, not one of the "
-        "user's own: project_add_catalog_layer adds it, or a bundle's datasets."
-    )
-
-
-def own_dataset(item: str) -> str:
-    """The failure of ``project_add_catalog_layer`` for a dataset of the
-    user's own."""
-    return (
-        f"The catalog has no dataset {item!r}: it is one of the user's own, and "
-        "project_add_dataset adds it."
-    )
 
 
 def _bundle_members(env: ToolEnv) -> Callable[[str], Awaitable[set[str]]]:
@@ -1871,7 +1990,10 @@ async def _add_dataset(env: ToolEnv, args: AddDatasetInput) -> AddedLayers:
             # A catalog id in the card's adds looks like the user's: only
             # the catalog can tell, asked on this failure alone.
             if await in_catalog(env, dataset_id):
-                raise ToolFailed(catalog_dataset(dataset_id)) from exc
+                # A catalog dataset: added as such, under the same pick rule.
+                return await _add_catalog_layer(
+                    env, AddCatalogLayerInput(catalog_id=dataset_id)
+                )
             raise ToolFailed(CANNOT_READ_DATASET) from exc
         raise
     try:
@@ -1889,15 +2011,15 @@ async def _add_dataset(env: ToolEnv, args: AddDatasetInput) -> AddedLayers:
         if exc.status == 404:
             raise ToolFailed(NOT_READABLE) from exc
         raise
-    return _added_layers(project_id, rows, ADDED_DATASET_NOTE)
+    return await _added_layers(env, project_id, rows, ADDED_DATASET_NOTE)
 
 
 ADD_DATASET: ToolSpec[AddDatasetInput, AddedLayers] = ToolSpec(
     name="project.add_dataset",
     description=(
-        "Add one of the user's own datasets (from core_find) to the open project, "
-        "only one the user picked in your ask_user card. Answers with the new layer "
-        "and its layer_project_id. Catalog datasets: project_add_catalog_layer."
+        "Add one of the user's own datasets (from core_find) picked in your "
+        "ask_user card to the open project; a catalog one too. Answers with the "
+        "new layer and its fields."
     ),
     input_model=AddDatasetInput,
     output_model=AddedLayers,

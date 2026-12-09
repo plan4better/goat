@@ -21,10 +21,12 @@ from typing import Any
 from cachetools import LRUCache
 from fastapi import HTTPException
 from goatlib.analysis.accessibility.heatmap_v2 import MAX_SEED_POINTS_TOTAL
+from goatlib.filter.area_layers import is_area_row, layer_refs
 from goatlib.tools._opportunity_handles import (
     NUMBERED_OPPORTUNITY_ID_FIELDS,
     NumberedOpportunityLayersMixin,
 )
+from goatlib.tools.custom_sql import CustomSqlToolRunner
 from goatlib.tools.heatmap_v2 import HeatmapV2WindmillParams
 from goatlib.tools.if_node import (
     IF_FALSE_HANDLE,
@@ -39,7 +41,9 @@ from goatlib.tools.workflow_arguments import build_check_arguments
 from goatlib.tools.workflow_runner import (
     VARIABLE_PATTERN,
     convert_filter_to_cql,
+    if_input_source,
     mark_skipped_descendants,
+    passed_on_step,
     range_bounds,
     resolve_variables,
     variable_map,
@@ -68,6 +72,19 @@ LayerFields = Callable[[str], Awaitable[list[str] | None]]
 # Layer id -> how many features it has, None when that is not known without
 # counting them.
 LayerFeatureCount = Callable[[str], Awaitable[int | None]]
+
+
+# What the project shows of one of its layers: its kind ("feature", "table",
+# "raster") and geometry type ("polygon", "point", ...), None when it has none.
+@dataclass(frozen=True)
+class ProjectLayer:
+    kind: str | None
+    geometry_type: str | None
+
+
+# The project's layers by dataset id, None when they are not known (the check
+# then judges nothing about them).
+ProjectLayers = Callable[[], Awaitable[dict[str, ProjectLayer] | None]]
 
 LAYER_WIDGETS = frozenset({"layer-selector", "starting-points"})
 # Not settings a person fills in on a workflow step: layer inputs are
@@ -110,6 +127,11 @@ JOINED_FIELD_PREFIX = "join_"
 # The join's settings holding the fields it matches on, a target and a join
 # field per item, which its run names in SQL.
 JOIN_KEYS_SETTING = "attribute_relationships"
+# The custom SQL tool and the setting that holds its query.
+CUSTOM_SQL_TOOL = "custom_sql"
+SQL_QUERY_SETTING = "sql_query"
+# The extra layers an editor workflow's query reads by alias: not judged.
+ADDITIONAL_LAYERS_SETTING = "additional_layers"
 # The most fields `field_not_produced` names; the rest it counts.
 MAX_LISTED_FIELDS = 20
 
@@ -238,7 +260,7 @@ def _form_values(
     required.
     """
     values = {
-        name: entry.schema_["default"]
+        name: _absent_value(entry.schema_)
         for name, entry in description.inputs.items()
         if "default" in entry.schema_
     }
@@ -493,7 +515,9 @@ class _WorkflowCheck:
         unreadable_layer_ids: frozenset[str],
         layer_fields: LayerFields,
         layer_feature_count: LayerFeatureCount | None,
+        project_layers: ProjectLayers | None = None,
     ) -> None:
+        self.project_layers = project_layers
         self.nodes = nodes
         self.edges = edges
         self.variables = variables
@@ -525,11 +549,17 @@ class _WorkflowCheck:
                 issues += await self._tool_issues(node)
             elif kind == "dataset":
                 issues += self._dataset_issues(node)
+                issues += await self._area_issues(node)
             elif kind == "if":
                 issues += self._if_issues(node)
             elif kind == "export":
                 issues += self._export_issues(node)
-            if str(node["id"]) in self.unreadable_steps:
+            # A dataset step that only has an unreadable area layer gets the
+            # area issue (`_area_issues`), not this one.
+            if str(node["id"]) in self.unreadable_steps and not (
+                kind == "dataset"
+                and str(_data(node).get("layerId")) not in self.unreadable_layer_ids
+            ):
                 step = self._step_name(node)
                 issues.append(
                     Issue(
@@ -626,6 +656,127 @@ class _WorkflowCheck:
             ]
         return []
 
+    async def _area_issues(self, node: dict[str, Any]) -> list[Issue]:
+        """The issues of a dataset step's area of other layers' features: the
+        step's own layer needs geometry, and each area layer must be readable,
+        in the project, a polygon layer, and its condition valid."""
+        data = _data(node)
+        raw = data.get("filter")
+        refs = layer_refs(raw)
+        if not refs or data.get("unresolved") is True:
+            return []
+        node_id = str(node["id"])
+        step = self._step_name(node)
+        issues: list[Issue] = []
+        project = await self.project_layers() if self.project_layers else None
+        own = (project or {}).get(str(data.get("layerId")))
+        if data.get("layerType") == "table" or (own and own.kind == "table"):
+            issues.append(
+                Issue(
+                    "area_needs_geometry",
+                    "error",
+                    f"{step}: the layer has no geometry, so it cannot be "
+                    "filtered by an area.",
+                    (node_id,),
+                    params={"step": step},
+                )
+            )
+        for ref in refs:
+            layer_id = str(ref.get("layerId") or "")
+            name = str(ref.get("name") or layer_id)
+            params = {"step": step, "layer": name}
+            if not layer_id or ref.get("unresolved") is True:
+                issues.append(
+                    Issue(
+                        "area_layer_not_chosen",
+                        "error",
+                        f"{step}: an area layer is not chosen.",
+                        (node_id,),
+                        params={"step": step},
+                    )
+                )
+                continue
+            if layer_id in self.unreadable_layer_ids:
+                issues.append(
+                    Issue(
+                        "area_layer_not_readable",
+                        "error",
+                        f"{step}: the area layer {name} cannot be read with "
+                        "your access.",
+                        (node_id,),
+                        params=params,
+                    )
+                )
+                continue
+            if project is not None:
+                found = project.get(layer_id)
+                if found is None:
+                    issues.append(
+                        Issue(
+                            "area_layer_not_in_project",
+                            "error",
+                            f"{step}: the area layer {name} is not in the project.",
+                            (node_id,),
+                            params=params,
+                        )
+                    )
+                    continue
+                if found.kind != "feature" or found.geometry_type != "polygon":
+                    issues.append(
+                        Issue(
+                            "area_layer_not_polygon",
+                            "error",
+                            f"{step}: the area layer {name} is not a polygon layer.",
+                            (node_id,),
+                            params=params,
+                        )
+                    )
+                    continue
+            problem = await self._area_condition_problem(ref, layer_id)
+            if problem:
+                issues.append(
+                    Issue(
+                        "area_condition_invalid",
+                        "error",
+                        f"{step}: the condition on the area layer {name} is "
+                        f"not valid: {problem}",
+                        (node_id,),
+                        params={**params, "reason": problem},
+                    )
+                )
+        return issues
+
+    async def _area_condition_problem(
+        self, ref: dict[str, Any], layer_id: str
+    ) -> str | None:
+        """Why an area layer's condition cannot be applied, None when it can."""
+        condition = ref.get("filter")
+        if not condition:
+            return None
+        if not isinstance(condition, dict):
+            return "it is not a filter."
+        rows = condition.get("expressions")
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            return "a row cannot be read."
+        # An area inside an area layer's condition would nest areas without
+        # end, so a condition holds plain rows only.
+        if any(is_area_row(row) for row in rows):
+            return "it cannot hold an area."
+        try:
+            if convert_filter_to_cql(condition) is None and rows:
+                return "a row cannot be read."
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            return f"{exc}"
+        fields = await self.layer_fields(layer_id)
+        if fields is None:
+            return None
+        known = set(fields)
+        for row in rows:
+            attribute = row.get("attribute")
+            if isinstance(attribute, str) and attribute and attribute not in known:
+                return f"the field {attribute} is not in the layer."
+        return None
+
     def _export_issues(self, node: dict[str, Any]) -> list[Issue]:
         """An export with nothing connected saves nothing and a run passes it
         by: a warning, and its name is not judged until something is
@@ -682,6 +833,20 @@ class _WorkflowCheck:
                     f"{step}: needs exactly one incoming connection, has {count}.",
                     (node_id,),
                     params={"step": step, "count": count},
+                )
+            )
+        source = if_input_source(node_id, self.edges, self.nodes)
+        dataset = passed_on_step(source, self.edges, self.nodes) if source else None
+        if dataset is not None and layer_refs(_data(dataset).get("filter")):
+            issues.append(
+                Issue(
+                    "area_not_supported",
+                    "error",
+                    f"{step}: a condition cannot be checked over a dataset "
+                    "filtered by an area of other layers. Filter it with a "
+                    "tool step first.",
+                    (node_id,),
+                    params={"step": step},
                 )
             )
         if not _condition_complete(data):
@@ -832,7 +997,66 @@ class _WorkflowCheck:
         issues += self._invalid_settings(node, description, step, values, issues)
         issues += await self._field_issues(node, description, step, values, handles)
         issues += await self._destination_issues(node, description, step, handles)
+        if process_id == CUSTOM_SQL_TOOL:
+            issues += await self._sql_issues(node, step)
         return issues
+
+    async def _sql_issues(self, node: dict[str, Any], step: str) -> list[Issue]:
+        """`sql_invalid`: the query of a custom SQL step does not pass
+        `validate_sql_query` or does not bind against the columns of the
+        steps feeding it (`CustomSqlToolRunner.check_query`, the LIMIT 0 run
+        the prediction uses). An input whose columns are not known, or that a
+        tool predicts only by passing columns through, is not judged on its
+        columns: such a prediction may miss a column the run writes. A
+        variable stands in as the number 1. The additional layers of an
+        editor workflow may be read by their aliases and are not judged, nor
+        are any columns while a step has some. An empty query is not judged."""
+        arguments = self._arguments_of(node)
+        config = _config(node)
+        sql = (arguments or config).get(SQL_QUERY_SETTING)
+        if not isinstance(sql, str):
+            sql = ""
+        inputs: dict[str, dict[str, str] | None] = {}
+        for edge in self.incoming[str(node["id"])]:
+            origin = self._origin(self.by_id.get(str(edge["source"])))
+            columns = (
+                await self._output_columns(origin)
+                if origin is not None and self._predicted_by_own_tools(origin)
+                else None
+            )
+            inputs[_handle(edge)] = (
+                None
+                if columns is None
+                else {
+                    name: "GEOMETRY" if name in GEOMETRY_COLUMNS else "VARCHAR"
+                    for name in sorted(columns)
+                }
+            )
+        extras = (arguments or config).get(ADDITIONAL_LAYERS_SETTING)
+        aliases = (
+            [
+                str(layer["alias"])
+                for layer in extras
+                if isinstance(layer, dict) and layer.get("alias")
+            ]
+            if isinstance(extras, list)
+            else []
+        )
+        reason = await asyncio.to_thread(
+            CustomSqlToolRunner.check_query, inputs, sql, aliases
+        )
+        if reason is None:
+            return []
+        return [
+            Issue(
+                "sql_invalid",
+                "error",
+                f"{step}: the SQL query does not run: {reason}",
+                (str(node["id"]),),
+                SQL_QUERY_SETTING,
+                {"step": step, "reason": reason},
+            )
+        ]
 
     # -- valid values ----------------------------------------------------------
 
@@ -1337,7 +1561,7 @@ class _WorkflowCheck:
                 for name in sorted(upstream)
             }
         defaults = {
-            name: entry.schema_["default"]
+            name: _absent_value(entry.schema_)
             for name, entry in description.inputs.items()
             if "default" in entry.schema_
         }
@@ -1350,6 +1574,15 @@ class _WorkflowCheck:
         if predicted is None or not predicted.columns:
             return None
         return set(predicted.columns)
+
+
+def _absent_value(schema: dict[str, Any]) -> Any:
+    """The value a step without the setting runs with: the setting's
+    `when_absent` where it has one (join, intersection and union keep the
+    names of steps saved before `field_naming`), else its default."""
+    options = _ui(schema).get("widget_options")
+    absent = options.get("when_absent") if isinstance(options, dict) else None
+    return schema["default"] if absent is None else absent
 
 
 def _runs_something(steps: list[dict[str, Any]], edges: list[dict[str, Any]]) -> bool:
@@ -1375,6 +1608,7 @@ async def check_workflow(
     unreadable_layer_ids: frozenset[str],
     layer_fields: LayerFields,
     layer_feature_count: LayerFeatureCount | None = None,
+    project_layers: ProjectLayers | None = None,
 ) -> list[Issue]:
     """Every issue of a workflow, in the order: the workflow as a whole, then
     each step in the order of `nodes`, then steps without any connection.
@@ -1384,7 +1618,9 @@ async def check_workflow(
     the layers (and bundles) the caller may not read, from the access check;
     `layer_fields` looks up a dataset's fields and `layer_feature_count` its
     feature count, and neither is asked about those. Without
-    `layer_feature_count` no count is known.
+    `layer_feature_count` no count is known. `project_layers` tells the
+    project's layers, for the area layers of dataset steps; without it only
+    what the steps themselves say is checked of them.
     """
     damaged: list[Issue] = shape_issues({"nodes": nodes, "edges": edges})
     if damaged:
@@ -1400,6 +1636,7 @@ async def check_workflow(
         unreadable_layer_ids,
         layer_fields,
         layer_feature_count,
+        project_layers,
     )
     return await check.run()
 
@@ -1470,6 +1707,32 @@ async def ducklake_layer_fields(layer_id: str) -> list[str] | None:
     if _settled(changed):
         _field_cache[key] = fields
     return list(fields)
+
+
+# -- the layers of a project ---------------------------------------------------
+
+
+async def project_layers_of(project_id: str) -> dict[str, ProjectLayer] | None:
+    """`ProjectLayers` for a project: its live layer entries by dataset id,
+    None when they cannot be read (the check then judges nothing about them)."""
+    try:
+        pool = await get_pool()
+        rows = await pool.fetch(
+            "SELECT l.id::text AS layer_id, l.type::text AS kind, "
+            "l.feature_layer_geometry_type::text AS geometry_type "
+            f"FROM {settings.CUSTOMER_SCHEMA}.layer_project lp "
+            f"JOIN {settings.CUSTOMER_SCHEMA}.layer l ON l.id = lp.layer_id "
+            "WHERE lp.project_id = $1::uuid AND l.deleted_at IS NULL",
+            project_id,
+        )
+    except Exception:
+        logger.warning(
+            "Could not read the layers of project %s", project_id, exc_info=True
+        )
+        return None
+    return {
+        row["layer_id"]: ProjectLayer(row["kind"], row["geometry_type"]) for row in rows
+    }
 
 
 # -- the feature count of a layer ---------------------------------------------

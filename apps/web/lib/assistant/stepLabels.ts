@@ -310,6 +310,16 @@ function labelKey(step: DynamicToolUIPart, names: StepNames, t: Translate): Labe
       if (name) return { key: "assistant_tool_project_create_layer_name", values: { name: clip(name) } };
       break;
     }
+    // A load first answers what it would load and asks (status "ask"), then loads after the pick, or hands a long
+    // job to the background ("running").
+    case "project_fetch_features":
+    case "project_fetch_pt_network": {
+      const name = text(output.name) ?? text(input.name);
+      if (!name) break;
+      // A label's `_running` form is the step still running: a job left running is `_background`.
+      const status = output.status === "ask" ? "_ask" : output.status === "running" ? "_background" : "";
+      return { key: `assistant_tool_${step.toolName}_name${status}`, values: { name: clip(name) } };
+    }
     default:
       break;
   }
@@ -396,6 +406,10 @@ export function stepResult(step: DynamicToolUIPart, t: Translate): string | unde
       return count("assistant_result_layouts", list(output.layouts).length);
     case "project_count_features":
       return count("assistant_result_features", num(output.count));
+    case "project_fetch_features":
+      return output.status === "loaded"
+        ? count("assistant_result_features", num(output.features))
+        : undefined;
     case "project_area_statistics":
       return count("assistant_result_features", num(output.feature_count));
     case "project_field_statistics":
@@ -423,6 +437,8 @@ const RUNNING_STATES: ReadonlySet<string> = new Set([
 /** A call that has not returned yet; under way only while its answer runs. */
 export const stepRunning = (step: DynamicToolUIPart): boolean => RUNNING_STATES.has(step.state);
 
+const WRITES: ReadonlySet<string> = new Set<string>(WRITE_TOOLS);
+
 /** The results of a typed undo that did not go through: another undo under way, or refused. */
 const UNDO_NOT_RUN: ReadonlySet<string> = new Set(["under_way", "failed"]);
 
@@ -433,6 +449,31 @@ const UNDO_NOT_RUN: ReadonlySet<string> = new Set(["under_way", "failed"]);
  */
 export const stepFailed = (step: DynamicToolUIPart): boolean =>
   step.state === "output-error" || UNDO_NOT_RUN.has(typedUndo(step)?.status ?? "");
+
+/**
+ * The failed steps of an answer that it recovered from, by call ID, when the
+ * answer does not end on a failure: a failed read with any later step that
+ * succeeded, and a failed write with a later call of the same tool that
+ * succeeded. A write its tool never got past (a run that failed, then only
+ * reads), and every failure of an answer that ends on one, stays a failure.
+ * Most are refusals the model corrected in its next call.
+ */
+export function recoveredSteps(answer: DynamicToolUIPart[]): Set<string> {
+  const recovered = new Set<string>();
+  if (!answer.length || stepFailed(answer[answer.length - 1])) return recovered;
+  const succeeded = new Set<string>();
+  for (let index = answer.length - 1; index >= 0; index -= 1) {
+    const step = answer[index];
+    if (stepFailed(step)) {
+      if (WRITES.has(step.toolName) ? succeeded.has(step.toolName) : succeeded.size > 0) {
+        recovered.add(step.toolCallId);
+      }
+    } else if (step.state === "output-available") {
+      succeeded.add(step.toolName);
+    }
+  }
+  return recovered;
+}
 
 /** One line of the step list: a call, with the rejected attempts it replaced. */
 export interface StepRow {
@@ -556,8 +597,6 @@ export const STEP_KIND_NAMES: readonly string[] = [...new Set([...Object.values(
 
 /** The most kinds a summary names; the steps of the others are counted together. */
 const SUMMARY_KINDS = 3;
-
-const WRITES: ReadonlySet<string> = new Set<string>(WRITE_TOOLS);
 
 /**
  * The project a project tool reads, as a summary counts it: a call without

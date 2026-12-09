@@ -1,5 +1,5 @@
 ---
-description: "Compute where an input and an overlay layer overlap, keeping only those areas with the attributes of both layers, with optional field selection and prefix."
+description: "Compute where an input and an overlay layer overlap, keeping only those areas with the attributes of both layers, with optional field selection and an own field prefix."
 sidebar_position: 4
 ---
 
@@ -51,7 +51,8 @@ Computes the **geometric intersection of two vector layers.** The output contain
     <ul>
       <li>Select specific fields from the <code>Input layer</code> to keep in the result</li>
       <li>Select specific fields from the <code>Overlay layer</code> to keep in the result</li>
-      <li>Modify the <code>Overlay Fields Prefix</code> if needed to avoid naming conflicts (default: "intersection_")</li>
+      <li>Keep `Original names (_2 on a clash)` under <code>Field names</code>: the overlay fields keep their names, and a name that is already in the result gets the suffix `_2` (then `_3` and so on)</li>
+      <li>Enter your own <code>Overlay Fields Prefix</code> to put before every overlay field (empty by default)</li>
     </ul>
   </div>
 </div>
@@ -59,6 +60,8 @@ Computes the **geometric intersection of two vector layers.** The output contain
 :::tip Note
 
 If no fields are selected, all attributes from both layers will be included in the output.
+
+Steps saved before the `Field names` option existed keep their old names, where every overlay field starts with `intersection_`.
 
 :::
     

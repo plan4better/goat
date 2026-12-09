@@ -155,10 +155,13 @@ async def test_finds_layers_of_own_projects_by_name_or_dataset_name(
         "layer_project_id": by_name,
         "layer_name": f"Radwege {token}",
         "dataset_name": hit["dataset_name"],
+        "dataset_id": hit["dataset_id"],
         "layer_type": "feature",
         "geometry_type": "polygon",
         "locked": False,
     }
+    # The dataset's id, to add it to another project.
+    assert hit["dataset_id"]
     # ... and on the dataset's own name.
     page = await _search(client, me, f"fahrradständer {token}")
     assert _ids(page) == [by_dataset]
@@ -418,11 +421,12 @@ async def test_a_locked_layer_shows_only_its_name_in_the_project(
     page = await _search(client, me, f"Platzhalter {token}")
     [hit] = page["items"]
     assert hit["layer_project_id"] == locked and hit["locked"] is True
-    assert "dataset_name" not in hit
-    # A shareable link still matches and shows its dataset's name.
+    assert "dataset_name" not in hit and "dataset_id" not in hit
+    # A shareable link still matches and shows its dataset's name and id.
     [hit] = (await _search(client, me, f"Offen {token}"))["items"]
     assert hit["layer_project_id"] == open_link
     assert hit["dataset_name"] == f"Offen {token}" and hit["locked"] is False
+    assert hit["dataset_id"]
     # The owner of the dataset is not locked out of it.
     [hit] = (await _search(client, owner, f"Geheim {token}"))["items"]
     assert hit["layer_project_id"] == locked and hit["locked"] is False

@@ -82,3 +82,41 @@ async def transcribe(model: Model, png: bytes, *, usage: RunUsage | None = None)
     finally:
         if usage is not None:
             usage.incr(again)
+
+
+async def look(
+    model: Model,
+    image: bytes,
+    instructions: str,
+    *,
+    usage: RunUsage | None = None,
+) -> str:
+    """What the model sees in ``image`` as ``instructions`` ask, in one call
+    outside the conversation (as ``transcribe``: no image in the history), a
+    refused setting retried as ``transcribe`` does."""
+
+    async def once(settings: ModelSettings, counted: RunUsage | None) -> str:
+        agent: Agent[None, str] = Agent(model, instructions=instructions)
+        agent.instrument = instrumentation()
+        result = await agent.run(
+            [
+                "Look at this image.",
+                BinaryContent(data=image, media_type=_media_type(image)),
+            ],
+            usage_limits=UsageLimits(request_limit=1),
+            usage=counted,
+            model_settings=settings,
+        )
+        return result.output.strip()
+
+    try:
+        return await once(NO_REASONING, usage)
+    except ModelHTTPError as exc:
+        if exc.status_code != 400:
+            raise
+    again = RunUsage()
+    try:
+        return await once(DEFAULTS, again)
+    finally:
+        if usage is not None:
+            usage.incr(again)

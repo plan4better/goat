@@ -39,18 +39,23 @@ export const canActOn = (item: ContentItem): boolean => roleOf(item) === "owner"
  * space's folder tree, and `moveContentItems` walks the selection
  * sequentially — a cross-space selection would offer the first item's
  * folders to all of them and half-apply before the backend refused the rest.
- * Leaving a space is a transfer, not a move. Every entry point into Move on
- * a selection (the action bar, the details panel) gates on this.
+ * Leaving a space is a transfer, not a move. A connection's update route
+ * changes only its name and whether published projects may show it, so
+ * nothing can move one to another folder, and a selection holding one has no
+ * Move. Every entry point into Move on a selection (the action bar, the
+ * details panel) gates on this.
  */
 export const canMoveAll = (items: ContentItem[]): boolean =>
-  items.length > 0 && items.every((item) => canActOn(item) && item.space_id === items[0].space_id);
+  items.length > 0 &&
+  items.every((item) => canActOn(item) && item.type !== "connection" && item.space_id === items[0].space_id);
 
 /**
  * Builds the kebab/action-bar menu for one content item, gated by
  * `item.my_role` alone (see `roleOf` above) — not folder or `shared_with`
  * grants, which the item's own `my_role` is assumed to already fold in on
- * the backend, and not the passed `space`'s role either. `space` is only
- * used here to resolve a shortcut's target-space name for its label.
+ * the backend, and not the passed `space`'s role either. `space` resolves a
+ * shortcut's target-space name for its label, and its kind tells whether a
+ * connection can be transferred out of a personal space.
  */
 export const useContentActions = () => {
   const { t } = useTranslation("common");
@@ -99,6 +104,30 @@ export const useContentActions = () => {
             { id: ContentActions.SHARE, label: t("share"), icon: ICON_NAME.SHARE },
             { id: ContentActions.DELETE, label: t("delete"), icon: ICON_NAME.TRASH, color: "error.main" }
           );
+        }
+        return items;
+      }
+
+      if (item.type === "connection") {
+        // Opening it shows its view in the Connect data dialog. Its own share
+        // route admits an editor, as Rename does; the share dialog shows where
+        // it lives, so Share needs its space among the caller's own. Its update
+        // route cannot change its folder, so there is no Move, and it has no
+        // data of its own to duplicate or download.
+        if (role === "owner" || role === "editor") {
+          items.push({ id: ContentActions.RENAME, label: t("rename"), icon: ICON_NAME.EDIT });
+          if (space) items.push({ id: ContentActions.SHARE, label: t("share"), icon: ICON_NAME.SHARE });
+        }
+        if (role === "owner" && space?.kind === "personal") {
+          items.push({ id: ContentActions.TRANSFER, label: t("transfer_ellipsis"), icon: ICON_NAME.CROWN });
+        }
+        if (role === "owner") {
+          items.push({
+            id: ContentActions.DELETE,
+            label: t("delete"),
+            icon: ICON_NAME.TRASH,
+            color: "error.main",
+          });
         }
         return items;
       }

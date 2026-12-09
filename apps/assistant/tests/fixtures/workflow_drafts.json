@@ -137,7 +137,7 @@
                     "type": "spatial",
                     "attribute": "geom",
                     "expression": "s_intersects",
-                    "value": "{\"type\":\"Polygon\",\"coordinates\":[[[11.36,48.06],[11.72,48.06],[11.72,48.25],[11.36,48.25],[11.36,48.06]]],\"properties\":{\"type\":\"boundary\",\"label\":\"München, Kreisfreie Stadt\"}}"
+                    "value": "{\"type\":\"Polygon\",\"coordinates\":[[[11.36,48.06],[11.72,48.06],[11.72,48.25],[11.36,48.25],[11.36,48.06]]],\"properties\":{\"type\":\"boundary\",\"label\":\"München, Kreisfreie Stadt\",\"nuts_id\":\"DE212\"}}"
                   },
                   {
                     "id": "be3e3834-227e-5122-905d-c5d45c1f1a1d",
@@ -212,7 +212,7 @@
               "label": "Residents within 15 minutes",
               "datasetName": "Residents within 15 minutes",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           },
           {
@@ -402,7 +402,7 @@
               "label": "Ergebnis speichern",
               "datasetName": "Nahversorgung",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           },
           {
@@ -546,7 +546,7 @@
               "label": "Shops, 500 m",
               "datasetName": "Shops, 500 m",
               "addToProject": true,
-              "overwritePrevious": false
+              "overwritePrevious": true
             }
           }
         ],

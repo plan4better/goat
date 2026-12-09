@@ -26,6 +26,7 @@ const bridge = (
   settle: vi.fn(async () => undefined),
   followMap,
   applyView: vi.fn(),
+  snapshot: vi.fn(async () => null),
 });
 const mapChange = (projectId: string): MapChange => ({
   projectId,

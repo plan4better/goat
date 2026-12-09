@@ -140,10 +140,10 @@ def _density_check(**changes: Any) -> StyleCheck:
 # ---- the task set ------------------------------------------------------------------
 
 
-def test_the_map_suite_loads_fifty_six_tasks_on_the_map_page() -> None:
+def test_the_map_suite_loads_sixty_three_tasks_on_the_map_page() -> None:
     tasks = load_tasks("map")
-    assert len(tasks) == 56
-    assert [t.id for t in tasks] == [f"map-{n:02d}" for n in range(1, 57)]
+    assert len(tasks) == 63
+    assert [t.id for t in tasks] == [f"map-{n:02d}" for n in range(1, 64)]
     assert {t.context["surface"] for t in tasks} == {"project.map"}
     assert {t.context["project_id"] for t in tasks} <= {
         MAP_PROJECT_ID,
@@ -167,11 +167,12 @@ def test_the_map_suite_loads_fifty_six_tasks_on_the_map_page() -> None:
         "map-49",
         "map-50",
         "map-51",
+        "map-59",
     ]
     assert [t.id for t in tasks if any(r.cold_requests for r in t.messages)] == [
         "map-49"
     ]
-    assert EVAL_SET_VERSION == 33
+    assert EVAL_SET_VERSION == 36
 
 
 def test_only_a_request_that_asks_for_a_new_style_accepts_one() -> None:
@@ -184,7 +185,7 @@ def test_only_a_request_that_asks_for_a_new_style_accepts_one() -> None:
                 wants.setdefault(check.where, []).append(task.id)
     assert "any" not in wants
     assert wants["new"] == ["map-17", "map-21"]
-    assert len(wants["same"]) == 37
+    assert len(wants["same"]) == 43
     prompts = {t.id: t.prompt.casefold() for t in load_tasks("map")}
     assert "as separate styles" in prompts["map-17"]
     assert "two style options" in prompts["map-17"]
@@ -881,7 +882,13 @@ def test_the_color_tasks_grade_one_color_rule_each_on_their_basemap() -> None:
         assert task.context["basemap"]["tone"] == tone, task_id
         assert check.colors[0].tone == tone, task_id
         assert check.where == "same" and not task.critical, task_id
-    others = [t for t in load_tasks("map") if t.id not in COLOR_TASKS]
+    # The house style tasks grade the legibility of their colors, not one of the five outcomes.
+    house_tasks = {"map-58", "map-59", "map-62"}
+    others = [
+        t
+        for t in load_tasks("map")
+        if t.id not in COLOR_TASKS and t.id not in house_tasks
+    ]
     assert not any(
         c.colors for t in others for c in t.checks if isinstance(c, StyleCheck)
     )
@@ -1613,7 +1620,12 @@ async def test_the_variants_task_can_pass_through_the_tools(
     model = TurnModel(
         [
             (
-                [("style_update", classes), ("style_update", ramp), ("ask_user", card)],
+                [
+                    ("skills_load", {"name": "style-a-map"}),
+                    ("style_update", classes),
+                    ("style_update", ramp),
+                    ("ask_user", card),
+                ],
                 "Two looks for the districts are ready.",
             ),
             ([("map_update", pick)], "The smooth ramp is the active style now."),
@@ -1649,7 +1661,9 @@ async def test_a_new_style_the_eval_user_did_not_ask_for_is_refused(
         },
         "operations": [{"op": "set", "path": "/opacity", "value": 0.7}],
     }
-    model = TurnModel([([("style_update", call)], "Done.")])
+    model = TurnModel(
+        [([("skills_load", {"name": "style-a-map"}), ("style_update", call)], "Done.")]
+    )
     transcript = await run_task(task, model.model, backends, settings)
     [made] = [c for c in transcript.tool_calls if c.name == "style_update"]
     assert made.failed and ASKED_NOT_SAID in str(made.result)
@@ -1753,6 +1767,7 @@ async def test_a_finished_run_puts_its_result_on_the_map_with_the_tools_look(
     task = _map_task("map-34")
     model = _built_and_run(
         ("project_get_layers", {}),
+        ("skills_load", {"name": "style-a-map"}),
         ("style_get", {"layer_project_id": RESULT}),
         answer="The catchment areas are on the map.",
     )
@@ -1761,7 +1776,7 @@ async def test_a_finished_run_puts_its_result_on_the_map_with_the_tools_look(
     assert not any(call.failed for call in transcript.tool_calls), [
         (call.name, call.result) for call in transcript.tool_calls if call.failed
     ]
-    _, create, run, layers, style = (call.result for call in transcript.tool_calls)
+    _, create, run, layers, _, style = (call.result for call in transcript.tool_calls)
     assert [row["project_id"] for row in transcript.saved] == [MAP_PROJECT_ID]
     assert run["status"] == "succeeded", run
     [saved] = run["saved"]
@@ -1793,6 +1808,7 @@ async def test_the_chained_task_can_pass_through_the_tools(
     style edited in place."""
     task = _map_task("map-33")
     model = _built_and_run(
+        ("skills_load", {"name": "style-a-map"}),
         ("style_update", HALF_TRANSPARENT),
         answer="The catchments are half transparent now, with a thin dark outline.",
     )
@@ -2163,3 +2179,105 @@ async def test_a_key_set_after_false_in_the_same_call_lands(
         v["document"] for v in after["styles"].values() if v["layer_project_id"] == 31
     ]
     assert documents[0]["symbol"]["outline"] == {"color": "auto"}
+
+
+# ---- the house style tasks -------------------------------------------------------
+
+
+def test_the_house_style_tasks_cover_the_seven_styling_problems() -> None:
+    from evals.tasks import HouseCheck
+
+    tasks = {t.id: t for t in load_tasks("map")}
+    kinds = {
+        task_id: {c.kind for c in tasks[task_id].checks}
+        for task_id in (
+            "map-57",
+            "map-58",
+            "map-59",
+            "map-60",
+            "map-61",
+            "map-62",
+            "map-63",
+        )
+    }
+    assert "house" in kinds["map-57"] and "house" in kinds["map-58"]
+    assert kinds["map-63"] >= {"map", "tools"}
+    house = [c for c in tasks["map-57"].checks if isinstance(c, HouseCheck)]
+    assert house and house[0].quiet == [34, 36, 32]
+    # The colour blind tasks: one sentence once, none on the second turn.
+    first = [c for c in tasks["map-58"].checks if c.kind == "answer" and c.sentences]
+    assert first and first[0].sentences[0].min == 1 and first[0].sentences[0].max == 1
+    repeat = [c for c in tasks["map-59"].checks if c.kind == "answer" and c.sentences]
+    assert [c.turn for c in repeat] == [1, None]
+    assert repeat[1].sentences[0].max == 0
+
+
+def test_the_busy_project_starts_busy() -> None:
+    """The map fixture keeps the look new layers had before the calm defaults:
+    saturated colors, polygons at 0.8: the tasks of the house style start from a busy map."""
+    from evals.map_graders import _house_layers
+
+    snapshot = MapState().snapshot()
+    layers = {lyr.id: lyr for lyr in _house_layers(snapshot)}
+    assert layers[36].document["symbol"]["fill"] == {"color": "#008695", "opacity": 0.8}
+    assert layers[34].visible and layers[32].visible
+
+
+@pytest.mark.parametrize("task_id", ["map-57", "map-60", "map-61", "map-62", "map-63"])
+def test_doing_nothing_fails_the_house_style_tasks(task_id: str) -> None:
+    from evals.map_graders import grade_house, grade_map, grade_style
+    from tests.eval_map_answers import Answer, applied
+
+    task = _map_task(task_id)
+    transcript = applied(task, Answer(calls=[]))
+    graders = {"style": grade_style, "house": grade_house, "map": grade_map}
+    results = [
+        graders[check.kind](check, transcript)
+        for check in task.checks
+        if check.kind in graders
+    ]
+    assert not all(ok for ok, _ in results)
+
+
+def test_a_green_to_red_scale_that_turns_in_lightness_fails_the_monotonic_rule() -> (
+    None
+):
+    rdylgn = {
+        "version": "1.0.0",
+        "kind": "vector",
+        "symbol": {"fill": {"color": "#cccccc"}},
+        "classify": [
+            {
+                "field": "density",
+                "method": "manual",
+                "classes": [
+                    {"to": 1, "fill": {"color": "#d7191c"}},
+                    {"from": 1, "to": 2, "fill": {"color": "#ffffbf"}},
+                    {"from": 2, "fill": {"color": "#1a9641"}},
+                ],
+            }
+        ],
+    }
+    from evals.map_graders import color_problem
+
+    rule = ColorRule(kind="lightness_monotonic")
+    assert color_problem(rule, rdylgn, {}, "polygon") is not None
+    mono = copy.deepcopy(rdylgn)
+    mono["classify"][0]["classes"][1]["fill"]["color"] = "#a05020"
+    mono["classify"][0]["classes"][0]["fill"]["color"] = "#d9f0d3"
+    mono["classify"][0]["classes"][2]["fill"]["color"] = "#400000"
+    assert color_problem(rule, mono, {}, "polygon") is None
+    labelled = ColorRule(kind="classes_labelled")
+    assert color_problem(labelled, rdylgn, {}, "polygon") is None
+    off = copy.deepcopy(rdylgn)
+    off["classify"][0]["legend"] = False
+    assert color_problem(labelled, off, {}, "polygon") is not None
+
+
+def test_the_sentence_rule_counts_sentences_not_words() -> None:
+    from evals.graders import sentences_matching
+
+    text = "Colour blind readers cannot tell them apart. Orange to blue is safer. Done."
+    assert sentences_matching(text, r"colou?r[- ]?blind") == 1
+    assert sentences_matching(text + " Colour blind again.", r"colou?r[- ]?blind") == 2
+    assert sentences_matching("No warning here.", r"colou?r[- ]?blind") == 0

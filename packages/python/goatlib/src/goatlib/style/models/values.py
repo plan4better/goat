@@ -147,7 +147,10 @@ class Computed(StyleModel):
 
     at: str
     data: str
-    scope: Literal["dataset"] = "dataset"
+    #: `dataset`: the whole dataset; `filter`: the features the layer's saved filter keeps,
+    #: `filter` being a short hash of that filter.
+    scope: Literal["dataset", "filter"] = "dataset"
+    filter: str | None = None
     domain: Annotated[tuple[float, float], LAX] | None = None
     generated: Generated | None = None
     #: Whether the data has features without a value in the field, and, for
@@ -191,6 +194,27 @@ def _log_domain_above_zero(form: Any) -> Any:
     return form
 
 
+def _check_decimals(v: Any) -> Any:
+    if v == "auto" or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 10):
+        return v
+    raise PydanticCustomError(
+        "invalid_value", 'decimals is "auto" or a whole number from 0 to 10.'
+    )
+
+
+class NumberFormat(StyleModel):
+    decimals: Annotated[
+        Union[Literal["auto"], int], BeforeValidator(_check_decimals)
+    ] = "auto"
+    thousands_separator: bool = True
+    abbreviate: bool = False
+    always_show_sign: bool = False
+    #: The value as a percent of 1 (0.73 reads 73 %), in the reader's language.
+    percent: bool = False
+    prefix: str | None = None
+    suffix: str | None = None
+
+
 class ByAttributeColor(StyleModel):
     field: Annotated[str, Field(min_length=1)]
     palette: PaletteRef
@@ -199,6 +223,9 @@ class ByAttributeColor(StyleModel):
     domain: Domain | None = None
     no_data: Color | None = None
     title: str | None = None
+    #: The legend's unit and number format for the ramp's ends.
+    unit: str | None = None
+    format: NumberFormat | None = None
     computed: Computed | None = None
 
     _nesting = model_validator(mode="before")(_no_zoom_inside)
@@ -212,6 +239,9 @@ class ByAttributeNumber(StyleModel):
     domain: Domain | None = None
     no_data: float | None = None
     title: str | None = None
+    #: The legend's unit and number format for the size samples.
+    unit: str | None = None
+    format: NumberFormat | None = None
     computed: Computed | None = None
 
     _nesting = model_validator(mode="before")(_no_zoom_inside)
@@ -362,24 +392,3 @@ def value_type(
             custom_error_message=f"{name} does not take this value form here (section 4.5).",
         ),
     ]
-
-
-def _check_decimals(v: Any) -> Any:
-    if v == "auto" or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 10):
-        return v
-    raise PydanticCustomError(
-        "invalid_value", 'decimals is "auto" or a whole number from 0 to 10.'
-    )
-
-
-class NumberFormat(StyleModel):
-    decimals: Annotated[
-        Union[Literal["auto"], int], BeforeValidator(_check_decimals)
-    ] = "auto"
-    thousands_separator: bool = True
-    abbreviate: bool = False
-    always_show_sign: bool = False
-    #: The value as a percent of 1 (0.73 reads 73 %), in the reader's language.
-    percent: bool = False
-    prefix: str | None = None
-    suffix: str | None = None

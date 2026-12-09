@@ -13,6 +13,14 @@
 -- configured schema and would not reach a bare word here, leaving a stale
 -- name behind on any deployment that renames it. Every reference in the body
 -- is qualified, so the path does not need it.
+--
+-- A privilege gate for jobs as well: a tools job writes layer sizes but not
+-- `customer.organization`. Running as its owner, it trusts nothing it is
+-- handed: it acts only as the AFTER ROW trigger on `customer.layer`, and
+-- PUBLIC may not execute it, so nobody attaches it to a table of their own.
+-- apps/assistant/sql/grants.sql grants EXECUTE on every function of the
+-- schema to the assistant's role, so the guard in the body is the durable
+-- defence, the REVOKE the first line.
 CREATE OR REPLACE FUNCTION customer.log_storage_usage()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -23,6 +31,13 @@ DECLARE
     organization_id_input UUID;
     size_difference float := 0;  -- Default size difference
 BEGIN
+    IF TG_RELID IS DISTINCT FROM 'customer.layer'::regclass
+       OR TG_WHEN <> 'AFTER' OR TG_LEVEL <> 'ROW'
+       OR TG_OP NOT IN ('INSERT', 'UPDATE', 'DELETE') THEN
+        RAISE EXCEPTION 'log_storage_usage counts only the layers table'
+            USING ERRCODE = 'insufficient_privilege';
+    END IF;
+
     -- An update that leaves `size` alone moves nothing: the difference below
     -- is zero, and writing that zero still costs a lock on the organization
     -- row and an UPDATE privilege the caller may not hold. Renames, restyles,
@@ -75,6 +90,8 @@ BEGIN
     RETURN NEW;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION customer.log_storage_usage() FROM PUBLIC;
 
 
 -- A second trigger briefly carried the size guard; drop it so an install that

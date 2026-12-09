@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wfs:WFS_Capabilities version="2.0.0" xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:ows="http://www.opengis.net/ows/1.1" xmlns:fes="http://www.opengis.net/fes/2.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:stadt="https://geo.example.org/stadt">
+  <ows:ServiceIdentification><ows:Title>Musterstadt Geodienste</ows:Title><ows:Abstract>Daten der Stadt Musterstadt.</ows:Abstract><ows:ServiceType>WFS</ows:ServiceType><ows:ServiceTypeVersion>2.0.0</ows:ServiceTypeVersion><ows:ServiceTypeVersion>1.1.0</ows:ServiceTypeVersion><ows:ServiceTypeVersion>1.0.0</ows:ServiceTypeVersion></ows:ServiceIdentification>
+  <ows:ServiceProvider><ows:ProviderName>Stadt Musterstadt</ows:ProviderName></ows:ServiceProvider>
+  <ows:OperationsMetadata>
+    <ows:Operation name="GetCapabilities"><ows:DCP><ows:HTTP><ows:Get xlink:href="https://geo.example.org/geoserver/ows"/></ows:HTTP></ows:DCP></ows:Operation>
+    <ows:Operation name="GetFeature">
+      <ows:DCP><ows:HTTP><ows:Get xlink:href="https://geo.example.org/geoserver/ows"/><ows:Post xlink:href="https://geo.example.org/geoserver/ows"/></ows:HTTP></ows:DCP>
+      <ows:Parameter name="outputFormat"><ows:AllowedValues><ows:Value>application/gml+xml; version=3.2</ows:Value><ows:Value>application/json</ows:Value><ows:Value>csv</ows:Value><ows:Value>SHAPE-ZIP</ows:Value></ows:AllowedValues></ows:Parameter>
+    </ows:Operation>
+    <ows:Constraint name="ImplementsResultPaging"><ows:NoValues/><ows:DefaultValue>TRUE</ows:DefaultValue></ows:Constraint>
+    <ows:Constraint name="CountDefault"><ows:NoValues/><ows:DefaultValue>1000000</ows:DefaultValue></ows:Constraint>
+  </ows:OperationsMetadata>
+  <wfs:FeatureTypeList>
+    <wfs:FeatureType><wfs:Name>stadt:gebaeude</wfs:Name><wfs:Title>Gebäude</wfs:Title><wfs:Abstract>Gebäudegrundrisse.</wfs:Abstract><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25832</wfs:DefaultCRS><wfs:OtherCRS>urn:ogc:def:crs:EPSG::4326</wfs:OtherCRS><ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox></wfs:FeatureType>
+    <wfs:FeatureType><wfs:Name>stadt:flurstuecke</wfs:Name><wfs:Title>Flurstücke</wfs:Title><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25832</wfs:DefaultCRS><wfs:OtherCRS>urn:ogc:def:crs:EPSG::4326</wfs:OtherCRS><ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox></wfs:FeatureType>
+    <wfs:FeatureType><wfs:Name>stadt:strassen</wfs:Name><wfs:Title>Straßen</wfs:Title><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25832</wfs:DefaultCRS><wfs:OtherCRS>urn:ogc:def:crs:EPSG::4326</wfs:OtherCRS><ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox></wfs:FeatureType>
+    <wfs:FeatureType><wfs:Name>stadt:haltestellen</wfs:Name><wfs:Title>Haltestellen</wfs:Title><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25832</wfs:DefaultCRS><wfs:OtherCRS>urn:ogc:def:crs:EPSG::4326</wfs:OtherCRS><ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox></wfs:FeatureType>
+    <wfs:FeatureType><wfs:Name>stadt:spielplaetze</wfs:Name><wfs:Title>Spielplätze</wfs:Title><wfs:Abstract>Öffentliche Spielplätze.</wfs:Abstract><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25832</wfs:DefaultCRS><wfs:OtherCRS>urn:ogc:def:crs:EPSG::4326</wfs:OtherCRS><ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox></wfs:FeatureType>
+    <wfs:FeatureType><wfs:Name>stadt:baeume</wfs:Name><wfs:Title>Straßenbäume</wfs:Title><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25832</wfs:DefaultCRS><wfs:OtherCRS>urn:ogc:def:crs:EPSG::4326</wfs:OtherCRS><ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox></wfs:FeatureType>
+    <wfs:FeatureType><wfs:Name>stadt:schulen</wfs:Name><wfs:Title>Schulen</wfs:Title><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25832</wfs:DefaultCRS><wfs:OtherCRS>urn:ogc:def:crs:EPSG::4326</wfs:OtherCRS><ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox></wfs:FeatureType>
+    <wfs:FeatureType><wfs:Name>stadt:kitas</wfs:Name><wfs:Title>Kindertagesstätten</wfs:Title><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25832</wfs:DefaultCRS><wfs:OtherCRS>urn:ogc:def:crs:EPSG::4326</wfs:OtherCRS><ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox></wfs:FeatureType>
+    <wfs:FeatureType><wfs:Name>stadt:bebauungsplaene</wfs:Name><wfs:Title>Bebauungspläne</wfs:Title><wfs:DefaultCRS>urn:ogc:def:crs:EPSG::25832</wfs:DefaultCRS><wfs:OtherCRS>urn:ogc:def:crs:EPSG::4326</wfs:OtherCRS><ows:WGS84BoundingBox><ows:LowerCorner>11.36 48.06</ows:LowerCorner><ows:UpperCorner>11.72 48.25</ows:UpperCorner></ows:WGS84BoundingBox></wfs:FeatureType>
+  </wfs:FeatureTypeList>
+</wfs:WFS_Capabilities>

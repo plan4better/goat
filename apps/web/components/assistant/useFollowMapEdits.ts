@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-import { getMapBridge, markFollowed } from "@/lib/assistant/mapBridge";
+import { dropPendingView, getMapBridge, keepPendingView, markFollowed } from "@/lib/assistant/mapBridge";
 import { type MapChange, mapEdits, mergedMapChange, viewUndoKey } from "@/lib/assistant/mapEdits";
 import {
   getActiveSurface,
@@ -43,7 +43,9 @@ export function resetFollowedMapEdits(): void {
  *
  * A view a step asks for is applied only as the step comes in: never for the
  * conversation as the chat mounted with it, once per tool call, and only when
- * the map page of its project is open at that moment. The way back the page
+ * the map page of its project is open at that moment. When that page is open
+ * but its map is not drawn (a run ends while Workflows is open), the view waits
+ * and the map shows it when it is drawn again. The way back the page
  * answers is kept like an applied proposal's undo, one per page. A view the
  * page could not show is logged and moves nothing.
  */
@@ -66,8 +68,9 @@ export function useFollowMapEdits(messages: AssistantMessage[], initialMessages:
       }
       if (!edit.view || !weighed.current || weighed.current.has(edit.toolCallId)) continue;
       weighed.current.add(edit.toolCallId);
+      if (applied.has(edit.toolCallId)) continue;
       const bridge = getMapBridge(edit.projectId);
-      if (!bridge || applied.has(edit.toolCallId)) continue;
+      if (!bridge) continue;
       let undo: UndoFn | void;
       try {
         undo = bridge.applyView(edit.view);
@@ -76,9 +79,14 @@ export function useFollowMapEdits(messages: AssistantMessage[], initialMessages:
         console.error("Showing the assistant's view failed", error);
         continue;
       }
-      // The page showed nothing (its map is not drawn): the call is not applied.
-      if (!undo) continue;
+      // The page showed nothing (its map is not drawn, Workflows or Reports are open): the call is not applied,
+      // and the map shows it when it is drawn next.
+      if (!undo) {
+        keepPendingView(edit.projectId, edit.view);
+        continue;
+      }
       applied.add(edit.toolCallId);
+      dropPendingView(edit.projectId);
       // The way back moves that page's map: it is kept for the page's mount, and replaces an older one.
       const owner = getActiveSurface()?.project?.id === edit.projectId ? getActiveSurfaceOwner() : null;
       if (!owner) continue;
