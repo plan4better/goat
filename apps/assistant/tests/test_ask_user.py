@@ -2974,3 +2974,33 @@ def test_a_layer_of_another_project_is_offered_as_its_dataset() -> None:
     locked = {84393: ("Landsberg Demo", None, "POI")}
     assert "cannot read" in (_layer_of_another_project(card, locked) or "")
     assert _layer_of_another_project(card, {}) is None
+
+
+def test_a_number_that_is_another_projects_layer_id_is_no_pick_of_it() -> None:
+    """A card offering 10 minutes was refused after core_find_layers had
+    found layer 10 of another project (review, 09.12.2026): only an option
+    named like that layer picks it."""
+    from assistant.asks import AskUserInput
+    from assistant.tools.ask import _layer_of_another_project
+
+    other = {10: ("Stadtplanung", "eval-kitas", "Kitas Landsberg")}
+
+    def card(label: str) -> AskUserInput:
+        return AskUserInput.model_validate(
+            {
+                "questions": [
+                    {
+                        "question": "Which one?",
+                        "header": "Pick",
+                        "options": [
+                            {"label": label, "value": "10"},
+                            {"label": "Twenty minutes", "value": "20"},
+                        ],
+                    }
+                ]
+            }
+        )
+
+    assert _layer_of_another_project(card("10 minutes"), other) is None
+    refused = _layer_of_another_project(card("Kitas (Stadtplanung)"), other)
+    assert refused is not None and "eval-kitas" in refused

@@ -29,6 +29,7 @@ card asking for the data. Not on MCP: its clients cannot show it.
 """
 
 import asyncio
+import re
 from collections.abc import Mapping, Sequence
 from difflib import SequenceMatcher
 from typing import Any, Literal
@@ -394,6 +395,13 @@ def _maps_beside_data(
     return None
 
 
+def _names_alike(label: str, names: str) -> bool:
+    """Whether an option's label shares a word of three letters or more with
+    a layer's or its project's name."""
+    words = {w for w in re.findall(r"[^\W\d_]{3,}", names.casefold())}
+    return any(w in words for w in re.findall(r"[^\W\d_]{3,}", label.casefold()))
+
+
 def _layer_of_another_project(
     card: AskUserInput, other_layers: dict[int, tuple[str, str | None, str]]
 ) -> str | None:
@@ -407,6 +415,10 @@ def _layer_of_another_project(
             if not value.isdigit() or int(value) not in other_layers:
                 continue
             project, dataset, name = other_layers[int(value)]
+            if not _names_alike(option.label, f"{name} {project}"):
+                # A number of another kind (minutes, a radius) that happens to
+                # be such a layer's id.
+                continue
             if dataset is None:
                 return (
                     f'The option "{option.label}" picks {name!r}, a layer of the '

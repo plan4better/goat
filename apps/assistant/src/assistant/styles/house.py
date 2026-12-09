@@ -8,6 +8,7 @@ styles and the basemap decide is checked; the check never blocks a write.
 """
 
 import asyncio
+from collections.abc import Mapping
 from typing import Any
 
 from goatlib.style.house_check import MapLayer, house_issues, is_quiet, is_result
@@ -135,10 +136,18 @@ def map_layers(
                 ),
                 visible=_visible(read, item["id"], item["parent_id"]),
                 document=doc if isinstance(doc, dict) else None,
-                features=_recorded_feature_count(row) or (counts or {}).get(item["id"]),
+                features=_feature_count(row, counts, item["id"]),
             )
         )
     return layers
+
+
+def _feature_count(
+    row: Mapping[str, Any], counts: Mapping[Any, int] | None, layer_id: Any
+) -> int | None:
+    """The count core recorded, or else the one counted; a recorded 0 counts."""
+    recorded = _recorded_feature_count(row)
+    return recorded if recorded is not None else (counts or {}).get(layer_id)
 
 
 def with_house_issues(
