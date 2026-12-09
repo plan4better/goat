@@ -24,6 +24,7 @@ import os
 import re
 import secrets
 from collections.abc import AsyncIterator
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -1281,3 +1282,82 @@ async def test_goat_job_grants_without_the_role_does_nothing(
         {"schema": S, "acl": f"%{missing}=%"},
     )
     assert named.scalar_one() == 0
+
+
+POSTGIS_SCHEMA = (
+    "SELECT n.nspname FROM pg_extension e "
+    "JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'postgis'"
+)
+
+
+async def test_goat_job_uses_postgis_where_public_is_hardened(
+    db: AsyncSession, goat_job_login: asyncpg.Connection
+) -> None:
+    """A deployment may take USAGE on the PostGIS schema (usually `public`)
+    away from PUBLIC. The run then grants it to the role itself, so a job
+    still finds ST_* functions by name; their EXECUTE stays PUBLIC's."""
+    admin = await _superuser()
+    try:
+        postgis = await admin.fetchval(POSTGIS_SCHEMA)
+        if postgis is None or postgis == S:
+            pytest.skip("PostGIS is not in a schema of its own here")
+        acl = await admin.fetchval(
+            "SELECT nspacl::text[] FROM pg_namespace WHERE nspname = $1", postgis
+        )
+        await admin.execute(f'REVOKE USAGE ON SCHEMA "{postgis}" FROM PUBLIC')
+        try:
+            await admin.execute(f"SELECT {S}.goat_job_grants($1)", GROUP)
+            assert await goat_job_login.fetchval("SELECT current_user") == GROUP
+            point = await goat_job_login.fetchval(
+                "SELECT ST_AsText(ST_GeomFromText('POINT(1 1)', 4326))"
+            )
+            assert point == "POINT(1 1)"
+            assert await admin.fetchval(
+                "SELECT has_schema_privilege($1, $2, 'USAGE')", GROUP, postgis
+            )
+            assert await admin.fetchval(
+                "SELECT has_function_privilege($1, $2, 'EXECUTE')",
+                GROUP,
+                f'"{postgis}".st_geomfromtext(text, integer)',
+            )
+            # USAGE only: the role still creates nothing there.
+            assert not await admin.fetchval(
+                "SELECT has_schema_privilege($1, $2, 'CREATE')", GROUP, postgis
+            )
+        finally:
+            await admin.execute(f'GRANT USAGE ON SCHEMA "{postgis}" TO PUBLIC')
+        restored = await admin.fetchval(
+            "SELECT nspacl::text[] FROM pg_namespace WHERE nspname = $1", postgis
+        )
+        # GRANT appends PUBLIC's entry again, so compare entries, not order.
+        assert set(restored) == set(acl)
+    finally:
+        await admin.close()
+
+
+@pytest.mark.unit
+def test_goat_job_grants_runs_on_without_postgis() -> None:
+    """Without PostGIS, or with it in the app schema, the run grants no
+    other schema and goes on: the lookup only guards one GRANT. Checked on
+    the file, since the shared test database cannot drop PostGIS."""
+    sql = (
+        Path(__file__).resolve().parents[2]
+        / "src"
+        / "core"
+        / "db"
+        / "sql"
+        / "functions"
+        / "connections"
+        / "goat_job_grants.sql"
+    ).read_text()
+    guard = re.search(
+        r"WHERE e\.extname = 'postgis';\s*"
+        r"IF postgis_schema IS NOT NULL AND postgis_schema <> app_schema THEN\s*"
+        r"(?P<body>.*?)\s*END IF;",
+        sql,
+        re.DOTALL,
+    )
+    assert guard is not None
+    assert guard["body"] == (
+        "EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', postgis_schema, role_name);"
+    )

@@ -11,7 +11,8 @@ AS $$
     -- - Reads: the tables tools read, and the tables customer.can() and the
     --   triggers on the written tables read as the caller; connection to the
     --   columns named; project_public to project_id and config only (a
-    --   refresh holds before a column a published snapshot uses is dropped).
+    --   refresh holds before a column a published snapshot uses is dropped);
+    --   USAGE on the schema PostGIS lives in, for its functions and types.
     --   Never the sign-in or its hint, nor a public project's password
     --   (refused even if a list names them), the sealed job grants, any other
     --   table, or the assistant's schema.
@@ -59,6 +60,7 @@ AS $$
     -- catalog), else that setting's default; skipped while it does not exist.
     DECLARE
         app_schema text;
+        postgis_schema text;
         lake_schema CONSTANT text := COALESCE(
             NULLIF(current_setting('goat.ducklake_catalog_schema', true), ''),
             'ducklake'
@@ -101,6 +103,18 @@ AS $$
         EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA %I FROM %I', app_schema, role_name);
         EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM %I', app_schema, role_name);
         EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', app_schema, role_name);
+
+        -- The schema PostGIS lives in (usually public): USAGE only, so jobs
+        -- find ST_* functions and the geometry type by name where a
+        -- deployment takes it away from PUBLIC. Its functions keep PUBLIC's
+        -- EXECUTE, and the role gets nothing else there.
+        SELECT n.nspname INTO postgis_schema
+        FROM pg_extension e
+        JOIN pg_namespace n ON n.oid = e.extnamespace
+        WHERE e.extname = 'postgis';
+        IF postgis_schema IS NOT NULL AND postgis_schema <> app_schema THEN
+            EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', postgis_schema, role_name);
+        END IF;
 
         -- The write set: table, privilege, and the columns (NULL: the whole
         -- table). Each written table is also read, except connection, which

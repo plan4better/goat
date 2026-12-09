@@ -288,6 +288,11 @@ def test_revisions_follow_the_backfill() -> None:
         "0029_connectors_2a_data",
         "0028_connectors_2a",
     )
+    m0030 = _load(VERSIONS / "0030_job_grants_postgis.py")
+    assert (m0030.revision, m0030.down_revision) == (
+        "0030_job_grants_postgis",
+        "0029_connectors_2a_data",
+    )
 
 
 async def test_upgrade_matches_models(scratch: Scratch) -> None:
@@ -570,6 +575,39 @@ async def test_upgrade_installs_functions(scratch: Scratch) -> None:
     ).scalar_one()
     guards = {"connection_job_guard", "goat_job_path_guard"} if role else set()
     assert set(names) == {"goat_job_grants", "connection_child"} | guards
+
+
+async def test_0030_reapplies_goat_job_grants(scratch: Scratch) -> None:
+    """0030 replaces the body 0028 installed with the file's, which grants
+    USAGE on the PostGIS schema, and runs it; where the function is not
+    installed yet (a fresh database before `initial_data`), it does nothing."""
+    m0030 = _load(VERSIONS / "0030_job_grants_postgis.py")
+    m0030.S = scratch.schema
+
+    await scratch.step(m0030, "upgrade")
+    installed = (
+        await scratch.run(
+            "SELECT count(*) FROM pg_proc WHERE pronamespace = "
+            "CAST(:s AS regnamespace) AND proname = 'goat_job_grants'",
+            s=scratch.schema,
+        )
+    ).scalar_one()
+    assert installed == 0
+
+    await scratch.step(scratch.m0028, "upgrade")
+    await scratch.run(
+        'CREATE OR REPLACE FUNCTION "{s}".goat_job_grants(role_name text '
+        "DEFAULT 'goat_job') RETURNS void LANGUAGE plpgsql AS $$ BEGIN END $$"
+    )
+    await scratch.step(m0030, "upgrade")
+    body = (
+        await scratch.run(
+            "SELECT prosrc FROM pg_proc WHERE oid = CAST(:f AS regprocedure)",
+            f=f'"{scratch.schema}".goat_job_grants(text)',
+        )
+    ).scalar_one()
+    assert "e.extname = 'postgis'" in body
+    assert "customer." not in body
 
 
 async def test_connection_child(scratch: Scratch) -> None:
