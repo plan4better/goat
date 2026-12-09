@@ -351,11 +351,16 @@ def tool_references(
         areas = inputs.pop(RESERVED_INPUT, None)
     _check_locations(process_id, inputs, user_id, from_runner)
     refs = References()
-    if isinstance(areas, dict):
-        for spec in areas.values():
-            for ref in (spec or {}).get("layers") or []:
-                if isinstance(ref, dict) and ref.get("layer_id"):
-                    refs.add_layer(ref["layer_id"])
+    # Any other shape would carry layers past this check to the job.
+    if areas is not None and (
+        not isinstance(areas, dict)
+        or not all(isinstance(spec, dict) for spec in areas.values())
+    ):
+        raise _refuse(f"{RESERVED_INPUT} must map each step to its areas")
+    for spec in (areas or {}).values():
+        for ref in spec.get("layers") or []:
+            if isinstance(ref, dict) and ref.get("layer_id"):
+                refs.add_layer(ref["layer_id"])
     layer_action = "write" if process_id in LAYER_WRITE_TOOLS else "read"
     empty_copy = empty_copy_of_template(process_id, inputs)
     # An empty copy reads the template instead of its dataset (see above).

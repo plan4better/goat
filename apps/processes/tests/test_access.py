@@ -960,3 +960,13 @@ def test_a_child_still_refuses_a_forged_area_and_a_nested_area_filters() -> None
             from_runner=True,
         )
     )
+    # Areas of another shape would carry their layers past the check.
+    for shape in ([{"layers": [{"layer_id": LAYER}]}], {"area1": ["x"]}, "area1"):
+        _refused(
+            lambda shape=shape: tool_references(
+                "buffer",
+                {"input_layer_id": LAYER, "area_filters": shape},
+                None,
+                from_runner=True,
+            )
+        )
