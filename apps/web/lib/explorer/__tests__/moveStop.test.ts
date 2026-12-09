@@ -142,7 +142,7 @@ describe("2.2 move stop", () => {
     const times = await db.all(
       "SELECT trip_idx, stop_sequence, arrival_s, departure_s FROM stop_times ORDER BY 1, 2"
     );
-    const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502], "km");
+    const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502]);
     if (!built.ok) throw new Error(built.refused.code);
     // T1, T2 and T4 keep SH1, bent through S3: T4 ends at S3, and runs the
     // bent path as far as it goes, not a copy of its own.
@@ -171,11 +171,11 @@ describe("2.2 move stop", () => {
     expect(t1[4].d - t1Before[4].d).toBeCloseTo(grew, 0);
     expect(t1[0].d).toBeCloseTo(t1Before[0].d);
     expect(t1[1].d).toBeCloseTo(t1Before[1].d);
-    // The feed's distances, in km, follow; and so does T1's length.
+    // The feed's distances, in metres, follow; and so does T1's length.
     const [s4] = await db.all<{ shape_dist: number }>(
       "SELECT shape_dist FROM stop_times WHERE trip_idx = 0 AND stop_sequence = 4"
     );
-    expect(s4.shape_dist).toBeCloseTo(2.04 + grew / 1000, 2);
+    expect(s4.shape_dist).toBeCloseTo(2040 + grew, 0);
     const [t1Trip] = await db.all<{ length_m: number }>("SELECT length_m FROM trips WHERE trip_id = 'T1'");
     expect(t1Trip.length_m).toBeCloseTo(2720 + grew, -1);
     // T4 still on SH1, its last stop at S3's new place on it.
@@ -209,7 +209,7 @@ describe("2.2 move stop", () => {
     await db.exec(`INSERT INTO pattern_shape_stops
       SELECT 8, shape_idx, CASE i WHEN 1 THEN 0 ELSE 1 END, d FROM pattern_shape_stops
       WHERE pattern_idx = 0 AND shape_idx = 0 AND i IN (1, 3)`);
-    const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502], "km");
+    const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502]);
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.facts).toMatchObject({ forked: 1 });
     const ops = built.rows.gtfs;
@@ -259,7 +259,7 @@ describe("2.2 move stop", () => {
     it("draws a bus's stretch along the road and saves where the stop lies on it", async () => {
       await setType(3);
       const calls: [number, number][][] = [];
-      const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502], "km", road(calls));
+      const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502], road(calls));
       if (!built.ok) throw new Error(built.refused.code);
       expect(calls.length).toBeGreaterThan(0);
       expect(calls[0][1]).toEqual([13.42, 52.502]);
@@ -287,7 +287,7 @@ describe("2.2 move stop", () => {
                max(p.d) FILTER (WHERE p.i = t.i + 1) / max(l.len) AS next
         FROM t JOIN pattern_shape_stops p USING (pattern_idx, shape_idx)
         JOIN (SELECT shape_idx, max(d) AS len FROM shape_points GROUP BY 1) l USING (shape_idx)`);
-      const built = await moveStop(db, s3, [13.42, 52.502], "km", road([]));
+      const built = await moveStop(db, s3, [13.42, 52.502], road([]));
       if (!built.ok) throw new Error(built.refused.code);
       const main = built.rows.gtfs.find((o) => o.op === "reshape" && o.key.shape_id === "SH1");
       if (!main || main.op !== "reshape") throw new Error();
@@ -298,7 +298,7 @@ describe("2.2 move stop", () => {
     it("keeps a train's stretch straight: it does not run on the roads", async () => {
       await setType(2);
       const calls: [number, number][][] = [];
-      const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502], "km", road(calls));
+      const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502], road(calls));
       if (!built.ok) throw new Error(built.refused.code);
       expect(calls).toEqual([]);
       const main = built.rows.gtfs.find((o) => o.op === "reshape" && o.key.shape_id === "SH1");
@@ -316,7 +316,7 @@ describe("2.2 move stop", () => {
         snapped: waypoints,
       });
       for (const router of [none, detour]) {
-        const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502], "km", router);
+        const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502], router);
         if (!built.ok) throw new Error(built.refused.code);
         expect(built.checks.map((c) => c.code)).toContain("goat_snap_route_failed");
         const main = built.rows.gtfs.find((o) => o.op === "reshape" && o.key.shape_id === "SH1");
@@ -340,7 +340,7 @@ describe("2.2 move stop", () => {
     const [s3] = await db.all<{ lon: number; lat: number }>(
       "SELECT lon, lat FROM stops WHERE stop_id = 'S3'"
     );
-    const built = await moveStop(db, await idx(db, "S3"), [s3.lon, s3.lat], "km");
+    const built = await moveStop(db, await idx(db, "S3"), [s3.lon, s3.lat]);
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.rows.sql).toEqual([]);
     expect(built.rows.gtfs).toEqual([]);
@@ -352,7 +352,7 @@ describe("2.2 move stop", () => {
     const [first] = await db.all<{ lon: number; lat: number }>(
       "SELECT lon, lat FROM shape_points WHERE shape_idx = 0 ORDER BY i LIMIT 1"
     );
-    const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502], "km");
+    const built = await moveStop(db, await idx(db, "S3"), [13.42, 52.502]);
     if (!built.ok) throw new Error(built.refused.code);
     const main = built.rows.gtfs.find((o) => o.op === "reshape" && o.key.shape_id === "SH1");
     if (!main || main.op !== "reshape") throw new Error();
@@ -365,7 +365,7 @@ describe("2.2 move stop", () => {
   });
 
   it("moves a stop no line calls at alone", async () => {
-    const built = await moveStop(db, await idx(db, "X"), [13.5, 52.61], "km");
+    const built = await moveStop(db, await idx(db, "X"), [13.5, 52.61]);
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.rows.gtfs).toHaveLength(1);
     await new EditSession(db).apply({ id: "m", label: "Moved", ...built.rows });

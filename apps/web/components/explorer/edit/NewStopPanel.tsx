@@ -5,11 +5,9 @@
  * under it); a stop is served once a line calls there, added from the line
  * (3.1), never on placing.
  */
-import { Box, Stack, Typography } from "@mui/material";
+import { Box, Divider, Stack, Typography } from "@mui/material";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-
-import { ICON_NAME } from "@p4b/ui/components/Icon";
 
 import type { EditDraft } from "@/lib/explorer/edit/drafts";
 import { newStopId } from "@/lib/explorer/edit/ops/stops";
@@ -21,7 +19,7 @@ import { useAppDispatch } from "@/hooks/store/ContextHooks";
 import { useExplorer } from "@/components/explorer/ExplorerContext";
 import { PX } from "@/components/explorer/SectionHeader";
 import { StopMarker } from "@/components/explorer/StopMarker";
-import { DetailsSection, StopFields, TypeSections } from "@/components/explorer/edit/StopDetails";
+import { StopFields, TypeSections } from "@/components/explorer/edit/StopDetails";
 import { PanelKind } from "@/components/explorer/right/PanelKind";
 
 /** What the panel calls a new location, by its type. */
@@ -49,18 +47,27 @@ export function NewStopPanel({ draft }: { draft: Extract<EditDraft, { kind: "sto
   const refused = edit?.draft.kind === "stop-new" && edit.built && !edit.built.ok ? edit.built.refused : null;
   return (
     <Stack sx={{ flex: 1, minHeight: 0 }}>
-      <Box sx={{ px: PX, pt: 0.5, pb: 1.5, borderBottom: 1, borderColor: "divider" }}>
+      {/* As the new line's panel: what it is, then the stop as it will be. */}
+      <Box sx={{ px: PX, pt: 0.5, pb: 2 }}>
         <PanelKind kind={kind} />
         <Stack direction="row" spacing={1.25} alignItems="center">
           <StopMarker />
-          <Typography variant="h6" fontWeight="bold" noWrap sx={{ fontSize: 17 }}>
+          {/* Grey till it is named, as a new line's. */}
+          <Typography
+            variant="h6"
+            fontWeight="bold"
+            noWrap
+            color={draft.values.name.trim() ? "text.primary" : "text.disabled"}
+            sx={{ fontSize: 17 }}>
             {draft.values.name.trim() || t(`explorer_new_${kind}`)}
           </Typography>
         </Stack>
       </Box>
       <Box sx={{ flex: 1, minHeight: 0, overflowY: "auto", pb: 2 }}>
-        <DetailsSection first ruled icon={ICON_NAME.EDIT} label={t("explorer_stop_tab_properties")}>
+        {/* Its fields straight under the heading, titled above them. */}
+        <Box sx={{ pb: 2 }}>
           <StopFields
+            stacked
             autoFocus
             values={draft.values}
             onChange={(next) => dispatch(setEditDraft({ ...draft, values: { ...draft.values, ...next } }))}
@@ -69,7 +76,8 @@ export function NewStopPanel({ draft }: { draft: Extract<EditDraft, { kind: "sto
             lon={draft.lon}
             onLocation={(lon, lat) => dispatch(setEditDraft({ ...draft, lon, lat }))}
           />
-        </DetailsSection>
+        </Box>
+        <Divider />
         <TypeSections type={draft.values.location_type} stop_idx={null} lines={[]} />
       </Box>
     </Stack>

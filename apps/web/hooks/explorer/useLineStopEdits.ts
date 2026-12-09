@@ -15,6 +15,7 @@ import {
   type ExplorerRouteDrawing,
   openExplorerPanel,
   setEditDraft,
+  setServiceDialog,
 } from "@/lib/store/explorer/slice";
 
 import { useRoutes } from "@/hooks/explorer/useExplorerData";
@@ -62,11 +63,12 @@ export function useLineStopEdits() {
     return lineScope(route.route_idx, drawing, choice);
   }, [route, drawing, choice]);
 
-  /** 3.1: a stop to add between `a` and `b`, picked on the map next. */
+  /** 3.1: a stop to add between `a` and `b`, where the line was clicked
+   * (`at`), picked on the map next. */
   const insertBetween = useCallback(
-    (a: number, b: number) => {
+    (a: number, b: number, at: [number, number]) => {
       const s = scope();
-      if (s) dispatch(setEditDraft({ kind: "line-stop-add", a, b, stop_idx: null, scope: s }));
+      if (s) dispatch(setEditDraft({ kind: "line-stop-add", a, b, at, stop_idx: null, scope: s }));
     },
     [scope, dispatch]
   );
@@ -103,6 +105,24 @@ export function useLineStopEdits() {
     [scope, route, dispatch]
   );
 
+  /** 5.3: the minutes from `a` to `b`, the next stop: the service dialog's
+   * running times, on the direction shown, that stretch's field to type in. */
+  const hopTime = useCallback(
+    (a: number, b: number) => {
+      if (!route || !drawing || drawing.routeId !== route.route_id) return;
+      const direction = drawing.directions.find((d) => d.key === choice?.direction) ?? drawing.directions[0];
+      dispatch(
+        setServiceDialog({
+          route_idx: route.route_idx,
+          direction: direction?.key ?? null,
+          what: "runtime",
+          hop: { a, b },
+        })
+      );
+    },
+    [route, drawing, choice, dispatch]
+  );
+
   /** 1.3: the line run on past `stop`, its terminus at `end`, through stops
    * picked next, on the map or in the panel. */
   const extend = useCallback(
@@ -125,5 +145,5 @@ export function useLineStopEdits() {
     [scope, route, dispatch]
   );
 
-  return { insertBetween, createBetween, removeFromLine, extend, cutLine };
+  return { insertBetween, createBetween, removeFromLine, extend, cutLine, hopTime };
 }

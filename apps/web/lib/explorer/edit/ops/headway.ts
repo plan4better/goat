@@ -6,6 +6,14 @@
  * - The departures of a period run every N minutes from its first departure
  *   now, every departure of the direction counting (short turns and branches
  *   alike, as the Overview's headways count them).
+ * - Decided 8 Dec 2026: the periods are the network's, a line's day is its
+ *   own. A period runs every N minutes up to its end only where the line runs
+ *   on past it; where its last departure is in the period, up to that
+ *   departure, which stays (`respace`: the gap to it is over a half and up
+ *   to one and a half headways). A headway
+ *   never changes when a line starts or ends: a period the line does not run
+ *   in, before its first departure or after its last, is refused, for the
+ *   span step to change. One it runs on both sides of (a gap) is filled.
  * - Each new departure keeps the trip nearest it in time, within half a
  *   headway, moved whole: its id, pattern and block stay, its stop times
  *   move by the same amount. Trips no departure keeps are deleted. A
@@ -218,17 +226,25 @@ interface Plan {
 }
 
 /** New departures every `h` from `start` up to `end`, each matched to the
- * trip within half a headway of it, in order; the rest removed or copied. */
+ * trip within half a headway of it, in order; the rest removed or copied.
+ * With `last`, `end` is the line's last departure and stays one: those
+ * before it stop more than half a headway short of it, so the gap to it is
+ * over a half and up to one and a half headways. */
 export function respace(
   candidates: { trip_idx: number; dep: number }[],
   start: number,
   end: number,
-  h: number
+  h: number,
+  last = false
 ): Plan {
   const sorted = [...candidates].sort((a, b) => a.dep - b.dep || a.trip_idx - b.trip_idx);
   const plan: Plan = { keep: new Map(), remove: new Set(), copies: [] };
   const targets: number[] = [];
-  for (let t = start; t < end; t += h) targets.push(t);
+  if (last) {
+    targets.push(start);
+    for (let t = start + h; t < end - h / 2; t += h) targets.push(t);
+    if (end > start) targets.push(end);
+  } else for (let t = start; t < end; t += h) targets.push(t);
   let j = 0;
   const unmatched: number[] = [];
   for (const t of targets) {
@@ -343,18 +359,29 @@ export async function setHeadways(
         .filter((t) => common.has(t.service_idx))
         .map((t) => ({ trip_idx: t.trip_idx, dep: t.dep as number }));
       const first = timed.length ? Math.min(...timed.map((t) => t.dep as number)) : p.start_s;
+      // The line's own day: whether it runs before the period, and after it.
+      const carrying = trips.filter((t) => !t.freq && common.has(t.service_idx) && t.dep !== null);
+      const runsOn = carrying.some((t) => (t.dep as number) >= p.end_s);
       if (!candidates.length) {
         // Nothing of the common services in the period: its departures copy
-        // the nearest trip of theirs outside it.
-        const outside = trips.filter((t) => !t.freq && common.has(t.service_idx) && t.dep !== null);
+        // the nearest trip of theirs outside it, where the line runs on both
+        // sides of it. Before its first departure or after its last, the
+        // headway would change when it runs: the span's to change.
+        const outside = carrying;
         if (!outside.length) return refused("goat_headway_no_trips", { period: p.key });
+        if (!runsOn || !outside.some((t) => (t.dep as number) < p.start_s))
+          return refused("goat_headway_outside_span", { period: p.key });
         const near = outside.reduce((a, b) =>
           Math.abs((b.dep as number) - first) < Math.abs((a.dep as number) - first) ? b : a
         );
         for (let dep = first; dep < p.end_s; dep += h) copies.push({ template: near.trip_idx, dep });
         continue;
       }
-      const plan = respace(candidates, first, p.end_s, h);
+      // Up to the period's end where the line runs on past it; else up to
+      // its last departure, which stays.
+      const plan = runsOn
+        ? respace(candidates, first, p.end_s, h)
+        : respace(candidates, first, Math.max(...candidates.map((c) => c.dep)), h, true);
       for (const [idx, by] of plan.keep) keep.set(idx, by);
       for (const idx of plan.remove) remove.add(idx);
       copies.push(...plan.copies);

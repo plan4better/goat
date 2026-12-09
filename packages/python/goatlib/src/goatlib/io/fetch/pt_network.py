@@ -38,24 +38,15 @@ from goatlib.bundles.importers.pt_network.store import (
     store_layers,
 )
 from goatlib.io.config import parquet_copy_options
-from goatlib.io.fetch import street_network
-from goatlib.io.fetch.area import area_table
-from goatlib.io.fetch.street_network import MAX_CELLS, area_cells
+from goatlib.io.fetch.area import area_km2, area_table
 
 logger = logging.getLogger(__name__)
 
-TOO_LARGE = (
-    "This area is too large for a public transport network (max. about 1,000 km²)."
-)
-
-#: Trips a cut may keep. Lines are kept whole, so the area limit alone does not
-#: bound a cut: a few small parts on major stations keep every line through
-#: them, nationwide. About twice what the busiest city keeps.
-MAX_TRIPS = 200_000
-TOO_MANY_TRIPS = (
-    "This area is served by too many lines to cut out. Draw a smaller area, or "
-    "fewer parts on major stations."
-)
+#: The largest area a cut may cover, in km². A measure of the area itself, not
+#: the street network's H3 cells: this network is not stored by cell. Greater
+#: London (about 1,570 km²) fits; its cut takes a minute and about 2 GB.
+MAX_KM2 = 2000
+TOO_LARGE = "This area is too large for a public transport network (max. 2,000 km²)."
 
 #: Each mode's GTFS route types, basic and extended (``rt`` an integer), as the
 #: routing groups them: rail is regional, long-distance and suburban rail; a
@@ -145,12 +136,19 @@ _STATION_PARTS = (2, 3, 4)
 
 
 def size(con: Any, area: dict) -> dict:
-    """The area's size as the fetch form asks it, in the mirror-values shape.
-
-    The street network's answer: a cut is limited to the same areas, and the
-    network itself is on the workers' disks, not readable from here.
-    """
-    return street_network.size(con, area)
+    """The area's size as the fetch form asks it, in the mirror-values shape:
+    nothing to list, as the network is on the workers' disks, not readable
+    from here, and too large past MAX_KM2."""
+    km2 = area_km2(con, area)
+    return {
+        "key": None,
+        "total": 0,
+        "complete": True,
+        "estimate": None,
+        "km2": round(km2),
+        "too_large": km2 > MAX_KM2,
+        "values": [],
+    }
 
 
 def _q(value: str) -> str:
@@ -429,7 +427,7 @@ def export_pt_network(
     (none: all), without long-distance lines if ``exclude_long_distance``;
     return the bundle's layers, written to ``workdir``."""
     con.execute("INSTALL spatial; LOAD spatial;")
-    if area_cells(con, area) > MAX_CELLS:
+    if area_km2(con, area) > MAX_KM2:
         raise ValueError(TOO_LARGE)
     area_table(con, area)
     info = read_store(store_dir)
@@ -450,10 +448,6 @@ def export_pt_network(
         src["shapes"] = on_lines(
             con, src["shapes"], "shape_numbers", "SELECT id FROM keep_shapes", index
         )
-    (trips,) = con.execute("SELECT count(*) FROM keep_trips").fetchone()
-    if trips > MAX_TRIPS:
-        raise ValueError(TOO_MANY_TRIPS)
-
     # fare_rules name fares: cut after fare_attributes, which says which stay.
     tables = sorted(
         (t for t in info["tables"] if t["role"] != "shape_lines"),
@@ -466,6 +460,7 @@ def export_pt_network(
     if drawn is not None:
         layers.append(drawn)
 
+    (trips,) = con.execute("SELECT count(*) FROM keep_trips").fetchone()
     (stops,) = con.execute("SELECT count(*) FROM keep_stops").fetchone()
     logger.info(
         "cut %d line(s), %d trip(s) and %d stop(s) from the public transport network",

@@ -31,6 +31,7 @@ import { useDragPoint } from "@/hooks/explorer/useDragPoint";
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
 import { EditModeLayers } from "@/components/explorer/edit/EditModeLayers";
+import { PickStopLayers } from "@/components/explorer/edit/PickStopLayers";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -51,6 +52,8 @@ export const EDIT_DRAW_ORDER = [
   "explorer-mode-band-point",
   "explorer-mode-ghost",
   "explorer-mode-ghost-handle",
+  "explorer-pick-stop-band",
+  "explorer-pick-stop-ring",
 ];
 
 type LonLat = [number, number];
@@ -379,10 +382,12 @@ export function ExplorerEditLayers() {
   // The paths as they would run, once the drop is built (not while
   // dragging): dotted in their line's colour, over the path each replaces,
   // drawn here in the network's stead and faint where it is drawn anew.
-  // A stop being added to a line shows its paths as a moved one does.
+  // A stop being added to a line, or taken off one, shows its paths as a
+  // moved one does.
   const shown =
     (!!moving ||
       draft?.kind === "line-stop-add" ||
+      draft?.kind === "line-stop-remove" ||
       draft?.kind === "line-extend" ||
       draft?.kind === "line-new" ||
       draft?.kind === "line-cut" ||
@@ -411,6 +416,7 @@ export function ExplorerEditLayers() {
   return (
     <>
       <EditModeLayers />
+      <PickStopLayers />
       <Source key="explorer-draft-paths" id="explorer-draft-paths" type="geojson" data={preview}>
         {/* The old path as the network draws it, faint where it is replaced. */}
         <Layer

@@ -62,13 +62,12 @@ describe("rightStackInsets", () => {
     });
   });
 
-  it("ignores the data view's panels in the Explorer and keeps clear of its right panel", () => {
+  it("in the Explorer, keeps clear of its right panel and leaves feature editing out", () => {
     expect(
       rightStackInsets({
         ...closed,
         explorerActive: true,
         explorerRightRoom: 376,
-        rightPanel: true,
         featureEdit: true,
       })
     ).toEqual({ panelsWidth: 0, controlsRight: 10 + 376, popupRight: 10 });
@@ -76,5 +75,17 @@ describe("rightStackInsets", () => {
       rightStackInsets({ ...closed, explorerActive: true, explorerRightRoom: 376, measureCard: true })
         .controlsRight
     ).toBe(10 + 376);
+  });
+
+  it("in the Explorer, a layer's panel shows in the place of its right panel", () => {
+    expect(
+      rightStackInsets({
+        ...closed,
+        explorerActive: true,
+        explorerRightRoom: 0,
+        rightPanel: true,
+        featureEdit: true,
+      })
+    ).toEqual({ panelsWidth: 300, controlsRight: 300 + 16 + 10, popupRight: 300 + 16 + 10 });
   });
 });

@@ -63,6 +63,20 @@ async function departures(db: SqlRunner, route_idx: number, direction: number | 
   ).map((t) => [t.first_dep_s, t.trip_id]);
 }
 
+/** A copy of T1 (line R1, direction 0) as `trip_id`, `by` seconds later:
+ * the line running on past a period, as most lines do. */
+async function laterTrip(db: SqlRunner, trip_id: string, by: number) {
+  const [{ next }] = await db.all<{ next: number }>(
+    "SELECT CAST(max(trip_idx) + 1 AS INTEGER) AS next FROM trips"
+  );
+  await db.exec(`INSERT INTO trips SELECT * REPLACE (${next} AS trip_idx, '${trip_id}' AS trip_id,
+                 first_dep_s + ${by} AS first_dep_s, last_arr_s + ${by} AS last_arr_s)
+                 FROM trips WHERE trip_id = 'T1'`);
+  await db.exec(`INSERT INTO stop_times SELECT * REPLACE (${next} AS trip_idx, arrival_s + ${by} AS arrival_s,
+                 departure_s + ${by} AS departure_s)
+                 FROM stop_times WHERE trip_idx = (SELECT trip_idx FROM trips WHERE trip_id = 'T1')`);
+}
+
 /** The copy `trip_id`'s stop times in the snapshot, beside those the
  * server is sent: both must agree. */
 async function copyAgrees(db: SqlRunner, gtfs: GtfsRowOp[], trip_id: string) {
@@ -128,6 +142,8 @@ describe("4.1 headway by time period", () => {
   });
 
   it("runs a direction every N minutes in a period, short turns kept in the mix, and undo takes it back", async () => {
+    // The line runs on past the period: its departures run to the period's end.
+    await laterTrip(db, "L1", at(2, 0));
     const before = await all(db);
     const l = await line(db, "R1", 0);
     const g = await groups(db, l, ["2026-01-05", "2026-01-16"]);
@@ -153,6 +169,7 @@ describe("4.1 headway by time period", () => {
       [at(8, 15), "T2"],
       [at(8, 30), "T4"],
       [at(8, 45), "goat_80000000"],
+      [at(10, 0), "L1"],
     ]);
     const [copy] = await db.all<{ pattern_idx: number; block_idx: number | null }>(
       "SELECT pattern_idx, block_idx FROM trips WHERE trip_id = 'goat_80000000'"
@@ -165,7 +182,7 @@ describe("4.1 headway by time period", () => {
     expect(times.map((x) => x.arrival_s)).toEqual([at(8, 45), at(8, 47), at(8, 49)]);
     // The line finds the trip added past its range.
     const cal = await routeCalendar(db, { ...l.route }, ["2026-01-05", "2026-01-09"]);
-    expect(cal.days[0].trips).toBe(5);
+    expect(cal.days[0].trips).toBe(6);
 
     // Saved: T2's times moved, the copy inserted as a copy of T4.
     const ops = built.rows.gtfs;
@@ -253,6 +270,7 @@ describe("4.1 headway by time period", () => {
   });
 
   it("copies a trip that moves as it was, in the browser as on the server", async () => {
+    await laterTrip(db, "L1", at(2, 0));
     const before = await all(db);
     const l = await line(db, "R1", 0);
     const g = await groups(db, l, ["2026-01-05", "2026-01-16"]);
@@ -275,6 +293,7 @@ describe("4.1 headway by time period", () => {
       [at(8, 0), "T1"],
       [at(8, 25), "T4"],
       [at(8, 50), "goat_80000000"],
+      [at(10, 0), "L1"],
     ]);
     expect(await copyAgrees(db, built.rows.gtfs, "goat_80000000")).toEqual([at(8, 50), at(8, 52), at(8, 54)]);
     await session.undo();
@@ -294,6 +313,7 @@ describe("4.1 headway by time period", () => {
     await db.exec(`INSERT INTO stop_times SELECT * REPLACE (${next} AS trip_idx, arrival_s - 3600 AS arrival_s,
                    departure_s - 3600 AS departure_s)
                    FROM stop_times WHERE trip_idx = (SELECT trip_idx FROM trips WHERE trip_id = 'T1')`);
+    await laterTrip(db, "L1", at(2, 0));
     const before = await all(db);
     const l = await line(db, "R1", 0);
     const g = await groups(db, l, ["2026-12-18", "2026-12-25"]);
@@ -312,7 +332,10 @@ describe("4.1 headway by time period", () => {
     expect(built.facts).toMatchObject({ moved: 0, added: 1, removed: 4 });
     const session = new EditSession(db);
     await session.apply({ id: "h", label: "Headway", ...built.rows });
-    expect(await departures(db, l.route.route_idx, 0)).toEqual([[at(7, 0), "goat_80000000"]]);
+    expect(await departures(db, l.route.route_idx, 0)).toEqual([
+      [at(7, 0), "goat_80000000"],
+      [at(10, 0), "L1"],
+    ]);
     expect(await copyAgrees(db, built.rows.gtfs, "goat_80000000")).toEqual([
       at(7, 0),
       at(7, 2),
@@ -322,6 +345,49 @@ describe("4.1 headway by time period", () => {
     ]);
     await session.undo();
     expect(await all(db)).toBe(before);
+  });
+
+  it("ends a period at the line's own last departure where it ends there, and keeps it", async () => {
+    // R1 runs 08:00 to 08:30, in a period to 09:00: nothing after 08:30. Every
+    // 20 minutes: 08:00, then 08:30 kept (08:20 would leave it 10 minutes).
+    const l = await line(db, "R1", 0);
+    const g = await groups(db, l, ["2026-01-05", "2026-01-16"]);
+    const built = await setHeadways(
+      db,
+      l.route.route_idx,
+      l.patterns,
+      [{ key: "am", start_s: at(7, 0), end_s: at(9, 0), minutes: 20 }],
+      g,
+      "2026-01-07",
+      fixed
+    );
+    if (!built.ok) throw new Error(built.refused.code);
+    expect(built.facts).toMatchObject({ moved: 0, added: 0, removed: 1 });
+    await new EditSession(db).apply({ id: "h", label: "Headway", ...built.rows });
+    expect(await departures(db, l.route.route_idx, 0)).toEqual([
+      [at(8, 0), "T1"],
+      [at(8, 30), "T4"],
+    ]);
+  });
+
+  it("refuses a period the line does not run in, before its first departure or after its last", async () => {
+    const l = await line(db, "R1", 0);
+    const g = await groups(db, l, ["2026-01-05", "2026-01-16"]);
+    for (const [start, end] of [
+      [at(5, 0), at(7, 0)],
+      [at(21, 0), at(24, 0)],
+    ]) {
+      const built = await setHeadways(
+        db,
+        l.route.route_idx,
+        l.patterns,
+        [{ key: "p", start_s: start, end_s: end, minutes: 15 }],
+        g,
+        "2026-01-07",
+        fixed
+      );
+      expect(built.ok ? null : built.refused.code).toBe("goat_headway_outside_span");
+    }
   });
 
   it("cuts a frequency window across two periods once, each period cutting what the other left", async () => {

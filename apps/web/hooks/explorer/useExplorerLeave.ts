@@ -12,16 +12,16 @@ import { askToLeave, hasUnsavedEdits } from "@/lib/store/explorer/slice";
 
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
-export function useExplorerLeave(): (proceed: () => void) => void {
+export function useExplorerLeave(): (proceed: () => void, keep?: () => void) => void {
   const dispatch = useAppDispatch();
   const unsaved = useAppSelector((s) => hasUnsavedEdits(s.explorer));
   return useCallback(
-    (proceed: () => void) => {
+    (proceed: () => void, keep?: () => void) => {
       if (!unsaved) {
         proceed();
         return;
       }
-      holdLeave(proceed);
+      holdLeave(proceed, keep);
       dispatch(askToLeave());
     },
     [unsaved, dispatch]

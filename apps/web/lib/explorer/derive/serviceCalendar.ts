@@ -36,6 +36,9 @@ export interface DayType {
   except: string[];
   /** Dates on other weekdays it runs on. */
   adds: string[];
+  /** The lines running on it, where the type is a service of the network
+   * (serviceDayTypes): what a pattern is told by there, not its trips. */
+  lines?: number;
 }
 
 export interface RouteCalendar {
@@ -93,7 +96,13 @@ export function exceptionMarks(types: DayType[]): Map<string, "+" | "-"> {
   return marks;
 }
 
-/** Group days into day types. Pure, so it is tested directly. */
+/** Weekly patterns before those on individual dates (no weekday of their
+ * own): a list read from the top shows the regular service first. The order
+ * otherwise kept (the sort is stable). */
+const weeklyFirst = (a: DayType, b: DayType) => Number(!a.weekdays.length) - Number(!b.weekdays.length);
+
+/** Group days into day types, weekly ones first, then most days. Pure, so it
+ * is tested directly. */
 export function dayTypes(days: CalendarDay[]): DayType[] {
   const groups = new Map<string, CalendarDay[]>();
   for (const d of days) {
@@ -125,7 +134,9 @@ export function dayTypes(days: CalendarDay[]): DayType[] {
       adds: dates.filter((d) => !mine.has(isoWeekday(d))),
     });
   }
-  return types.sort((a, b) => b.days.length - a.days.length || a.key.localeCompare(b.key));
+  return types.sort(
+    (a, b) => weeklyFirst(a, b) || b.days.length - a.days.length || a.key.localeCompare(b.key)
+  );
 }
 
 export async function routeCalendar(
@@ -190,4 +201,68 @@ export async function routeCalendar(
     key: r.key,
   }));
   return { days, types: dayTypes(days) };
+}
+
+/** Each of the network's services with trips, as a day type (the Scheduler's
+ * patterns, decided 8 Dec 2026): the days it runs within `window`, its
+ * weekdays (calendar.txt), the dates it drops on them or adds on others
+ * (calendar_dates.txt), its trips on each of those days, and the lines
+ * running on it. Weekly ones first; then most lines, most trips. Its key is its
+ * `service_idx`. */
+export async function serviceDayTypes(db: SqlRunner, window: [string, string]): Promise<DayType[]> {
+  const [start, end] = [sqlDate(window[0]), sqlDate(window[1])];
+  const rows = await db.all<{
+    service_idx: number;
+    days: number | null;
+    trips: number;
+    lines: number;
+    dates: ArrayLike<string> | null;
+    removed: ArrayLike<string> | null;
+  }>(`
+      WITH dates AS (SELECT CAST(d AS DATE) AS date FROM range(${start}, ${end} + INTERVAL 1 DAY, INTERVAL 1 DAY) r(d)),
+      used AS (
+        SELECT service_idx, CAST(count(*) AS INTEGER) AS trips,
+               CAST(count(DISTINCT route_idx) AS INTEGER) AS lines
+        FROM trips GROUP BY 1),
+      regular AS (
+        SELECT s.service_idx, d.date FROM services s JOIN used USING (service_idx)
+        JOIN dates d ON d.date BETWEEN s.start_date AND s.end_date
+        WHERE s.days IS NOT NULL AND (CAST(s.days AS INTEGER) >> (isodow(d.date) - 1)) & 1 = 1
+      ),
+      added AS (
+        SELECT cd.service_idx, cd.date FROM calendar_dates cd JOIN used USING (service_idx)
+        WHERE cd.exception_type = 1 AND cd.date BETWEEN ${start} AND ${end}
+      ),
+      removed AS (
+        SELECT cd.service_idx, cd.date FROM calendar_dates cd JOIN used USING (service_idx)
+        WHERE cd.exception_type = 2 AND cd.date BETWEEN ${start} AND ${end}
+      ),
+      active AS ((SELECT * FROM regular UNION SELECT * FROM added) EXCEPT SELECT * FROM removed)
+      SELECT u.service_idx, s.days, u.trips, u.lines,
+             (SELECT list(strftime(a.date, '%Y-%m-%d') ORDER BY a.date) FROM active a WHERE a.service_idx = u.service_idx) AS dates,
+             (SELECT list(strftime(r.date, '%Y-%m-%d') ORDER BY r.date) FROM removed r WHERE r.service_idx = u.service_idx) AS removed
+      FROM used u JOIN services s USING (service_idx)
+      ORDER BY u.lines DESC, u.trips DESC, u.service_idx`);
+  const types = rows.flatMap((r): DayType[] => {
+    const days = r.dates ? Array.from(r.dates) : [];
+    if (!days.length) return [];
+    // Its weekdays, ISO (1 = Monday), from the calendar's days (Mon=1 … Sun=64).
+    const weekdays = [1, 2, 3, 4, 5, 6, 7].filter((w) => r.days !== null && (r.days >> (w - 1)) & 1);
+    const mine = new Set(weekdays);
+    const [first, last] = [days[0], days[days.length - 1]];
+    return [
+      {
+        key: String(r.service_idx),
+        days,
+        trips: r.trips,
+        weekdays,
+        except: (r.removed ? Array.from(r.removed) : []).filter(
+          (d) => d >= first && d <= last && mine.has(isoWeekday(d))
+        ),
+        adds: days.filter((d) => !mine.has(isoWeekday(d))),
+        lines: r.lines,
+      },
+    ];
+  });
+  return types.sort(weeklyFirst);
 }

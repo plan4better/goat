@@ -31,7 +31,6 @@
  * location (an entrance, a node) is called at by no trip: it goes alone.
  */
 import type { SqlRunner } from "@/lib/explorer/db/types";
-import { METRES_PER_UNIT } from "@/lib/explorer/derive/stopsLine";
 import { STOP_CHAIN_PREFIX, chainId, chainShapeSql, chainStopsSql } from "@/lib/explorer/edit/ops/chains";
 import { metresSql } from "@/lib/explorer/edit/ops/geo";
 import type { Built, Check } from "@/lib/explorer/edit/ops/types";
@@ -62,11 +61,7 @@ export interface DeleteStopFacts {
 
 const list = (xs: number[]) => (xs.length ? xs.map(sqlNumber).join(", ") : "NULL");
 
-export async function deleteStop(
-  db: SqlRunner,
-  stop_idx: number,
-  shapeDistUnit: string | null
-): Promise<Built<DeleteStopFacts>> {
+export async function deleteStop(db: SqlRunner, stop_idx: number): Promise<Built<DeleteStopFacts>> {
   const n = sqlNumber(stop_idx);
   const [stop] = await db.all<{
     stop_id: string;
@@ -92,8 +87,8 @@ export async function deleteStop(
     headsigns: 0,
     trip_idxs: [],
   };
-  if (stop.location_type === 0) return removeStops(db, [stop_idx], shapeDistUnit, facts);
-  return deleteLocation(db, stop_idx, shapeDistUnit, facts);
+  if (stop.location_type === 0) return removeStops(db, [stop_idx], facts);
+  return deleteLocation(db, stop_idx, facts);
 }
 
 /** The stops `gone` (stops or platforms) out of the network and every trip
@@ -102,7 +97,6 @@ export async function deleteStop(
 export async function removeStops(
   db: SqlRunner,
   gone: number[],
-  shapeDistUnit: string | null,
   facts: DeleteStopFacts,
   /** Only these trips (3.2, a stop off a line): the stops themselves stay. */
   only?: number[]
@@ -370,7 +364,7 @@ export async function removeStops(
 
   // Trips: times at their ends, lengths measured from their stops, and the
   // headsign of a trip that was headed for the stop it no longer reaches.
-  sql.push(tripFiguresSql(tripList, shapeDistUnit));
+  sql.push(tripFiguresSql(tripList));
   const gtfs: GtfsRowOp[] = [];
   // What a trip headed for one of them may be headed for: its name, or its
   // station's.
@@ -504,7 +498,6 @@ export async function removeStops(
 async function deleteLocation(
   db: SqlRunner,
   stop_idx: number,
-  shapeDistUnit: string | null,
   facts: DeleteStopFacts
 ): Promise<Built<DeleteStopFacts>> {
   const n = sqlNumber(stop_idx);
@@ -526,17 +519,16 @@ async function deleteLocation(
   facts.entrances = under.filter((u) => u.location_type === 2).length;
   facts.nodes = under.filter((u) => u.location_type === 3).length;
   const called = under.filter((u) => u.called && !stops.includes(u)).map((u) => u.stop_idx);
-  return removeStops(db, [...stops.map((u) => u.stop_idx), ...called, stop_idx], shapeDistUnit, facts);
+  return removeStops(db, [...stops.map((u) => u.stop_idx), ...called, stop_idx], facts);
 }
 
 /** Trips' first and last times, and their length where it is measured from
  * their stops (the feed's distances, or stop to stop), from the stop times
  * they have now: after stops were taken off them. */
-export function tripFiguresSql(tripList: string, shapeDistUnit: string | null): string {
-  const perUnit = shapeDistUnit ? METRES_PER_UNIT[shapeDistUnit] : undefined;
+export function tripFiguresSql(tripList: string): string {
   return `UPDATE trips SET first_dep_s = x.f, last_arr_s = x.l,
        length_m = CASE trips.length_src
-         WHEN 1 THEN ${perUnit ? `CAST(x.dist * ${sqlNumber(perUnit)} AS REAL)` : "trips.length_m"}
+         WHEN 1 THEN CAST(x.dist AS REAL)
          WHEN 3 THEN CAST(x.chain AS REAL)
          ELSE trips.length_m END
      FROM (

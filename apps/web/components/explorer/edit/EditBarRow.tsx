@@ -163,11 +163,6 @@ function SelectionRow({ compact }: { compact: boolean }) {
           </ButtonBase>
         </Tooltip>
       ))}
-      {selection.hint && !compact && (
-        <Typography noWrap color="text.secondary" sx={{ fontSize: 12, mx: "8px" }}>
-          {selection.hint}
-        </Typography>
-      )}
     </Row>
   );
 }

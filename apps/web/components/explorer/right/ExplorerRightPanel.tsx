@@ -98,9 +98,6 @@ function RightPanel() {
     <ApplyBar
       edit={edit}
       titled={!whole}
-      // Adding a stop to a line, or rerouting a path, asks how far it
-      // reaches first, at the top.
-      scoped={!inserting && !rerouting && !extending}
       // What a delete takes, at the top: read before its cost.
       impact={
         edit.building?.kind === "stop-delete" ? (

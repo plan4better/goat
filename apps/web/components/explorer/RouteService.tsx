@@ -5,23 +5,26 @@
  * line's action bar (4.1, 4.2, 5.2).
  */
 import { Box, IconButton, Stack, Tooltip, Typography } from "@mui/material";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
+import { choiceValue, shownLine } from "@/lib/explorer/directionChoice";
 import { clock } from "@/lib/explorer/format";
 import { modeOf, routeColor } from "@/lib/explorer/modes";
-import type { Period } from "@/lib/explorer/settings";
+import { type Period, periodName } from "@/lib/explorer/settings";
 import { openExplorerSettings } from "@/lib/store/explorer/slice";
 
-import type { RouteRow, RouteSummaryData } from "@/hooks/explorer/useExplorerData";
+import { type RouteRow, type RouteSummaryData, useRouteTrips } from "@/hooks/explorer/useExplorerData";
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
+import { directionItems, tripsByPattern, useDirectionChoice } from "@/components/explorer/DirectionPicker";
 import { useExplorer } from "@/components/explorer/ExplorerContext";
 import { DateChip, SectionHeader } from "@/components/explorer/SectionHeader";
 import { VehiclesCurve } from "@/components/explorer/VehiclesCurve";
 import { directionLabel } from "@/components/explorer/directionWords";
+import Selector from "@/components/map/panels/common/Selector";
 
 /** The time period's column: at least wide enough for "07:00–09:00", and as
  * wide as its longest name ("Nachmittagsspitze"); the directions share what
@@ -32,8 +35,11 @@ const PERIOD_COL = 84;
 function PeriodTable({
   data,
   cell,
+  only = null,
 }: {
   data: RouteSummaryData;
+  /** One direction only (its key), where too many share the panel. */
+  only?: number | null;
   cell: (
     d: RouteSummaryData["directions"][number],
     period: string
@@ -41,7 +47,7 @@ function PeriodTable({
 }) {
   const { t } = useTranslation("common");
   const { periods } = useExplorer().settings;
-  const cols = data.directions;
+  const cols = only === null ? data.directions : data.directions.filter((d) => d.direction.key === only);
   // The day's first and last period run from this line's first departure
   // and to its last, where it runs in them: open-ended otherwise.
   const { first_dep_s: first, last_dep_s: last } = data.operations;
@@ -100,7 +106,7 @@ function PeriodTable({
         <Fragment key={p.key}>
           <Box sx={{ ...rule, display: "flex", flexDirection: "column", justifyContent: "center" }}>
             <Typography variant="body2" fontWeight={600} noWrap sx={{ lineHeight: 1.3 }}>
-              {t(`explorer_period_${p.key}`)}
+              {periodName(p.key, periods, t)}
             </Typography>
             <Typography
               variant="caption"
@@ -173,8 +179,21 @@ function Section({
   );
 }
 
+/** More directions than this, and the tables show one at a time, picked as
+ * the Stops tab picks its line: side by side they leave each no room. */
+const DIRECTIONS_SIDE_BY_SIDE = 2;
+
 export function RouteService({ route, data }: { route: RouteRow; data: RouteSummaryData }) {
   const { t } = useTranslation("common");
+  const { db, complete } = useExplorer();
+  const date = useAppSelector((s) => s.explorer.date);
+  const directions = useMemo(() => data.directions.map((d) => d.direction), [data.directions]);
+  // The choice the Stops tab, the strip and the stop timetable share.
+  const { resolved, pick } = useDirectionChoice(directions);
+  const shown = shownLine(resolved, directions)?.direction;
+  const dayTrips = useRouteTrips(complete ? db : undefined, route, date);
+  const many = directions.length > DIRECTIONS_SIDE_BY_SIDE;
+  const only = many ? (shown?.key ?? directions[0]?.key ?? null) : null;
   if (!data.operations.runs) {
     return (
       <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
@@ -182,11 +201,34 @@ export function RouteService({ route, data }: { route: RouteRow; data: RouteSumm
       </Typography>
     );
   }
+  // Whole directions only: the tables are a direction's, not a variant's.
+  const items = many
+    ? directionItems(directions, route, t, dayTrips.data ? tripsByPattern(dayTrips.data.runs) : null).filter(
+        (it) => String(it.value).endsWith(":")
+      )
+    : [];
   return (
     <Box sx={{ pb: 2 }}>
+      {/* Many directions: one at a time, picked as on the Stops tab. */}
+      {many && shown && (
+        <Box sx={{ pt: 2 }}>
+          <Selector
+            label={t("explorer_direction")}
+            items={items}
+            selectedItems={items.find(
+              (it) => it.value === choiceValue({ ...resolved, direction: shown, pattern_idx: null })
+            )}
+            setSelectedItems={(item) => {
+              if (!item || Array.isArray(item)) return;
+              pick(String(item.value));
+            }}
+          />
+        </Box>
+      )}
       <Section icon={ICON_NAME.CLOCK} label={t("explorer_headways")} periods>
         <PeriodTable
           data={data}
+          only={only}
           cell={(d, period) => {
             const h = d.headways.get(period);
             if (!h || h.departures === 0) return { text: "–", muted: true };
@@ -203,6 +245,7 @@ export function RouteService({ route, data }: { route: RouteRow; data: RouteSumm
       <Section icon={ICON_NAME.CLOCK} label={t("explorer_running_time")} periods>
         <PeriodTable
           data={data}
+          only={only}
           cell={(d, period) => {
             const m = d.running.get(period);
             return m === null || m === undefined

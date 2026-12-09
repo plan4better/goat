@@ -17,7 +17,11 @@
  * there reroutes the path (1.2), the reroute's own handles taking over once
  * let go. Stops are passed over: only the line is edited.
  *
- * The Explorer's own clicks stand down meanwhile (ExplorerMapLayers).
+ * The Explorer's own clicks stand down meanwhile (ExplorerMapLayers). A
+ * click that takes nothing in the mode, off the line and its stops, is Done
+ * (decided 8 Dec 2026): the mode is left as a click elsewhere leaves a
+ * selection. Not while an edit begun in it is open: that has its own
+ * Apply and Cancel (the handlers are off then).
  */
 import { useTheme } from "@mui/material/styles";
 import type { FeatureCollection } from "geojson";
@@ -28,7 +32,7 @@ import { Layer, Source, useMap } from "react-map-gl/maplibre";
 import { type PatternPath, stretchAt } from "@/lib/explorer/derive/path";
 import { modeStore } from "@/lib/explorer/edit/modeStore";
 import { selectionStore } from "@/lib/explorer/selectionStore";
-import { openExplorerLineMenu, setEditDraft, setExplorerPath } from "@/lib/store/explorer/slice";
+import { openExplorerLineMenu, setEditDraft, setEditMode, setExplorerPath } from "@/lib/store/explorer/slice";
 
 import { useDragPoint } from "@/hooks/explorer/useDragPoint";
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
@@ -124,9 +128,19 @@ export function EditModeLayers() {
     };
     const onClick = (e: MapLayerMouseEvent) => {
       const m = now.current.mode;
+      if (!m) return;
+      // Off the line and its stops, where the click is (a touch has no
+      // hover): Done.
+      const stop = now.current.kind === "stops" ? lineStop(e, ON_STOP_PX) : null;
+      const onLine =
+        stretchAt(m.line, e.lngLat.lng, e.lngLat.lat).off <=
+        ON_LINE_PX * metresPerPixel(e.lngLat.lat, raw.getZoom());
+      if (!stop && !onLine) {
+        dispatch(setEditMode(null));
+        return;
+      }
       // A click edits stops only; the path is dragged.
-      if (!m || now.current.kind !== "stops") return;
-      const stop = lineStop(e, ON_STOP_PX);
+      if (now.current.kind !== "stops") return;
       if (stop) {
         dispatch(
           openExplorerLineMenu({

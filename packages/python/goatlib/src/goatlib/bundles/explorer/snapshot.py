@@ -27,21 +27,16 @@ itself is not touched.
 """
 
 import json
-import math
 import os
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from goatlib.bundles.importers.pt_network.shape_dist import create_haversine_macro
 from goatlib.bundles.importers.pt_network.stop_chains import STOP_CHAIN_PREFIX
 from goatlib.io.config import parquet_copy_options
 
 #: Bumped when a file's columns or meaning change; part of the files' URLs,
 #: so a browser never mixes files of two versions.
-SCHEMA_VERSION = 5
-
-#: GTFS ``shape_dist_traveled`` has no fixed unit. The feed's unit is the one
-#: of these (metres per unit) nearest to what its stops' straight-line
-#: distances suggest.
-_DIST_UNITS = {"m": 1.0, "km": 1000.0, "ft": 0.3048, "mi": 1609.344}
+SCHEMA_VERSION = 6
 
 _PARQUET_OPTIONS = ("COMPRESSION zstd", "COMPRESSION_LEVEL 3", "ROW_GROUP_SIZE 122880")
 
@@ -166,15 +161,7 @@ def build_snapshot(
             raise ValueError(f"The bundle has no {required} layer")
     present = {role: _columns(con, r) for role, r in rel.items() if r is not None}
     warnings: Dict[str, int] = {}
-    con.execute(
-        """
-        CREATE OR REPLACE TEMP MACRO _hav_m(lat1, lon1, lat2, lon2) AS
-            2 * 6371008.8 * asin(sqrt(
-                pow(sin(radians(lat2 - lat1) / 2), 2)
-                + cos(radians(lat1)) * cos(radians(lat2))
-                  * pow(sin(radians(lon2 - lon1) / 2), 2)))
-        """
-    )
+    create_haversine_macro(con)
     try:
         _agencies(con, rel, present)
         _stops(con, rel, present)
@@ -183,10 +170,9 @@ def build_snapshot(
         _stop_times(con, rel, present, warnings)
         _trips0(con, rel, present, warnings)
         _trip_stops(con, warnings)
-        scale, unit = _distance_scale(con)
         _shapes(con, rel, present)
         lines_role = _shape_lines(con, rel, present)
-        _patterns_and_trips(con, scale)
+        _patterns_and_trips(con)
         _stop_chain_shapes(con)
         _pattern_shape_stops(con)
 
@@ -213,7 +199,6 @@ def build_snapshot(
         "schema_version": SCHEMA_VERSION,
         "files": files,
         "warnings": warnings,
-        "shape_dist_unit": unit,
         # The member whose features are the shapes as lines, for the map to
         # draw the network from: shape_lines, or an older import's shapes.
         "shape_lines_role": lines_role,
@@ -489,24 +474,6 @@ def _trip_stops(con: Any, warnings: Dict[str, int]) -> None:
         warnings["trips_without_stop_times"] = int(missing)
 
 
-def _distance_scale(con: Any) -> Tuple[Optional[float], Optional[str]]:
-    """Metres per ``shape_dist_traveled`` unit, from the trips that give one.
-
-    The straight line between stops is a little shorter than the path, so the
-    ratio is snapped to the nearest plausible unit rather than used as is."""
-    row = con.execute(
-        """
-        SELECT median(chain_m / dist_delta) FROM x_trip_stops
-        WHERE dist_delta > 0 AND chain_m > 0
-        """
-    ).fetchone()
-    ratio = row[0] if row else None
-    if not ratio or ratio <= 0:
-        return None, None
-    unit = min(_DIST_UNITS, key=lambda u: abs(math.log(ratio / _DIST_UNITS[u])))
-    return _DIST_UNITS[unit], unit
-
-
 def _shapes(con: Any, rel: Rel, present: Present) -> None:
     """``x_shapes_meta``: every shape id trips name, indexed, with the length
     of its points where the bundle has them."""
@@ -543,7 +510,7 @@ def _shapes(con: Any, rel: Rel, present: Present) -> None:
     )
 
 
-def _patterns_and_trips(con: Any, scale: Optional[float]) -> None:
+def _patterns_and_trips(con: Any) -> None:
     """``x_patterns0`` (one per route and ordered stop list) and ``x_trips``,
     indexed in the order that keeps a route's trips together."""
     con.execute(
@@ -566,13 +533,12 @@ def _patterns_and_trips(con: Any, scale: Optional[float]) -> None:
         FROM listed
         """
     )
-    dist_m = f"ts.dist_delta * {scale}" if scale else "CAST(NULL AS DOUBLE)"
     con.execute(
-        f"""
+        """
         CREATE OR REPLACE TEMP TABLE x_trips AS
         WITH j AS (
             SELECT t.*, ts.first_dep_s, ts.last_arr_s, p.pattern_idx, sh.shape_idx,
-                   sh.length_m AS shape_m, ts.chain_m, {dist_m} AS dist_m
+                   sh.length_m AS shape_m, ts.chain_m, ts.dist_delta AS dist_m
             FROM x_trips0 t
             JOIN x_trip_stops ts USING (trip_id)
             JOIN x_patterns0 p ON p.route_idx = ts.route_idx AND p.n_stops = ts.n_stops
@@ -581,9 +547,10 @@ def _patterns_and_trips(con: Any, scale: Optional[float]) -> None:
         ),
         sourced AS (
             -- Length: the feed's own distance along the shape where it gives
-            -- one, else the shape's length when it is plausible for the trip
-            -- (a short turn drawn on the full route's shape is not), else the
-            -- straight line from stop to stop.
+            -- one (in metres, as the import stores it), else the shape's
+            -- length when it is plausible for the trip (a short turn drawn on
+            -- the full route's shape is not), else the straight line from
+            -- stop to stop.
             SELECT *, CASE
                 WHEN dist_m > 0 THEN 1
                 WHEN shape_m BETWEEN chain_m AND 2 * chain_m THEN 2

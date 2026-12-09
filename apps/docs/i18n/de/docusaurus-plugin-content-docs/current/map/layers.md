@@ -248,7 +248,7 @@ Das Datenpaket wird hinzugefügt, sobald seine Layer da sind. Danach:
 
 :::info Größe des Gebiets
 
-Das Gebiet darf bis etwa 1.000 km² groß sein; bei einem größeren zeigt der Bereich an, dass es zu groß ist. Da Linien vollständig erhalten bleiben, wird auch ein Gebiet abgelehnt, das von sehr vielen Linien bedient wird, etwa mehrere Teile um große Bahnhöfe.
+Das Gebiet darf bis 2.000 km² groß sein, genug für eine Stadt wie Greater London; bei einem größeren zeigt der Bereich an, dass es zu groß ist.
 
 :::
 

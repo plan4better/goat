@@ -622,6 +622,24 @@ every trip without a usable one, a line through its stops
 Explorer's snapshot gives those trips the same line as their shape. Like any
 derived member it is never written back to the feed.
 
+`shape_dist_traveled` is the one value the import converts. GTFS gives it no
+unit and GOAT reads it as metres, so the import converts the shapes a feed
+gives in kilometres, feet or miles, best effort, shape by shape, as a feed
+can mix units even within one agency
+(`bundles/importers/pt_network/shape_dist.py`). Tables written outside the
+import, as the default network's build writes them, are converted by calling
+the same function before they are indexed. A bundle imported before the
+conversion is not converted, and is uploaded again to be.
+
+Many feeds leave stops without a parent station: DELFI almost every German
+stop, and most feeds in the Netherlands, Austria, Denmark and Hungary, so one
+place counts as several (ÖV-Güteklassen groups by station). The default
+network's build gives them one before indexing its tables
+(`bundles/importers/pt_network/parent_stations.py`): by the place in a German
+or Austrian stop id, from a named station nearby, or for same-named stops of
+a feed chained within 200 m. Never by name alone, as one name is many places.
+The import does not: an uploaded feed keeps its stations as published.
+
 The uploaded zip is not kept, so the member layers are the only copy of the
 feed, and the GTFS download writes it from them: the bundle as it is saved now,
 edits included, with what the import added (geometry, `bbox` columns,
@@ -644,7 +662,7 @@ attributions and transfers naming it, and a shape its trips ran that no trip
 runs any more. A stop moved sends each path through it as a `reshape`: the
 stretches the browser redrew, as shares of the path's length, which the server
 cuts into the feed's full-resolution shape (the snapshot's is simplified),
-keeping `shape_dist_traveled` in the feed's unit on the shape and on the stop
+keeping `shape_dist_traveled` in metres on the shape and on the stop
 times of the trips that run it (the trips it names, as they were on the shape
 when redrawn: a later edit may move some onto a copy). A path rerouted between
 two stops sends the same `reshape` without a stop drawn through: each stop time

@@ -11,7 +11,7 @@ import NightsStayOutlinedIcon from "@mui/icons-material/NightsStayOutlined";
 import TrendingUpIcon from "@mui/icons-material/TrendingUp";
 import UTurnLeftIcon from "@mui/icons-material/UTurnLeft";
 import WbTwilightIcon from "@mui/icons-material/WbTwilight";
-import { Box, InputAdornment, Stack, Tab, Tabs, TextField, Typography } from "@mui/material";
+import { Box, InputAdornment, Stack, TextField, Typography } from "@mui/material";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -54,6 +54,8 @@ interface Draft {
   rates: RateDraft;
   /** The periods' starts after the first, as `HH:MM`. */
   starts: string[];
+  /** Each period's own name as typed; null, its default (the locale's). */
+  names: (string | null)[];
   layover_min: string;
   /** The user's period for costs; null, the Explorer's choice. */
   data_period: [string, string] | null;
@@ -68,10 +70,10 @@ const FIELD_WIDTH = 112;
 const KM_COLOUR = "primary.main";
 const HOUR_COLOUR = "primary.dark";
 
-/** A card on the dialog's tinted ground, rows split by hairlines: as the
- * route summary's headways table. */
+/** A table's rows, split by hairlines, on the dialog's own white: as the
+ * service dialog's headways table. */
 function Card({ children }: { children: ReactNode }) {
-  return <Box sx={{ bgcolor: "action.hover", borderRadius: 1.5, px: 1.5 }}>{children}</Box>;
+  return <Box>{children}</Box>;
 }
 
 function Row({ first, children }: { first: boolean; children: ReactNode }) {
@@ -80,7 +82,7 @@ function Row({ first, children }: { first: boolean; children: ReactNode }) {
       direction="row"
       alignItems="center"
       spacing={1.5}
-      sx={{ minHeight: 52, py: 1.25, borderTop: first ? 0 : 1, borderColor: "divider" }}>
+      sx={{ minHeight: 52, py: 0.75, borderTop: first ? 0 : 1, borderColor: "divider" }}>
       {children}
     </Stack>
   );
@@ -105,7 +107,7 @@ function RowLabel({ icon, label, note }: { icon?: ReactNode; label: string; note
   );
 }
 
-/** A compact number field on white, its unit inside it at the right. */
+/** A number field, its unit inside it at the right. */
 function UnitField({
   value,
   onChange,
@@ -142,8 +144,7 @@ function UnitField({
           width,
           flexShrink: 0,
           textAlign: "right",
-          pr: "11px",
-          fontSize: "0.8125rem",
+          pr: "14px",
           fontVariantNumeric: "tabular-nums",
         }}>
         {value}
@@ -174,22 +175,12 @@ function UnitField({
             }
           : undefined
       }
+      // As the service dialog's fields: MUI's small field, its figures
+      // right-aligned.
       sx={{
         width,
         flexShrink: 0,
-        "& .MuiOutlinedInput-root": {
-          height: 32,
-          pr: unit ? 1.25 : 0,
-          borderRadius: 1,
-          bgcolor: "background.paper",
-          fontSize: "0.8125rem",
-        },
-        "& .MuiInputBase-input": {
-          px: 1.25,
-          py: 0,
-          textAlign: "right",
-          fontVariantNumeric: "tabular-nums",
-        },
+        "& .MuiInputBase-input": { textAlign: "right", fontVariantNumeric: "tabular-nums" },
         "& .MuiInputAdornment-root": { ml: 0.5 },
       }}
     />
@@ -202,9 +193,6 @@ function parseClock(text: string): number | null {
   return m ? Number(m[1]) * 3600 + Number(m[2]) * 60 : null;
 }
 
-/** The tabs' shared height: the time periods' six rows and their note. */
-const TAB_HEIGHT = 380;
-
 function toDraft(settings: ExplorerSettings): Draft {
   const rates: RateDraft = {};
   for (const [key, r] of Object.entries(ratesByKind(settings.rates)))
@@ -213,6 +201,7 @@ function toDraft(settings: ExplorerSettings): Draft {
     currency: settings.currency,
     rates,
     starts: settings.periods.slice(1).map((p) => clock(p.start_s)),
+    names: settings.periods.map((p) => p.name ?? null),
     // Blank where it is the default, which then shows in the field, as an
     // unset rate's does.
     layover_min:
@@ -243,7 +232,11 @@ function fromDraft(draft: Draft, base: ExplorerSettings): ExplorerSettings | nul
     ...base,
     currency: draft.currency,
     rates,
-    periods: periodsFrom(starts as number[]),
+    // Each with its own name where one is typed; blank, the default.
+    periods: periodsFrom(starts as number[]).map((p, i) => {
+      const name = draft.names[i]?.trim();
+      return name ? { ...p, name } : p;
+    }),
     layover_s: Math.round(layover * 60),
     data_period: draft.data_period,
   };
@@ -507,7 +500,27 @@ function PeriodsTab({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) =>
           const last = i === PERIOD_KEYS.length - 1;
           return (
             <Row key={key} first={i === 0}>
-              <RowLabel icon={PERIOD_ICONS[key]} label={t(`explorer_period_${key}`)} />
+              {/* Its name, renamed if need be: the default until then. */}
+              <Stack direction="row" spacing={1.25} alignItems="center" sx={{ flex: 1, minWidth: 0 }}>
+                <Box sx={{ display: "flex", color: "text.secondary", flexShrink: 0 }}>
+                  {PERIOD_ICONS[key]}
+                </Box>
+                <TextField
+                  size="small"
+                  fullWidth
+                  value={draft.names[i] ?? t(`explorer_period_${key}`)}
+                  placeholder={t(`explorer_period_${key}`)}
+                  onChange={(e) => {
+                    const names = [...draft.names];
+                    // Its default typed again is no name of its own.
+                    names[i] = e.target.value.trim() === t(`explorer_period_${key}`) ? null : e.target.value;
+                    setDraft({ ...draft, names });
+                  }}
+                  inputProps={{
+                    "aria-label": t("explorer_period_name", { period: t(`explorer_period_${key}`) }),
+                  }}
+                />
+              </Stack>
               <Typography
                 variant="body2"
                 color="text.secondary"
@@ -585,7 +598,9 @@ export function ExplorerSettingsDialog() {
       onClose={close}
       icon={ICON_NAME.SLIDERS}
       title={t("explorer_settings")}
-      maxWidth={600}
+      // As the service dialog: one size whatever the tab, its body scrolling.
+      maxWidth={560}
+      paperSx={{ height: "min(640px, 85vh)" }}
       notice={
         problems.length || saveFailed ? (
           <Typography variant="body2" color="error">
@@ -610,52 +625,27 @@ export function ExplorerSettingsDialog() {
           }
         />
       }>
-      <Tabs
-        // Operating cost holds two tabs of its own, Cost rates and Data
-        // period: the top tab stands for both.
-        value={tab === "data" ? "rates" : (tab ?? "rates")}
-        onChange={(_e, value: ExplorerSettingsTab) => dispatch(openExplorerSettings(value))}
-        sx={{ minHeight: 36, mb: 2, borderBottom: 1, borderColor: "divider" }}>
-        <Tab
-          value="rates"
-          label={t("explorer_operating_cost")}
-          sx={{ minHeight: 36, textTransform: "none" }}
-        />
-        <Tab
-          value="periods"
-          label={t("explorer_time_periods")}
-          sx={{ minHeight: 36, textTransform: "none" }}
-        />
-        <Tab value="vehicles" label={t("explorer_vehicles")} sx={{ minHeight: 36, textTransform: "none" }} />
-      </Tabs>
-      {/* One height for every tab, scrolling within it: the dialog does not
-          grow or shrink under the pointer as the tabs change, where a click
-          meant for it could land outside and close it. */}
-      <Box sx={{ height: TAB_HEIGHT, overflowY: "auto" }}>
-        {(tab === "rates" || tab === "data") && (
-          <Stack spacing={2}>
-            {/* As wide as its two options, not the dialog. */}
-            <Box sx={{ alignSelf: "flex-start", pb: 1.5 }}>
-              <SegmentedSwitch
-                label={t("explorer_operating_cost")}
-                options={[
-                  { value: "rates", label: t("explorer_cost_rates"), icon: ICON_NAME.COINS },
-                  { value: "data", label: t("explorer_data_period"), icon: ICON_NAME.CALENDAR },
-                ]}
-                value={tab}
-                onChange={(value) => dispatch(openExplorerSettings(value))}
-              />
-            </Box>
-            {tab === "rates" ? (
-              <RatesTab draft={draft} setDraft={setDraft} />
-            ) : (
-              <DataTab draft={draft} setDraft={setDraft} />
-            )}
-          </Stack>
-        )}
+      {/* Its tabs in one full-width switch, as the service dialog has them. */}
+      <Stack spacing={1.5}>
+        <Box sx={{ py: 1 }}>
+          <SegmentedSwitch<ExplorerSettingsTab>
+            fullWidth
+            label={t("explorer_settings")}
+            options={[
+              { value: "rates", label: t("explorer_cost_rates"), icon: ICON_NAME.COINS },
+              { value: "data", label: t("explorer_data_period"), icon: ICON_NAME.CALENDAR },
+              { value: "periods", label: t("explorer_time_periods"), icon: ICON_NAME.CLOCK },
+              { value: "vehicles", label: t("explorer_vehicles"), icon: ICON_NAME.BUS },
+            ]}
+            value={tab ?? "rates"}
+            onChange={(value) => dispatch(openExplorerSettings(value))}
+          />
+        </Box>
+        {tab === "rates" && <RatesTab draft={draft} setDraft={setDraft} />}
+        {tab === "data" && <DataTab draft={draft} setDraft={setDraft} />}
         {tab === "periods" && <PeriodsTab draft={draft} setDraft={setDraft} />}
         {tab === "vehicles" && <VehiclesTab draft={draft} setDraft={setDraft} />}
-      </Box>
+      </Stack>
     </AppDialog>
   );
 }

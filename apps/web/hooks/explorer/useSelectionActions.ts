@@ -97,23 +97,19 @@ export function useSelectionActions(): SelectionActions | null {
         name: t("explorer_selection_trip", { time: clock(item.run_dep_s) }),
         hint: null,
         actions: [
+          // The line's service dialog for the one trip: its running time,
+          // its departure, its speed; and its Delete.
           {
-            id: "shift",
-            label: t("explorer_action_shift"),
+            id: "service",
+            label: t("explorer_action_service"),
             icon: ICON_NAME.CLOCK,
-            run: () => dispatch(setEditDialog({ kind: "trip-shift", trip_idx })),
+            run: () => dispatch(setEditDialog({ kind: "trip-service", trip_idx })),
           },
           {
             id: "duplicate",
             label: t("explorer_action_duplicate"),
             icon: ICON_NAME.COPY,
             run: () => dispatch(setEditDialog({ kind: "trip-duplicate", trip_idx, dep_s: item.run_dep_s })),
-          },
-          {
-            id: "times",
-            label: t("explorer_action_edit_times"),
-            icon: ICON_NAME.EDIT,
-            run: () => dispatch(setEditDialog({ kind: "trip-times", trip_idx })),
           },
         ],
       };

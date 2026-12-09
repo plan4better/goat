@@ -100,7 +100,7 @@ Der Tab `Übersicht` beschreibt das Angebot der Linie am gewählten Datum, je Ri
 - `Fahrzeit`: die ungefähre Fahrzeit von Endpunkt zu Endpunkt in jeder Verkehrszeit (der Median).
 - `Bedienungszeit`: die erste und letzte Abfahrt jeder Richtung.
 
-Die Verkehrszeiten (`Früh`, `HVZ vorm.`, `Mittag`, `HVZ nachm.`, `Abend`, `Nacht`) ändern Sie über das Symbol `Verkehrszeiten` neben `Takt` und `Fahrzeit`; siehe [Berechnungsannahmen](#berechnungsannahmen). Fährt die Linie am gewählten Datum nicht, wählen Sie in der unteren Leiste einen anderen Tag.
+Die Verkehrszeiten (`Früh`, `HVZ vorm.`, `Mittag`, `HVZ nachm.`, `Abend`, `Nacht`) ändern Sie über das Symbol `Verkehrszeiten` neben `Takt` und `Fahrzeit`; siehe [Einstellungen](#einstellungen). Fährt die Linie am gewählten Datum nicht, wählen Sie in der unteren Leiste einen anderen Tag.
 
 #### Haltestellen
 
@@ -175,14 +175,13 @@ Unter dem linken Panel schätzt die Karte `Betriebskosten`, was der Betrieb des 
 
 Jede Stufe zeigt ihre ungefähren Jahreskosten. Die unterste Stufe zeigt außerdem ihre `Fahrplankilometer` und `Fahrzeugstunden`. Die Fußzeile der Karte gibt an, dass es sich um eine `Jahreshochrechnung` handelt und aus welchen Monaten des Datenzeitraums gerechnet wird. Klicken Sie auf das Symbol `Kostensätze` in der Kopfzeile der Karte, um die Sätze anzupassen.
 
-### Berechnungsannahmen
+### Einstellungen
 
-Der Dialog `Berechnungsannahmen` enthält die Annahmen hinter den Kennzahlen. Er öffnet sich über das Symbol `Kostensätze` auf der Kostenkarte und über das Symbol `Verkehrszeiten` in der `Übersicht` einer Linie und hat drei Tabs:
+Der Dialog `Einstellungen` enthält die Annahmen hinter den Kennzahlen. Er öffnet sich über das Symbol `Kostensätze` auf der Kostenkarte und über das Symbol `Verkehrszeiten` in der `Übersicht` einer Linie und hat vier Tabs:
 
-- `Betriebskosten`, mit zwei Ansichten:
-  - `Kostensätze`: Wählen Sie die `Währung` und das `Verkehrsunternehmen` und legen Sie für jede Fahrzeugart des Unternehmens einen `Satz pro km` und optional einen `Satz pro Stunde` fest. Ein leeres Feld verwendet den darin angezeigten Standardwert. Bei U-Bahn und Bahn gilt der Satz `Pro Zuggarnitur`. Unternehmen mit eigenen Sätzen sind mit `Sätze gesetzt` gekennzeichnet. Eine Formel unter den Feldern zeigt, wie die Kosten berechnet werden.
-  - `Datenzeitraum`: die Tage, über die die Jahreswerte gerechnet werden. Das Diagramm `Tägliche Fahrten` zeigt die Fahrten je Tag über den gesamten Feed; ziehen Sie die beiden Griffe (`Erster Tag` und `Letzter Tag`), um den Zeitraum festzulegen, oder wählen Sie `Optimaler Zeitraum` (der Abschnitt, den der Fahrplan vollständig abdeckt, standardmäßig verwendet) oder `Gesamter Zeitraum`.
-- `Verkehrszeiten`: die Endzeit jeder Verkehrszeit von `Früh` bis `Abend` im Format HH:MM. Jede Verkehrszeit beginnt, wo die vorige endet, und `Nacht` reicht bis zum Ende des Betriebstags (48:00).
+- `Kostensätze`: Wählen Sie die `Währung` und das `Verkehrsunternehmen` und legen Sie für jede Fahrzeugart des Unternehmens einen `Satz pro km` und optional einen `Satz pro Stunde` fest. Ein leeres Feld verwendet den darin angezeigten Standardwert. Bei U-Bahn und Bahn gilt der Satz `Pro Zuggarnitur`. Unternehmen mit eigenen Sätzen sind mit `Sätze gesetzt` gekennzeichnet. Eine Formel unter den Feldern zeigt, wie die Kosten berechnet werden.
+- `Datenzeitraum`: die Tage, über die die Jahreswerte gerechnet werden. Das Diagramm `Tägliche Fahrten` zeigt die Fahrten je Tag über den gesamten Feed; ziehen Sie die beiden Griffe (`Erster Tag` und `Letzter Tag`), um den Zeitraum festzulegen, oder wählen Sie `Optimaler Zeitraum` (der Abschnitt, den der Fahrplan vollständig abdeckt, standardmäßig verwendet) oder `Gesamter Zeitraum`.
+- `Verkehrszeiten`: der Name jeder Verkehrszeit und die Endzeit jeder Verkehrszeit von `Früh` bis `Abend` im Format HH:MM. Jede Verkehrszeit beginnt, wo die vorige endet, und `Nacht` reicht bis zum Ende des Betriebstags (48:00). Überschreiben Sie einen Namen, um die Verkehrszeit im ganzen Explorer umzubenennen; leeren Sie das Feld, um den Standardnamen wiederherzustellen.
 - `Fahrzeuge`: die `Wendezeit`, die Standzeit am Ende jeder Fahrt, in Minuten.
 
 Klicken Sie auf `Speichern`, um die Änderungen zu übernehmen. Sie werden für dieses Bundle **nur in diesem Browser** gespeichert.

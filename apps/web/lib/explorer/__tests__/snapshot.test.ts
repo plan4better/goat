@@ -13,7 +13,6 @@ const manifest = (bytes: number): SnapshotManifest => ({
   layers_revision: 1,
   files: [{ name: "stops", rows: 1, bytes, url: "/stops.parquet" }],
   warnings: {},
-  shape_dist_unit: null,
   service_window: [null, null],
 });
 const db = { loadParquet: vi.fn(async () => undefined) } as unknown as ExplorerDb;
