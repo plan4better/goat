@@ -499,7 +499,10 @@ def _plain_number(number: str) -> str:
 
 #: Spellings a place's name is written in either way: "St. Martin" for
 #: "Sankt Martin", "Strasse" for "Straße".
-_SPELLINGS = ((re.compile(r"\bst\.\s*"), "sankt "), (re.compile(r"\bstr\.\s*"), "strasse "))
+_SPELLINGS = (
+    (re.compile(r"\bst\.\s*"), "sankt "),
+    (re.compile(r"\bstr\.\s*"), "strasse "),
+)
 
 
 def _plain_name(name: str) -> str:
