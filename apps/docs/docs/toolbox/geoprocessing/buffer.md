@@ -125,6 +125,6 @@ The result layer contains the column <code>buffer_distance</code>. With the <b>C
 
 :::tip Tip
 
-Want to style your buffers and create nice-looking maps? See [Styling](../../map/layer_style/style/styling.md).
+Want to style your buffers and create nice-looking maps? See [Styling](../../map/layer_style/style.md).
 
 :::

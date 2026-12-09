@@ -314,7 +314,7 @@ By clicking on <img src={require('/img/icons/3dots.png').default} alt="Options" 
 
 :::tip tip
 
-Want to change the design of your layers? See [Layer Style](../category/style).  
+Want to change the design of your layers? See [Layer Style](../map/layer_style/style.md).  
 Only want to visualize parts of your dataset? See [Filter](./filter). 
 
 :::

@@ -78,7 +78,7 @@ Klicken Sie auf Haltepunkte, um Details anzuzeigen, einschließlich **Name des H
 
 :::tip Tipp
 
-Falls Sie an einem bestimmten Verkehrsmittel interessiert sind, z.B. nur Busse, können Sie das [attributbasierte Styling](../../map/layer_style/style/attribute_based_styling) verwenden, um die Punktfarbe basierend auf der gewünschten Spalte anzupassen.
+Falls Sie an einem bestimmten Verkehrsmittel interessiert sind, z.B. nur Busse, können Sie [die Punktfarbe nach dieser Spalte gestalten](../../map/layer_style/style.md#style-by-data).
 
 :::
 
