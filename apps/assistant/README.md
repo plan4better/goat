@@ -497,6 +497,8 @@ into the conversation's history or is stored anywhere. One per answer; it takes 
 (`POST /conversations/{id}/documents`, up to 50 MiB and 10 files a conversation; `assistant.documents`). The type is
 told by the file's first bytes, never by its name or the type the upload claims (`documents.attach.sniff`). A PDF
 with more than 2,000 pages is refused rather than stored cut off, which neither the user nor the model would be told.
+The chat shows an attached image (a pasted screenshot too) as a picture: `GET .../documents/{document_id}/image`
+returns it as stored to the conversation's owner, and nothing for a PDF.
 An attached file is a scratch file of its conversation, kept in the assistant's own table (`assistant.document`,
 bytes and page texts) and not in My Content: a PDF someone asked one question about should not fill a shared folder,
 and a Bauantrag should not land in one by accident. A file meant to stay goes into a folder's Documents in core. The
