@@ -206,13 +206,11 @@ def replace_secrets(text: str, secrets: Sequence[str]) -> str:
         # Every character of the string would be a secret of its own.
         raise TypeError("secrets must be a sequence of strings, not a string")
     forms = {form for secret in secrets if secret for form in _written_forms(secret)}
-    # Longest first: a secret that begins another one leaves no tail. Replaced
-    # one by one, not by a pattern built from them: a code scanner reads such a
-    # pattern as the secret itself in the result, and so every redacted log
-    # line as one that logs the secret.
-    for form in sorted(forms, key=len, reverse=True):
-        text = text.replace(form, "***")
-    return text
+    if not forms:
+        return text
+    # Longest first: a secret that begins another one leaves no tail.
+    longest_first = sorted(forms, key=len, reverse=True)
+    return re.sub("|".join(map(re.escape, longest_first)), "***", text)
 
 
 def redact_secrets(text: str, secrets: Sequence[str]) -> str:
