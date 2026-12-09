@@ -913,8 +913,8 @@ def house_issues(
                         "result_covered",
                         "/symbol",
                         f"{other.name!r} lies above the result {layer.name!r} and covers it. Draw "
-                        f"{other.name!r} as an outline or at {theme.context_fill_opacity_max:.2f} "
-                        "opacity or less, hide it, or move the result up.",
+                        f"{other.name!r} as an outline or below {COVERING_OPACITY:.2f} "
+                        "opacity, hide it, or move the result up.",
                         level="warning",
                         codes=HOUSE_CODES,
                         params={"layer": other.name, "result": layer.name},
