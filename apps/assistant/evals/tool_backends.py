@@ -24,13 +24,16 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+from goatlib.analysis.schemas.catchment_area_v2 import DEFAULT_SPEED_KMH
 from goatlib.tools.base import BaseToolRunner
 from goatlib.tools.registry import get_tool
 from goatlib.tools.workflow_arguments import PLACEHOLDER_ID
 from goatlib.tools.workflow_runner import (
     add_run_context,
     passed_on_step,
+    substitute_variables_in_config,
     tool_arguments,
+    variable_map,
 )
 from pydantic import ValidationError
 
@@ -52,6 +55,12 @@ COMPUTED = frozenset(
         "aggregate_polygon",
     }
 )
+#: Drawn, not routed (``_catchment``), and only for a SQL step that reads it:
+#: a catchment's own export and an aggregation of it keep RESULT_LAYER, whose
+#: numbers the tasks' answers are graded on.
+DRAWN_FOR_SQL = frozenset({"catchment_area_v2"})
+#: Speed of a mode without one in goatlib's table (car follows maxspeed there).
+_CAR_KMH = 40.0
 _GEOMETRY_NAMES = ("geometry", "geom")
 _GEOMETRY_KINDS = {"POINT": "point", "LINESTRING": "line", "POLYGON": "polygon"}
 
@@ -114,6 +123,74 @@ def _read_output(path: Path, fallback: str) -> Table:
     finally:
         con.close()
     return table
+
+
+def _catchment(config: Mapping[str, Any], start: Table) -> Table:
+    """A catchment as the stand-in draws it, with no street network to route
+    on: rings around the start points as the crow flies, at the mode's
+    default speed (goatlib's ``DEFAULT_SPEED_KMH``), one per step, each with
+    the ``cost_step`` (its minutes) the real tool writes. Plausible shapes, so
+    a step after it (a share of parcels covered, the residents within a band)
+    reads areas that fit the question; never the routed answer."""
+    mode = str(config.get("routing_mode") or "walking")
+    speed = float(config.get("speed") or DEFAULT_SPEED_KMH.get(mode, _CAR_KMH))
+    minutes = float(config.get("max_cost") or 15)
+    steps = max(1, int(config.get("steps") or 3))
+    rings = config.get("polygon_difference", True) is not False
+    con = duckdb.connect()
+    try:
+        con.execute("LOAD spatial")
+        _create_input(con, "start", start)
+        # Metres in a metric projection of the fixture area (UTM 33, Leipzig).
+        disks = " UNION ALL ".join(
+            f"SELECT {k} AS id, {round(minutes * k / steps)} AS cost_step, "
+            "ST_Transform(ST_Union_Agg(ST_Buffer(ST_Transform(geometry, "
+            "'EPSG:4326', 'EPSG:25833', always_xy := true), "
+            f"{speed * 1000 * minutes * k / steps / 60})), 'EPSG:25833', "
+            "'EPSG:4326', always_xy := true) AS geometry FROM start"
+            for k in range(1, steps + 1)
+        )
+        con.execute(f"CREATE TABLE disks AS {disks}")
+        relation = (
+            "(SELECT d.id, d.cost_step, CASE WHEN p.geometry IS NULL THEN d.geometry "
+            "ELSE ST_Difference(d.geometry, p.geometry) END AS geometry "
+            "FROM disks d LEFT JOIN disks p ON p.id = d.id - 1) _c"
+            if rings
+            else "disks"
+        )
+        return fetch_table(
+            con,
+            relation,
+            {"id": "INTEGER", "cost_step": "INTEGER"},
+            "geometry",
+            "polygon",
+        )
+    finally:
+        con.close()
+
+
+def drawn_catchment(
+    node: Mapping[str, Any],
+    nodes: list[dict[str, Any]],
+    edges: list[dict[str, Any]],
+    variables: list[dict[str, Any]],
+    table_of: Callable[[str], Table | None],
+) -> Table | None:
+    """The catchment of ``node`` drawn from its start points (``_catchment``),
+    with the workflow's variables in its settings as a run resolves them;
+    None when the start points are not computed here."""
+    into = [e for e in edges if str(e.get("target")) == str(node["id"])]
+    edge = next(
+        (e for e in into if e.get("targetHandle") == "starting_points"),
+        into[0] if into else None,
+    )
+    source = next((n for n in nodes if edge and n["id"] == edge.get("source")), None)
+    delivered = passed_on_step(source, edges, nodes) if source else None
+    start = table_of(str(delivered["id"])) if delivered else None
+    config = dict((node.get("data") or {}).get("config") or {})
+    if var_map := variable_map(variables):
+        config = substitute_variables_in_config(config, var_map)
+    return _catchment(config, start) if start is not None else None
 
 
 def run_tool(

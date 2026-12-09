@@ -375,6 +375,10 @@ def _run_query(
     return table, None
 
 
+#: Steps that read a catchment's fixed result rather than a drawn one.
+_READS_FIXED_CATCHMENT = frozenset({"aggregate_points", "aggregate_polygon"})
+
+
 def run_sql_steps(
     config: Mapping[str, Any], layer_of: Callable[[str], FixtureLayer | None]
 ) -> dict[str, SqlResult]:
@@ -384,7 +388,7 @@ def run_sql_steps(
     result of a tool that is not computed (or a layer the fixture lacks) is
     left out."""
     # Imported here: tool_backends builds on this module.
-    from evals.tool_backends import COMPUTED, run_tool
+    from evals.tool_backends import COMPUTED, DRAWN_FOR_SQL, drawn_catchment, run_tool
 
     nodes = {str(n["id"]): n for n in config.get("nodes") or [] if "id" in n}
     edges = [e for e in config.get("edges") or [] if isinstance(e, dict)]
@@ -402,6 +406,42 @@ def run_sql_steps(
             return result.table if result is not None else None
         return None
 
+    def from_catchment(node_id: str, seen: frozenset[str] = frozenset()) -> bool:
+        """Whether the step is a catchment or reads one, at any depth."""
+        if node_id in seen:
+            return False
+        if ((nodes.get(node_id) or {}).get("data") or {}).get(
+            "processId"
+        ) in DRAWN_FOR_SQL:
+            return True
+        return any(
+            from_catchment(str(e["source"]), seen | {node_id})
+            for e in edges
+            if str(e.get("target")) == node_id
+        )
+
+    def table_for(reader: str) -> Callable[[str], Table | None]:
+        """What a step running ``reader`` reads: as ``table_of``, and a
+        catchment drawn from its start points (``DRAWN_FOR_SQL``). An
+        aggregation of anything made from a catchment reads nothing: it keeps
+        the fixed result (RESULT_LAYER) the tasks' numbers are graded on."""
+
+        def read(node_id: str) -> Table | None:
+            if reader in _READS_FIXED_CATCHMENT and from_catchment(node_id):
+                return None
+            node = nodes.get(node_id)
+            if ((node or {}).get("data") or {}).get("processId") in DRAWN_FOR_SQL:
+                return drawn_catchment(
+                    node,  # type: ignore[arg-type]
+                    list(nodes.values()),
+                    edges,
+                    config.get("variables") or [],
+                    table_of,
+                )
+            return table_of(node_id)
+
+        return read
+
     def compute(node_id: str) -> SqlResult | None:
         if node_id in done:
             return done[node_id]
@@ -413,7 +453,7 @@ def run_sql_steps(
                     list(nodes.values()),
                     edges,
                     config.get("variables") or [],
-                    table_of,
+                    table_for(str((nodes[node_id].get("data") or {}).get("processId"))),
                 )
             except ValueError as error:
                 done[node_id] = SqlResult(None, str(error))
@@ -426,7 +466,7 @@ def run_sql_steps(
             if str(e.get("target")) == node_id
         )
         try:
-            tables = [table_of(source) for _, source in incoming]
+            tables = [table_for(SQL_TOOL)(source) for _, source in incoming]
         except ValueError as error:
             done[node_id] = SqlResult(None, str(error))
             return done[node_id]
@@ -438,8 +478,8 @@ def run_sql_steps(
         except ValueError as error:
             done[node_id] = SqlResult(None, str(error))
             return done[node_id]
-        table, error = _run_query(sql, [t for t in tables if t is not None])
-        done[node_id] = SqlResult(table, error)
+        table, failed = _run_query(sql, [t for t in tables if t is not None])
+        done[node_id] = SqlResult(table, failed)
         return done[node_id]
 
     for node_id, node in nodes.items():

@@ -1177,7 +1177,8 @@ ANSWERS: dict[str, tuple[list[Call], str]] = {
     ),
     "wf-48": _created(
         FLOOD_AREA,
-        "The workflow intersects the districts with the flood zone; the area per district in hectares comes from its saved layer.",
+        "The flood zone covers 1,899.8 ha of Mitte, the most of any district.",
+        ("workflow_run", {"workflow_id": "0b6f0000-0000-0000-0000-000000000001"}),
     ),
     "wf-49": _created(
         EMPTY_DISTRICTS,

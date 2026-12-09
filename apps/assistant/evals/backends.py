@@ -813,7 +813,7 @@ def _build_more_workflow_layers() -> tuple[FixtureLayer, ...]:
         }
         for n in range(24)
     ]
-    bands = [
+    bands: list[dict[str, Any]] = [
         {"von": 0, "bis": 400, "klasse": "klein"},
         {"von": 400, "bis": 800, "klasse": "mittel"},
         {"von": 800, "bis": None, "klasse": "gross"},
@@ -1412,7 +1412,8 @@ def _shape_of(layer: FixtureLayer, feature: Mapping[str, Any]) -> dict[str, Any]
     one (``"_geom"``), else the one drawn around its point (``_geometry``)."""
     wkt = feature.get("_geom")
     if wkt:
-        return json.loads(_wkt_geometry(wkt))
+        shape: dict[str, Any] = json.loads(_wkt_geometry(wkt))
+        return shape
     return _geometry(layer, feature["_at"])
 
 
@@ -1634,7 +1635,7 @@ def _area_m2(feature: Mapping[str, Any]) -> float:
     if feature.get("_geom"):
         shape_ = wkt_loads(feature["_geom"])
         # Degrees to meters at the latitude of the fixture area.
-        return shape_.area * 111_190.0 * 69_500.0
+        return float(shape_.area) * 111_190.0 * 69_500.0
     return 0.0
 
 

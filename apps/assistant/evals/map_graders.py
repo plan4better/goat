@@ -608,7 +608,7 @@ def _luminance(color: str) -> float:
         c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
         for c in (v / 255 for v in hex_to_rgb(opaque(color)))
     ]
-    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    return float(0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2])
 
 
 def _lightness_monotonic(document: dict[str, Any], geometry: str) -> str | None:

@@ -140,3 +140,73 @@ def test_an_export_after_a_filtered_dataset_saves_its_rows() -> None:
     assert BY_NUMBER[35].features[0]["name"] == "Mitte"
     inside = [f for f in BY_NUMBER[51].features if mitte.intersects(Point(f["_at"]))]
     assert len(result.table.rows) == len(inside) > 0
+
+
+def test_a_catchment_is_drawn_as_rings_at_the_modes_speed() -> None:
+    """No network to route on: rings around the start points at goatlib's
+    default speed, one per step, inner first, with the minutes as cost_step."""
+    from evals.sql_backends import Table
+    from evals.tool_backends import _catchment
+
+    start = Table(
+        "point",
+        {"name": "string"},
+        (
+            {
+                "name": "A",
+                "_geojson": '{"type": "Point", "coordinates": [12.37, 51.34]}',
+                "_at": (12.37, 51.34),
+            },
+        ),
+    )
+    table = _catchment({"routing_mode": "walking", "max_cost": 10, "steps": 2}, start)
+    assert table.geometry == "polygon"
+    assert sorted(row["cost_step"] for row in table.rows) == [5, 10]
+    inner = next(row for row in table.rows if row["cost_step"] == 5)
+    outer = next(row for row in table.rows if row["cost_step"] == 10)
+    # The 10 minute ring leaves the 5 minute disk out: its centre is a hole.
+    assert inner["_geom"].startswith("POLYGON") and "), (" in outer["_geom"]
+
+
+def test_a_drawn_catchment_takes_the_workflows_variables() -> None:
+    """A run resolves a variable in the catchment's settings: the drawn one
+    reads the minutes from it too, from the start points' input."""
+    from evals.sql_backends import Table
+    from evals.tool_backends import drawn_catchment
+
+    start = Table(
+        "point",
+        {"name": "string"},
+        (
+            {
+                "name": "A",
+                "_geojson": '{"type": "Point", "coordinates": [12.37, 51.34]}',
+                "_at": (12.37, 51.34),
+            },
+        ),
+    )
+    nodes: list[dict[str, Any]] = [
+        {"id": "shops", "data": {"type": "dataset"}},
+        {
+            "id": "walk",
+            "data": {
+                "type": "tool",
+                "processId": "catchment_area_v2",
+                "config": {
+                    "routing_mode": "walking",
+                    "max_cost": "{{@minutes}}",
+                    "steps": 1,
+                },
+            },
+        },
+    ]
+    edges = [{"source": "shops", "target": "walk", "targetHandle": "starting_points"}]
+    variables = [{"name": "minutes", "type": "number", "defaultValue": 12}]
+    table = drawn_catchment(
+        nodes[1],
+        nodes,
+        edges,
+        variables,
+        lambda node_id: start if node_id == "shops" else None,
+    )
+    assert table is not None and [row["cost_step"] for row in table.rows] == [12]

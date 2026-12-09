@@ -482,7 +482,9 @@ def test_a_run_reads_two_inputs_and_a_sql_step_before() -> None:
     assert runs[last].table.rows[0]["top"] == STOP_DEPARTURES[0]
 
 
-def test_a_step_that_reads_a_tools_result_is_not_computed() -> None:
+def test_a_sql_step_after_a_catchment_reads_its_drawn_rings() -> None:
+    """With no network to route on, the stand-in draws the catchment a SQL
+    step reads (tool_backends.DRAWN_FOR_SQL): one ring per step."""
     config = _config(
         {
             "name": "After a catchment",
@@ -508,7 +510,9 @@ def test_a_step_that_reads_a_tools_result_is_not_computed() -> None:
         }
     )
     layers = {layer.layer_id: layer for layer in WORKFLOW_LAYERS}
-    assert run_sql_steps(config, layers.get) == {}
+    [result] = run_sql_steps(config, layers.get).values()
+    assert result.error is None and result.table is not None
+    assert [row["cost_step"] for row in result.table.rows] == [10]
 
 
 # ---- the rule and the new checks through the harness ---------------------------
