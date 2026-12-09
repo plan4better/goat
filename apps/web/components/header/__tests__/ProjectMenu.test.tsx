@@ -7,6 +7,9 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
 vi.mock("react-map-gl/maplibre", () => ({ useMap: () => ({ map: undefined }) }));
+vi.mock("@/hooks/explorer/useExplorerLeave", () => ({
+  useExplorerLeave: () => (proceed: () => void) => proceed(),
+}));
 vi.mock("@/components/common/PopperMenu", () => ({
   default: ({ menuItems }: { menuItems: { id: string; label: string }[] }) => (
     <ul>

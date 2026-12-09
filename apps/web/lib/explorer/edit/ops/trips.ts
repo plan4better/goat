@@ -462,13 +462,11 @@ export interface StopTimeInput {
   departure_s: number | null;
 }
 
-/** 5.1 The stop times typed for one trip; with `follow`, the stops after
- * the last one typed move by as much as its departure did. */
+/** 5.1 The stop times typed for one trip; the others as they are. */
 export async function setStopTimes(
   db: SqlRunner,
   trip_idx: number,
-  times: StopTimeInput[],
-  follow: boolean
+  times: StopTimeInput[]
 ): Promise<Built<TripsFacts>> {
   const [trip] = await tripRows(db, [trip_idx]);
   const facts: TripsFacts = { line: await lineOf(db, [trip.route_idx]), trips: 1, trip_idxs: [trip_idx] };
@@ -481,32 +479,14 @@ export async function setStopTimes(
       if (s !== null && !Number.isInteger(s)) throw new Error(`Not whole seconds: ${s}`);
   }
 
-  // The later stops move by as much as the last stop typed departs later.
-  let by = 0;
-  const lastSeq = Math.max(...times.map((x) => x.stop_sequence));
-  if (follow && times.length) {
-    const was = calls.find((c) => c.stop_sequence === lastSeq) as Call;
-    const now = typed.get(lastSeq) as StopTimeInput;
-    const before = was.departure_s ?? was.arrival_s;
-    const after = now.departure_s ?? now.arrival_s;
-    if (before !== null && after !== null) by = after - before;
-  }
   const next = calls.map((c) => {
     const x = typed.get(c.stop_sequence);
-    if (x) return { ...c, arrival_s: x.arrival_s, departure_s: x.departure_s };
-    if (by && c.stop_sequence > lastSeq)
-      return {
-        ...c,
-        arrival_s: c.arrival_s === null ? null : c.arrival_s + by,
-        departure_s: c.departure_s === null ? null : c.departure_s + by,
-      };
-    return c;
+    return x ? { ...c, arrival_s: x.arrival_s, departure_s: x.departure_s } : c;
   });
   const changed = next.filter(
     (c, i) => c.arrival_s !== calls[i].arrival_s || c.departure_s !== calls[i].departure_s
   );
   facts.stops = changed.length;
-  if (by) facts.by_s = by;
   if (!changed.length) return refusal(facts, "goat_stop_times_unchanged");
 
   // Every stop timed both ways or not at all, the ends timed, and never

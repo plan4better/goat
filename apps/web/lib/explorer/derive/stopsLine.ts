@@ -6,17 +6,14 @@
  * Times are the median over the pattern's trips on the Explorer's date (all
  * its trips when none run that day), as offsets from each trip's first
  * departure — frequency trips are their template's times. Distances come
- * from `shape_dist`, in metres through the feed's unit, and otherwise as the
- * crow flies between the stops.
+ * from `shape_dist`, in metres as the import stores them, and otherwise as
+ * the crow flies between the stops.
  */
 import type { SqlRunner } from "@/lib/explorer/db/types";
 import { activeServicesSql } from "@/lib/explorer/derive/calendar";
 import type { Direction } from "@/lib/explorer/derive/directions";
 import { type TripRange, inTripRange } from "@/lib/explorer/derive/runs";
 import { DEFAULT_SETTINGS, type Period } from "@/lib/explorer/settings";
-
-/** Metres per `shape_dist_traveled` unit, by the manifest's unit. */
-export const METRES_PER_UNIT: Record<string, number> = { m: 1, km: 1000, ft: 0.3048, mi: 1609.344 };
 
 export interface LineStop {
   stop_idx: number;
@@ -88,7 +85,6 @@ export async function stopsLine(
   direction: Direction,
   pattern_idx: number,
   date: string,
-  shapeDistUnit: string | null,
   periods: Period[] = DEFAULT_SETTINGS.periods
 ): Promise<StopsLine> {
   const range = inTripRange(route);
@@ -141,7 +137,6 @@ export async function stopsLine(
       : Promise.resolve([]),
   ]);
 
-  const scale = shapeDistUnit ? (METRES_PER_UNIT[shapeDistUnit] ?? null) : null;
   const byPos = new Map(offsets.map((o) => [o.i, o]));
   const stopInfo = new Map(info.map((s) => [s.stop_idx, s]));
 
@@ -180,7 +175,7 @@ export async function stopsLine(
   for (let i = 0; i < stops.length - 1; i++) {
     const a = byPos.get(i);
     const b = byPos.get(i + 1);
-    const along = scale !== null && a?.dist != null && b?.dist != null ? (b.dist - a.dist) * scale : null;
+    const along = a?.dist != null && b?.dist != null ? b.dist - a.dist : null;
     stops[i].next_m = along !== null && along > 0 ? along : crowFlies(stops[i], stops[i + 1]);
     const ta = stops[i].minutes;
     const tb = stops[i + 1].minutes;

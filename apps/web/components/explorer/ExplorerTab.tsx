@@ -5,11 +5,12 @@
  * platform shows it on the map. The operating cost sits below, in CostSection.
  */
 import { Box, List, Stack, Typography } from "@mui/material";
-import { type ReactNode, memo, useDeferredValue, useMemo, useState } from "react";
+import { type ReactNode, memo, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
+import { dayRunsStore } from "@/lib/explorer/dayRunsStore";
 import {
   filterCount,
   listPlaces,
@@ -118,6 +119,11 @@ export function ExplorerTab() {
   const date = useAppSelector((s) => s.explorer.date);
   const { complete } = useExplorer();
   const dayRuns = useRouteDayRuns(complete ? db : undefined, date).data ?? null;
+  // The map's lines-here menu dims those not running as this list does.
+  useEffect(() => {
+    dayRunsStore.set(dayRuns);
+  }, [dayRuns]);
+  useEffect(() => () => dayRunsStore.set(null), []);
   const stops = useStops(db);
   const agencies = useAgencies(db);
   const [query, setQuery] = useState("");

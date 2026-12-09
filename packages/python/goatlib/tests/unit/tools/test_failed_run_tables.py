@@ -335,7 +335,9 @@ class TestBundleCreateFiltered:
         )
         ingested: list[str] = []
 
-        def ingest(*, user_id: str, layer_id: str, parquet_path: Path) -> dict:
+        def ingest(
+            *, user_id: str, layer_id: str, parquet_path: Path, **_: object
+        ) -> dict:
             ingested.append(layer_id)
             return {"geometry_type": "LINESTRING", "feature_count": 3, "size": 10}
 

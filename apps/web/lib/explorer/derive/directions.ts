@@ -4,8 +4,12 @@
  *
  * 1. A pattern is the trips with one ordered list of stops (`patterns`).
  * 2. Patterns are grouped into directions: by `direction_id` when every trip
- *    of the route has one, otherwise by comparing stop orders — patterns that
- *    visit their shared stops in the same order go the same way.
+ *    of the route has one and it tells them apart (no value holding patterns
+ *    that run opposite ways: a feed giving every trip 0 both ways, as Great
+ *    Britain's rail feed does, tells nothing), otherwise by comparing
+ *    stop orders — patterns that visit their shared stops in the same order
+ *    go the same way. Stops are compared by their station (8 Dec 2026): a
+ *    train at another platform runs the same way.
  * 3. A direction's main pattern is the one with the most trips; the others
  *    are variants: a short turn runs a stretch of it, an express skips some of
  *    its stops, a branch leaves it.
@@ -63,6 +67,8 @@ export interface StopInfo {
   lon: number | null;
   /** The parent station's name, which riders know the stop by. */
   station: string | null;
+  /** Its parent station, by which stops are compared; none, the stop. */
+  parent_idx?: number | null;
 }
 
 /** Trips of one pattern with one direction_id and headsign. */
@@ -180,10 +186,16 @@ export function deriveDirections(
   const ordered = [...patterns].sort(
     (a, b) => b.n_trips - a.n_trips || b.stops.length - a.stops.length || a.pattern_idx - b.pattern_idx
   );
+  // Each pattern's stops by station, as they are compared.
+  const stations = new Map(
+    patterns.map((p) => [p.pattern_idx, p.stops.map((s) => stops.get(s)?.parent_idx ?? s)])
+  );
+  const at = (p: PatternInfo) => stations.get(p.pattern_idx) as number[];
 
-  // Group: by the feed's direction_id when every trip has one.
+  // Group: by the feed's direction_id when every trip has one and it tells
+  // them apart.
   const allHaveId = trips.length > 0 && trips.every((t) => t.direction_id !== null);
-  const groups: PatternInfo[][] = [];
+  let groups: PatternInfo[][] = [];
   if (allHaveId) {
     const byId = new Map<number, PatternInfo[]>();
     for (const p of ordered) {
@@ -195,10 +207,21 @@ export function deriveDirections(
       byId.set(id, [...(byId.get(id) ?? []), p]);
     }
     [...byId.keys()].sort((a, b) => a - b).forEach((id) => groups.push(byId.get(id) as PatternInfo[]));
-  } else {
+    // Patterns under one value running opposite ways: it tells them not
+    // apart, and the stop orders decide. Only then: one value for a line
+    // running one way is right as it is.
+    const opposed = groups.some((g) =>
+      g.some((p) => {
+        const agree = orderAgreement(at(g[0]), at(p));
+        return agree !== null && agree <= -SAME_WAY;
+      })
+    );
+    if (opposed) groups = [];
+  }
+  if (!groups.length) {
     for (const p of ordered) {
       const home = groups.find((g) => {
-        const agree = orderAgreement(g[0].stops, p.stops);
+        const agree = orderAgreement(at(g[0]), at(p));
         return agree !== null && agree >= SAME_WAY;
       });
       if (home) home.push(p);
@@ -219,9 +242,12 @@ export function deriveDirections(
         };
     const patternsOut = group.map((p): DirectionPattern => {
       let kind: VariantKind = "main";
-      if (p !== main) {
-        if (isContiguousSub(main.stops, p.stops)) kind = "short_turn";
-        else if (isSubsequence(main.stops, p.stops)) kind = "express";
+      // By station: the main pattern at other platforms is the main pattern
+      // (not offered apart), and another platform is no branch.
+      const sameRun = at(p).join() === at(main).join();
+      if (p !== main && !sameRun) {
+        if (isContiguousSub(at(main), at(p))) kind = "short_turn";
+        else if (isSubsequence(at(main), at(p))) kind = "express";
         else kind = "branch";
       }
       // Where it goes: its last stop where that is not the main pattern's.
@@ -230,7 +256,7 @@ export function deriveDirections(
       // only a pattern ending where the main one does.
       const end = p.stops[p.stops.length - 1];
       const destination =
-        end === main.stops[main.stops.length - 1]
+        at(p)[at(p).length - 1] === at(main)[at(main).length - 1]
           ? (sharedHeadsign(byPattern.get(p.pattern_idx) ?? []) ?? stopName(stops, end))
           : stopName(stops, end);
       return { pattern_idx: p.pattern_idx, kind, destination, n_trips: p.n_trips };
@@ -273,7 +299,7 @@ export async function routeDirections(db: SqlRunner, route: TripRange & { route_
   const ids = [...new Set(plain.flatMap((p) => p.stops))];
   const stopRows = ids.length
     ? await db.all<StopInfo>(`
-        SELECT s.stop_idx, s.name, s.lat, s.lon, p.name AS station
+        SELECT s.stop_idx, s.name, s.lat, s.lon, p.name AS station, s.parent_idx
         FROM stops s LEFT JOIN stops p ON p.stop_idx = s.parent_idx
         WHERE s.stop_idx IN (${ids.join(",")})`)
     : [];

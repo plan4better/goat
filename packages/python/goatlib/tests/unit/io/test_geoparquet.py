@@ -16,6 +16,7 @@ from goatlib.io.geoparquet import (
     verify_geoparquet_optimization,
     write_optimized_geoparquet,
 )
+from goatlib.io.spatial_order import hilbert_key
 
 
 @pytest.fixture
@@ -332,3 +333,35 @@ def test_row_groups_are_spatially_compact(
         block=500,
     )
     assert spread < 0.1
+
+
+def test_large_geometries_fill_row_groups_by_bytes(
+    duckdb_con: duckdb.DuckDBPyConnection, tmp_path: Path
+) -> None:
+    """Long lines, as a city's shape lines are: the writer holds a row group in
+    memory, so it caps them by bytes (PARQUET_ROW_GROUP_BYTES), not only by
+    rows, and keeps them in Hilbert order. DuckDB fills row groups 2,048 rows
+    at a time, so it takes more rows than that to split."""
+    out = tmp_path / "lines.parquet"
+    # 5,000 lines of 1,500 points (about 24 kB each): a 2,048-row batch is
+    # about 49 MB, over the cap.
+    write_optimized_geoparquet(
+        duckdb_con,
+        """SELECT i AS id, ST_MakeLine(list(ST_Point(i * 0.001 + k * 1e-7, k * 1e-7)
+                                         ORDER BY k)) AS geometry
+           FROM range(5000) a(i), range(1500) b(k) GROUP BY i""",
+        out,
+    )
+    groups = duckdb_con.execute(
+        f"SELECT count(DISTINCT row_group_id) FROM parquet_metadata('{out}')"
+    ).fetchone()[0]
+    assert groups > 1
+    # Still in Hilbert order: the key never falls from one row to the next,
+    # in the file's order (the key's extent subquery is a join, which keeps
+    # no order of its own).
+    relation = f"read_parquet('{out}', file_row_number = true)"
+    keys = duckdb_con.execute(
+        f"SELECT {hilbert_key('geometry', relation)} FROM {relation} "
+        "ORDER BY file_row_number"
+    ).fetchall()
+    assert all(a[0] <= b[0] for a, b in zip(keys, keys[1:]))

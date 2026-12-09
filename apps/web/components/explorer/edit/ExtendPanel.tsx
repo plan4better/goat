@@ -1,14 +1,23 @@
 /**
- * Extend a line (1.3): the line and direction, how far it reaches, and the
- * line's end as the Stops tab draws it: the terminus, the stops it runs on
+ * Extend a line (1.3): the line and direction, and the line's end as the Stops tab draws it: the terminus, the stops it runs on
  * to (each can be taken off again), and where the next is chosen, nearest
  * the last first, or on the map (a crosshair until the edit is applied).
- * Under them, how the new end is timed. The Apply bar at the panel's foot
- * says what it costs.
+ * Under them, extended at the end, the trips' destination: the new
+ * terminus's name until the planner writes another. The Apply bar at the
+ * panel's foot asks how far it reaches and says what it costs.
  */
-import { Box, IconButton, Stack, Tooltip, Typography } from "@mui/material";
+import {
+  Box,
+  Divider,
+  IconButton,
+  InputAdornment,
+  Stack,
+  TextField,
+  Tooltip,
+  Typography,
+} from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
@@ -23,16 +32,29 @@ import { useDraftEditShown } from "@/hooks/explorer/useDraftEdit";
 import { type LocationRow, useLocationsOfType, useRoutes } from "@/hooks/explorer/useExplorerData";
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
+import FormLabelHelper from "@/components/common/FormLabelHelper";
+import { useFieldLabelColor } from "@/components/common/useFieldLabelColor";
 import { useExplorer } from "@/components/explorer/ExplorerContext";
-import { RAIL, Rail, StopDot } from "@/components/explorer/LineDiagram";
+import { RAIL, Rail } from "@/components/explorer/LineDiagram";
 import { RouteBadge } from "@/components/explorer/RouteBadge";
+import { HopLine } from "@/components/explorer/RouteStops";
 import { PX } from "@/components/explorer/SectionHeader";
 import { StopMarker } from "@/components/explorer/StopMarker";
 import { directionLabel } from "@/components/explorer/directionWords";
-import { ScopePicker } from "@/components/explorer/edit/ScopePicker";
-import { NearestPicker } from "@/components/explorer/edit/StopDetails";
+import { FOCUS_NAME, HopDistance, RailEnd, STOP_ROW, StopLine } from "@/components/explorer/edit/LineRows";
+import { NearestPicker, fieldSx } from "@/components/explorer/edit/StopDetails";
+import { SELECTOR_HEIGHT } from "@/components/map/panels/common/Selector";
 
 type Extending = Extract<EditDraft, { kind: "line-extend" }>;
+
+/** The destination field as a direction picker (GOAT's dropdown) shows a
+ * direction: as tall, "→ Place" in its bold body text, 14 px in. */
+const DESTINATION_SX = {
+  ...fieldSx(SELECTOR_HEIGHT),
+  // Doubled (&&): over fieldSx's own 13 px text and 10 px inset.
+  "&& .MuiOutlinedInput-root": { typography: "body2", fontWeight: "bold" },
+  "&& .MuiInputBase-input": { pl: "0.3em" },
+};
 
 export function ExtendPanel({ draft }: { draft: Extending }) {
   const { t } = useTranslation("common");
@@ -44,7 +66,8 @@ export function ExtendPanel({ draft }: { draft: Extending }) {
   const color = route ? routeColor(route.color, modeOf(route.route_type)) : theme.palette.text.disabled;
   const drawing = useAppSelector((s) => s.explorer.drawing);
   const direction = drawing?.directions.find((d) => d.patterns.includes(draft.scope.pattern_idx));
-  const facts = edit?.building?.kind === "line-extend" && edit.built?.ok ? edit.building.built.facts : null;
+  const refused =
+    edit?.building?.kind === "line-extend" && edit.built && !edit.built.ok ? edit.built.refused : null;
 
   const stops = useLocationsOfType(db, 0);
   const byIdx = useMemo(() => new Map((stops.data ?? []).map((s) => [s.stop_idx, s])), [stops.data]);
@@ -70,16 +93,76 @@ export function ExtendPanel({ draft }: { draft: Extending }) {
     };
   }, [dispatch]);
 
-  const set = (adds: number[]) => dispatch(setEditDraft({ ...draft, adds }));
-  const terminus = { key: "t", stop: draft.stop_idx, fresh: false };
-  const added = draft.adds.map((a, j) => ({ key: `a${j}`, stop: a, fresh: true, j }));
-  // In the trips' order: the terminus first at the end, last at the start.
-  const rows = draft.end === "end" ? [terminus, ...added] : [...[...added].reverse(), terminus];
+  // Back to no stops, a destination typed goes too: the next stops picked
+  // name their own.
+  const set = (adds: number[]) =>
+    dispatch(setEditDraft({ ...draft, adds, ...(adds.length ? {} : { destination: undefined }) }));
+  // Its title coloured as the pickers' are, focused or not.
+  const [focused, setFocused] = useState(false);
+  const labelColor = useFieldLabelColor(false, focused);
+  // The new terminus's name, as the edit takes it (its station's, else its
+  // own): said by the edit refused too, its destination left empty.
+  const lastName = (edit?.building?.kind === "line-extend" ? edit.building.built.facts?.to_name : null) ?? "";
+  // As the Insert panel draws the line about a stop (LineRows): the line's
+  // own rail running on past the terminus, the new stretch dashed beyond it,
+  // the new stops in the primary colour; the outermost is the line's end.
+  const focus = theme.palette.primary.main;
+  const atEnd = draft.end === "end";
+  const terminus = (
+    <StopLine
+      key="t"
+      color={color}
+      name={byIdx.get(draft.stop_idx)?.name ?? "…"}
+      end={!draft.adds.length}
+      rail={
+        <>
+          <Rail color={color} top={atEnd} bottom={!atEnd} />
+          <Rail color={focus} top={!atEnd} bottom={atEnd} dashed />
+        </>
+      }
+    />
+  );
+  const added = draft.adds.map((a, j) => (
+    <StopLine
+      key={`a${j}`}
+      color={focus}
+      nameColor="primary.main"
+      name={byIdx.get(a)?.name ?? "…"}
+      end={j === draft.adds.length - 1}
+      rail={<Rail color={focus} top bottom dashed />}
+      action={
+        <Tooltip title={t("explorer_extend_remove")} placement="top">
+          <IconButton
+            size="small"
+            aria-label={t("explorer_extend_remove")}
+            onClick={() => set(draft.adds.filter((_, x) => x !== j))}
+            sx={{ color: "text.secondary" }}>
+            <Icon iconName={ICON_NAME.XCLOSE} style={{ fontSize: 11 }} htmlColor="inherit" />
+          </IconButton>
+        </Tooltip>
+      }
+    />
+  ));
+  // Each gap out from the terminus: how far, and how long as the trips are
+  // timed (changed afterwards as any running time is, 5.3).
+  const hops =
+    edit?.building?.kind === "line-extend" && edit.building.built.ok ? edit.building.built.facts.hops : [];
+  const gap = (o: number) => (
+    <HopLine key={`h${o}`} color={focus} dashed>
+      {hops[o] && (
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <HopDistance metres={hops[o].metres} />
+          <Typography variant="caption" color="text.disabled" noWrap>
+            {t("explorer_n_min", { count: hops[o].minutes - (hops[o - 1]?.minutes ?? 0) })}
+          </Typography>
+        </Stack>
+      )}
+    </HopLine>
+  );
   const picker = (
-    <Stack key="pick" direction="row" alignItems="center" spacing={1.5} sx={{ minHeight: 32 }}>
+    <Stack key="pick" direction="row" alignItems="center" spacing={1.5} sx={{ minHeight: STOP_ROW }}>
       <Box sx={{ position: "relative", width: RAIL, alignSelf: "stretch", flexShrink: 0 }}>
-        <Rail color={color} top={draft.end === "end"} bottom={draft.end === "start"} />
-        <StopDot color={theme.palette.primary.main} end={false} />
+        <Rail color={focus} top={atEnd} bottom={!atEnd} dashed />
       </Box>
       <Box sx={{ flex: 1, minWidth: 0, py: 0.5 }}>
         <NearestPicker
@@ -90,10 +173,11 @@ export function ExtendPanel({ draft }: { draft: Extending }) {
           away={away}
           value={null}
           onChange={(s) => s !== null && set([...draft.adds, s])}
-          mark={<StopMarker size={10} />}
+          mark={<StopMarker size={10} fill={focus} />}
           label={t("explorer_extend_add")}
           placeholder={t("explorer_insert_choose")}
           noOptions={t("explorer_no_stops")}
+          sx={FOCUS_NAME}
         />
       </Box>
     </Stack>
@@ -121,65 +205,58 @@ export function ExtendPanel({ draft }: { draft: Extending }) {
           </Stack>
         )}
       </Box>
-      {edit?.scope && (
-        <Box sx={{ px: PX, pb: 1.5 }}>
-          <ScopePicker scope={edit.scope} />
-        </Box>
-      )}
       <Box sx={{ px: PX, pb: 2 }}>
-        {draft.end === "start" && picker}
-        {rows.map((r, n) => {
-          const name = byIdx.get(r.stop)?.name ?? "…";
-          // The line's own end runs on into it; the outermost stop is the end.
-          const outer = draft.end === "end" ? n === rows.length - 1 : n === 0;
-          return (
-            <Stack
-              key={r.key}
-              className="ext"
-              direction="row"
-              alignItems="center"
-              spacing={1.5}
-              sx={{ minHeight: 32 }}>
-              <Box sx={{ position: "relative", width: RAIL, alignSelf: "stretch", flexShrink: 0 }}>
-                <Rail color={color} top bottom />
-                <StopDot color={r.fresh ? theme.palette.primary.main : color} end={!r.fresh && outer} />
-              </Box>
-              <Typography
-                variant="body2"
-                fontWeight={r.fresh ? 500 : 700}
-                noWrap
-                title={name}
-                sx={{ flex: 1, minWidth: 0 }}>
-                {name}
-              </Typography>
-              {"j" in r && (
-                <Tooltip title={t("explorer_extend_remove")} placement="top">
-                  <IconButton
-                    size="small"
-                    aria-label={t("explorer_extend_remove")}
-                    onClick={() => set(draft.adds.filter((_, x) => x !== r.j))}
-                    sx={{ color: "text.secondary" }}>
-                    <Icon iconName={ICON_NAME.XCLOSE} style={{ fontSize: 11 }} htmlColor="inherit" />
-                  </IconButton>
-                </Tooltip>
-              )}
-            </Stack>
-          );
-        })}
-        {draft.end === "end" && picker}
-        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-          {t("explorer_insert_or_map")}
-        </Typography>
-        {facts && draft.adds.length > 0 && (
-          <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
-            {t("explorer_extend_timed", {
-              minutes: Math.max(1, Math.round(facts.seconds / 60)),
-              speed: facts.speed_kmh,
-            })}
-            {draft.adds.length > 1 && ` ${t("explorer_extend_untimed_between")}`}
-          </Typography>
+        {/* In the trips' order: outward from the terminus at the end, in
+            towards it at the start. */}
+        {atEnd ? (
+          <>
+            <RailEnd color={color} />
+            {terminus}
+            {added.flatMap((row, o) => [gap(o), row])}
+            {picker}
+          </>
+        ) : (
+          <>
+            {picker}
+            {/* Outermost first: each stop, then the gap in to the one nearer. */}
+            {added.flatMap((row, o) => [gap(o), row]).reverse()}
+            {terminus}
+            <RailEnd color={color} />
+          </>
         )}
       </Box>
+      {/* Extended at the end, the trips are headed for it. */}
+      {draft.end === "end" && draft.adds.length > 0 && (
+        <>
+          <Divider />
+          {/* Titled as the Apply to picker is (GOAT's field label). */}
+          <Box sx={{ px: PX, pt: 1.5, pb: 2 }}>
+            <FormLabelHelper label={t("explorer_extend_destination")} color={labelColor} />
+            {/* As a direction picker shows a direction: its arrow, then where. */}
+            <TextField
+              size="small"
+              fullWidth
+              value={draft.destination ?? lastName}
+              error={refused?.field === "destination"}
+              helperText={refused?.field === "destination" ? t(`explorer_field_${refused.code}`) : undefined}
+              onChange={(e) => dispatch(setEditDraft({ ...draft, destination: e.target.value }))}
+              onFocus={() => setFocused(true)}
+              onBlur={() => setFocused(false)}
+              inputProps={{ "aria-label": t("explorer_extend_destination") }}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start" sx={{ ml: "14px", mr: 0 }}>
+                    <Typography variant="body2" fontWeight="bold" color="text.primary" aria-hidden>
+                      →
+                    </Typography>
+                  </InputAdornment>
+                ),
+              }}
+              sx={DESTINATION_SX}
+            />
+          </Box>
+        </>
+      )}
     </Stack>
   );
 }

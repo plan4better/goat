@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 
 import { ICON_NAME } from "@p4b/ui/components/Icon";
 
-import { takeLeave } from "@/lib/explorer/edit/leave";
+import { dropLeave } from "@/lib/explorer/edit/leave";
 import { setExitState } from "@/lib/store/explorer/slice";
 
 import { useExplorerSave } from "@/hooks/explorer/useExplorerSave";
@@ -41,7 +41,7 @@ export function ExitDialog() {
 
   const keepEditing = () => {
     if (saving) return;
-    takeLeave();
+    dropLeave();
     dispatch(setExitState(null));
   };
 

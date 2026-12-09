@@ -23,14 +23,11 @@ export function ApplyBar({
   edit,
   impact,
   titled = true,
-  scoped = true,
 }: {
   edit: DraftEdit;
   impact?: ReactNode;
   /** Its own title; none at the foot of a draft's panel, which has one. */
   titled?: boolean;
-  /** Its Apply to; none where the draft's panel asks it first. */
-  scoped?: boolean;
 }) {
   const { t } = useTranslation("common");
   const { built, bar, applying } = edit;
@@ -49,7 +46,7 @@ export function ApplyBar({
       {titled && edit.words && <ChangeRow words={edit.words} danger={!!bar?.danger && !impact} />}
       {/* How far an edit on a line reaches, then what it takes with it,
           where it has a card for it. */}
-      {scoped && edit.scope && <ScopePicker scope={edit.scope} />}
+      {edit.scope && <ScopePicker scope={edit.scope} />}
       {(edit.building?.kind === "stop-move" || edit.building?.kind === "stop-delete") &&
         edit.building.built.facts &&
         edit.building.built.facts.trips > 0 && (

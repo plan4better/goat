@@ -35,7 +35,6 @@ export interface SnapshotManifest {
   layers_revision: number;
   files: SnapshotFile[];
   warnings: Record<string, number>;
-  shape_dist_unit: string | null;
   /** The member whose features are the shapes as lines: `shape_lines`, an
    * older import's `shapes`, or none. */
   shape_lines_role?: string | null;

@@ -1,8 +1,9 @@
 /**
  * Editing in the Explorer, for a user who may write the bundle: the edit
- * bar on the Explorer tab (on the Layers tab it is hidden: editing lives in
- * the Explorer, board 17), its second row (the selection's actions or a line
- * mode's controls) and under it what a tool does; its keys, the dialogs
+ * bar (on either tab of the left panel: switched to the Layers tab, only
+ * the panel changes, the Explorer around it stays), its second row (the
+ * selection's actions or a line mode's controls) and under it what a tool
+ * does; its keys, the dialogs
  * edits are made in, the exit dialog wherever leaving starts, and the
  * browser's warning before a reload drops unsaved changes.
  */
@@ -28,7 +29,6 @@ import { TripDialogs } from "@/components/explorer/edit/TripDialogs";
 
 export function ExplorerEditing({ compact, barHidden }: { compact: boolean; barHidden: boolean }) {
   const { session } = useExplorer();
-  const onExplorerTab = useAppSelector((s) => s.explorer.leftTab === "explorer");
   const unsaved = useAppSelector((s) => s.explorer.edit.changes.length > 0);
   const actions = useEditActions();
   const dispatch = useAppDispatch();
@@ -40,7 +40,7 @@ export function ExplorerEditing({ compact, barHidden }: { compact: boolean; barH
   useLeaveWarning(unsaved);
   return (
     <>
-      {session && onExplorerTab && !barHidden && (
+      {session && !barHidden && (
         <>
           <EditBar compact={compact} undo={actions.undo} redo={actions.redo} />
           <ToolHint />

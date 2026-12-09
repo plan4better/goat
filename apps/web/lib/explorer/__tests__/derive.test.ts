@@ -8,7 +8,7 @@
  * - stops 0.01° of longitude apart at 52.5° N, 676.9 m;
  * - R1 on weekdays: T1 08:00–08:08 and T2 08:10–08:18 S1→S5, T4 08:30–08:34
  *   S1→S3 (direction 0), T3 08:20–08:28 S5→S1 (direction 1); T1, T2, T4 give
- *   their distance in km (2.72, 2.72, 1.36), T3 none;
+ *   their distance (2.72, 2.72, 1.36 km, stored in metres), T3 none;
  * - R2: U1 23:50–24:10 and U2 24:20–24:50, one block, no direction_id;
  * - R3: the Saturday loop S1→S2→S3→S1;
  * - R4: F1 every 10 min 06:00–09:00 on weekdays, F2 on 25 December only.
@@ -340,6 +340,40 @@ describe("directions", () => {
     ]);
   });
 
+  it("tells two directions apart by their stations where every trip has one direction_id", () => {
+    // As Heathrow Express in Great Britain's feed: every trip 0, both ways,
+    // and each way at its own platforms. Stations 10, 20, 30; platforms
+    // 11/12, 21/22, 31/32.
+    const platform = (stop_idx: number) => ({
+      stop_idx,
+      name: `P${stop_idx}`,
+      lat: 0,
+      lon: 0,
+      station: `S${Math.floor(stop_idx / 10) * 10}`,
+      parent_idx: Math.floor(stop_idx / 10) * 10,
+    });
+    const stops = new Map([11, 12, 21, 22, 31, 32].map((i) => [i, platform(i)]));
+    const directions = deriveDirections(
+      [
+        { pattern_idx: 0, stops: [11, 21, 31], n_trips: 10 },
+        // The same run from other platforms.
+        { pattern_idx: 1, stops: [12, 21, 32], n_trips: 5 },
+        // The way back.
+        { pattern_idx: 2, stops: [32, 22, 11], n_trips: 8 },
+      ],
+      [
+        { pattern_idx: 0, direction_id: 0, headsign: null, n: 10 },
+        { pattern_idx: 1, direction_id: 0, headsign: null, n: 5 },
+        { pattern_idx: 2, direction_id: 0, headsign: null, n: 8 },
+      ],
+      stops
+    );
+    expect(directions.map((d) => d.patterns.map((p) => `${p.pattern_idx}:${p.kind}`))).toEqual([
+      ["0:main", "1:main"],
+      ["2:main"],
+    ]);
+  });
+
   it("calls a pattern that skips stops of the main one an express", async () => {
     expect(await summary("R4")).toEqual([
       { label: "To Sixth", patterns: ["main to Sixth", "express to Sixth"] },
@@ -586,12 +620,12 @@ describe("filters", () => {
 
 describe("stops line", () => {
   // R1 towards Fifth: T1 and T2 run S1→S5, 2 min and 0.68 km a hop (the
-  // feed's shape_dist is in km); T4 turns at S3.
+  // feed's shape_dist, in metres); T4 turns at S3.
   const line = async (date: string) => {
     const r = route("R1");
     const { directions } = await routeDirections(db, r);
     const toFifth = directions.find((d) => label(d) === "To Fifth") as Direction;
-    return { toFifth, result: await stopsLine(db, r, toFifth, toFifth.key, date, "km") };
+    return { toFifth, result: await stopsLine(db, r, toFifth, toFifth.key, date) };
   };
 
   it("times and measures every hop of the main pattern", async () => {
@@ -627,7 +661,7 @@ describe("stops line", () => {
     const r = route("R1");
     const { directions } = await routeDirections(db, r);
     const back = directions.find((d) => label(d) !== "To Fifth") as Direction;
-    const result = await stopsLine(db, r, back, back.key, "2026-10-14", "km");
+    const result = await stopsLine(db, r, back, back.key, "2026-10-14");
     expect(Math.round(result.stops[0].next_m ?? 0)).toBe(677);
   });
 });

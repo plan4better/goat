@@ -7,7 +7,7 @@
  */
 import { Box, ButtonBase, Stack, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { memo, useCallback, useRef } from "react";
+import { type ReactNode, memo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { Direction } from "@/lib/explorer/derive/directions";
@@ -66,15 +66,59 @@ const StopRow = memo(function StopRow({
           {stop.name}
         </Typography>
       </Stack>
-      <Typography
-        variant="body2"
-        color="text.secondary"
-        sx={{ flexShrink: 0, fontVariantNumeric: "tabular-nums", pr: 0.5 }}>
-        {stop.minutes !== null ? `${stop.minutes}′` : "–"}
-      </Typography>
+      <StopMinutes minutes={stop.minutes} />
     </ButtonBase>
   );
 });
+
+/** A stop's minutes from the line's first stop, at its row's right; a dash
+ * where no trip gives a time. In `color` where the stop is the one in focus. */
+export function StopMinutes({
+  minutes,
+  color = "text.secondary",
+}: {
+  minutes: number | null;
+  color?: string;
+}) {
+  return (
+    <Typography
+      variant="body2"
+      color={color}
+      sx={{ flexShrink: 0, fontVariantNumeric: "tabular-nums", pr: 0.5 }}>
+      {minutes !== null ? `${minutes}′` : "–"}
+    </Typography>
+  );
+}
+
+/** Between two stops on the line: the rail running on, and how far and how
+ * long, quietly (`children`: the words, or a field for them). Taller
+ * (`minHeight`) where a few stops have the room of a whole panel. */
+export function HopLine({
+  color,
+  minHeight = 22,
+  dashed = false,
+  children,
+}: {
+  color: string;
+  minHeight?: number;
+  /** The rail dashed (`Rail`): a stretch an edit is adding. */
+  dashed?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Stack
+      className="hop"
+      direction="row"
+      alignItems="center"
+      spacing={1.5}
+      sx={{ position: "relative", minHeight }}>
+      <Box sx={{ position: "relative", width: RAIL, alignSelf: "stretch", flexShrink: 0 }}>
+        <Rail color={color} top bottom dashed={dashed} />
+      </Box>
+      <Box sx={{ flex: 1, minWidth: 0, color: "text.disabled" }}>{children}</Box>
+    </Stack>
+  );
+}
 
 /** Between two stops: how far, how long; and where short turns end. */
 const HopRow = memo(function HopRow({ stop, color, last }: { stop: LineStop; color: string; last: boolean }) {
@@ -116,19 +160,11 @@ const HopRow = memo(function HopRow({ stop, color, last }: { stop: LineStop; col
         </Stack>
       ))}
       {!last && (
-        <Stack
-          className="hop"
-          direction="row"
-          alignItems="center"
-          spacing={1.5}
-          sx={{ position: "relative", minHeight: 22 }}>
-          <Box sx={{ position: "relative", width: RAIL, alignSelf: "stretch", flexShrink: 0 }}>
-            <Rail color={color} top bottom />
-          </Box>
-          <Typography variant="caption" color="text.disabled" sx={{ flex: 1, minWidth: 0 }} noWrap>
+        <HopLine color={color}>
+          <Typography variant="caption" color="text.disabled" display="block" noWrap>
             {hop}
           </Typography>
-        </Stack>
+        </HopLine>
       )}
     </>
   );
@@ -138,7 +174,7 @@ export function RouteStops({ route, directions }: { route: RouteRow; directions:
   const { t, i18n } = useTranslation("common");
   const dispatch = useAppDispatch();
 
-  const { db, complete, shapeDistUnit, settings } = useExplorer();
+  const { db, complete, settings } = useExplorer();
   const date = useAppSelector((s) => s.explorer.date);
   const picked = useAppSelector((s) => pickedStop(s.explorer));
   // A stop's timetable opens in the right panel; picked again, it closes.
@@ -169,15 +205,7 @@ export function RouteStops({ route, directions }: { route: RouteRow; directions:
   const direction = shown?.direction;
   const pattern_idx = shown?.pattern_idx;
 
-  const line = useStopsLine(
-    complete ? db : undefined,
-    route,
-    direction,
-    pattern_idx,
-    date,
-    shapeDistUnit,
-    settings.periods
-  );
+  const line = useStopsLine(complete ? db : undefined, route, direction, pattern_idx, date, settings.periods);
   // The day's trips, as the trip strip counts them (the same query, kept):
   // the direction's whole, or the variant's.
   const dayTrips = useRouteTrips(complete ? db : undefined, route, date);

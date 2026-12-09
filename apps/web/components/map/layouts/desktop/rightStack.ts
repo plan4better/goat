@@ -50,10 +50,12 @@ export function rightStackInsets({
   /** The Explorer's right panel plus its gap, 0 when it is closed. */
   explorerRightRoom: number;
 }): RightStackInsets {
-  // The right-hand panels belong to the data view, not the Explorer.
+  // Editing a layer's features is the data view's, not the Explorer's; a
+  // layer's panel (or the toolbox) shows with it too, in the place of its
+  // right panel (`explorerRightRoom` 0 then).
   const panels: number[] = [];
   if (featureEdit && !explorerActive) panels.push(FEATURE_EDIT_PANEL_WIDTH);
-  if (rightPanel && !explorerActive) panels.push(RIGHT_PANEL_WIDTH);
+  if (rightPanel) panels.push(RIGHT_PANEL_WIDTH);
   const panelsWidth = stackWidth(panels);
   const all = stackWidth(measureCard ? [MEASURE_CARD_WIDTH, ...panels] : panels);
   return {

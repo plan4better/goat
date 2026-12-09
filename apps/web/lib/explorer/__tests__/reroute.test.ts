@@ -61,14 +61,7 @@ describe("1.2 reroute a path", () => {
     const timesBefore = await times(db);
     const placesBefore = await placesOn(db, "T1");
     const distsBefore = await dists(db, "T1");
-    const built = await reroutePath(
-      db,
-      await idx(db, "S2"),
-      await idx(db, "S3"),
-      VIA,
-      scope("direction"),
-      "km"
-    );
+    const built = await reroutePath(db, await idx(db, "S2"), await idx(db, "S3"), VIA, scope("direction"));
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.facts).toMatchObject({ trips: 3, forked: 0 });
     expect(built.facts.metres).toBeGreaterThan(500);
@@ -82,7 +75,7 @@ describe("1.2 reroute a path", () => {
     for (const k of [2, 3, 4]) expect(places[k].d - placesBefore[k].d).toBeCloseTo(built.facts.metres, 0);
     const d = await dists(db, "T1");
     expect(d[1]).toBeCloseTo(distsBefore[1]);
-    expect(d[4] - distsBefore[4]).toBeCloseTo(built.facts.metres / 1000, 2);
+    expect(d[4] - distsBefore[4]).toBeCloseTo(built.facts.metres, 0);
     // T4's last stop, S3, where T1's is on the same path.
     expect((await placesOn(db, "T4")).at(-1)?.d).toBeCloseTo(places[2].d, 3);
     const [t1] = await db.all<{ length_m: number }>("SELECT length_m FROM trips WHERE trip_id = 'T1'");
@@ -101,14 +94,7 @@ describe("1.2 reroute a path", () => {
   });
 
   it("gives the variant's trips a copy when the short turn runs the stretch too", async () => {
-    const built = await reroutePath(
-      db,
-      await idx(db, "S2"),
-      await idx(db, "S3"),
-      VIA,
-      scope("variant"),
-      "km"
-    );
+    const built = await reroutePath(db, await idx(db, "S2"), await idx(db, "S3"), VIA, scope("variant"));
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.facts).toMatchObject({ trips: 2, forked: 1 });
     const session = new EditSession(db);
@@ -127,21 +113,14 @@ describe("1.2 reroute a path", () => {
   });
 
   it("passes over the other direction's path drawn through its stops, and says so", async () => {
-    const built = await reroutePath(db, await idx(db, "S2"), await idx(db, "S3"), VIA, scope("line"), "km");
+    const built = await reroutePath(db, await idx(db, "S2"), await idx(db, "S3"), VIA, scope("line"));
     if (!built.ok) throw new Error(built.refused.code);
     expect(built.facts.trips).toBe(4);
     expect(built.checks.map((c) => c.code)).toContain("goat_reroute_chain_skipped");
   });
 
   it("refuses where the trips call at the two stops not back to back", async () => {
-    const built = await reroutePath(
-      db,
-      await idx(db, "S1"),
-      await idx(db, "S3"),
-      VIA,
-      scope("direction"),
-      "km"
-    );
+    const built = await reroutePath(db, await idx(db, "S1"), await idx(db, "S3"), VIA, scope("direction"));
     expect(built.ok).toBe(false);
     if (!built.ok) expect(built.refused.code).toBe("goat_scope_empty");
   });
@@ -160,7 +139,6 @@ describe("1.2 reroute a path", () => {
       await idx(db, "S3"),
       VIA,
       scope("direction"),
-      "km",
       road
     );
     if (!built.ok) throw new Error(built.refused.code);

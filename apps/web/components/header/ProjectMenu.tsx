@@ -10,6 +10,8 @@ import { ICON_NAME } from "@p4b/ui/components/Icon";
 import { privacyPolicyUrl } from "@/lib/constants";
 import type { Project } from "@/lib/validations/project";
 
+import { useExplorerLeave } from "@/hooks/explorer/useExplorerLeave";
+
 import type { PopperMenuItem } from "@/components/common/PopperMenu";
 import MoreMenu from "@/components/common/PopperMenu";
 import ProjectMenuButton from "@/components/header/ProjectMenuButton";
@@ -38,6 +40,7 @@ export default function ProjectMenu({
   const theme = useTheme();
   const { t, i18n } = useTranslation(["common"]);
   const { map } = useMap();
+  const leaveExplorer = useExplorerLeave();
   const lng = i18n.language === "de" ? "/de" : "";
   const [isEditingProjectMetadata, setIsEditingProjectMetadata] = useState(false);
   const [showDeleteProjectDialog, setShowDeleteProjectDialog] = useState(false);
@@ -50,9 +53,11 @@ export default function ProjectMenu({
         icon: ICON_NAME.HOUSE,
         label: t("common:home"),
         group: "basic",
-        onClick: () => {
-          window.location.href = "/home";
-        },
+        // Unsaved Explorer edits ask first, in the Explorer's own dialog.
+        onClick: () =>
+          leaveExplorer(() => {
+            window.location.href = "/home";
+          }),
       },
       {
         id: "edit_metadata",
@@ -134,7 +139,17 @@ export default function ProjectMenu({
     } else {
       return [...publicMenuItems, ...commonMenuItems];
     }
-  }, [t, theme.palette.error.main, project?.max_extent, viewOnly, isLoggedIn, map, onProjectUpdate, lng]);
+  }, [
+    t,
+    theme.palette.error.main,
+    project?.max_extent,
+    viewOnly,
+    isLoggedIn,
+    map,
+    onProjectUpdate,
+    lng,
+    leaveExplorer,
+  ]);
 
   return (
     <>

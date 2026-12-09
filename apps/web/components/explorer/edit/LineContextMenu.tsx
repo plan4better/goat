@@ -54,6 +54,7 @@ function segmentMenu(t: TFunction): PopperMenuItem[] {
   return [
     { id: "insert", label: t("explorer_insert_existing_stop"), icon: ICON_NAME.PLUS },
     { id: "create", label: t("explorer_create_new_stop"), icon: ICON_NAME.CIRCLE_DOT },
+    { id: "hop-time", label: t("explorer_hop_time_edit"), icon: ICON_NAME.CLOCK, group: "time" },
   ];
 }
 
@@ -69,7 +70,7 @@ export function LineContextMenu() {
   const at = useAppSelector((s) => s.explorer.lineMenu);
   const drawing = useAppSelector((s) => s.explorer.drawing);
   const choice = useAppSelector((s) => s.explorer.pattern);
-  const { insertBetween, createBetween, removeFromLine, extend, cutLine } = useLineStopEdits();
+  const { insertBetween, createBetween, removeFromLine, extend, cutLine, hopTime } = useLineStopEdits();
   const selection = useSelectionActions();
   const [resolved, setResolved] = useState<Resolved | null>(null);
 
@@ -157,7 +158,8 @@ export function LineContextMenu() {
             if (shown.kind === "selection") selection?.actions.find((a) => a.id === item.id)?.run();
             else if (shown.kind === "segment")
               if (item.id === "create") createBetween(shown.a, shown.b, shown.at[0], shown.at[1]);
-              else insertBetween(shown.a, shown.b);
+              else if (item.id === "hop-time") hopTime(shown.a, shown.b);
+              else insertBetween(shown.a, shown.b, shown.at);
             else if (item.id === "extend-end" || item.id === "extend-start")
               extend(shown.stop.stop_idx, item.id === "extend-end" ? "end" : "start");
             else if (item.id === "cut-end" || item.id === "cut-start")

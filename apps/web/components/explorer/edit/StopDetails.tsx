@@ -26,7 +26,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { useTranslation } from "react-i18next";
 import { toast } from "react-toastify";
 
-import { ICON_NAME } from "@p4b/ui/components/Icon";
+import { ICON_NAME, Icon } from "@p4b/ui/components/Icon";
 
 import {
   EDITABLE_LOCATION_TYPES,
@@ -46,7 +46,7 @@ import {
 } from "@/lib/explorer/edit/ops/stopRules";
 import { sameStopValues } from "@/lib/explorer/edit/ops/stops";
 import type { Check } from "@/lib/explorer/edit/ops/types";
-import { distance } from "@/lib/explorer/format";
+import { count, distance } from "@/lib/explorer/format";
 import { openExplorerPanel, setEditDraft } from "@/lib/store/explorer/slice";
 
 import { useDraftEditShown } from "@/hooks/explorer/useDraftEdit";
@@ -59,39 +59,56 @@ import {
 } from "@/hooks/explorer/useExplorerData";
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
+import FormLabelHelper from "@/components/common/FormLabelHelper";
 import { useExplorer } from "@/components/explorer/ExplorerContext";
 import { RouteListItem } from "@/components/explorer/RouteListItem";
 import { ICON_GAP, PX, SectionHeader } from "@/components/explorer/SectionHeader";
 import { StopMarker } from "@/components/explorer/StopMarker";
+import { SELECTOR_HEIGHT } from "@/components/map/panels/common/Selector";
 
 /** The label column, as wide as the longest label ("Description"). */
 const LABEL_W = 88;
 
-/** A field as the Explorer's settings have them: 32 px, 13 px text. */
-export const FIELD_SX = {
-  "& .MuiOutlinedInput-root": {
-    minHeight: 32,
-    borderRadius: 1,
-    bgcolor: "background.paper",
-    fontSize: "0.8125rem",
-  },
-  "& .MuiOutlinedInput-root:not(.MuiAutocomplete-inputRoot)": { height: 32 },
-  // Text 10 px in from the border, where a dropdown's value starts too.
-  "& .MuiInputBase-input": { px: "10px", py: 0 },
-  // A mark at the start (a colour's swatch) brings its own room: none of
-  // MUI's 14 px before it.
-  "& .MuiInputBase-adornedStart": { pl: 0 },
-  // The search fields' own padding off: their text starts where the other
-  // fields' does.
-  "&& .MuiAutocomplete-inputRoot": { py: 0, pl: 0 },
-  "&& .MuiAutocomplete-inputRoot .MuiAutocomplete-input": { px: "10px", py: 0, height: 32 },
-  // Its arrow where the dropdowns' is (MUI puts it 2 px further in).
-  "&& .MuiAutocomplete-endAdornment": { right: "7px" },
-  "& .MuiSelect-select": { display: "flex", alignItems: "center" },
-  "& .MuiFormHelperText-root": { mx: 0, mt: 0.5, fontSize: "0.6875rem", lineHeight: 1.4 },
-  // A locked field's note (why its type stays) is read, not greyed out.
-  "& .MuiFormHelperText-root.Mui-disabled": { color: "text.secondary" },
-};
+/** The height of the Explorer's edit fields, text, dropdown and search alike. */
+export const FIELD_HEIGHT = 32;
+/** A field among small text, a figure in a line: as tall as the Explorer's
+ * pills (the date and the speed). */
+export const COMPACT_FIELD_HEIGHT = 28;
+
+/** A field's note or error under it: small, close. */
+export const HELPER_TEXT_SX = { mx: 0, mt: 0.5, fontSize: "0.6875rem", lineHeight: 1.4 };
+
+/** A field as the Explorer's settings have them, `height` px tall (text,
+ * dropdown and search alike), 13 px text. */
+export function fieldSx(height: number = FIELD_HEIGHT) {
+  return {
+    "& .MuiOutlinedInput-root": {
+      minHeight: height,
+      borderRadius: 1,
+      bgcolor: "background.paper",
+      fontSize: "0.8125rem",
+    },
+    "& .MuiOutlinedInput-root:not(.MuiAutocomplete-inputRoot)": { height },
+    // Text 10 px in from the border, where a dropdown's value starts too.
+    "& .MuiInputBase-input": { px: "10px", py: 0 },
+    // A mark at the start (a colour's swatch) brings its own room: none of
+    // MUI's 14 px before it.
+    "& .MuiInputBase-adornedStart": { pl: 0 },
+    // The search fields' own padding off: their text starts where the other
+    // fields' does.
+    "&& .MuiAutocomplete-inputRoot": { py: 0, pl: 0 },
+    "&& .MuiAutocomplete-inputRoot .MuiAutocomplete-input": { px: "10px", py: 0, height },
+    // Its arrow where the dropdowns' is (MUI puts it 2 px further in).
+    "&& .MuiAutocomplete-endAdornment": { right: "7px" },
+    "& .MuiSelect-select": { display: "flex", alignItems: "center" },
+    "& .MuiFormHelperText-root": HELPER_TEXT_SX,
+    // A locked field's note (why its type stays) is read, not greyed out.
+    "& .MuiFormHelperText-root.Mui-disabled": { color: "text.secondary" },
+  };
+}
+
+/** A field as the Explorer's settings have them: FIELD_HEIGHT, 13 px text. */
+export const FIELD_SX = fieldSx();
 /** Every dropdown's options, and the list they open in: one row height
  * and inset, and the Explorer's popup card (the line chooser's). */
 export const OPTION_SX = { minHeight: 32, px: "10px", py: "6px" };
@@ -153,6 +170,16 @@ export function Row({ label, children }: { label: string; children: ReactNode })
   );
 }
 
+/** A field titled above it, as the new line's panel has its fields. */
+function Titled({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Box sx={{ flex: 1, minWidth: 0 }}>
+      <FormLabelHelper label={label} color="text.secondary" />
+      {children}
+    </Box>
+  );
+}
+
 /** The position, typed or pasted: kept as text while it is no position yet,
  * passed on once it is one; put back in step when it changes elsewhere (a
  * drag on the map). */
@@ -160,10 +187,12 @@ function LocationField({
   lat,
   lon,
   onChange,
+  sx = FIELD_SX,
 }: {
   lat: number | null;
   lon: number | null;
   onChange: (lon: number, lat: number) => void;
+  sx?: Record<string, unknown>;
 }) {
   const { t } = useTranslation("common");
   const shown = lat === null || lon === null ? "" : `${Number(lat.toFixed(6))}, ${Number(lon.toFixed(6))}`;
@@ -196,15 +225,19 @@ function LocationField({
         inputMode: "decimal",
         spellCheck: false,
       }}
-      sx={FIELD_SX}
+      sx={sx}
     />
   );
 }
 
+/** Found by name or id; at most PICKER_LIMIT listed, then a note of how
+ * many more a search would find. */
 const PARENT_FILTER = createFilterOptions<LocationRow>({
-  limit: 50,
   stringify: (o) => `${o.name} ${o.stop_id}`,
 });
+const PICKER_LIMIT = 50;
+/** The list's last row, where more match than it shows: not a place. */
+const MORE = -1;
 
 /** Locations nearest first, each with how far it is, found by name or id:
  * the one way the Explorer offers places to pick (a station for a stop, a
@@ -221,6 +254,7 @@ export function NearestPicker({
   noOptions,
   error,
   onBlur,
+  sx,
 }: {
   options: LocationRow[];
   loading: boolean;
@@ -234,8 +268,10 @@ export function NearestPicker({
   noOptions: string;
   error?: string;
   onBlur?: () => void;
+  /** Added to the field's look (`FIELD_SX`), as where it is in focus. */
+  sx?: Record<string, unknown>;
 }) {
-  const { i18n } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const { options, away } = useMemo(() => {
     const m = new Map<number, number>();
     for (const o of all) {
@@ -254,18 +290,50 @@ export function NearestPicker({
       onChange={(_, o) => onChange(o?.stop_idx ?? null)}
       onBlur={onBlur}
       loading={loading}
-      filterOptions={PARENT_FILTER}
+      filterOptions={(opts, state) => {
+        const found = PARENT_FILTER(opts, state);
+        if (found.length <= PICKER_LIMIT) return found;
+        // Then a row saying how many more: typing finds them.
+        const more = { ...found[0], stop_idx: MORE, stop_id: "", name: String(found.length - PICKER_LIMIT) };
+        return [...found.slice(0, PICKER_LIMIT), more];
+      }}
+      getOptionDisabled={(o) => o.stop_idx === MORE}
       getOptionLabel={(o) => o.name}
       isOptionEqualToValue={(a, b) => a.stop_idx === b.stop_idx}
       noOptionsText={noOptions}
-      renderOption={({ key: _key, ...props }, o) => (
-        <Box component="li" {...props} key={o.stop_idx} sx={OPTION_SX}>
-          <Choice icon={mark} label={o.name} note={distance(away.get(o.stop_idx) ?? null, i18n.language)} />
-        </Box>
-      )}
+      renderOption={({ key: _key, ...props }, o) =>
+        o.stop_idx === MORE ? (
+          <Box component="li" {...props} key="more" sx={OPTION_SX}>
+            <Typography variant="caption" color="text.secondary">
+              {t("explorer_picker_more", { n: count(Number(o.name), i18n.language) })}
+            </Typography>
+          </Box>
+        ) : (
+          <Box component="li" {...props} key={o.stop_idx} sx={OPTION_SX}>
+            <Choice
+              icon={mark}
+              label={o.name}
+              // Its station where named otherwise (platforms alike in name
+              // told apart), then how far it is.
+              note={[
+                o.parent_name && o.parent_name !== o.name ? o.parent_name : null,
+                distance(away.get(o.stop_idx) ?? null, i18n.language),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+          </Box>
+        )
+      }
       slotProps={{ paper: { sx: POPUP_SX } }}
       // The search list's own option padding outranks the row's: set here.
-      ListboxProps={{ sx: { "&& .MuiAutocomplete-option": OPTION_SX } }}
+      ListboxProps={{
+        sx: {
+          "&& .MuiAutocomplete-option": OPTION_SX,
+          // The note of how many more: read, not greyed out as disabled.
+          '&& .MuiAutocomplete-option[aria-disabled="true"]': { opacity: 1 },
+        },
+      }}
       renderInput={(params) => (
         <TextField
           {...params}
@@ -275,19 +343,32 @@ export function NearestPicker({
           inputProps={{ ...params.inputProps, "aria-label": label }}
           InputProps={{
             ...params.InputProps,
-            // The picked place's mark, where the dropdowns show theirs.
-            startAdornment: picked ? (
+            // The picked place's mark, where the dropdowns show theirs; till
+            // one is picked, a search's.
+            startAdornment: (
               <Box
                 aria-hidden
+                className={picked ? undefined : "picker-search"}
                 // Where a dropdown's mark sits, its words where theirs start.
-                sx={{ display: "flex", justifyContent: "center", width: 16, ml: "10px", mr: "-2px" }}>
-                {mark}
+                sx={{
+                  display: "flex",
+                  justifyContent: "center",
+                  width: 16,
+                  ml: "10px",
+                  mr: "-2px",
+                  color: "text.secondary",
+                }}>
+                {picked ? (
+                  mark
+                ) : (
+                  <Icon iconName={ICON_NAME.SEARCH} style={{ fontSize: 12 }} htmlColor="inherit" />
+                )}
               </Box>
-            ) : undefined,
+            ),
           }}
         />
       )}
-      sx={FIELD_SX}
+      sx={{ ...FIELD_SX, ...sx }}
     />
   );
 }
@@ -302,6 +383,7 @@ function ParentPicker({
   lon,
   error,
   required,
+  sx,
   onBlur,
 }: {
   value: number | null;
@@ -313,6 +395,7 @@ function ParentPicker({
   error?: string;
   required: boolean;
   onBlur: () => void;
+  sx?: Record<string, unknown>;
 }) {
   const { t } = useTranslation("common");
   const { db } = useExplorer();
@@ -341,6 +424,7 @@ function ParentPicker({
       noOptions={t("explorer_no_stations")}
       error={error}
       onBlur={onBlur}
+      sx={sx}
     />
   );
 }
@@ -358,6 +442,7 @@ export function StopFields({
   onLocation,
   moved = null,
   autoFocus = false,
+  stacked = false,
 }: {
   values: StopValues;
   onChange: (next: Partial<StopValues>) => void;
@@ -375,8 +460,14 @@ export function StopFields({
   /** Metres it was dragged, while the move waits for Apply (board 23). */
   moved?: number | null;
   autoFocus?: boolean;
+  /** Laid out as the new line's panel: titles above the fields, the fields
+   * as tall as its own, the type and accessibility side by side (a new
+   * location's panel). Else the stop editor's rows, titles beside. */
+  stacked?: boolean;
 }) {
   const { t } = useTranslation("common");
+  const fsx = stacked ? fieldSx(SELECTOR_HEIGHT) : FIELD_SX;
+  const Field = stacked ? Titled : Row;
   // A problem is said on its field once the field was left or changed, not
   // before the user had a chance to fill it in.
   const [touched, setTouched] = useState<Set<StopField>>(() => new Set());
@@ -428,11 +519,68 @@ export function StopFields({
   const wheelchairLabel = (w: Wheelchair) =>
     t(w === 0 && inherits ? "explorer_wheelchair_inherit" : `explorer_wheelchair_${w}`);
 
+  // The type and accessibility: side by side in a new location's panel,
+  // each a row of its own in the editor.
+  const typeField = (
+    <Field label={t("explorer_stop_field_location_type")}>
+      <TextField
+        select
+        size="small"
+        fullWidth
+        value={type}
+        disabled={lock || !editableType}
+        error={!!error("location_type")}
+        helperText={error("location_type")}
+        onChange={(e) => setType(Number(e.target.value) as LocationType)}
+        SelectProps={{
+          // The name on the control a user picks with, not the hidden input.
+          SelectDisplayProps: { "aria-label": t("explorer_stop_field_location_type") },
+          renderValue: (k) => <Choice icon={typeIcon(Number(k))} label={t(`explorer_location_type_${k}`)} />,
+          MenuProps: { PaperProps: { sx: POPUP_SX } },
+        }}
+        sx={fsx}>
+        {[...EDITABLE_LOCATION_TYPES, ...(editableType ? [] : [type])].map((k) => (
+          <MenuItem key={k} value={k} sx={OPTION_SX}>
+            <Choice icon={typeIcon(k)} label={t(`explorer_location_type_${k}`)} />
+          </MenuItem>
+        ))}
+      </TextField>
+    </Field>
+  );
+  const wheelchairField = (
+    <Field label={t("explorer_stop_field_wheelchair")}>
+      <TextField
+        select
+        size="small"
+        fullWidth
+        value={values.wheelchair}
+        onChange={(e) => set("wheelchair", { wheelchair: Number(e.target.value) as Wheelchair })}
+        SelectProps={{
+          SelectDisplayProps: { "aria-label": t("explorer_stop_field_wheelchair") },
+          renderValue: (w) => (
+            <Choice
+              icon={wheelchairIcon(w as Wheelchair, inherits)}
+              label={wheelchairLabel(w as Wheelchair)}
+            />
+          ),
+          MenuProps: { PaperProps: { sx: POPUP_SX } },
+        }}
+        sx={fsx}>
+        {([0, 1, 2] as const).map((w) => (
+          <MenuItem key={w} value={w} sx={OPTION_SX}>
+            <Choice icon={wheelchairIcon(w, inherits)} label={wheelchairLabel(w)} />
+          </MenuItem>
+        ))}
+      </TextField>
+    </Field>
+  );
+
   return (
     // Fields 16 px apart, room for a note under one: nearer, they read as
-    // one block (the settings' rows sit 20 px apart, on dividers).
-    <Stack spacing="16px" sx={{ px: PX }}>
-      <Row label={t("explorer_stop_field_name")}>
+    // one block (the settings' rows sit 20 px apart, on dividers). Titled
+    // above them, 12 px, as the new line's panel.
+    <Stack spacing={stacked ? "12px" : "16px"} sx={{ px: PX }}>
+      <Field label={t("explorer_stop_field_name")}>
         <TextField
           size="small"
           fullWidth
@@ -444,37 +592,22 @@ export function StopFields({
           onBlur={() => touch("name")}
           onChange={(e) => set("name", { name: e.target.value })}
           inputProps={{ "aria-label": t("explorer_stop_field_name") }}
-          sx={FIELD_SX}
+          sx={fsx}
         />
-      </Row>
-      <Row label={t("explorer_stop_field_location_type")}>
-        <TextField
-          select
-          size="small"
-          fullWidth
-          value={type}
-          disabled={lock || !editableType}
-          error={!!error("location_type")}
-          helperText={error("location_type")}
-          onChange={(e) => setType(Number(e.target.value) as LocationType)}
-          SelectProps={{
-            // The name on the control a user picks with, not the hidden input.
-            SelectDisplayProps: { "aria-label": t("explorer_stop_field_location_type") },
-            renderValue: (k) => (
-              <Choice icon={typeIcon(Number(k))} label={t(`explorer_location_type_${k}`)} />
-            ),
-            MenuProps: { PaperProps: { sx: POPUP_SX } },
-          }}
-          sx={FIELD_SX}>
-          {[...EDITABLE_LOCATION_TYPES, ...(editableType ? [] : [type])].map((k) => (
-            <MenuItem key={k} value={k} sx={OPTION_SX}>
-              <Choice icon={typeIcon(k)} label={t(`explorer_location_type_${k}`)} />
-            </MenuItem>
-          ))}
-        </TextField>
-      </Row>
+      </Field>
+      {stacked ? (
+        // The type and accessibility side by side, as the new line's
+        // mode and colour.
+        <Stack direction="row" spacing={3}>
+          {typeField}
+          {wheelchairField}
+        </Stack>
+      ) : (
+        typeField
+      )}
       {shown.has("parent_idx") && (
-        <Row label={t(type === 4 ? "explorer_stop_field_parent_platform" : "explorer_stop_field_parent_idx")}>
+        <Field
+          label={t(type === 4 ? "explorer_stop_field_parent_platform" : "explorer_stop_field_parent_idx")}>
           <ParentPicker
             value={values.parent_idx}
             onChange={(parent_idx) => set("parent_idx", { parent_idx })}
@@ -485,43 +618,20 @@ export function StopFields({
             lon={lon}
             required={parentRequired(type)}
             error={error("parent_idx")}
+            sx={stacked ? fsx : undefined}
           />
-        </Row>
+        </Field>
       )}
-      <Row label={t("explorer_stop_field_wheelchair")}>
-        <TextField
-          select
-          size="small"
-          fullWidth
-          value={values.wheelchair}
-          onChange={(e) => set("wheelchair", { wheelchair: Number(e.target.value) as Wheelchair })}
-          SelectProps={{
-            SelectDisplayProps: { "aria-label": t("explorer_stop_field_wheelchair") },
-            renderValue: (w) => (
-              <Choice
-                icon={wheelchairIcon(w as Wheelchair, inherits)}
-                label={wheelchairLabel(w as Wheelchair)}
-              />
-            ),
-            MenuProps: { PaperProps: { sx: POPUP_SX } },
-          }}
-          sx={FIELD_SX}>
-          {([0, 1, 2] as const).map((w) => (
-            <MenuItem key={w} value={w} sx={OPTION_SX}>
-              <Choice icon={wheelchairIcon(w, inherits)} label={wheelchairLabel(w)} />
-            </MenuItem>
-          ))}
-        </TextField>
-      </Row>
-      <Row label={t("explorer_stop_field_location")}>
+      {!stacked && wheelchairField}
+      <Field label={t("explorer_stop_field_location")}>
         {/* Typed, or dragged on the map: both make the same move. */}
-        <LocationField lat={lat} lon={lon} onChange={onLocation} />
+        <LocationField lat={lat} lon={lon} onChange={onLocation} sx={fsx} />
         {moved !== null && (
           <Typography variant="caption" fontWeight={700} color="primary" display="block">
             {t("explorer_moved_on_map", { metres: Math.round(moved) })}
           </Typography>
         )}
-      </Row>
+      </Field>
     </Stack>
   );
 }

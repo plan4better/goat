@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 import threading
 from collections import OrderedDict
 from typing import Any
@@ -96,3 +97,44 @@ def area_table(con: "Any", area: dict) -> str:
     if not row or row[0] not in ("POLYGON", "MULTIPOLYGON"):
         raise ValueError("The area has to be a polygon.")
     return "fetch_area"
+
+
+#: The radius of the sphere the map measures a drawn area on, in metres
+#: (@turf/helpers' earthRadius, as @turf/area 7 takes it).
+MAP_EARTH_RADIUS_M = 6371008.8
+
+
+def _ring_m2(coords: "Any") -> float:
+    """A closed ring's signed area in m², by @turf/area's formula (7.x)."""
+    n = len(coords) - 1
+    if n <= 2:
+        return 0.0
+    total = 0.0
+    for i in range(n):
+        lower = coords[i]
+        middle = coords[0 if i + 1 == n else i + 1]
+        upper = coords[(i + 2) % n if i + 2 >= n else i + 2]
+        total += math.radians(upper[0] - lower[0]) * math.sin(math.radians(middle[1]))
+    return total * MAP_EARTH_RADIUS_M * MAP_EARTH_RADIUS_M / 2
+
+
+def area_km2(con: "Any", area: dict) -> float:
+    """The area's size in km², over all its parts, measured as the map measures
+    it (@turf/area): a limit checked on the same measure never refuses an area
+    the map shows inside it. On the WGS84 spheroid the same area is up to about
+    0.4% larger, more the further from the equator."""
+    from shapely import wkb
+
+    table = area_table(con, area)
+    (geom,) = con.execute(f"SELECT ST_AsWKB(geom) FROM {table}").fetchone()
+    if geom is None:
+        return 0.0
+    shape = wkb.loads(bytes(geom))
+    polygons = getattr(shape, "geoms", [shape])
+    m2 = sum(
+        abs(_ring_m2(p.exterior.coords))
+        - sum(abs(_ring_m2(r.coords)) for r in p.interiors)
+        for p in polygons
+        if p.geom_type == "Polygon"
+    )
+    return m2 / 1e6

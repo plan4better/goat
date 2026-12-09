@@ -3,10 +3,12 @@
 Role → file and per-role column requirements are GTFS-specific and live here;
 which roles are *required* comes from the spec. Every file becomes one layer
 holding its rows and columns as published, typed where the GTFS reference
-types a field (``gtfs_schema``) and text otherwise. Stops carry a geometry
-alongside their own columns, and a derived line layer draws the shape points
-for the map, with a line through the stops for each trip without a shape
-(``stop_chains``); neither replaces the data it is drawn from.
+types a field (``gtfs_schema``) and text otherwise. One field is converted:
+the distances along a shape, to metres where a feed gives another unit
+(``shape_dist``). Stops carry a geometry alongside their own columns, and a
+derived line layer draws the shape points for the map, with a line through
+the stops for each trip without a shape (``stop_chains``); neither replaces
+the data it is drawn from.
 """
 
 import csv
@@ -33,13 +35,6 @@ from goatlib.models.bundle import BundleTypeName
 logger = logging.getLogger(__name__)
 
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-
-#: Rows per row group of the shape lines. The writer holds a row group in
-#: memory, and a network's lines are few but long: a cut through Munich keeps
-#: the whole Germany-wide shapes of its trains, ~5,000 lines and ~200 MB, which
-#: at the default row group size is one group that outgrows the import's
-#: DuckDB memory bound (bound_duckdb), and the lines were skipped.
-SHAPE_LINES_ROW_GROUP_SIZE = 1000
 
 
 def _clean(value: Optional[str]) -> Optional[str]:
@@ -290,7 +285,8 @@ class GtfsImporter(BundleImporter):
     # -- extraction --------------------------------------------------------
 
     def extract_layers(self, source_path: str, workdir: str) -> List[ExtractedLayer]:
-        """One layer per file in the feed, every column kept as published.
+        """One layer per file in the feed, every column kept as published but
+        the distances along a shape, which are stored in metres (``shape_dist``).
 
         Files the spec does not name — agency extensions such as
         `route_directions.txt` — are imported too, with the file name as the
@@ -348,6 +344,7 @@ class GtfsImporter(BundleImporter):
                 )
                 converted[role] = out_path
 
+            self.distances_in_metres(converted, workdir)
             lines = self.lines_layer(converted, workdir)
             if lines is not None:
                 layers.append(lines)
@@ -568,6 +565,33 @@ class GtfsImporter(BundleImporter):
                 os.remove(text_path)
         return out_path
 
+    @staticmethod
+    def distances_in_metres(converted: Dict[str, str], workdir: str) -> None:
+        """``shape_dist_traveled`` in metres, in the typed ``stop_times`` and
+        ``shapes``, as every GOAT tool reads it (``shape_dist``)."""
+        if not {"trips", "stop_times", "stops"} <= converted.keys():
+            return
+        import duckdb
+
+        from goatlib.bundles.importers.pt_network.shape_dist import (
+            shape_dist_to_metres,
+        )
+
+        # Bounded, spilling next to the output: see bound_duckdb.
+        con = bound_duckdb(duckdb.connect(), workdir)
+        try:
+            n = shape_dist_to_metres(
+                con,
+                trips=converted["trips"],
+                stop_times=converted["stop_times"],
+                stops=converted["stops"],
+                shapes=converted.get("shapes"),
+            )
+        finally:
+            con.close()
+        if n:
+            logger.info("shape_dist_traveled: %d shape(s) converted to metres", n)
+
     def lines_layer(
         self, converted: Dict[str, str], workdir: str
     ) -> Optional[ExtractedLayer]:
@@ -634,9 +658,9 @@ class GtfsImporter(BundleImporter):
                 f"FROM read_parquet('{p.replace(chr(39), chr(39) * 2)}')"
                 for p in parts
             )
-            write_optimized_parquet(
-                con, union, out_path, row_group_size=SHAPE_LINES_ROW_GROUP_SIZE
-            )
+            # Long lines in few rows: the writer caps its row groups by bytes
+            # (PARQUET_ROW_GROUP_BYTES), so they never outgrow the bound.
+            write_optimized_parquet(con, union, out_path)
         finally:
             con.close()
             for p in parts:
@@ -735,7 +759,6 @@ class GtfsImporter(BundleImporter):
                 f"SELECT shape_id, ST_GeomFromWKB(wkb) AS geometry "
                 f"FROM read_parquet('{lines_path.replace(chr(39), chr(39) * 2)}')",
                 out_path,
-                row_group_size=SHAPE_LINES_ROW_GROUP_SIZE,
             )
         finally:
             con.close()

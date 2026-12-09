@@ -66,7 +66,7 @@ from goatlib.io.config import (
     PARQUET_VERSION,
     parquet_copy_options,
 )
-from goatlib.io.spatial_order import hilbert_key
+from goatlib.io.spatial_order import create_hilbert_table, hilbert_key
 from goatlib.io.sql import sql_identifier, sql_literal
 from goatlib.models.bundle import BundleArtifactState, artifact_state
 from goatlib.models.io import DatasetMetadata
@@ -2419,6 +2419,7 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
         user_id: str,
         layer_id: str,
         parquet_path: Path,
+        sized_row_groups: bool = False,
     ) -> dict[str, Any]:
         """Ingest parquet file into DuckLake.
 
@@ -2429,6 +2430,9 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
             user_id: User UUID string
             layer_id: Layer UUID string
             parquet_path: Path to the parquet file
+            sized_row_groups: Size the row groups from the geometries
+                (`goatlib.io.spatial_order.create_hilbert_table`), for a
+                bundle's layers, whose few long lines outgrow the default.
 
         Returns:
             Table info dict with table_name, feature_count, extent, geometry_type, columns, size
@@ -2466,7 +2470,15 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
                 # Rows in Hilbert order over the layer's extent: spatially close
                 # rows share row groups, which bbox filters then skip
                 # (goatlib.io.spatial_order). The order fixes the feature ids.
-                if geom_col:
+                if geom_col and sized_row_groups:
+                    create_hilbert_table(
+                        con,
+                        table_name,
+                        columns,
+                        f"read_parquet({sql_literal(str(parquet_path))})",
+                        sql_identifier(geom_col),
+                    )
+                elif geom_col:
                     order = hilbert_key(sql_identifier(geom_col), "read_parquet(?)")
                     con.execute(
                         f"""

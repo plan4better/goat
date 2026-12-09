@@ -136,32 +136,24 @@ export const AddLayerButton = ({
   projectId,
   variant = "outlined",
   startIcon = true,
-  disabled = false,
 }: {
   projectId: string;
   variant?: "text" | "outlined" | "contained";
   startIcon?: boolean;
-  /** Off while the Explorer is open (board 5). */
-  disabled?: boolean;
 }) => {
   const { t } = useTranslation("common");
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
 
   return (
     <>
-      <Tooltip title={disabled ? t("explorer_add_layer_off") : ""}>
-        <span>
-          <Button
-            variant={variant}
-            size="small"
-            disabled={disabled}
-            startIcon={startIcon ? <AddIcon fontSize="small" /> : undefined}
-            onClick={(event) => setAnchorEl(event.currentTarget)}
-            sx={{ borderRadius: 4, textTransform: "none", fontWeight: "bold", whiteSpace: "nowrap" }}>
-            {t("add_layer")}
-          </Button>
-        </span>
-      </Tooltip>
+      <Button
+        variant={variant}
+        size="small"
+        startIcon={startIcon ? <AddIcon fontSize="small" /> : undefined}
+        onClick={(event) => setAnchorEl(event.currentTarget)}
+        sx={{ borderRadius: 4, textTransform: "none", fontWeight: "bold", whiteSpace: "nowrap" }}>
+        {t("add_layer")}
+      </Button>
       <AddLayerMenu anchorEl={anchorEl} onClose={() => setAnchorEl(null)} projectId={projectId} />
     </>
   );
@@ -534,8 +526,8 @@ export const ProjectLayerTree = ({
   const selectedLayerIds = useAppSelector((state) => state.layers.selectedLayerIds || []);
   const selectedBundleId = useAppSelector((state) => state.layers.selectedBundleId);
   const mapMode = useAppSelector((state) => state.map.mapMode);
-  // The bundle the Explorer has open: marked in the tree (board 5), and no
-  // layers are added meanwhile.
+  // The bundle the Explorer has open: marked in the tree (board 5), its menu
+  // offering the way out; a layer's table and feature editing off meanwhile.
   const leaveExplorer = useExplorerLeave();
   const exploredBundleId = useAppSelector((state) =>
     state.explorer.active ? state.explorer.bundleId : null
@@ -791,6 +783,26 @@ export const ProjectLayerTree = ({
     [dispatch, onLayerStateChange, onGroupStateChange, t]
   );
 
+  // The bundle the Explorer has open gone from the project another way (in
+  // another tab, by someone else): the Explorer closes with it.
+  const bundleIds = useMemo(
+    () => new Set(projectLayerGroups.map((group) => group.bundle_id).filter(Boolean)),
+    [projectLayerGroups]
+  );
+  const hadExplored = useRef(false);
+  useEffect(() => {
+    if (!exploredBundleId) {
+      hadExplored.current = false;
+      return;
+    }
+    // Only once the project was seen with it: not while its groups load.
+    if (bundleIds.has(exploredBundleId)) hadExplored.current = true;
+    else if (hadExplored.current) {
+      hadExplored.current = false;
+      dispatch(closeExplorer());
+    }
+  }, [exploredBundleId, bundleIds, dispatch]);
+
   // The Explorer has closed: show again the bundle it hid, unless the user
   // switched it on meanwhile.
   useEffect(() => {
@@ -912,7 +924,25 @@ export const ProjectLayerTree = ({
       } else if (groupModal.mode === "rename" && onUpdateGroup) {
         await onUpdateGroup(data);
       } else if (groupModal.mode === "delete" && onDeleteGroup) {
-        await onDeleteGroup(data);
+        const bundleId = groupModal.group?.bundle_id;
+        if (bundleId && bundleId === exploredBundleId) {
+          // The bundle the Explorer has open, its removal confirmed: the
+          // Explorer is left, its unsaved edits asked about as any leaving
+          // asks, and only then is it removed; Keep editing keeps it, and
+          // nothing is said removed. Its layers are not shown again on the
+          // way out: they are going.
+          const removed = await new Promise<boolean>((resolve, reject) =>
+            leaveExplorer(
+              () => {
+                dispatch(closeExplorer());
+                dispatch(clearRestoreGroup());
+                onDeleteGroup(data).then(() => resolve(true), reject);
+              },
+              () => resolve(false)
+            )
+          );
+          if (!removed) return false;
+        } else await onDeleteGroup(data);
       }
 
       setGroupModal({ open: false, mode: "create" });
@@ -1123,6 +1153,18 @@ export const ProjectLayerTree = ({
           menuOptions,
           layerRows.get(node.id),
           gatewayAccess[String(node.id)]
+        );
+
+      // With the Explorer open, a layer's table and its feature editing are
+      // off (the bottom bar takes the table's place, and one thing is edited
+      // at a time): shown, but off, saying why.
+      if (exploredBundleId)
+        menuOptions = menuOptions.map((opt) =>
+          opt.id === MapLayerActions.EDIT_FEATURES
+            ? { ...opt, disabled: true, tooltip: t("explorer_edit_features_off") }
+            : opt.id === ContentActions.TABLE
+              ? { ...opt, disabled: true, tooltip: t("explorer_table_off") }
+              : opt
         );
 
       // Filter download action based on downloadableLayers
@@ -1363,6 +1405,7 @@ export const ProjectLayerTree = ({
       openMoreMenu,
       handleVisibilityToggle,
       leaveExplorer,
+      exploredBundleId,
       handleProperties,
       handleStyle,
       handleDuplicate,
@@ -1669,7 +1712,7 @@ export const ProjectLayerTree = ({
                   <Icon iconName={ICON_NAME.LAYERS} />
                 </IconButton>
               </Tooltip>
-              <AddLayerButton projectId={projectId} disabled={!!exploredBundleId} />
+              <AddLayerButton projectId={projectId} />
             </Stack>
           </Stack>
         </Box>

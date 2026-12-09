@@ -303,7 +303,10 @@ class BundleImportRunner(BundleArtifactBuildMixin, BaseToolRunner):
                             target_crs="EPSG:4326",
                         )
                     info = self._ingest_to_ducklake(
-                        user_id=user_id, layer_id=layer_id, parquet_path=parquet_path
+                        user_id=user_id,
+                        layer_id=layer_id,
+                        parquet_path=parquet_path,
+                        sized_row_groups=True,
                     )
                     # Read from the data, so an empty layer has none: a feed's
                     # header-only shapes.txt gives shape lines without a line.

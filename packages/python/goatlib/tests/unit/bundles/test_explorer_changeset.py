@@ -14,6 +14,7 @@ from goatlib.bundles.explorer.changeset import (
     ChangeSet,
     ChangeSetError,
     ChangeSetIntegrityError,
+    CheckBeforeNeededError,
     apply_changeset,
 )
 from goatlib.bundles.importers.pt_network.gtfs import GtfsImporter
@@ -239,6 +240,142 @@ def test_a_stop_s_gtfs_fields_get_their_columns(con: duckdb.DuckDBPyConnection) 
     assert one(con, "SELECT platform_code FROM stops WHERE stop_id = 'S1'") == ("1",)
 
 
+def test_without_the_check_before_a_clean_change_is_applied(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    rename = {
+        "role": "trips",
+        "op": "update",
+        "key": {"trip_id": "T1"},
+        "values": {"trip_headsign": "Elsewhere"},
+    }
+    apply_changeset(con, TABLES, ChangeSet(ops=[rename]), check_before=False)
+    assert one(con, "SELECT trip_headsign FROM trips WHERE trip_id = 'T1'") == (
+        "Elsewhere",
+    )
+
+
+def test_without_the_check_before_a_finding_asks_for_it(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # U2 calls at a stop that does not exist: the feed's own problem, found
+    # on a trip the change touches. Without the check before, the change
+    # cannot tell, and asks for it; with it, the change is applied.
+    rename = {
+        "role": "trips",
+        "op": "update",
+        "key": {"trip_id": "U2"},
+        "values": {"trip_headsign": "Elsewhere"},
+    }
+    con.begin()
+    with pytest.raises(CheckBeforeNeededError):
+        apply_changeset(con, TABLES, ChangeSet(ops=[rename]), check_before=False)
+    con.rollback()
+    apply_changeset(con, TABLES, ChangeSet(ops=[rename]), check_before=True)
+    assert one(con, "SELECT trip_headsign FROM trips WHERE trip_id = 'U2'") == (
+        "Elsewhere",
+    )
+
+
+def test_a_trip_s_stop_headsigns_follow_its_headsign(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # The feed repeats T1's destination at its stops, but for the last, which
+    # says another: those repeating it follow, the other stays.
+    if "stop_headsign" not in {
+        r[0] for r in con.execute("DESCRIBE stop_times").fetchall()
+    }:
+        con.execute("ALTER TABLE stop_times ADD COLUMN stop_headsign VARCHAR")
+    con.execute("UPDATE trips SET trip_headsign = 'Old End' WHERE trip_id = 'T1'")
+    con.execute("UPDATE stop_times SET stop_headsign = 'Old End' WHERE trip_id = 'T1'")
+    (last,) = one(con, "SELECT max(stop_sequence) FROM stop_times WHERE trip_id = 'T1'")
+    con.execute(
+        f"UPDATE stop_times SET stop_headsign = 'Via' WHERE trip_id = 'T1' AND stop_sequence = {last}"
+    )
+    con.execute("UPDATE stop_times SET stop_headsign = 'Old End' WHERE trip_id = 'T2'")
+    apply(
+        con,
+        [
+            {
+                "role": "trips",
+                "op": "update",
+                "key": {"trip_id": "T1"},
+                "values": {"trip_headsign": "New End"},
+            }
+        ],
+    )
+    rows = con.execute(
+        "SELECT trip_id, stop_headsign, count(*) FROM stop_times "
+        "WHERE trip_id IN ('T1', 'T2') GROUP BY ALL ORDER BY ALL"
+    ).fetchall()
+    n = one(con, "SELECT count(*) FROM stop_times WHERE trip_id = 'T1'")[0]
+    assert rows[0] == ("T1", "New End", n - 1)
+    assert rows[1] == ("T1", "Via", 1)
+    # Another trip's, saying the same, is its own.
+    assert all(r[1] == "Old End" for r in rows if r[0] == "T2")
+
+
+def test_stop_headsigns_written_or_a_headsign_cleared_are_left_alone(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    if "stop_headsign" not in {
+        r[0] for r in con.execute("DESCRIBE stop_times").fetchall()
+    }:
+        con.execute("ALTER TABLE stop_times ADD COLUMN stop_headsign VARCHAR")
+    con.execute(
+        "UPDATE trips SET trip_headsign = 'Old End' WHERE trip_id IN ('T1', 'T2')"
+    )
+    con.execute(
+        "UPDATE stop_times SET stop_headsign = 'Old End' WHERE trip_id IN ('T1', 'T2')"
+    )
+    (first,) = one(
+        con, "SELECT min(stop_sequence) FROM stop_times WHERE trip_id = 'T1'"
+    )
+    apply(
+        con,
+        [
+            # T1 headed elsewhere, one of its stop times set to the old
+            # destination on purpose in the same save: that one stays.
+            {
+                "role": "trips",
+                "op": "update",
+                "key": {"trip_id": "T1"},
+                "values": {"trip_headsign": "New End"},
+            },
+            {
+                "role": "stop_times",
+                "op": "update",
+                "key": {"trip_id": "T1", "stop_sequence": first},
+                "values": {"stop_headsign": "Old End"},
+            },
+            # T2's headsign cleared: its stops still say where it goes.
+            {
+                "role": "trips",
+                "op": "update",
+                "key": {"trip_id": "T2"},
+                "values": {"trip_headsign": None},
+            },
+        ],
+    )
+    assert one(
+        con,
+        f"SELECT stop_headsign FROM stop_times WHERE trip_id = 'T1' AND stop_sequence = {first}",
+    ) == ("Old End",)
+    assert (
+        one(
+            con,
+            "SELECT count(*) FROM stop_times WHERE trip_id = 'T1' AND stop_headsign = 'New End'",
+        )[0]
+        == one(con, "SELECT count(*) - 1 FROM stop_times WHERE trip_id = 'T1'")[0]
+    )
+    assert {
+        r[0]
+        for r in con.execute(
+            "SELECT stop_headsign FROM stop_times WHERE trip_id = 'T2'"
+        ).fetchall()
+    } == {"Old End"}
+
+
 def refused(con: duckdb.DuckDBPyConnection, ops: List[Dict[str, Any]]) -> Any:
     """The problems a refused change set names, rolled back as geoapi does."""
     con.begin()
@@ -422,7 +559,6 @@ def test_a_moved_stop_takes_the_paths_through_it_along(
                 "key": {"shape_id": "SH1_goat1"},
                 "source": "SH1",
                 "through": "S3",
-                "metres_per_unit": 1000,
                 "stretches": [{"from": 0.3, "to": None, "points": [[13.42, 52.502]]}],
             },
             {
@@ -431,7 +567,6 @@ def test_a_moved_stop_takes_the_paths_through_it_along(
                 "key": {"shape_id": "SH1"},
                 "source": "SH1",
                 "through": "S3",
-                "metres_per_unit": 1000,
                 "stretches": [stretch],
             },
         ],
@@ -444,7 +579,7 @@ def test_a_moved_stop_takes_the_paths_through_it_along(
     assert shape("SH1_goat1")[-1] == (13.42, 52.502)
     assert line(con, "SH1_goat1") is not None
     assert "13.42 52.502" in line(con, "SH1")
-    # T1's later stops moved on, in km, by as much as SH1 grew; S1 did not.
+    # T1's later stops moved on, in metres, by as much as SH1 grew; S1 did not.
     assert dist("T1", 1) == 0
     assert dist("T1", 4) > s4
     assert applied.rows["shapes"]["updated"] == 2
@@ -475,7 +610,6 @@ def test_a_moved_stop_on_a_routed_stretch_lies_where_the_route_reaches_it(
                 "key": {"shape_id": "SH1"},
                 "source": "SH1",
                 "through": "S3",
-                "metres_per_unit": 1000,
                 "stretches": [
                     {
                         "from": 0.3,
@@ -499,15 +633,13 @@ def test_a_moved_stop_on_a_routed_stretch_lies_where_the_route_reaches_it(
     k = order.index(stop)
     assert order[k - 1] == (13.415, 52.501) and order[k + 1] == (13.425, 52.503)
     # The stop moved on by the route's length from the stretch's start (the
-    # point before the route's first) to it, through the point before it (km).
-    to_stop_km = (
-        sum(_metres(order[n - 1], order[n]) for n in range(k - 1, k + 1)) / 1000
-    )
+    # point before the route's first) to it, through the point before it.
+    to_stop_m = sum(_metres(order[n - 1], order[n]) for n in range(k - 1, k + 1))
     s3 = one(
         con,
         "SELECT shape_dist_traveled FROM stop_times WHERE trip_id = 'T1' AND stop_id = 'S3'",
     )[0]
-    assert s3 == pytest.approx(old_s3 + to_stop_km, rel=1e-4)
+    assert s3 == pytest.approx(old_s3 + to_stop_m, rel=1e-4)
     assert applied.rows["shapes"]["updated"] == 1
 
 
@@ -586,7 +718,7 @@ def test_many_rows_are_written_a_statement_per_kind(
                     "stop_id": "S4",
                     "arrival_time": "08:06:00",
                     "departure_time": "08:06:30",
-                    "shape_dist_traveled": 2.04,
+                    "shape_dist_traveled": 2040.0,
                 },
             },
             {
@@ -870,7 +1002,6 @@ def _reshape_sh1(trips: Any = None) -> Dict[str, Any]:
         "key": {"shape_id": "SH1"},
         "source": "SH1",
         "through": "S3",
-        "metres_per_unit": 1000,
         "stretches": [
             {"from": 0.3, "to": 0.6, "at": 0.45, "points": [[13.42, 52.502]]}
         ],
@@ -910,10 +1041,32 @@ def test_a_reshape_follows_the_trips_it_names(con: duckdb.DuckDBPyConnection) ->
     assert _dist(con, "T2", 1) == t2
 
 
-def test_a_shape_whose_distances_measure_nothing_falls_back_to_the_stop_times_unit(
+def test_two_redraws_of_a_trip_in_one_save_end_as_two_saves_do(
+    layers: Dict[str, str],
+) -> None:
+    # The redraws' stop times move in one statement, but not two of the same
+    # trip: the second moves on the distances the first left.
+    def network() -> duckdb.DuckDBPyConnection:
+        c = duckdb.connect()
+        c.execute("INSTALL spatial; LOAD spatial")
+        for role, path in layers.items():
+            c.execute(f"CREATE TABLE {role} AS SELECT * FROM read_parquet('{path}')")
+        return c
+
+    once, twice = network(), network()
+    apply(once, [_reshape_sh1(["T1"]), _reshape_sh1(["T1"])])
+    apply(twice, [_reshape_sh1(["T1"])])
+    apply(twice, [_reshape_sh1(["T1"])])
+    shapes = "SELECT * FROM shapes WHERE shape_id = 'SH1' ORDER BY shape_pt_sequence"
+    times = "SELECT * FROM stop_times WHERE trip_id = 'T1' ORDER BY stop_sequence"
+    assert once.execute(shapes).fetchall() == twice.execute(shapes).fetchall()
+    assert once.execute(times).fetchall() == twice.execute(times).fetchall()
+
+
+def test_a_shape_whose_distances_measure_nothing_falls_back_to_metres(
     con: duckdb.DuckDBPyConnection,
 ) -> None:
-    # Every point at 0: no unit; the stop times' (km) measures the shape.
+    # Every point at 0: they measure nothing; metres from its start do.
     con.execute("ALTER TABLE shapes ADD COLUMN shape_dist_traveled DOUBLE DEFAULT 0")
     apply(con, [_reshape_sh1()])
     d = [
@@ -942,7 +1095,6 @@ def test_a_path_rerouted_between_two_stops_moves_the_stops_past_it_on(
                 "op": "reshape",
                 "key": {"shape_id": "SH1"},
                 "source": "SH1",
-                "metres_per_unit": 1000,
                 "stretches": [{"from": 0.25, "to": 0.5, "points": [[13.407, 52.51]]}],
             }
         ],
@@ -1027,7 +1179,7 @@ def test_a_line_extended_past_its_end_runs_on_and_keeps_its_distances(
                     "stop_id": "S6",
                     "arrival_time": "08:10:00",
                     "departure_time": "08:10:00",
-                    "shape_dist_traveled": 3.4,
+                    "shape_dist_traveled": 3400.0,
                 },
             },
             {
@@ -1035,13 +1187,12 @@ def test_a_line_extended_past_its_end_runs_on_and_keeps_its_distances(
                 "op": "reshape",
                 "key": {"shape_id": "SH1"},
                 "source": "SH1",
-                "metres_per_unit": 1000,
                 "trips": ["T1", "T2", "T4"],
                 "stretches": [{"from": 1.0, "to": None, "points": [[13.45, 52.5]]}],
             },
         ],
     )
-    assert [_dist(con, "T1", k) for k in range(1, 7)] == before + [pytest.approx(3.4)]
+    assert [_dist(con, "T1", k) for k in range(1, 7)] == before + [pytest.approx(3400)]
     assert one(
         con,
         "SELECT shape_pt_lon FROM shapes WHERE shape_id = 'SH1' ORDER BY shape_pt_sequence DESC LIMIT 1",
@@ -1070,14 +1221,13 @@ def test_a_line_extended_before_its_start_moves_its_distances_on(
                 "op": "reshape",
                 "key": {"shape_id": "SH1"},
                 "source": "SH1",
-                "metres_per_unit": 1000,
                 "trips": ["T1", "T2", "T4"],
                 "stretches": [{"from": None, "to": 0.0, "points": [[13.39, 52.5]]}],
             },
         ],
     )
     moved = [_dist(con, "T1", k) - b for k, b in zip(range(1, 6), before)]
-    assert moved[0] == pytest.approx(0.677, abs=0.01)
+    assert moved[0] == pytest.approx(677, abs=10)
     assert moved == pytest.approx([moved[0]] * 5)
 
 
@@ -1284,7 +1434,7 @@ def test_a_copied_trip_keeps_the_columns_it_does_not_name(
     ).fetchall()
     assert [r[1] for r in copied][:2] == ["09:00:00", "09:02:00"]
     assert [r[2] for r in copied] == [None, 1, None, None, None]
-    assert [r[3] for r in copied] == pytest.approx([0, 0.68, 1.36, 2.04, 2.72])
+    assert [r[3] for r in copied] == pytest.approx([0, 680, 1360, 2040, 2720])
 
 
 def _copies_of_t1(new: str) -> List[Dict[str, Any]]:
@@ -1368,14 +1518,14 @@ def test_a_row_copied_and_deleted_in_one_change_set_is_copied_as_it_was(
         "WHERE trip_id = 'goat_t1' ORDER BY stop_sequence"
     ).fetchall()
     assert [r[0] for r in copied] == [1, 2, 3, 4, 5]
-    assert [r[1] for r in copied] == pytest.approx([0, 0.68, 1.36, 2.04, 2.72])
+    assert [r[1] for r in copied] == pytest.approx([0, 680, 1360, 2040, 2720])
     assert one(con, "SELECT count(*) FROM stop_times WHERE trip_id = 'T1'") == (0,)
     assert one(
         con,
         "SELECT count(*), any_value(pickup_type), any_value(shape_dist_traveled), "
         "CAST(any_value(departure_time) AS VARCHAR) FROM stop_times "
         "WHERE trip_id = 'T2' AND stop_sequence = 2",
-    ) == (1, 7, pytest.approx(0.68), "08:12:30")
+    ) == (1, 7, pytest.approx(680), "08:12:30")
 
 
 def test_a_copy_named_before_a_shift_copies_the_row_it_named(
