@@ -3,12 +3,14 @@ size in DuckLake's options.
 
 `goat_job_grants()` now grants the job role USAGE on the PostGIS extension's
 schema (usually `public`), so jobs find ST_* functions where a deployment
-takes that schema's USAGE away from PUBLIC. It also lets jobs INSERT into the
-catalog's `ducklake_metadata`, held by a guard trigger
+takes that schema's USAGE away from PUBLIC. It also lets jobs INSERT into and
+UPDATE the catalog's `ducklake_metadata`, held by a guard trigger
 (`goat_job_metadata_guard`) to one row shape: a table's
-`parquet_row_group_size`, which DuckLake stores when a layer of large
-geometries is written in Hilbert order (goatlib's `create_hilbert_table`).
-Every catalog-wide option, and any change or delete, stays out of reach.
+`parquet_row_group_size`, which DuckLake inserts when a layer of large
+geometries is written in Hilbert order (goatlib's `create_hilbert_table`) and
+updates in place when the option is set again for that table. An update
+changes the value only. Every catalog-wide option, and any delete, stays out
+of reach.
 
 The function lives in the database, so the revision re-applies its file, as
 `0026_connections` re-applied `effective_role.sql`, and runs it, as
@@ -16,8 +18,8 @@ The function lives in the database, so the revision re-applies its file, as
 `goat_job` role (processes runs it again at every start, naming its catalog
 schema).
 
-The downgrade drops the metadata guard with its triggers and takes INSERT on
-those tables back from `goat_job`. The USAGE on the PostGIS schema stays: an
+The downgrade drops the metadata guard with its triggers and takes INSERT and
+UPDATE on those tables back from `goat_job`. The USAGE on the PostGIS schema stays: an
 older body grants nothing in that schema it would conflict with.
 
 Revision ID: 0030_job_grants_postgis
@@ -104,5 +106,5 @@ def downgrade() -> None:
     for trigger, table in guarded:
         conn.exec_driver_sql(f"DROP TRIGGER {trigger} ON {table}")
         if role:
-            conn.exec_driver_sql(f"REVOKE INSERT ON {table} FROM goat_job")
+            conn.exec_driver_sql(f"REVOKE INSERT, UPDATE ON {table} FROM goat_job")
     conn.execute(sa.text(f"DROP FUNCTION IF EXISTS {S}.goat_job_metadata_guard()"))

@@ -898,6 +898,22 @@ def test_login_stores_a_tables_row_group_size(roles: Roles, lake_path: Path) -> 
         assert [tuple(r) for r in stored] == [
             ("parquet_row_group_size", str(rows), "table", table_id)
         ]
+        # Setting it again on the same table: DuckLake updates its row in
+        # place (the UPDATE branch), which the job may do for that key too.
+        for size in (1000, 2000):
+            con.execute(
+                "CALL lake.set_option('parquet_row_group_size', ?, "
+                "schema => 'main', table_name => 'shapes_t')",
+                [str(size)],
+            )
+            stored = fetch(
+                roles.owner,
+                f"SELECT key, value, scope, scope_id FROM {LAKE}.ducklake_metadata "
+                f"WHERE scope = 'table' AND scope_id = {table_id}",
+            )
+            assert [tuple(r) for r in stored] == [
+                ("parquet_row_group_size", str(size), "table", table_id)
+            ]
         con.execute("DROP TABLE lake.main.shapes_t")
     finally:
         runner.recycle_duckdb_connection()
@@ -907,10 +923,17 @@ def test_login_stores_a_tables_row_group_size(roles: Roles, lake_path: Path) -> 
 def test_login_stores_no_other_catalog_option(roles: Roles) -> None:
     """Everything else in ducklake_metadata stays out of a job's reach: a
     global option, another key for a table, a value that is no row count or
-    larger than the catalog's own row group size, and any change to a row
-    already there."""
+    larger than the catalog's own row group size. Of the rows already there,
+    a job changes only the value of a table's row group size, and deletes
+    none."""
     login = create_login(roles)
     refusal = "only a table's parquet_row_group_size"
+    table_row = "key = 'parquet_row_group_size' AND scope_id = 987654"
+    fetch(
+        roles.owner,
+        f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
+        "('parquet_row_group_size', '1000', 'table', 987654)",
+    )
     for statement in (
         f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
         "('data_path', '/elsewhere/', NULL, NULL)",
@@ -928,19 +951,30 @@ def test_login_stores_no_other_catalog_option(roles: Roles) -> None:
         "('parquet_row_group_size', '99999999', 'table', 1)",
         f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
         "('parquet_row_group_size', '1000', 'table', NULL)",
+        f"UPDATE {LAKE}.ducklake_metadata SET value = '/elsewhere/' "
+        "WHERE key = 'data_path'",
+        f"UPDATE {LAKE}.ducklake_metadata SET value = 'true' WHERE key = 'encrypted'",
+        f"UPDATE {LAKE}.ducklake_metadata SET key = 'data_inlining_row_limit' "
+        f"WHERE {table_row}",
+        f"UPDATE {LAKE}.ducklake_metadata SET scope = NULL WHERE {table_row}",
+        f"UPDATE {LAKE}.ducklake_metadata SET scope_id = 1 WHERE {table_row}",
+        f"UPDATE {LAKE}.ducklake_metadata SET value = '99999999' WHERE {table_row}",
     ):
         with pytest.raises(asyncpg.InsufficientPrivilegeError, match=refusal):
             fetch(login, statement)
-    for statement in (
-        f"UPDATE {LAKE}.ducklake_metadata SET value = '/elsewhere/' "
-        "WHERE key = 'data_path'",
-        f"DELETE FROM {LAKE}.ducklake_metadata WHERE key = 'encrypted'",
+    fetch(
+        login, f"UPDATE {LAKE}.ducklake_metadata SET value = '2000' WHERE {table_row}"
+    )
+    with pytest.raises(
+        asyncpg.InsufficientPrivilegeError,
+        match="permission denied for table ducklake_metadata",
     ):
-        with pytest.raises(
-            asyncpg.InsufficientPrivilegeError,
-            match="permission denied for table ducklake_metadata",
-        ):
-            fetch(login, statement)
+        fetch(login, f"DELETE FROM {LAKE}.ducklake_metadata WHERE {table_row}")
+    stored = fetch(
+        roles.owner,
+        f"DELETE FROM {LAKE}.ducklake_metadata WHERE {table_row} RETURNING value",
+    )
+    assert [r["value"] for r in stored] == ["2000"]
 
 
 def test_a_stored_inlining_limit_stops_job_writes(

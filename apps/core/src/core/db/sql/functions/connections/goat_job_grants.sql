@@ -29,10 +29,11 @@ AS $$
     --   data inlining off (DATA_INLINING_ROW_LIMIT 0), so its writes never
     --   create catalog tables; it writes the catalog's tables and the inlined
     --   tables the owner's writes created. Of ducklake_metadata it only
-    --   inserts a table's parquet_row_group_size (a layer written in
-    --   Hilbert order keeps its own row group size), never a catalog-wide
-    --   option such as the data path or the inlining limit (a stored
-    --   inlining limit would beat its attach option), and changes no row.
+    --   inserts a table's parquet_row_group_size, or sets that row's value
+    --   again (a layer written in Hilbert order keeps its own row group
+    --   size), never a catalog-wide option such as the data path or the
+    --   inlining limit (a stored inlining limit would beat its attach
+    --   option), and deletes no row.
     -- - Guards on what jobs may write, as constraint triggers that act only
     --   when the session's login holds the role's privileges or the session
     --   acts as the role (never for a superuser): no OGC entry and no offers
@@ -44,8 +45,8 @@ AS $$
     --   table's parquet_row_group_size, a row count no larger than the
     --   catalog's own.
     -- - It ends by checking what the role can do in the end, PUBLIC
-    --   included, and fails rather than warns: CREATE on a schema, a change
-    --   or delete in ducklake_metadata, setval on a sequence, the sign-in columns, a
+    --   included, and fails rather than warns: CREATE on a schema, a delete
+    --   in ducklake_metadata, setval on a sequence, the sign-in columns, a
     --   public project's password, a function kept back, a guard trigger
     --   missing or disabled.
     --
@@ -342,7 +343,10 @@ AS $$
 
         -- The guard on DuckLake's options: a job stores only a table's row
         -- group size, a row count no larger than the catalog's own (DuckLake's
-        -- default, 122880, while the catalog stores none).
+        -- default, 122880, while the catalog stores none). DuckLake inserts
+        -- the row the first time and updates its value when the option is
+        -- set again for the same table, so an update keeps key, scope and
+        -- table, and changes the value only.
         EXECUTE 'CREATE OR REPLACE FUNCTION ' || quote_ident(app_schema) || $q$.goat_job_metadata_guard()
             RETURNS trigger
             LANGUAGE plpgsql
@@ -374,7 +378,11 @@ AS $$
                    OR NEW.scope IS DISTINCT FROM 'table'
                    OR NEW.scope_id IS NULL
                    OR NEW.value IS NULL
-                   OR NEW.value !~ '^[1-9][0-9]{0,8}$' THEN
+                   OR NEW.value !~ '^[1-9][0-9]{0,8}$'
+                   OR (TG_OP = 'UPDATE' AND (
+                        NEW.key IS DISTINCT FROM OLD.key
+                        OR NEW.scope IS DISTINCT FROM OLD.scope
+                        OR NEW.scope_id IS DISTINCT FROM OLD.scope_id)) THEN
                     RAISE EXCEPTION 'a job may store only a table''s parquet_row_group_size, '
                         'at most %, in %', catalog_size, TG_TABLE_NAME
                         USING ERRCODE = 'insufficient_privilege';
@@ -431,7 +439,7 @@ AS $$
             );
             IF to_regclass(format('%I.ducklake_metadata', lake_schema)) IS NOT NULL THEN
                 EXECUTE format(
-                    'REVOKE UPDATE, DELETE ON %I.ducklake_metadata FROM %I',
+                    'REVOKE DELETE ON %I.ducklake_metadata FROM %I',
                     lake_schema, role_name
                 );
             END IF;
@@ -521,8 +529,8 @@ AS $$
         IF to_regclass(format('%I.ducklake_metadata', lake_schema)) IS NOT NULL
            AND has_table_privilege(
                role_name, format('%I.ducklake_metadata', lake_schema),
-               'UPDATE, DELETE') THEN
-            RAISE EXCEPTION 'goat_job_grants: % can change %.ducklake_metadata',
+               'DELETE') THEN
+            RAISE EXCEPTION 'goat_job_grants: % can delete from %.ducklake_metadata',
                 role_name, lake_schema;
         END IF;
         SELECT string_agg(c.oid::regclass::text, ', ') INTO breach
