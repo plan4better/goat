@@ -218,7 +218,7 @@ Nach Abschluss der Berechnung wird ein Ergebnis-Layer zur Karte hinzugefügt. Di
 
 :::tip Tipp
 
-Möchten Sie visuell ansprechende Karten erstellen, die eine klare Geschichte erzählen? Erfahren Sie, wie Sie Farben, Legenden und Stil in unserem [Stil-Abschnitt](../../map/layer_style/style/styling) anpassen können.
+Möchten Sie visuell ansprechende Karten erstellen, die eine klare Geschichte erzählen? Erfahren Sie, wie Sie Farben, Legenden und Stil in unserem [Stil-Abschnitt](../../map/layer_style/style.md) anpassen können.
 
 :::
 
@@ -354,7 +354,7 @@ Um die berechneten Erreichbarkeitswerte für jede Rasterzelle (zur farbcodierten
 
 <p></p>
 
-Es können jedoch auch andere Klassifizierungsmethoden verwendet werden. Mehr dazu im Abschnitt **[Datenklassifizierungsmethoden](../../map/layer_style/style/attribute_based_styling#datenklassifizierungsmethoden)** der Seite *Attributbasierte Darstellung*.
+Es können jedoch auch andere Klassifizierungsmethoden verwendet werden. Mehr dazu im Abschnitt **[Klassifizierungsmethoden](../../map/layer_style/style.md#data-classification-methods)** der Seite *Stil*.
 
 ### Visualisierung
 

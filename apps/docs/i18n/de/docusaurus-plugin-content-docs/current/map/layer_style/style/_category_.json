@@ -1,8 +1,0 @@
-{
-    "label": "Stil",
-    "position": 2,
-    "link": {
-      "type": "generated-index",
-      "description": "Alle zu der Karte hinzugefügten Layer können im Stil-Panel gestaltet werden: mit einem Aussehen für alle Objekte, nach Attribut, nach Klassen, nach Zoom oder mit Regeln, in mehreren benannten Stilen je Layer."
-    }
-  }

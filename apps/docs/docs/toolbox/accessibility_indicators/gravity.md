@@ -220,7 +220,7 @@ Once the calculation is complete, a result layer will be added to the map. This 
 
 :::tip Tip
 
-Want to create visually compelling maps that tell a clear story? Learn how to customize colors, legends, and styling in our [Styling section](../../map/layer_style/style/styling).
+Want to create visually compelling maps that tell a clear story? Learn how to customize colors, legends, and styling in our [Styling section](../../map/layer_style/style.md).
 
 :::
 
@@ -357,7 +357,7 @@ In order to classify the accessibility levels that were computed for each grid c
 </div>
 <p></p>
 
-However, various other classification methods may be used instead. Read more in the **[Data Classification Methods](../../map/layer_style/style/attribute_based_styling#data-classification-methods)** section of the *Attribute-based Styling* page.
+However, various other classification methods may be used instead. Read more in the **[Classification methods](../../map/layer_style/style.md#data-classification-methods)** section of the *Style* page.
 
 ### Visualization 
 

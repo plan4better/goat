@@ -127,7 +127,7 @@ Once the calculation is complete, a result layer will be added to the map. This 
 
 :::tip Tip
 
-Want to style your heatmaps and create nice-looking maps? See [Styling](../../map/layer_style/style/styling).
+Want to style your heatmaps and create nice-looking maps? See [Styling](../../map/layer_style/style.md).
 
 :::
 
@@ -173,4 +173,4 @@ For further insights into the Routing algorithm, visit [Routing](../../category/
 
 ### Visualization
 
-For visualization, the result form the connectivity analysis, uses a classification method based on [quantiles](https://www.plan4better.de/en/glossary/quantile-classification) by default. However, various other classification methods may be used instead. Read more in the **[Data Classification Methods](../../map/layer_style/style/attribute_based_styling#data-classification-methods)** section of the *Attribute-based Styling* page.
+For visualization, the result form the connectivity analysis, uses a classification method based on [quantiles](https://www.plan4better.de/en/glossary/quantile-classification) by default. However, various other classification methods may be used instead. Read more in the **[Classification methods](../../map/layer_style/style.md#data-classification-methods)** section of the *Style* page.

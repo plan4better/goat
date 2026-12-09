@@ -182,7 +182,7 @@ Sobald die Berechnung abgeschlossen ist, wird ein Ergebnis-Layer zur Karte hinzu
 
 :::tip Tipp
 
-Möchten Sie visuell ansprechende Karten erstellen, die eine klare Geschichte erzählen? Erfahren Sie, wie Sie Farben, Legenden und Stile in unserem Abschnitt [Styling](../../map/layer_style/style/styling) anpassen können.
+Möchten Sie visuell ansprechende Karten erstellen, die eine klare Geschichte erzählen? Erfahren Sie, wie Sie Farben, Legenden und Stile in unserem Abschnitt [Styling](../../map/layer_style/style.md) anpassen können.
 
 :::
 
