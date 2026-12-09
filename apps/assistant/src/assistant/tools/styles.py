@@ -761,7 +761,7 @@ async def _update_style(env: ToolEnv, args: StyleUpdateInput) -> StyleUpdated:
         found = await edits.check_document(env, project_id, link, anchor, document)
     except ToolFailed as exc:
         raise ToolFailed(_in_words(exc, styles, checking=True)) from exc
-    new_errors = edits.added_errors(found, known, own)
+    new_errors = edits.added_errors(edits.field_names_as_errors(found), known, own)
     if new_errors:
         raise ToolFailed(
             edits.refusal(
