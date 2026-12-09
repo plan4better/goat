@@ -855,7 +855,7 @@ def test_long_type_names_skipped() -> None:
     start = time.monotonic()
     with pytest.raises(ServiceRefused, match="empty"):
         parse_body(wfs_document(types))
-    assert time.monotonic() - start < 5
+    assert time.monotonic() - start < within(5)
 
 
 def test_title_cut_abstract_kept() -> None:
@@ -948,7 +948,7 @@ def test_shared_namespace_trips_the_running_budget(
     with pytest.raises(DocumentRefused) as refused:
         parse_body(body)
     assert refused.value.reason == "too_large"
-    assert time.monotonic() - start < 5
+    assert time.monotonic() - start < within(5)
 
 
 def test_crs_code_cap() -> None:

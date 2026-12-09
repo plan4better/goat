@@ -989,7 +989,7 @@ def test_inherited_legends_scanned_once(monkeypatch: pytest.MonkeyPatch) -> None
     started = time.perf_counter()
     with pytest.raises(DocumentRefused, match="too_large"):
         parse_wms(ADDR, document(URL_MAX_CHARS - 2))
-    assert time.perf_counter() - started < 0.5
+    assert time.perf_counter() - started < within(0.5)
     assert len(scanned) == STYLES_MAX
 
 
@@ -1005,7 +1005,7 @@ def test_legend_rewrite_amplification(segments: int) -> None:
     started = time.perf_counter()
     with pytest.raises(ServiceRefused, match="empty"):
         parse_wms(ADDR, group_legend(legend, "n" * segments))
-    assert time.perf_counter() - started < 0.5
+    assert time.perf_counter() - started < within(0.5)
     # With the longest name a layer may have, it is listed without the legend.
     d, seconds = timed(
         lambda: parse_wms(ADDR, group_legend(legend, "n" * NAME_MAX_CHARS))
@@ -1274,7 +1274,7 @@ def test_deep_tree_at_the_layer_cap() -> None:
     )
     started = time.perf_counter()
     deep = parse_wms(ADDR, body).layer("deep")
-    assert time.perf_counter() - started < 2
+    assert time.perf_counter() - started < within(2)
     assert deep is not None and deep.group_id == "root" + "/g" * depth
     with pytest.raises(DocumentRefused, match="too_large"):
         parse_wms(
@@ -1329,7 +1329,7 @@ def test_deep_chain_of_long_names_refused() -> None:
     started = time.perf_counter()
     with pytest.raises(DocumentRefused, match="too_large"):
         parse_wms(ADDR, body)
-    assert time.perf_counter() - started < 1
+    assert time.perf_counter() - started < within(1)
 
 
 @pytest.mark.parametrize(
@@ -1356,7 +1356,7 @@ def test_styles_amplification(styles: int, layers: int, distinct: bool) -> None:
             layer.styles == [LayerStyle(name="a", title="a")] for layer in d.layers
         )
         assert json_size(d) < 4_000_000
-    assert time.perf_counter() - started < 3
+    assert time.perf_counter() - started < within(3)
 
 
 def test_shared_inheritance_trips_the_running_budget(
@@ -1396,7 +1396,7 @@ def test_shared_inheritance_trips_the_running_budget(
         started = time.perf_counter()
         with pytest.raises(DocumentRefused, match="too_large"):
             parse_wms(address, body)
-        assert time.perf_counter() - started < 1
+        assert time.perf_counter() - started < within(1)
 
 
 def test_finished_description_size_checked(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1618,7 +1618,7 @@ def test_long_stored_values_not_built() -> None:
     ):
         started = time.perf_counter()
         assert map_request(d, resource) is None
-        assert time.perf_counter() - started < 0.5
+        assert time.perf_counter() - started < within(0.5)
 
 
 # The WFS the same address may offer

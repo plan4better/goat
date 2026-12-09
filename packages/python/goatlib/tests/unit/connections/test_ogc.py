@@ -37,6 +37,8 @@ from goatlib.connections.ogc import (
     text_at,
 )
 
+from .timing import within
+
 pytestmark = pytest.mark.unit
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "connections"
@@ -370,7 +372,7 @@ def test_crs_list_linear() -> None:
     text = " ".join(f"EPSG:{code}" for code in range(200_000))
     started = time.perf_counter()
     codes = crs_list(text)
-    assert time.perf_counter() - started < 2
+    assert time.perf_counter() - started < within(2)
     assert len(codes) == 200_000 and codes[:2] == ["EPSG:0", "EPSG:1"]
 
 

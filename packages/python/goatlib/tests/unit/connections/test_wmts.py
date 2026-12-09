@@ -680,7 +680,7 @@ def test_long_matrix_identifier_is_linear() -> None:
     )
     start = time.monotonic()
     d = parse(ADDRESS, document(layer("a"), sets=sets))
-    assert time.monotonic() - start < 5
+    assert time.monotonic() - start < within(5)
     assert d.layer("a").refusal == Refusal(reason="grid")  # type: ignore[union-attr]
 
 
@@ -1290,7 +1290,7 @@ def test_shared_string_trips_the_running_budget(
     with pytest.raises(DocumentRefused) as refused:
         parse(ADDRESS, body)
     assert refused.value.reason == "too_large"
-    assert time.monotonic() - start < 5
+    assert time.monotonic() - start < within(5)
 
 
 def test_budget_charged_for_every_copy(monkeypatch: pytest.MonkeyPatch) -> None:

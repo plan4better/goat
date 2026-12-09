@@ -13,6 +13,8 @@ from goatlib.connections.documents import (
 )
 from goatlib.connections.model import ServiceRefused
 
+from .timing import within
+
 pytestmark = pytest.mark.unit
 
 WMS_111 = (
@@ -96,7 +98,7 @@ def test_many_unclosed_doctypes_answer_quickly() -> None:
         check_document(b"<!DOCTYPE " * 200_000)
     with pytest.raises(DocumentRefused, match="dtd_subset"):
         check_document(b'<!DOCTYPE x SYSTEM "' * 200_000)
-    assert time.perf_counter() - started < 2
+    assert time.perf_counter() - started < within(2)
 
 
 # Internal subsets: GeoServer and MapServer declare their vendor elements in
@@ -209,7 +211,7 @@ def test_many_unclosed_subsets_answer_quickly() -> None:
     ):
         with pytest.raises(DocumentRefused, match="dtd_subset"):
             check_document(body)
-    assert time.perf_counter() - started < 2
+    assert time.perf_counter() - started < within(2)
 
 
 def test_size_cap() -> None:
