@@ -47,6 +47,8 @@ export interface RenderOptions {
   revealed?: ReadonlySet<string>;
   /** Where a time slider without a value starts, by layer key: the latest step (spec 7.3). */
   timeDefaults?: Readonly<Record<string, string | number>>;
+  /** The zooms a WMS layer's scale range allows, by layer key. */
+  serviceZooms?: Readonly<Record<string, { minzoom?: number; maxzoom?: number }>>;
 }
 
 /** The key of the feature editor's pending features (`pending-features-<part>`); `-mark` outlines them. */
@@ -123,6 +125,7 @@ export function renderLayersOf(layers: ViewLayer[], opts: RenderOptions = {}): R
       dynamic: isEdited,
       version: layer.dataset_updated_at,
       temp: layer.temp,
+      serviceZooms: opts.serviceZooms?.[key],
     });
     if (!source) continue;
     const filter = {

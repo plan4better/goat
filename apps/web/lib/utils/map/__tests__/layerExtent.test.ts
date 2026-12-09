@@ -9,6 +9,7 @@ import {
   canZoomTo,
   clearLayerBoundsCache,
   resolveLayerBounds,
+  resolveServiceScaleRange,
   wmsCapabilitiesUrl,
   wmtsCapabilitiesUrl,
 } from "@/lib/utils/map/layerExtent";
@@ -236,6 +237,32 @@ describe("resolveLayerBounds", () => {
     expect(await resolveLayerBounds(layer)).toBeUndefined();
     fetchMock.mockResolvedValue({ ok: true, text: async () => fixture("wms-1.3.0.xml") });
     expect(await resolveLayerBounds(layer)).toEqual([5.8, 50.3, 9.5, 52.6]);
+  });
+
+  it("resolves the widest scale range over the names, sharing one fetch with the bounds", async () => {
+    const layer = (name: string, min?: number, max?: number) =>
+      `<Layer><Name>${name}</Name><Title>${name}</Title>${min ? `<MinScaleDenominator>${min}</MinScaleDenominator>` : ""}${max ? `<MaxScaleDenominator>${max}</MaxScaleDenominator>` : ""}</Layer>`;
+    const serve = (...layers: string[]) =>
+      fetchMock.mockResolvedValue({
+        ok: true,
+        text: async () =>
+          `<WMS_Capabilities version="1.3.0" xmlns="http://www.opengis.net/wms"><Service><Name>WMS</Name><Title>T</Title></Service><Capability><Layer><Title>Root</Title>${layers.join("")}</Layer></Capability></WMS_Capabilities>`,
+      });
+    const wms = (...names: string[]) => ({
+      type: "raster",
+      data_type: "wms",
+      layer_id: "s1",
+      url: WMS_GETMAP,
+      other_properties: { layers: names },
+    });
+    serve(layer("a", 8500, 23600), layer("b", 5000, 20000), layer("c"));
+    await resolveLayerBounds(wms("a", "b"));
+    expect(await resolveServiceScaleRange(wms("a", "b"))).toEqual([5000, 23600]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(await resolveServiceScaleRange(wms("a", "c"))).toBeUndefined();
+    clearLayerBoundsCache();
+    fetchMock.mockRejectedValue(new TypeError("CORS"));
+    expect(await resolveServiceScaleRange(wms("a"))).toBeUndefined();
   });
 
   it("has no bounds for an XYZ layer", async () => {

@@ -108,13 +108,48 @@ export function zoomRange(style: JsonObject): { minzoom?: number; maxzoom?: numb
   };
 }
 
+const WEB_MERCATOR_SCALE = 559082264;
+
+/** The zooms a WMS scale range (min and max denominator) allows. GOAT asks for 256 px tiles, so zoom z draws tile level
+ * t = round(z + 1) at scale 559082264 / 2^t; the layer shows from the first whole level inside the range to the last.
+ * An open end or one past the map's zooms gives no zoom on its side, and a range without a whole level gives none (the layer draws as without). */
+export function scaleZooms(range: [number | null, number | null]): { minzoom?: number; maxzoom?: number } {
+  const [min, max] = range;
+  const levels = Array.from({ length: 25 }, (_, t) => t).filter((t) => {
+    const scale = WEB_MERCATOR_SCALE / 2 ** t;
+    return (min === null || scale >= min) && (max === null || scale <= max);
+  });
+  if (!levels.length) return {};
+  return {
+    ...(max !== null && levels[0] - 1.5 > 0 ? { minzoom: levels[0] - 1.5 } : {}),
+    ...(min !== null && levels[levels.length - 1] - 0.5 < 23.5
+      ? { maxzoom: levels[levels.length - 1] - 0.5 }
+      : {}),
+  };
+}
+
 /** The raster layer of a map service; a service sends finished pictures, so every render draws them as an image, with
  * the layer's blend (spec 4.7). */
-export function serviceLayer(id: string, sourceId: string, style: JsonObject): LayerSpecification {
+export function serviceLayer(
+  id: string,
+  sourceId: string,
+  style: JsonObject,
+  zooms: { minzoom?: number; maxzoom?: number } = {}
+): LayerSpecification {
   const paint = imagePaint(style);
   if (style.resampling === "nearest") paint["raster-resampling"] = "nearest";
   const blend = layerBlend(style);
   if (blend) paint["raster-layer-blend"] = blend;
-  const layer = { id: `${id}-raster`, type: "raster", source: sourceId, ...zoomRange(style), paint };
+  const own = zoomRange(style);
+  const minzoom = Math.max(own.minzoom ?? -Infinity, zooms.minzoom ?? -Infinity);
+  const maxzoom = Math.min(own.maxzoom ?? Infinity, zooms.maxzoom ?? Infinity);
+  const layer = {
+    id: `${id}-raster`,
+    type: "raster",
+    source: sourceId,
+    ...(Number.isFinite(minzoom) ? { minzoom } : {}),
+    ...(Number.isFinite(maxzoom) ? { maxzoom } : {}),
+    paint,
+  };
   return layer as unknown as LayerSpecification;
 }

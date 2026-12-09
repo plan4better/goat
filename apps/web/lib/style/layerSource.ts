@@ -104,6 +104,8 @@ export interface SourceOptions {
   /** The source id; `src-<key>` by default, which a basemap switch carries into the new style. */
   id?: string;
   geoapiUrl?: string;
+  /** Zooms a WMS layer's scale range allows. */
+  serviceZooms?: { minzoom?: number; maxzoom?: number };
 }
 
 /** The address of a raster dataset's value tiles (`valuesUrl` adds what they hold). */
@@ -147,6 +149,7 @@ export function compileSourceFor(layer: SourceLayer, opts: SourceOptions): Compi
       tiles: raster.url,
       tileSize: raster.tileSize,
       layers: raster.layers?.length,
+      ...(raster.kind === "wms" && opts.serviceZooms ? { zooms: opts.serviceZooms } : {}),
     };
   if (opts.kind === "raster" || opts.kind === "service") return null;
   const base = opts.geoapiUrl ?? GEOAPI_BASE_URL;

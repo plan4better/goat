@@ -3,7 +3,12 @@
 import { getExtent } from "@/lib/api/processes";
 import { fetchRasterBounds } from "@/lib/api/rasters";
 import { isCatalogLayer } from "@/lib/utils/catalog-layer";
-import { parseCapabilities, selectionBounds } from "@/lib/utils/externalService";
+import {
+  type ConnectedService,
+  parseCapabilities,
+  selectionBounds,
+  serviceLayers,
+} from "@/lib/utils/externalService";
 import { type Bounds, asBounds, boundsOfExtent, storedBounds } from "@/lib/utils/map/extentBounds";
 
 /** What the helpers read of a layer: a project layer, a dataset or a layer tree node all have it. */
@@ -115,15 +120,15 @@ const serviceLayerNames = (layer: ExtentLayer): string[] => {
 };
 
 /** Lookups already made, by what they asked: a service's capabilities or a file's header is read once. */
-const lookups = new Map<string, Promise<Bounds | undefined>>();
+const lookups = new Map<string, Promise<unknown>>();
 
 /** Forget the lookups (tests). */
 export function clearLayerBoundsCache() {
   lookups.clear();
 }
 
-const once = (key: string, lookup: () => Promise<Bounds | undefined>): Promise<Bounds | undefined> => {
-  const known = lookups.get(key);
+const once = <T>(key: string, lookup: () => Promise<T | undefined>): Promise<T | undefined> => {
+  const known = lookups.get(key) as Promise<T | undefined> | undefined;
   if (known) return known;
   const pending = lookup()
     .catch(() => undefined)
@@ -136,14 +141,43 @@ const once = (key: string, lookup: () => Promise<Bounds | undefined>): Promise<B
   return pending;
 };
 
-const serviceBounds = (capabilitiesUrl: string, names: string[]) =>
-  once(`service:${capabilitiesUrl}:${names.join(",")}`, async () => {
-    if (!names.length) return undefined;
+/** A service's parsed capabilities, one read per address for its bounds and its scale range. */
+const readService = (capabilitiesUrl: string) =>
+  once<ConnectedService>(`capabilities:${capabilitiesUrl}`, async () => {
     const response = await fetch(capabilitiesUrl, { headers: { Accept: "application/xml, text/xml, */*" } });
     if (!response.ok) return undefined;
-    const service = parseCapabilities(capabilitiesUrl, await response.text());
-    return asBounds(selectionBounds(service, names));
+    return parseCapabilities(capabilitiesUrl, await response.text());
   });
+
+const serviceBounds = async (capabilitiesUrl: string, names: string[]) => {
+  if (!names.length) return undefined;
+  const service = await readService(capabilitiesUrl);
+  return service && asBounds(selectionBounds(service, names));
+};
+
+/**
+ * The scale denominators a WMS layer is meant to be drawn between: the widest range over its service layers, null
+ * for an end any of them leaves open. Undefined when one of them states no range, the layer is not WMS or the
+ * service does not answer.
+ */
+export async function resolveServiceScaleRange(
+  layer: ExtentLayer
+): Promise<[number | null, number | null] | undefined> {
+  if (layer.data_type !== "wms") return undefined;
+  const capabilities = wmsCapabilitiesUrl(layer.url);
+  const names = serviceLayerNames(layer);
+  if (!capabilities || !names.length) return undefined;
+  const service = await readService(capabilities);
+  if (!service) return undefined;
+  const all = serviceLayers(service);
+  const ranges = names.map((name) => all.find((candidate) => candidate.id === name)?.scaleRange);
+  if (ranges.some((range) => !range)) return undefined;
+  const side = (at: 0 | 1, pick: (...values: number[]) => number) => {
+    const values = ranges.map((range) => range![at]);
+    return values.some((value) => value == null) ? null : pick(...(values as number[]));
+  };
+  return [side(0, Math.min), side(1, Math.max)];
+}
 
 /**
  * The area `layer` covers, or undefined where nothing tells.
@@ -160,7 +194,7 @@ export async function resolveLayerBounds(layer: ExtentLayer): Promise<Bounds | u
     if (stored) return stored;
     if (layer.data_type === "cog" && layer.layer_id) {
       const id = layer.layer_id;
-      return once(`cog:${id}`, async () => asBounds(await fetchRasterBounds(id)));
+      return once<Bounds>(`cog:${id}`, async () => asBounds(await fetchRasterBounds(id)));
     }
     if (layer.data_type === "wms" || layer.data_type === "wmts") {
       const capabilities =

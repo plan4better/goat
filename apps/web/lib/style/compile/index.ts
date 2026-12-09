@@ -145,7 +145,8 @@ export function compileLayer(input: CompileInput): CompiledLayer {
   if (style.kind === "raster") {
     // Raster files draw from geoapi's value tiles, colored in the browser, or from its image tiles (spec 9); map
     // services send finished pictures.
-    if (input.source.type === "service") out.layers.push(serviceLayer(input.id, input.source.id, style));
+    if (input.source.type === "service")
+      out.layers.push(serviceLayer(input.id, input.source.id, style, input.source.zooms));
     else if (input.source.type === "raster")
       out.layers.push(...rasterLayers(input.id, input.source, style, out));
     else out.unsupported.push("raster_service");
