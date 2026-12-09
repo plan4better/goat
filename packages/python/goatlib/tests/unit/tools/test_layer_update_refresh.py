@@ -6,6 +6,7 @@ they were. The copy lives in a DuckLake on local files; the run store, the
 copy's state and the source read are stubbed (their SQL has its own tests).
 """
 
+import re
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, asynccontextmanager
@@ -429,7 +430,8 @@ def test_ok_writes_run(
     result = store.result
     assert (result.outcome, result.reason, result.rows) == ("ok", None, 3)
     assert result.source_version == fingerprint
-    assert result.message == "Refreshed Spielplätze: 3 rows in 0 s."
+    # The seconds are the run's own: 0 here, 1 on a busy CI runner.
+    assert re.fullmatch(r"Refreshed Spielplätze: 3 rows in \d+ s\.", result.message)
     assert result.bytes == read.stat().st_size
     assert _count(lake) == 3
     assert _snapshot(runner) != snapshot

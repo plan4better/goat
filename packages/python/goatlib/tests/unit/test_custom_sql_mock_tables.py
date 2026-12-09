@@ -5,6 +5,7 @@ without file access and stops a query that takes too long."""
 import time
 from pathlib import Path
 
+import duckdb
 from goatlib.tools.custom_sql import CustomSqlToolRunner
 
 ONE = {"input_layer_1_id": {"id": "VARCHAR", "geometry": "GEOMETRY", "name": "VARCHAR"}}
@@ -51,13 +52,29 @@ def test_a_query_cannot_read_or_write_files(tmp_path: Path) -> None:
     assert not target.exists()
 
 
+def _unit_seconds() -> float:
+    """What this machine takes to compute ``sha256(repeat('a', 100000000))``
+    once. The check of the 900 MB one below costs about three of these with
+    its interrupt (DuckDB stops between the passes that fold the constant)
+    and about nine and a half without it, on any CPU: a bound in seconds held
+    on a laptop and failed on a busy CI runner (14 s)."""
+    con = duckdb.connect()
+    con.execute("SET threads=1")
+    started = time.monotonic()
+    con.execute("SELECT sha256(repeat('a', 100000000))").fetchall()
+    con.close()
+    return time.monotonic() - started
+
+
 def test_an_expensive_query_is_stopped() -> None:
     # The first prediction installs spatial, which a fresh CI runner
     # downloads: the time measured is the interrupt's alone.
     predict("SELECT 1 AS warm FROM input_1")
+    unit = _unit_seconds()
     started = time.monotonic()
 
     predicted = predict("SELECT sha256(repeat('a', 900000000)) FROM input_1")
 
     assert predicted == {}
-    assert time.monotonic() - started < 8
+    # Stopped: well under the nine and a half units it costs uninterrupted.
+    assert time.monotonic() - started < 6 * unit
