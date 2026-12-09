@@ -43,6 +43,8 @@ from goatlib.connections.wmts import (
     zoom_matrix_prefix,
 )
 
+from .timing import within
+
 pytestmark = pytest.mark.unit
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "connections"
@@ -899,7 +901,7 @@ def test_dimension_default_in_many_placeholders_refused() -> None:
     a = found(d, "a")
     assert (a.refusal, a.resource_template) == (Refusal(reason="format"), None)
     assert json_size(d) < 4_000
-    assert seconds < 5
+    assert seconds < within(5)
 
 
 def test_placeholder_cap() -> None:
@@ -967,7 +969,7 @@ def test_long_style_in_many_placeholders_refused() -> None:
     resource = WmtsResource(layer="a")
     assert request(d, resource, "server", "geo.example.org") is None
     assert json_size(d) < 4_000
-    assert seconds < 5
+    assert seconds < within(5)
 
 
 def test_long_stored_style_not_built() -> None:
@@ -1019,7 +1021,7 @@ def test_long_prefix_in_many_placeholders_refused() -> None:
     assert (a.refusal, a.grid, a.grids) == (Refusal(reason="format"), None, [])
     assert request(d, WmtsResource(layer="a")) is None
     assert json_size(d) < 4_000
-    assert seconds < 5
+    assert seconds < within(5)
 
 
 def test_matrix_identifier_cap() -> None:
@@ -1048,7 +1050,7 @@ def test_long_kvp_base_not_copied_into_every_layer() -> None:
     assert d.tile_kvp_base is None
     assert all(entry.refusal == Refusal(reason="no_tiles") for entry in d.layers)
     assert json_size(d) < 2_000_000
-    assert seconds < 5
+    assert seconds < within(5)
 
 
 def test_kvp_base_cap() -> None:
@@ -1114,7 +1116,7 @@ def test_long_supported_crs_read_once() -> None:
     sets = quad(crs="x" * 1_000_000)
     layers = "".join(layer(f"l{i}") for i in range(1_000))
     d, seconds = timed_parse(document(layers, sets=sets))
-    assert seconds < 5
+    assert seconds < within(5)
     # The code is too long to keep, so the set is in no known projection.
     assert all(
         entry.refusal == Refusal(reason="projection", crs=[]) for entry in d.layers
@@ -1155,7 +1157,7 @@ def test_long_matrix_prefix_not_copied_into_every_layer() -> None:
     layers = "".join(layer(f"l{i}") for i in range(1_000))
     d, seconds = timed_parse(document(layers, sets=sets))
     assert all(entry.refusal == Refusal(reason="grid") for entry in d.layers)
-    assert seconds < 5
+    assert seconds < within(5)
     assert json_size(d) < 2_000_000
 
 

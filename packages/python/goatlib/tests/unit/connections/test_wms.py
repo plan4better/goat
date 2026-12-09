@@ -38,6 +38,8 @@ from goatlib.connections.resources import LayerResource, WmsResource, WmtsResour
 from goatlib.connections.wfs import WfsAdapter
 from goatlib.connections.wms import WMS_VERSIONS, WmsAdapter, WmsVersion
 
+from .timing import within
+
 pytestmark = pytest.mark.unit
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "connections"
@@ -924,7 +926,7 @@ def test_inherited_legend_without_one_layer_kept() -> None:
         layer, seconds = timed(
             lambda: parse_wms(ADDR, group_legend(legend, name)).layer(name)
         )
-        assert seconds < 0.5
+        assert seconds < within(0.5)
         assert layer is not None and layer.styles[0].legend_url == legend
 
 
@@ -977,7 +979,7 @@ def test_inherited_legends_scanned_once(monkeypatch: pytest.MonkeyPatch) -> None
 
     # Two-character names: each rewrite lands one over the cap and is dropped.
     d, seconds = timed(lambda: parse_wms(ADDR, document(URL_MAX_CHARS)))
-    assert seconds < 0.5
+    assert seconds < within(0.5)
     assert len(scanned) == STYLES_MAX
     assert all(style.legend_url is None for layer in d.layers for style in layer.styles)
     # The style without its legend is built once and shared.
@@ -1010,7 +1012,7 @@ def test_legend_rewrite_amplification(segments: int) -> None:
     )
     assert d.layers[0].styles == [LayerStyle(name="s", title="s")]
     assert json_size(d) < 5_000
-    assert seconds < 0.5
+    assert seconds < within(0.5)
 
 
 def test_own_styles_before_inherited() -> None:
@@ -1305,7 +1307,7 @@ def test_long_inherited_crs_code_dropped() -> None:
     assert len(d.layers) == 2_000
     assert all(layer.crs == ["EPSG:3857"] for layer in d.layers)
     assert json_size(d) < 1_500_000
-    assert seconds < 1
+    assert seconds < within(1)
 
 
 def test_long_group_title_cut() -> None:
@@ -1316,7 +1318,7 @@ def test_long_group_title_cut() -> None:
     assert all(layer.group_title == "g" * NAME_MAX_CHARS for layer in d.layers)
     assert all(layer.group_id == "root/" + "g" * NAME_MAX_CHARS for layer in d.layers)
     assert json_size(d) < 2_000 * (2 * NAME_MAX_CHARS + 600)
-    assert seconds < 1
+    assert seconds < within(1)
 
 
 def test_deep_chain_of_long_names_refused() -> None:

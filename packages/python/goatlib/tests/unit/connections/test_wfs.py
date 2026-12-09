@@ -30,6 +30,8 @@ from goatlib.connections.registry import adapter_for
 from goatlib.connections.resources import EmptyResource, WfsResource
 from goatlib.connections.wfs import PAGE_SIZE, WfsAdapter, get_feature_url
 
+from .timing import within
+
 pytestmark = pytest.mark.unit
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "connections"
@@ -878,7 +880,7 @@ def test_long_titles_cut() -> None:
     d, seconds = timed_parse(wfs_document(types))
     assert all(layer.title == "T" * NAME_MAX_CHARS for layer in d.layers)
     assert json_size(d) < 3_000_000
-    assert seconds < 5
+    assert seconds < within(5)
 
 
 def test_namespace_uri_cap() -> None:
@@ -921,7 +923,7 @@ def test_long_namespace_not_copied_into_every_feature_type() -> None:
     assert len(d.layers) == 5_000
     assert all(layer.namespace is None for layer in d.layers)
     assert json_size(d) < 2_000_000
-    assert seconds < 5
+    assert seconds < within(5)
 
 
 def test_shared_namespace_trips_the_running_budget(
@@ -1027,9 +1029,7 @@ def test_long_crs_list_in_every_feature_type() -> None:
     d, seconds = timed_parse(wfs_document(types))
     assert all(len(layer.crs) == CRS_LIST_MAX for layer in d.layers)
     assert json_size(d) < 1_000_000
-    # Linear in the document: a few seconds even on a busy CI runner (5.9 s
-    # seen); a parse that grows with the square of it takes minutes.
-    assert seconds < 15
+    assert seconds < within(5)
 
 
 def test_output_formats_cap() -> None:
@@ -1085,7 +1085,7 @@ def test_long_get_feature_base_in_a_static_file() -> None:
     d, seconds = timed_parse(static_body(href), STATIC)
     assert d.get_map_base is None
     assert json_size(d) < 10_000
-    assert seconds < 5
+    assert seconds < within(5)
 
 
 def test_address_base_cap() -> None:
