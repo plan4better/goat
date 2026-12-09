@@ -36,6 +36,8 @@ export function Toolbox(props: ToolboxProps) {
               <span style={{ pointerEvents: "auto", display: "inline-flex" }}>
                 <Fab
                   disabled={!!props.disabledReason}
+                  // Named itself: the tooltip names the span round it.
+                  aria-label={props.open ? t("close_toolbox") : t("open_toolbox")}
                   onClick={() => props.onToggle && props.onToggle(!props.open)}
                   size="small"
                   sx={{
