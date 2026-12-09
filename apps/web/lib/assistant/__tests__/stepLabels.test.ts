@@ -47,6 +47,37 @@ const label = (step: DynamicToolUIPart, steps: DynamicToolUIPart[] = [step]) =>
   stepLabel(step, stepNames(steps), enTranslate);
 
 describe("step labels", () => {
+  it("say what a load did: checked before the pick, loaded after it, or still loading", () => {
+    const input = { source: "osm", kind: "points", region: "DE126", name: "Spielplätze (OSM)" };
+    expect(label(call("project_fetch_features", input, { status: "ask" }))).toBe(
+      "Checked what “Spielplätze (OSM)” would load"
+    );
+    const loaded = call("project_fetch_features", input, {
+      status: "loaded",
+      name: "Spielplätze Mannheim (OSM)",
+      features: 166,
+    });
+    expect(label(loaded)).toBe("Loaded the layer “Spielplätze Mannheim (OSM)”");
+    expect(stepResult(loaded, enTranslate)).toBe("166 features");
+    expect(label(call("project_fetch_features", input, { status: "running" }))).toBe(
+      "“Spielplätze (OSM)” is still loading in the background"
+    );
+    expect(stepLabel(call("project_fetch_features", input), new Map(), enTranslate, true)).toBe(
+      "Loading “Spielplätze (OSM)”…"
+    );
+    expect(
+      stepLabel(
+        call("project_fetch_pt_network", { name: "ÖV Mannheim" }, { status: "ask" }),
+        new Map(),
+        deTranslate
+      )
+    ).toBe("Zuschnitt des ÖV-Netzes „ÖV Mannheim“ geprüft");
+    expect(label(call("lookup_script", { code: "print(1)" }, {}))).toBe("Looked up several things at once");
+    expect(stepLabel(call("lookup_script", { code: "print(1)" }), new Map(), deTranslate, true)).toBe(
+      "Schlägt mehreres auf einmal nach…"
+    );
+  });
+
   it("name what core_find searched for, and fall back to the plain label", () => {
     expect(label(call("core_find", { query: "bike" }))).toBe("Searched your content for “bike”");
     expect(label(call("core_find", { query: "bike", kind: "any" }))).toBe("Searched your content for “bike”");
@@ -1154,7 +1185,10 @@ describe("recoveredSteps", () => {
   });
 
   it("leaves a failed write that only other tools followed", () => {
-    const answer = [step("a", "output-error", "workflow_run"), step("b", "output-available", "project_get_layers")];
+    const answer = [
+      step("a", "output-error", "workflow_run"),
+      step("b", "output-available", "project_get_layers"),
+    ];
     expect(recoveredSteps(answer).size).toBe(0);
   });
 

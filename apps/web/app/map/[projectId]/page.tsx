@@ -22,6 +22,7 @@ import {
   useProjectInitialViewState,
   useProjectLayerGroups,
 } from "@/lib/api/projects";
+import { getMapBridge, keepPendingView, takePendingView } from "@/lib/assistant/mapBridge";
 import { DrawProvider } from "@/lib/providers/DrawProvider";
 import { MeasureProvider } from "@/lib/providers/MeasureProvider";
 import { shownMode } from "@/lib/scene/support";
@@ -100,17 +101,21 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
   // Where the map was left in this session. Workflows and Reports unmount the map, and coming back mounts it again
   // from its initial view: the ?loc= read on opening and the saved view as SWR first cached it (a save does not update
   // that cache), so the map jumped back to where the project opened (task 4079). The last view wins over both.
+  // It names its project: another project starts from its own view, also when the map mounts in the same render
+  // as the switch.
   const lastViewRef = useRef<{
+    projectId: string;
     longitude: number;
     latitude: number;
     zoom: number;
     pitch: number;
     bearing: number;
   } | null>(null);
-  // Another project starts from its own view.
-  useEffect(() => {
-    lastViewRef.current = null;
-  }, [projectId]);
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+  const lastView = lastViewRef.current?.projectId === projectId ? lastViewRef.current : null;
+  // The map whose camera changes are followed: a style reload fires onLoad again on the same map.
+  const followedMapRef = useRef<unknown>(null);
   const mapMode = useAppSelector((state) => state.map.mapMode);
   // The Explorer has its own bottom bar and is not a feature-editing session.
   const explorerActive = useAppSelector((state) => state.explorer.active);
@@ -314,7 +319,7 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
   const handleMoveEnd = useCallback(
     (e: ViewStateChangeEvent) => {
       const { longitude, latitude, zoom, pitch, bearing } = e.viewState;
-      lastViewRef.current = { longitude, latitude, zoom, pitch, bearing };
+      lastViewRef.current = { projectId: projectIdRef.current, longitude, latitude, zoom, pitch, bearing };
       writeLocToUrl(e.viewState);
       if (isProjectEditor) {
         updateViewState(e.viewState);
@@ -349,9 +354,17 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
     writeMapLocToUrl(map);
     // Every camera change, also one that ends without a moveend (a drag eased out by a wheel zoom) or that GOAT AI
     // flew to: the map mounted again after Workflows or Reports opens where it was left (lastViewRef).
+    // A view an answer asked for while this map was not drawn (Workflows or Reports open during a run).
+    const pending = takePendingView(projectIdRef.current);
+    if (pending && !getMapBridge(projectIdRef.current)?.applyView(pending)) {
+      keepPendingView(projectIdRef.current, pending);
+    }
+    if (followedMapRef.current === map) return;
+    followedMapRef.current = map;
     map.on("move", () => {
       const centre = map.getCenter();
       lastViewRef.current = {
+        projectId: projectIdRef.current,
         longitude: centre.lng,
         latitude: centre.lat,
         zoom: map.getZoom(),
@@ -697,21 +710,21 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
                                   mapRef={mapRef}
                                   maxExtent={project?.max_extent || undefined}
                                   initialViewState={{
-                                    zoom: lastViewRef.current?.zoom ?? urlLoc?.zoom ?? initialView?.zoom ?? 3,
+                                    zoom: lastView?.zoom ?? urlLoc?.zoom ?? initialView?.zoom ?? 3,
                                     latitude:
-                                      lastViewRef.current?.latitude ??
+                                      lastView?.latitude ??
                                       urlLoc?.latitude ??
                                       initialView?.latitude ??
                                       48.13,
                                     longitude:
-                                      lastViewRef.current?.longitude ??
+                                      lastView?.longitude ??
                                       urlLoc?.longitude ??
                                       initialView?.longitude ??
                                       11.57,
                                     // A 3D view opens tilted, at the URL's or the saved tilt; back from another mode,
                                     // at the tilt it was left at.
                                     pitch:
-                                      lastViewRef.current?.pitch ??
+                                      lastView?.pitch ??
                                       openingTilt(
                                         initialView,
                                         urlLoc?.pitch,
@@ -719,10 +732,7 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
                                         projection
                                       ),
                                     bearing:
-                                      lastViewRef.current?.bearing ??
-                                      urlLoc?.bearing ??
-                                      initialView?.bearing ??
-                                      0,
+                                      lastView?.bearing ?? urlLoc?.bearing ?? initialView?.bearing ?? 0,
                                     fitBoundsOptions: {
                                       minZoom: initialView?.min_zoom ?? 0,
                                       maxZoom: initialView?.max_zoom ?? 24,

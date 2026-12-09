@@ -22,7 +22,12 @@ import { useTranslation } from "react-i18next";
 
 import { refreshAssistantStatus } from "@/lib/api/assistant";
 import type { ContextChip } from "@/lib/assistant/chips";
-import { DOCUMENT_ACCEPT, MAX_DOCUMENTS_PER_CONVERSATION, isImageType } from "@/lib/assistant/documents";
+import {
+  DOCUMENT_ACCEPT,
+  MAX_DOCUMENTS_PER_CONVERSATION,
+  isImageType,
+  pastedFiles,
+} from "@/lib/assistant/documents";
 import type { ConversationDocument, SourceRef } from "@/lib/assistant/types";
 
 import { useAiCredits } from "@/hooks/assistant/useAiCredits";
@@ -287,6 +292,14 @@ export default function Composer(props: ComposerProps) {
           placeholder={t("assistant_composer_placeholder")}
           inputProps={{ "aria-label": t("assistant_composer_placeholder"), maxLength: MAX_MESSAGE_CHARS }}
           onChange={(event) => props.onDraftChange(event.target.value)}
+          // A pasted image (a screenshot) is attached as the attach button would; pasted text stays text.
+          onPaste={(event) => {
+            if (!props.onAttach || props.disabled || props.documentsFull) return;
+            const files = pastedFiles(event.clipboardData);
+            if (!files.length) return;
+            event.preventDefault();
+            props.onAttach(files);
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();

@@ -21,6 +21,26 @@ export const DOCUMENT_ACCEPT = [...ATTACHABLE_TYPES, ...ATTACHABLE_EXTENSIONS.ma
 export const isAttachable = (file: File): boolean =>
   ATTACHABLE_TYPES.includes(file.type) || ATTACHABLE_EXTENSIONS.includes(extensionOf(file));
 
+/**
+ * The files a paste into the composer carries that can be attached. A screenshot comes as `image.png` (or with no
+ * name) and gets one with the time, so two of them are told apart in the list.
+ */
+export function pastedFiles(data: DataTransfer | null, now: Date = new Date()): File[] {
+  if (!data) return [];
+  const items = Array.from(data.items ?? [])
+    .filter((item) => item.kind === "file")
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => file !== null);
+  const files = items.length ? items : Array.from(data.files ?? []);
+  const stamp = now.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+  return files.filter(isAttachable).map((file, index) => {
+    if (file.name && file.name !== "image.png") return file;
+    const extension = file.type.split("/")[1] ?? "png";
+    const suffix = files.length > 1 ? `-${index + 1}` : "";
+    return new File([file], `pasted-${stamp}${suffix}.${extension}`, { type: file.type });
+  });
+}
+
 /** An attached image is stored as a JPEG whatever it came as; a file without a type is a PDF. */
 export const isImageType = (mediaType: string | undefined): boolean => !!mediaType?.startsWith("image/");
 

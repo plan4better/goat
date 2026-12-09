@@ -104,6 +104,25 @@ describe("Composer attachments", () => {
     expect(onAttach).toHaveBeenCalledWith([file, photo]);
   });
 
+  it("attaches a pasted image, named by the time, and leaves pasted text alone", () => {
+    const onAttach = vi.fn();
+    render(<Composer {...base} draft="" onDraftChange={vi.fn()} onAddSource={vi.fn()} onAttach={onAttach} />);
+    const text = screen.getByRole("textbox", { name: "assistant_composer_placeholder" });
+    const shot = new File(["png"], "image.png", { type: "image/png" });
+    const pasted = fireEvent.paste(text, {
+      clipboardData: { items: [{ kind: "file", getAsFile: () => shot }], files: [shot] },
+    });
+    expect(pasted).toBe(false);
+    const [[files]] = onAttach.mock.calls as [[File[]]];
+    expect(files).toHaveLength(1);
+    expect(files[0].name).toMatch(/^pasted-\d{8}-\d{6}\.png$/);
+    expect(files[0].type).toBe("image/png");
+    onAttach.mockClear();
+    const plain = fireEvent.paste(text, { clipboardData: { items: [{ kind: "string" }], files: [] } });
+    expect(plain).toBe(true);
+    expect(onAttach).not.toHaveBeenCalled();
+  });
+
   it("shows attached files as chips that can be removed, and waits for files being read", () => {
     const onSend = vi.fn();
     const onRemoveDocument = vi.fn();

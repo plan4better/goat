@@ -38,9 +38,35 @@ export interface MapBridge {
    * not in Map mode).
    */
   applyView: (target: ViewTarget) => UndoFn | void;
+  /** A picture of the map as drawn now (`map.screenshot`); null when it is not drawn or not in Map mode. */
+  snapshot: () => Promise<Blob | null>;
 }
 
 let bridge: MapBridge | null = null;
+
+/**
+ * How long a view an answer asked for waits for its project's map: an answer that ends while the map is not drawn
+ * (Workflows or Reports open during a run, another page) showed nothing, and the map then opened where it was left.
+ */
+export const PENDING_VIEW_MS = 15 * 60 * 1000;
+const pendingViews = new Map<string, { target: ViewTarget; at: number }>();
+
+/** Keeps a view no map could show now for its project's map; a later one replaces it. */
+export function keepPendingView(projectId: string, target: ViewTarget, now = Date.now()): void {
+  pendingViews.set(projectId, { target, at: now });
+}
+
+/** A view shown, or an older one replaced by what the map shows now: none waits any more. */
+export function dropPendingView(projectId: string): void {
+  pendingViews.delete(projectId);
+}
+
+/** The view waiting for the project's map, taken once; none after `PENDING_VIEW_MS`. */
+export function takePendingView(projectId: string, now = Date.now()): ViewTarget | null {
+  const pending = pendingViews.get(projectId);
+  pendingViews.delete(projectId);
+  return pending && now - pending.at <= PENDING_VIEW_MS ? pending.target : null;
+}
 
 /** The newest registration wins; the returned function removes it, and removing an older one changes nothing. */
 export function registerMapBridge(next: MapBridge): () => void {

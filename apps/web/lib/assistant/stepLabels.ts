@@ -310,6 +310,16 @@ function labelKey(step: DynamicToolUIPart, names: StepNames, t: Translate): Labe
       if (name) return { key: "assistant_tool_project_create_layer_name", values: { name: clip(name) } };
       break;
     }
+    // A load first answers what it would load and asks (status "ask"), then loads after the pick, or hands a long
+    // job to the background ("running").
+    case "project_fetch_features":
+    case "project_fetch_pt_network": {
+      const name = text(output.name) ?? text(input.name);
+      if (!name) break;
+      // A label's `_running` form is the step still running: a job left running is `_background`.
+      const status = output.status === "ask" ? "_ask" : output.status === "running" ? "_background" : "";
+      return { key: `assistant_tool_${step.toolName}_name${status}`, values: { name: clip(name) } };
+    }
     default:
       break;
   }
@@ -396,6 +406,10 @@ export function stepResult(step: DynamicToolUIPart, t: Translate): string | unde
       return count("assistant_result_layouts", list(output.layouts).length);
     case "project_count_features":
       return count("assistant_result_features", num(output.count));
+    case "project_fetch_features":
+      return output.status === "loaded"
+        ? count("assistant_result_features", num(output.features))
+        : undefined;
     case "project_area_statistics":
       return count("assistant_result_features", num(output.feature_count));
     case "project_field_statistics":

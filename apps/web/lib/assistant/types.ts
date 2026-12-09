@@ -243,6 +243,12 @@ export interface WorkflowRunData {
 export interface ReplacedTextData {
   part_ids: string[];
 }
+/** A running answer's ask for a picture of its project's map (`map.screenshot`, `useMapSnapshots`). */
+export interface MapSnapshotData {
+  request_id: string;
+  run_id: string;
+  project_id: string | null;
+}
 export type AssistantDataParts = {
   proposal: Proposal;
   caveat: CaveatData;
@@ -252,6 +258,7 @@ export type AssistantDataParts = {
   "workflow-run": WorkflowRunData;
   "replaced-text": ReplacedTextData;
   documents: MessageDocument[];
+  "map-snapshot": MapSnapshotData;
 };
 export type AssistantMessage = UIMessage<AssistantMetadata, AssistantDataParts>;
 
