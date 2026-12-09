@@ -69,7 +69,8 @@ test.beforeAll(async () => {
       edges: [],
     });
 
-    // A query the checks accept (it reads only its input) that fails in DuckDB: the column does not exist.
+    // A query the checks accept (they bind it on empty tables) that fails in DuckDB once it reads a row. A
+    // column that does not exist no longer gets this far: the check names it and Run stays off.
     await createWorkflowFromConfig(api, projectId, "Failing query", {
       nodes: [
         datasetStep(layerId),
@@ -84,7 +85,7 @@ test.beforeAll(async () => {
             processId: "custom_sql",
             label: "custom_sql",
             status: "idle",
-            config: { sql_query: "SELECT nope FROM input_1" },
+            config: { sql_query: "SELECT error('nope ' || category) AS failed FROM input_1" },
           },
         },
       ],

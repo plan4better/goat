@@ -6,7 +6,8 @@ name: "E2E"
 # Keycloak (the GOAT image, importing the compose bundle's realm) and Mailpit
 # to catch email. Windmill runs the jobs, as in production: the released
 # server and worker images, with this checkout's goatlib mounted into the
-# tools and workflows workers, as the root compose.yaml's dev profile does.
+# tools, workflows and print workers, as the root compose.yaml's dev profile
+# does.
 # `scripts/e2e/provision.py` creates the test users per role, their
 # organizations and the owner's datasets through the real API (an upload and
 # its import job); the Playwright setup logs each one in once and the specs
@@ -275,7 +276,7 @@ jobs:
           done
           docker run -d --name windmill-worker-print --network host --user "$(id -u):$(id -g)" \
             --env-file "$RUNNER_TEMP/worker.env" -e WORKER_GROUP=print -e WORKER_TAGS=print \
-            -e JOB_DEFAULT_TIMEOUT=300 -v /app/data:/app/data "$image/windmill-worker-print:latest"
+            -e JOB_DEFAULT_TIMEOUT=300 -v "$goatlib" -v /app/data:/app/data "$image/windmill-worker-print:latest"
           mkdir -p "$(dirname "$WINDMILL_TOKEN_FILE")"
           uv run --no-sync python -m goatlib.windmill_init > /dev/null
           # A fresh Windmill answers before its last migration, which waits
