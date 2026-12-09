@@ -46,7 +46,7 @@ Kombiniert **Features aus zwei Polygon-Layern** zu einem einzigen Layer. Die Aus
 
 <div class="step">
   <div class="step-number">5</div>
-  <div class="content">Lassen Sie unter <code>Feldnamen</code> die Option <code>Originalnamen (_2 bei Konflikt)</code> gewählt: Die Attribute aus dem Überdeckungs-Layer behalten ihre Namen, und ein Name, der im Ergebnis schon vorkommt, erhält das Suffix <code>_2</code> (dann <code>_3</code> usw.). Um sie zu kennzeichnen, geben Sie ein eigenes <code>Überdeckungs-Felder-Präfix</code> ein (standardmäßig leer). Vor dieser Option gespeicherte Schritte nummerieren einen Namen, den beide Layer haben, stattdessen mit <code>_1</code>.</div>
+  <div class="content">Lassen Sie unter <code>Feldnamen</code> die Option `Originalnamen (_2 bei Konflikt)` gewählt: Die Attribute aus dem Überdeckungs-Layer behalten ihre Namen, und ein Name, der im Ergebnis schon vorkommt, erhält das Suffix `_2` (dann `_3` usw.). Um sie zu kennzeichnen, geben Sie ein eigenes <code>Überdeckungs-Felder-Präfix</code> ein (standardmäßig leer). Vor dieser Option gespeicherte Schritte nummerieren einen Namen, den beide Layer haben, stattdessen mit `_1`.</div>
 </div>
 
 <div class="step">

@@ -51,7 +51,7 @@ Computes the **geometric intersection of two vector layers.** The output contain
     <ul>
       <li>Select specific fields from the <code>Input layer</code> to keep in the result</li>
       <li>Select specific fields from the <code>Overlay layer</code> to keep in the result</li>
-      <li>Keep <code>Original names (_2 on a clash)</code> under <code>Field names</code>: the overlay fields keep their names, and a name that is already in the result gets the suffix <code>_2</code> (then <code>_3</code> and so on)</li>
+      <li>Keep `Original names (_2 on a clash)` under <code>Field names</code>: the overlay fields keep their names, and a name that is already in the result gets the suffix `_2` (then `_3` and so on)</li>
       <li>Enter your own <code>Overlay Fields Prefix</code> to put before every overlay field (empty by default)</li>
     </ul>
   </div>

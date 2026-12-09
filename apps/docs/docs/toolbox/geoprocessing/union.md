@@ -46,7 +46,7 @@ Combines **features from two polygon layers** into a single layer. The output in
 
 <div class="step">
   <div class="step-number">5</div>
-  <div class="content">Under <code>Field names</code>, keep <code>Original names (_2 on a clash)</code>: the attributes from the overlay layer keep their names, and a name that is already in the result gets the suffix <code>_2</code> (then <code>_3</code> and so on). To mark them, enter your own <code>Overlay Fields Prefix</code> (empty by default). Steps saved before this option existed number a name that both layers have with <code>_1</code> instead.</div>
+  <div class="content">Under <code>Field names</code>, keep `Original names (_2 on a clash)`: the attributes from the overlay layer keep their names, and a name that is already in the result gets the suffix `_2` (then `_3` and so on). To mark them, enter your own <code>Overlay Fields Prefix</code> (empty by default). Steps saved before this option existed number a name that both layers have with `_1` instead.</div>
 </div>
 
 <div class="step">

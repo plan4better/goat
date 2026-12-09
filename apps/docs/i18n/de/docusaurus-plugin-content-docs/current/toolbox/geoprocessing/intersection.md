@@ -51,7 +51,7 @@ Berechnet die **geometrische Überschneidung zweier Vektor-Layer.** Die Ausgabe 
     <ul>
       <li>Wählen Sie spezifische Felder aus dem <code>Eingabe-Layer</code>, die im Ergebnis beibehalten werden sollen</li>
       <li>Wählen Sie spezifische Felder aus dem <code>Überdeckungs-Layer</code>, die im Ergebnis beibehalten werden sollen</li>
-      <li>Lassen Sie unter <code>Feldnamen</code> die Option <code>Originalnamen (_2 bei Konflikt)</code> gewählt: Die Überdeckungsfelder behalten ihre Namen, und ein Name, der im Ergebnis schon vorkommt, erhält das Suffix <code>_2</code> (dann <code>_3</code> usw.)</li>
+      <li>Lassen Sie unter <code>Feldnamen</code> die Option `Originalnamen (_2 bei Konflikt)` gewählt: Die Überdeckungsfelder behalten ihre Namen, und ein Name, der im Ergebnis schon vorkommt, erhält das Suffix `_2` (dann `_3` usw.)</li>
       <li>Geben Sie ein eigenes <code>Überdeckungs-Felder-Präfix</code> ein, das jedem Überdeckungsfeld vorangestellt wird (standardmäßig leer)</li>
     </ul>
   </div>
