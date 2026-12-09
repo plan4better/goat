@@ -133,8 +133,8 @@ def bootstrap_from_env() -> None:
     )
 
     # The parquet options every writer uses (tools/base.py), stored here by
-    # the catalog's owner: a tools job's own login only reads the catalog's
-    # metadata, so it cannot store them and writes with what is stored.
+    # the catalog's owner: a tools job's own login stores no catalog-wide
+    # option, so it writes with what is stored.
     for key, value in (
         ("parquet_compression", PARQUET_COMPRESSION),
         ("parquet_version", PARQUET_VERSION),

@@ -11,7 +11,8 @@ AS $$
     -- - Reads: the tables tools read, and the tables customer.can() and the
     --   triggers on the written tables read as the caller; connection to the
     --   columns named; project_public to project_id and config only (a
-    --   refresh holds before a column a published snapshot uses is dropped).
+    --   refresh holds before a column a published snapshot uses is dropped);
+    --   USAGE on the schema PostGIS lives in, for its functions and types.
     --   Never the sign-in or its hint, nor a public project's password
     --   (refused even if a list names them), the sealed job grants, any other
     --   table, or the assistant's schema.
@@ -27,19 +28,25 @@ AS $$
     --   maintenance task writes or reads after it. Its DuckLake attach turns
     --   data inlining off (DATA_INLINING_ROW_LIMIT 0), so its writes never
     --   create catalog tables; it writes the catalog's tables and the inlined
-    --   tables the owner's writes created, and only reads ducklake_metadata
-    --   (a stored inlining limit would beat its attach option).
+    --   tables the owner's writes created. Of ducklake_metadata it only
+    --   inserts a table's parquet_row_group_size, or sets that row's value
+    --   again (a layer written in Hilbert order keeps its own row group
+    --   size), never a catalog-wide option such as the data path or the
+    --   inlining limit (a stored inlining limit would beat its attach
+    --   option), and deletes no row.
     -- - Guards on what jobs may write, as constraint triggers that act only
     --   when the session's login holds the role's privileges or the session
     --   acts as the role (never for a superuser): no OGC entry and no offers
     --   on connection (an entry's
     --   offers decide where its sign-in may go, so only the server writes
-    --   them), and only relative paths without `..` into the path columns of
+    --   them), only relative paths without `..` into the path columns of
     --   DuckLake's catalog (no file outside the lake is read, written or
-    --   deleted for a job's catalog rows).
+    --   deleted for a job's catalog rows), and in ducklake_metadata only a
+    --   table's parquet_row_group_size, a row count no larger than the
+    --   catalog's own.
     -- - It ends by checking what the role can do in the end, PUBLIC
-    --   included, and fails rather than warns: CREATE on a schema, a write on
-    --   ducklake_metadata, setval on a sequence, the sign-in columns, a
+    --   included, and fails rather than warns: CREATE on a schema, a delete
+    --   in ducklake_metadata, setval on a sequence, the sign-in columns, a
     --   public project's password, a function kept back, a guard trigger
     --   missing or disabled.
     --
@@ -59,6 +66,7 @@ AS $$
     -- catalog), else that setting's default; skipped while it does not exist.
     DECLARE
         app_schema text;
+        postgis_schema text;
         lake_schema CONSTANT text := COALESCE(
             NULLIF(current_setting('goat.ducklake_catalog_schema', true), ''),
             'ducklake'
@@ -101,6 +109,18 @@ AS $$
         EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA %I FROM %I', app_schema, role_name);
         EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM %I', app_schema, role_name);
         EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', app_schema, role_name);
+
+        -- The schema PostGIS lives in (usually public): USAGE only, so jobs
+        -- find ST_* functions and the geometry type by name where a
+        -- deployment takes it away from PUBLIC. Its functions keep PUBLIC's
+        -- EXECUTE, and the role gets nothing else there.
+        SELECT n.nspname INTO postgis_schema
+        FROM pg_extension e
+        JOIN pg_namespace n ON n.oid = e.extnamespace
+        WHERE e.extname = 'postgis';
+        IF postgis_schema IS NOT NULL AND postgis_schema <> app_schema THEN
+            EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', postgis_schema, role_name);
+        END IF;
 
         -- The write set: table, privilege, and the columns (NULL: the whole
         -- table). Each written table is also read, except connection, which
@@ -321,6 +341,62 @@ AS $$
             $g$
         $q$;
 
+        -- The guard on DuckLake's options: a job stores only a table's row
+        -- group size, a row count no larger than the catalog's own (DuckLake's
+        -- default, 122880, while the catalog stores none). DuckLake inserts
+        -- the row the first time and updates its value when the option is
+        -- set again for the same table, so an update keeps key, scope and
+        -- table, and changes the value only.
+        EXECUTE 'CREATE OR REPLACE FUNCTION ' || quote_ident(app_schema) || $q$.goat_job_metadata_guard()
+            RETURNS trigger
+            LANGUAGE plpgsql
+            SET search_path = pg_catalog, pg_temp
+            AS $g$
+            DECLARE
+                catalog_size text;
+            BEGIN
+                -- A job: its login holds the role's privileges (inherited
+                -- membership), or the session acts as the role. Not a
+                -- superuser, not an admin holding ADMIN only, not a role
+                -- granted the group WITH INHERIT FALSE that did not SET it.
+                IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = TG_ARGV[0])
+                   OR (SELECT rolsuper FROM pg_roles WHERE rolname = session_user)
+                   OR NOT (pg_has_role(session_user, TG_ARGV[0], 'USAGE')
+                           OR pg_has_role(current_user, TG_ARGV[0], 'USAGE')) THEN
+                    RETURN NULL;
+                END IF;
+                EXECUTE format(
+                    'SELECT value FROM %I.%I WHERE key = $1 AND scope IS NULL LIMIT 1',
+                    TG_TABLE_SCHEMA, TG_TABLE_NAME
+                ) INTO catalog_size USING 'parquet_row_group_size';
+                IF catalog_size IS NULL OR catalog_size !~ '^[1-9][0-9]{0,8}$' THEN
+                    catalog_size := '122880';
+                END IF;
+                -- Two checks: the cast runs only on a value already known to
+                -- be a row count.
+                IF NEW.key IS DISTINCT FROM 'parquet_row_group_size'
+                   OR NEW.scope IS DISTINCT FROM 'table'
+                   OR NEW.scope_id IS NULL
+                   OR NEW.value IS NULL
+                   OR NEW.value !~ '^[1-9][0-9]{0,8}$'
+                   OR (TG_OP = 'UPDATE' AND (
+                        NEW.key IS DISTINCT FROM OLD.key
+                        OR NEW.scope IS DISTINCT FROM OLD.scope
+                        OR NEW.scope_id IS DISTINCT FROM OLD.scope_id)) THEN
+                    RAISE EXCEPTION 'a job may store only a table''s parquet_row_group_size, '
+                        'at most %, in %', catalog_size, TG_TABLE_NAME
+                        USING ERRCODE = 'insufficient_privilege';
+                END IF;
+                IF NEW.value::bigint > catalog_size::bigint THEN
+                    RAISE EXCEPTION 'a job may store only a table''s parquet_row_group_size, '
+                        'at most %, in %', catalog_size, TG_TABLE_NAME
+                        USING ERRCODE = 'insufficient_privilege';
+                END IF;
+                RETURN NULL;
+            END
+            $g$
+        $q$;
+
         -- The counting triggers' functions run as their owner and are
         -- revoked from PUBLIC in their own files; taken back here too, so a
         -- run before those files are reinstalled passes the checks below.
@@ -363,7 +439,7 @@ AS $$
             );
             IF to_regclass(format('%I.ducklake_metadata', lake_schema)) IS NOT NULL THEN
                 EXECUTE format(
-                    'REVOKE INSERT, UPDATE, DELETE ON %I.ducklake_metadata FROM %I',
+                    'REVOKE DELETE ON %I.ducklake_metadata FROM %I',
                     lake_schema, role_name
                 );
             END IF;
@@ -380,9 +456,9 @@ AS $$
             );
         END IF;
 
-        -- The guard triggers: on connection, and on every catalog table with
-        -- a path (the job's rows stay inside the lake; DuckLake's own writes
-        -- are relative, measured). A trigger already in place as wanted is
+        -- The guard triggers: on connection, on ducklake_metadata, and on
+        -- every catalog table with a path (the job's rows stay inside the
+        -- lake; DuckLake's own writes are relative, measured). A trigger already in place as wanted is
         -- left alone, so a start takes no lock on those tables; otherwise
         -- the DDL waits a few seconds at most (installing waits for writers,
         -- replacing also for readers such as a long DuckLake read) and fails
@@ -392,6 +468,9 @@ AS $$
                 SELECT app_schema AS nsp, 'connection'::text AS tbl,
                        'connection_job_guard'::text AS trg
                 WHERE to_regclass(format('%I.connection', app_schema)) IS NOT NULL
+                UNION ALL
+                SELECT lake_schema, 'ducklake_metadata', 'goat_job_metadata_guard'
+                WHERE to_regclass(format('%I.ducklake_metadata', lake_schema)) IS NOT NULL
                 UNION ALL
                 SELECT lake_schema, c.relname::text, 'goat_job_path_guard'
                 FROM pg_class c
@@ -450,8 +529,8 @@ AS $$
         IF to_regclass(format('%I.ducklake_metadata', lake_schema)) IS NOT NULL
            AND has_table_privilege(
                role_name, format('%I.ducklake_metadata', lake_schema),
-               'INSERT, UPDATE, DELETE') THEN
-            RAISE EXCEPTION 'goat_job_grants: % can write %.ducklake_metadata',
+               'DELETE') THEN
+            RAISE EXCEPTION 'goat_job_grants: % can delete from %.ducklake_metadata',
                 role_name, lake_schema;
         END IF;
         SELECT string_agg(c.oid::regclass::text, ', ') INTO breach
@@ -510,14 +589,17 @@ AS $$
         IF breach IS NOT NULL THEN
             RAISE EXCEPTION 'goat_job_grants: % can execute %', role_name, breach;
         END IF;
-        -- The guards are in place: on connection, and on every catalog table
-        -- with a path while the lake exists.
+        -- The guards are in place: on connection, and on ducklake_metadata
+        -- and every catalog table with a path while the lake exists.
         SELECT string_agg(format('%s on %I.%I', targets.trg, targets.nsp, targets.tbl), ', ')
         INTO breach
         FROM (
             SELECT app_schema AS nsp, 'connection'::text AS tbl,
                    'connection_job_guard'::text AS trg
             WHERE to_regclass(format('%I.connection', app_schema)) IS NOT NULL
+            UNION ALL
+            SELECT lake_schema, 'ducklake_metadata', 'goat_job_metadata_guard'
+            WHERE to_regclass(format('%I.ducklake_metadata', lake_schema)) IS NOT NULL
             UNION ALL
             SELECT lake_schema, c.relname::text, 'goat_job_path_guard'
             FROM pg_class c

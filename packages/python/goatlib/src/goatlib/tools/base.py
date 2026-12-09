@@ -100,10 +100,14 @@ logger = logging.getLogger(__name__)
 
 #: Settings read from the job's own environment only, never from a Windmill
 #: variable `f/goat/<name>`: a job's database login and storage keys are what
-#: its grant put there (`goatlib.grants.enter_grant`), and the connection key
-#: is no worker's at all. A variable of that name must not override them.
+#: its grant put there (`goatlib.grants.enter_grant`), the connection key is
+#: no worker's at all, and the schemas are the ones the job role's grants
+#: govern. A variable of that name must not override them.
 ENV_ONLY = frozenset(
     {
+        "SCHEMA",
+        "CUSTOMER_SCHEMA",
+        "DUCKLAKE_CATALOG_SCHEMA",
         "CONNECTION_SECRETS_KEY",
         "POSTGRES_USER",
         "POSTGRES_ROLE",
@@ -747,7 +751,7 @@ class SimpleToolRunner:
         if rows and all(row[0] == expected for row in rows):
             return
         if self.settings.postgres_role:
-            # A job's own login only reads ducklake_metadata. Said once per
+            # A job's own login stores no catalog-wide option. Said once per
             # process: a job reconnects many times (recycle_duckdb_connection).
             if key not in _UNSTORED_LAKE_OPTIONS_LOGGED:
                 _UNSTORED_LAKE_OPTIONS_LOGGED.add(key)

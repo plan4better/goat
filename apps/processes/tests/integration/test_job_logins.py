@@ -361,7 +361,9 @@ async def test_grants_run_names_the_catalog_schema(pooled: bool) -> None:
         privileges = await su.fetchrow(
             "SELECT has_table_privilege($1, $2, 'SELECT, INSERT') AS writes_tables, "
             "has_table_privilege($1, $3, 'SELECT') AS reads_metadata, "
-            "has_table_privilege($1, $3, 'INSERT') AS writes_metadata",
+            "has_table_privilege($1, $3, 'INSERT') AS inserts_metadata, "
+            "has_table_privilege($1, $3, 'UPDATE') AS updates_metadata, "
+            "has_table_privilege($1, $3, 'DELETE') AS deletes_metadata",
             GROUP,
             f"{LAKE}.ducklake_table",
             f"{LAKE}.ducklake_metadata",
@@ -369,7 +371,10 @@ async def test_grants_run_names_the_catalog_schema(pooled: bool) -> None:
         assert dict(privileges) == {
             "writes_tables": True,
             "reads_metadata": True,
-            "writes_metadata": False,
+            # A table's row group size only, held to that by a guard trigger.
+            "inserts_metadata": True,
+            "updates_metadata": True,
+            "deletes_metadata": False,
         }
     finally:
         await su.close()

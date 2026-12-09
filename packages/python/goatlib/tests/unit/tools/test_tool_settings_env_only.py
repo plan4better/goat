@@ -109,9 +109,37 @@ def test_env_only_names() -> None:
                 "S3_SESSION_TOKEN",
                 "CATALOG_S3_ACCESS_KEY_ID",
                 "CATALOG_S3_SECRET_ACCESS_KEY",
+                "SCHEMA",
+                "CUSTOMER_SCHEMA",
+                "DUCKLAKE_CATALOG_SCHEMA",
             }
         )
         == ENV_ONLY
+    )
+
+
+def test_schemas_never_from_windmill(
+    monkeypatch: pytest.MonkeyPatch, windmill_answers: FakeVariables
+) -> None:
+    """The schemas a job works in are the ones its role's grants govern: a
+    variable f/goat/SCHEMA (or the catalog schema's) never repoints it."""
+    windmill_answers.values = {
+        "SCHEMA": "elsewhere",
+        "CUSTOMER_SCHEMA": "elsewhere",
+        "DUCKLAKE_CATALOG_SCHEMA": "elsewhere_lake",
+    }
+    for name in ("SCHEMA", "CUSTOMER_SCHEMA", "DUCKLAKE_CATALOG_SCHEMA"):
+        monkeypatch.delenv(name, raising=False)
+    settings = ToolSettings.from_env()
+    assert settings.customer_schema == "customer"
+    assert settings.ducklake_catalog_schema == "ducklake"
+    monkeypatch.setenv("SCHEMA", "goat_data")
+    monkeypatch.setenv("DUCKLAKE_CATALOG_SCHEMA", "lake_meta")
+    settings = ToolSettings.from_env()
+    assert settings.customer_schema == "goat_data"
+    assert settings.ducklake_catalog_schema == "lake_meta"
+    assert not {"SCHEMA", "CUSTOMER_SCHEMA", "DUCKLAKE_CATALOG_SCHEMA"} & set(
+        windmill_answers.asked
     )
 
 

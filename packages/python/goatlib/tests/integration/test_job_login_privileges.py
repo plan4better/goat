@@ -63,6 +63,8 @@ from urllib.parse import quote
 import asyncpg
 import duckdb
 import pytest
+from goatlib.io.config import PARQUET_ROW_GROUP_SIZE
+from goatlib.io.spatial_order import create_hilbert_table, rows_within_bytes
 from goatlib.storage import BaseDuckLakeManager
 from goatlib.tools import base
 from goatlib.tools.base import SimpleToolRunner, ToolSettings
@@ -863,6 +865,116 @@ def test_login_cannot_store_catalog_options(roles: Roles, lake_path: Path) -> No
         "WHERE key = 'data_inlining_row_limit'",
     )[0][0]
     assert stored == 0
+
+
+def test_login_stores_a_tables_row_group_size(roles: Roles, lake_path: Path) -> None:
+    """A layer of large geometries is written in Hilbert order with a row
+    group size of its own (create_hilbert_table): DuckLake stores it as a
+    table-scoped parquet_row_group_size row in ducklake_metadata, the one
+    row a job may insert there. The job's real attach (the tool runner)."""
+    login = create_login(roles)
+    runner = tool_runner(login, lake_path, role=GROUP)
+    try:
+        con = runner.duckdb_con
+        con.execute(
+            "CREATE TEMP TABLE shapes AS SELECT range AS id, "
+            "ST_Buffer(ST_Point(range, range), 1, 64) AS geom FROM range(50)"
+        )
+        rows = rows_within_bytes(con, "shapes", '"geom"')
+        assert rows < PARQUET_ROW_GROUP_SIZE
+        create_hilbert_table(con, "lake.main.shapes_t", "id, geom", "shapes", '"geom"')
+        assert con.execute("SELECT count(*) FROM lake.main.shapes_t").fetchone() == (
+            50,
+        )
+        table_id = con.execute(
+            "SELECT table_id FROM ducklake_table_info('lake') "
+            "WHERE table_name = 'shapes_t'"
+        ).fetchone()[0]
+        stored = fetch(
+            roles.owner,
+            f"SELECT key, value, scope, scope_id FROM {LAKE}.ducklake_metadata "
+            f"WHERE scope = 'table' AND scope_id = {table_id}",
+        )
+        assert [tuple(r) for r in stored] == [
+            ("parquet_row_group_size", str(rows), "table", table_id)
+        ]
+        # Setting it again on the same table: DuckLake updates its row in
+        # place (the UPDATE branch), which the job may do for that key too.
+        for size in (1000, 2000):
+            con.execute(
+                "CALL lake.set_option('parquet_row_group_size', ?, "
+                "schema => 'main', table_name => 'shapes_t')",
+                [str(size)],
+            )
+            stored = fetch(
+                roles.owner,
+                f"SELECT key, value, scope, scope_id FROM {LAKE}.ducklake_metadata "
+                f"WHERE scope = 'table' AND scope_id = {table_id}",
+            )
+            assert [tuple(r) for r in stored] == [
+                ("parquet_row_group_size", str(size), "table", table_id)
+            ]
+        con.execute("DROP TABLE lake.main.shapes_t")
+    finally:
+        runner.recycle_duckdb_connection()
+    assert owned_by_the_family() == 0
+
+
+def test_login_stores_no_other_catalog_option(roles: Roles) -> None:
+    """Everything else in ducklake_metadata stays out of a job's reach: a
+    global option, another key for a table, a value that is no row count or
+    larger than the catalog's own row group size. Of the rows already there,
+    a job changes only the value of a table's row group size, and deletes
+    none."""
+    login = create_login(roles)
+    refusal = "only a table's parquet_row_group_size"
+    table_row = "key = 'parquet_row_group_size' AND scope_id = 987654"
+    fetch(
+        roles.owner,
+        f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
+        "('parquet_row_group_size', '1000', 'table', 987654)",
+    )
+    for statement in (
+        f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
+        "('data_path', '/elsewhere/', NULL, NULL)",
+        f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
+        "('parquet_row_group_size', '1000', NULL, NULL)",
+        f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
+        "('parquet_row_group_size', '1000', 'schema', 0)",
+        f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
+        "('data_inlining_row_limit', '50', 'table', 1)",
+        f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
+        "('parquet_row_group_size', '-1', 'table', 1)",
+        f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
+        "('parquet_row_group_size', '1e9', 'table', 1)",
+        f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
+        "('parquet_row_group_size', '99999999', 'table', 1)",
+        f"INSERT INTO {LAKE}.ducklake_metadata VALUES "
+        "('parquet_row_group_size', '1000', 'table', NULL)",
+        f"UPDATE {LAKE}.ducklake_metadata SET value = '/elsewhere/' "
+        "WHERE key = 'data_path'",
+        f"UPDATE {LAKE}.ducklake_metadata SET value = 'true' WHERE key = 'encrypted'",
+        f"UPDATE {LAKE}.ducklake_metadata SET key = 'data_inlining_row_limit' "
+        f"WHERE {table_row}",
+        f"UPDATE {LAKE}.ducklake_metadata SET scope = NULL WHERE {table_row}",
+        f"UPDATE {LAKE}.ducklake_metadata SET scope_id = 1 WHERE {table_row}",
+        f"UPDATE {LAKE}.ducklake_metadata SET value = '99999999' WHERE {table_row}",
+    ):
+        with pytest.raises(asyncpg.InsufficientPrivilegeError, match=refusal):
+            fetch(login, statement)
+    fetch(
+        login, f"UPDATE {LAKE}.ducklake_metadata SET value = '2000' WHERE {table_row}"
+    )
+    with pytest.raises(
+        asyncpg.InsufficientPrivilegeError,
+        match="permission denied for table ducklake_metadata",
+    ):
+        fetch(login, f"DELETE FROM {LAKE}.ducklake_metadata WHERE {table_row}")
+    stored = fetch(
+        roles.owner,
+        f"DELETE FROM {LAKE}.ducklake_metadata WHERE {table_row} RETURNING value",
+    )
+    assert [r["value"] for r in stored] == ["2000"]
 
 
 def test_a_stored_inlining_limit_stops_job_writes(
