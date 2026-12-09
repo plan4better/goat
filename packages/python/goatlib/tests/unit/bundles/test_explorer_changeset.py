@@ -1732,3 +1732,187 @@ def test_room_made_at_once_is_room_made_shift_by_shift() -> None:
             )
         _make_room(_Tables(at_once, {"stop_times": "stop_times"}), shifts)
         assert numbered(at_once) == numbered(one_by_one), shifts
+
+
+# --------------------------------------------------------------------------
+# A change set says what happened in order; the save writes it batched. Each
+# of these is two edits whose order matters, in one save.
+
+
+def _new_trip(trip_id: str, shape_id: str) -> List[Dict[str, Any]]:
+    """A trip of R1 on ``shape_id`` calling at S1..S3, as a new line's."""
+    return [
+        {
+            "role": "trips",
+            "op": "insert",
+            "key": {"trip_id": trip_id},
+            "values": {"route_id": "R1", "service_id": "WK", "shape_id": shape_id},
+        }
+    ] + [
+        {
+            "role": "stop_times",
+            "op": "insert",
+            "key": {"trip_id": trip_id, "stop_sequence": seq},
+            "values": {
+                "stop_id": f"S{seq}",
+                "arrival_time": f"10:0{seq}:00",
+                "departure_time": f"10:0{seq}:00",
+                "shape_dist_traveled": 100.0 * seq,
+            },
+        }
+        for seq in range(1, 4)
+    ]
+
+
+def _copy(new: str, of: str, seqs: List[int]) -> List[Dict[str, Any]]:
+    """``of`` copied as ``new`` an hour later, as a headway edit does."""
+    return [
+        {
+            "role": "trips",
+            "op": "insert",
+            "key": {"trip_id": new},
+            "values": {"route_id": "R1", "service_id": "WK"},
+            "copy_of": {"trip_id": of},
+        }
+    ] + [
+        {
+            "role": "stop_times",
+            "op": "insert",
+            "key": {"trip_id": new, "stop_sequence": seq},
+            "values": {
+                "stop_id": f"S{seq}",
+                "arrival_time": f"11:0{seq}:00",
+                "departure_time": f"11:0{seq}:00",
+            },
+            "copy_of": {"trip_id": of, "stop_sequence": seq},
+        }
+        for seq in seqs
+    ]
+
+
+def test_a_trip_made_in_the_save_is_copied_as_it_was_made(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # A new line, then its headway raised: the copies take its shape and
+    # distances, though the line is written in the same save.
+    apply(con, _new_trip("N1", "SH1") + _copy("N2", "N1", [1, 2, 3]))
+    assert one(con, "SELECT shape_id FROM trips WHERE trip_id = 'N2'") == ("SH1",)
+    assert [
+        r[0]
+        for r in con.execute(
+            "SELECT shape_dist_traveled FROM stop_times WHERE trip_id = 'N2' "
+            "ORDER BY stop_sequence"
+        ).fetchall()
+    ] == pytest.approx([100, 200, 300])
+
+
+def test_a_copy_keeps_what_its_trip_had_when_copied(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # T1 copied, then T1 given another headsign: the copy keeps the first.
+    apply(
+        con,
+        _copy("C1", "T1", [1, 2, 3, 4, 5])
+        + [
+            {
+                "role": "trips",
+                "op": "update",
+                "key": {"trip_id": "T1"},
+                "values": {"trip_headsign": "Later"},
+            }
+        ],
+    )
+    assert one(con, "SELECT trip_headsign FROM trips WHERE trip_id = 'C1'") == (
+        "Fifth",
+    )
+
+
+def test_a_copy_made_after_a_redraw_is_measured_on_the_redrawn_shape(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # A stop on SH1 moved, then T1 copied: the copy's distances are T1's
+    # after the move, as two saves would leave them.
+    apply(con, [_reshape_sh1(["T1", "T2", "T4"])] + _copy("C1", "T1", [1, 2, 3, 4, 5]))
+    assert [_dist(con, "C1", s) for s in range(1, 6)] == pytest.approx(
+        [_dist(con, "T1", s) for s in range(1, 6)]
+    )
+
+
+def test_a_line_made_and_deleted_in_one_save_leaves_no_shape(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    shape = [
+        {
+            "role": "shapes",
+            "op": "insert",
+            "key": {"shape_id": "SN", "shape_pt_sequence": k + 1},
+            "values": {"shape_pt_lat": 52.5 + k * 0.001, "shape_pt_lon": 13.4},
+        }
+        for k in range(3)
+    ]
+    made = shape + _new_trip("N1", "SN")
+    gone = [
+        {
+            "role": "stop_times",
+            "op": "delete",
+            "key": {"trip_id": "N1", "stop_sequence": s},
+        }
+        for s in range(1, 4)
+    ] + [{"role": "trips", "op": "delete", "key": {"trip_id": "N1"}}]
+    apply(con, made + gone)
+    assert one(con, "SELECT count(*) FROM shapes WHERE shape_id = 'SN'") == (0,)
+    assert line(con, "SN") is None
+
+
+def test_a_distance_given_after_a_redraw_is_not_moved_by_it(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # A stop moved, then the line extended: the new stop's distance is
+    # measured on the redrawn shape already, and stays as given.
+    apply(
+        con,
+        [
+            _reshape_sh1(["T1", "T2", "T4"]),
+            {
+                "role": "stop_times",
+                "op": "update",
+                "key": {"trip_id": "T1", "stop_sequence": 5},
+                "values": {"shape_dist_traveled": 3000.0},
+            },
+        ],
+    )
+    assert _dist(con, "T1", 5) == pytest.approx(3000)
+
+
+def test_a_trip_without_a_shape_rerouted_gets_one(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # T3 ran the line through its stops; its path dragged off it, it runs a
+    # shape of its own, written whole, and the line through its stops goes.
+    old = chain(["S5", "S4", "S3", "S2", "S1"])
+    assert line(con, old) is not None
+    points = [(52.52, 13.42), (52.515, 13.43), (52.5, 13.4)]
+    apply(
+        con,
+        [
+            {
+                "role": "trips",
+                "op": "update",
+                "key": {"trip_id": "T3"},
+                "values": {"shape_id": "R1_goat1"},
+            }
+        ]
+        + [
+            {
+                "role": "shapes",
+                "op": "insert",
+                "key": {"shape_id": "R1_goat1", "shape_pt_sequence": k + 1},
+                "values": {"shape_pt_lat": lat, "shape_pt_lon": lon},
+            }
+            for k, (lat, lon) in enumerate(points)
+        ],
+    )
+    assert one(con, "SELECT shape_id FROM trips WHERE trip_id = 'T3'") == ("R1_goat1",)
+    assert one(con, "SELECT count(*) FROM shapes WHERE shape_id = 'R1_goat1'") == (3,)
+    assert line(con, "R1_goat1") is not None
+    assert line(con, old) is None
