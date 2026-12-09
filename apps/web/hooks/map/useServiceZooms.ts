@@ -41,7 +41,7 @@ export function useServiceZooms(layers: ViewLayer[] | undefined): Readonly<Recor
       return out;
     },
     // A layer shown or hidden keeps the others' zooms while the new list resolves.
-    { keepPreviousData: true }
+    { keepPreviousData: true, revalidateOnFocus: false, revalidateOnReconnect: false }
   );
   return data ?? NONE;
 }

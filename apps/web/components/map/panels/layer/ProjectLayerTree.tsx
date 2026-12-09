@@ -482,7 +482,7 @@ export const ProjectLayerTree = ({
   groupContent,
   projectOwnerId,
 }: ProjectLayerTreeProps) => {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const theme = useTheme();
   const { map } = useMap();
   const mapRef = useRef(map);
@@ -1521,8 +1521,9 @@ export const ProjectLayerTree = ({
           : null;
       const caption =
         shouldShowLegend && typeof legendOptions?.caption === "string" ? legendOptions.caption : undefined;
-      const from = minZoom > 0 ? Math.round(minZoom * 10) / 10 : undefined;
-      const to = maxZoom < 24 ? Math.round(maxZoom * 10) / 10 : undefined;
+      const zoomText = (value: number) => value.toLocaleString(i18n.language, { maximumFractionDigits: 1 });
+      const from = minZoom > 0 ? zoomText(minZoom) : undefined;
+      const to = maxZoom < 24 ? zoomText(maxZoom) : undefined;
       // No line for an empty range: the layer never shows.
       const zoomLine =
         !service || minZoom >= maxZoom
@@ -1585,6 +1586,7 @@ export const ProjectLayerTree = ({
     groupContent,
     serviceZooms,
     t,
+    i18n.language,
   ]);
 
   const renderPrefix = useCallback(

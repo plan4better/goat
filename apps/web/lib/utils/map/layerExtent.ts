@@ -3,7 +3,12 @@
 import { getExtent } from "@/lib/api/processes";
 import { fetchRasterBounds } from "@/lib/api/rasters";
 import { isCatalogLayer } from "@/lib/utils/catalog-layer";
-import { type ConnectedService, parseCapabilities, selectionBounds, serviceLayers } from "@/lib/utils/externalService";
+import {
+  type ConnectedService,
+  parseCapabilities,
+  selectionBounds,
+  serviceLayers,
+} from "@/lib/utils/externalService";
 import { type Bounds, asBounds, boundsOfExtent, storedBounds } from "@/lib/utils/map/extentBounds";
 
 /** What the helpers read of a layer: a project layer, a dataset or a layer tree node all have it. */

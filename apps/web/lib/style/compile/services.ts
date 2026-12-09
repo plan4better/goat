@@ -112,7 +112,7 @@ const WEB_MERCATOR_SCALE = 559082264;
 
 /** The zooms a WMS scale range (min and max denominator) allows. GOAT asks for 256 px tiles, so zoom z draws tile level
  * t = round(z + 1) at scale 559082264 / 2^t; the layer shows from the first whole level inside the range to the last.
- * An open end gives no zoom on its side, and a range without a whole level gives none (the layer draws as without). */
+ * An open end or one past the map's zooms gives no zoom on its side, and a range without a whole level gives none (the layer draws as without). */
 export function scaleZooms(range: [number | null, number | null]): { minzoom?: number; maxzoom?: number } {
   const [min, max] = range;
   const levels = Array.from({ length: 25 }, (_, t) => t).filter((t) => {
@@ -121,8 +121,10 @@ export function scaleZooms(range: [number | null, number | null]): { minzoom?: n
   });
   if (!levels.length) return {};
   return {
-    ...(max !== null ? { minzoom: levels[0] - 1.5 } : {}),
-    ...(min !== null ? { maxzoom: levels[levels.length - 1] - 0.5 } : {}),
+    ...(max !== null && levels[0] - 1.5 > 0 ? { minzoom: levels[0] - 1.5 } : {}),
+    ...(min !== null && levels[levels.length - 1] - 0.5 < 23.5
+      ? { maxzoom: levels[levels.length - 1] - 0.5 }
+      : {}),
   };
 }
 

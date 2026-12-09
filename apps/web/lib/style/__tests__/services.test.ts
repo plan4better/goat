@@ -36,6 +36,8 @@ describe("map services and rasters", () => {
     expect(scaleZooms([8500, 23600])).toEqual({ minzoom: 13.5, maxzoom: 15.5 });
     expect(scaleZooms([20000, 30000])).toEqual({});
     expect(scaleZooms([null, 23600])).toEqual({ minzoom: 13.5 });
+    expect(scaleZooms([1000, 1e9])).toEqual({ maxzoom: 18.5 });
+    expect(scaleZooms([0, 23600])).toEqual({ minzoom: 13.5 });
     const style = { ...example(2102), render: { type: "image" }, max_zoom: 15 };
     const zooms = scaleZooms([8500, 23600]);
     const source = { type: "service", id: "s9", service: "wms", tiles: WMS, zooms };

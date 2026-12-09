@@ -218,7 +218,9 @@ const parseWms = (address: string, text: string): ConnectedService => {
   const childLayers = (node?: Element | null) =>
     Array.from(node?.children ?? []).filter((child) => child.localName === "Layer");
   const rawText = (node: Element, tag: string) =>
-    Array.from(node.children).find((child) => child.localName === tag)?.textContent?.trim() || undefined;
+    Array.from(node.children)
+      .find((child) => child.localName === tag)
+      ?.textContent?.trim() || undefined;
   const hintScale = (value: string | null | undefined) => {
     const scale = Number(value) / Math.SQRT2 / OGC_PIXEL_SIZE;
     return value && Number.isFinite(scale) && scale > 0 ? scale : null;
@@ -238,10 +240,17 @@ const parseWms = (address: string, text: string): ConnectedService => {
     rawNode?: Element | null
   ) => {
     // A raw node that is not this layer (OpenLayers skipped a sibling) gives no hint, not another's.
-    const node = rawNode && rawText(rawNode, "Name") === layer.Name?.trim() && rawText(rawNode, "Title") === layer.Title?.trim() ? rawNode : null;
+    const node =
+      rawNode &&
+      rawText(rawNode, "Name") === layer.Name?.trim() &&
+      rawText(rawNode, "Title") === layer.Title?.trim()
+        ? rawNode
+        : null;
     const crs = unique([...parent.crs, ...((layer.CRS as string[] | undefined) ?? [])].map(normaliseCrs));
     const bounds = wmsBounds(layer) ?? parent.bounds;
-    const hint = node ? Array.from(node.children).find((child) => child.localName === "ScaleHint") : undefined;
+    const hint = node
+      ? Array.from(node.children).find((child) => child.localName === "ScaleHint")
+      : undefined;
     const own = [
       layer.MinScaleDenominator ?? hintScale(hint?.getAttribute("min")),
       layer.MaxScaleDenominator ?? hintScale(hint?.getAttribute("max")),
@@ -280,7 +289,9 @@ const parseWms = (address: string, text: string): ConnectedService => {
     const groupId = isRoot ? "root" : `${parent.groupId}/${layer.Name ?? layer.Title}`;
     const rawChildren = childLayers(node);
     const paired = rawChildren.length === children.length;
-    children.forEach((child, index) => walk(child, { crs, bounds, scale, path, groupId }, paired ? rawChildren[index] : null));
+    children.forEach((child, index) =>
+      walk(child, { crs, bounds, scale, path, groupId }, paired ? rawChildren[index] : null)
+    );
   };
   if (root) walk(root, { crs: [], path: [], groupId: "root" }, rawRoot);
 
