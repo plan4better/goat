@@ -67,7 +67,18 @@ def _replay_catalog_views(con: Any) -> None:
     with _catalog_views_lock:
         views = dict(_catalog_views)
     for table_name, path in views.items():
-        _create_catalog_view(con, table_name, path)
+        # One view per try: a layer whose file is gone must not keep the views
+        # after it in the list off this connection, which would fail every
+        # one of those layers with "does not exist".
+        try:
+            _create_catalog_view(con, table_name, path)
+        except Exception:
+            if path.exists():
+                logger.exception("Could not create the catalog view %s", table_name)
+            else:
+                # Collected (GC, an operator): stop replaying it.
+                _forget_catalog_view(table_name)
+                logger.info("Catalog layer file gone, forgot its view %s", table_name)
 
 
 # Both connection owners need the views: the manager serves metadata/download
