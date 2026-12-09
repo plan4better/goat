@@ -786,7 +786,8 @@ tasks; nothing deployed on the `tools` workers can run without a grant.
 A grant that expired in the queue, or that housekeeping already deleted, ends
 the job as skipped (`queue_wait`). `ToolSettings` reads the names in
 `tools/base.py`'s `ENV_ONLY` from the environment only, never from a Windmill
-variable `f/goat/<name>`, so no variable can override a job's credentials.
+variable `f/goat/<name>`, so no variable can override a job's credentials
+or repoint it at schemas its role's grants do not govern.
 A job's login may create nothing, and of the DuckLake catalog's
 `ducklake_metadata` it may only add a table's `parquet_row_group_size` or set
 that row's value again (what `io/spatial_order.py` stores for a layer of large

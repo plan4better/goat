@@ -100,10 +100,14 @@ logger = logging.getLogger(__name__)
 
 #: Settings read from the job's own environment only, never from a Windmill
 #: variable `f/goat/<name>`: a job's database login and storage keys are what
-#: its grant put there (`goatlib.grants.enter_grant`), and the connection key
-#: is no worker's at all. A variable of that name must not override them.
+#: its grant put there (`goatlib.grants.enter_grant`), the connection key is
+#: no worker's at all, and the schemas are the ones the job role's grants
+#: govern. A variable of that name must not override them.
 ENV_ONLY = frozenset(
     {
+        "SCHEMA",
+        "CUSTOMER_SCHEMA",
+        "DUCKLAKE_CATALOG_SCHEMA",
         "CONNECTION_SECRETS_KEY",
         "POSTGRES_USER",
         "POSTGRES_ROLE",
