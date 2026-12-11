@@ -212,10 +212,16 @@ class TestDerivedColumns:
             f"SELECT search_text FROM read_parquet('{out.as_posix()}') "
             f"WHERE id = 'i-geom'",
         )
+        # A dataset is found by its layers' titles too.
+        dataset_text = _scalar(
+            con,
+            f"SELECT search_text FROM read_parquet('{out_c.as_posix()}') LIMIT 1",
+        )
         con.close()
         assert text == text.lower()
         title = _documents(out)["i-geom"]["title"]
         assert title.lower() in text
+        assert title.lower() in dataset_text
 
     def test_bundle_membership_is_precomputed(
         self, published: tuple[Path, Path], tmp_path: Path

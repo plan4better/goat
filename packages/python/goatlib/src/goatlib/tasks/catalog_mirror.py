@@ -39,8 +39,9 @@ The remaining derived columns exist only to keep request-time work off the hot
 path, measured at the 1M-item target:
 
 - ``search_text`` is one lowercased column holding title, description,
-  keywords and publisher. It is what free-text scans; it replaced a full-text
-  index that cost 1.8 GB resident and a rebuild in every pod on every swap.
+  keywords and publisher, and for a bundle its layers' titles. It is what
+  free-text scans; it replaced a full-text index that cost 1.8 GB resident and
+  a rebuild in every pod on every swap.
 - ``goat:geographical_code`` and the other facet columns are real columns
   rather than paths into a JSON blob: filtering through a JSON path cost 1.4 s
   per query at 1M rows versus 2.6 ms as a column.
@@ -118,7 +119,8 @@ __all__ = [
 #:      type is `goat:dataType`, the bundle's type for them, else the layer's own.
 #: v14: the files are written in row groups of `MIRROR_ROW_GROUP_SIZE` rows, so a
 #:      search scans them on several cores.
-MIRROR_FORMAT_VERSION = 14
+#: v15: a bundle's `search_text` holds its layers' titles too.
+MIRROR_FORMAT_VERSION = 15
 
 #: Rows per parquet row group of the two mirror files.
 #:
@@ -797,8 +799,11 @@ def build_mirror(
         )
         counted_collections = f"""
             SELECT
-                c.* EXCLUDE (geometry, datetime, datetime_start, datetime_end),
+                c.* EXCLUDE (geometry, datetime, datetime_start, datetime_end, search_text),
                 {_collection_geometry}                         AS geometry,
+                -- A bundle is found by its layers' names too.
+                lower(concat_ws(' ', c.search_text,
+                    CASE WHEN m.member_count > 1 THEN m.member_titles END)) AS search_text,
                 {_envelope_columns(_collection_geometry)},
                 coalesce(m.member_count, 0)                     AS member_count,
                 m.member_geometry_type                          AS "goat:geometryType",
@@ -833,7 +838,8 @@ def build_mirror(
                     END AS member_geometry_type,
                     min(member_start) AS member_start,
                     max(member_end) AS member_end,
-                    min(thumbnail_id) AS thumbnail_item
+                    min(thumbnail_id) AS thumbnail_item,
+                    string_agg(DISTINCT member_title, ' ') AS member_titles
                 FROM (
                     SELECT
                         i.collection,
@@ -842,7 +848,8 @@ def build_mirror(
                         {member_start} AS member_start,
                         {member_end} AS member_end,
                         CASE WHEN {member_thumbnail} IS NOT NULL THEN i.id END
-                            AS thumbnail_id
+                            AS thumbnail_id,
+                        {_opt(items, "title", alias="i")} AS member_title
                     FROM read_parquet('{items_path.as_posix()}') i
                 )
                 WHERE collection IS NOT NULL
