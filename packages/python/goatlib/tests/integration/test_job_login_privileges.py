@@ -880,7 +880,7 @@ def test_login_stores_a_tables_row_group_size(roles: Roles, lake_path: Path) -> 
             "CREATE TEMP TABLE shapes AS SELECT range AS id, "
             "ST_Buffer(ST_Point(range, range), 1, 64) AS geom FROM range(50)"
         )
-        rows = rows_within_bytes(con, "shapes", '"geom"')
+        rows = rows_within_bytes(con, "shapes")
         assert rows < PARQUET_ROW_GROUP_SIZE
         create_hilbert_table(con, "lake.main.shapes_t", "id, geom", "shapes", '"geom"')
         assert con.execute("SELECT count(*) FROM lake.main.shapes_t").fetchone() == (

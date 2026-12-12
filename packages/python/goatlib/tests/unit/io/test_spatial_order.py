@@ -11,7 +11,12 @@ from pathlib import Path
 import duckdb
 import pytest
 from fixtures.spatial_spread import SCATTERED_POINTS, block_spread
-from goatlib.io.spatial_order import hilbert_key
+from goatlib.io.config import PARQUET_ROW_GROUP_BYTES, PARQUET_ROW_GROUP_SIZE
+from goatlib.io.spatial_order import (
+    VALUE_SLOT_BYTES,
+    hilbert_key,
+    rows_within_bytes,
+)
 
 
 @pytest.fixture
@@ -80,3 +85,38 @@ def test_rows_without_a_location_sort_last(con: duckdb.DuckDBPyConnection) -> No
     ]
 
     assert set(ids[:2]) == {2, 4}
+
+
+def test_a_row_group_is_sized_from_the_whole_row(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    """A writer holds every column of its row group, so the attributes count
+    as well as the geometry: here a long text beside a point (21 bytes of
+    WKB) fills the group. Every value takes its slot, a NULL one too."""
+    con.execute(
+        "CREATE TABLE t AS SELECT ST_Point(i, i) AS geometry, "
+        "repeat('x', 1000) AS note, i AS n, NULL::VARCHAR AS empty "
+        "FROM range(100) r(i)"
+    )
+
+    rows = rows_within_bytes(con, "t")
+
+    # The number n counts its slot only.
+    assert rows == int(PARQUET_ROW_GROUP_BYTES // (4 * VALUE_SLOT_BYTES + 21 + 1000))
+    assert rows < PARQUET_ROW_GROUP_SIZE
+
+
+def test_many_short_values_fill_a_row_group_by_their_slots(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    """Hundreds of codes and empty fields: little text, but each value takes
+    its slot in the writer's memory, so the group holds fewer rows."""
+    codes = ", ".join(f"NULL::VARCHAR AS c{c}" for c in range(400))
+    con.execute(
+        f"CREATE TABLE t AS SELECT ST_Point(i, i) AS geometry, {codes} "
+        "FROM range(100) r(i)"
+    )
+
+    rows = rows_within_bytes(con, "t")
+
+    assert rows == int(PARQUET_ROW_GROUP_BYTES // (401 * VALUE_SLOT_BYTES + 21))

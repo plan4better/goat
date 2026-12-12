@@ -133,8 +133,9 @@ def test_a_failed_write_leaves_no_table(
     tmp_path: Path, lake: duckdb.DuckDBPyConnection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Written in three steps: a row that fails the insert takes the empty
-    # table with it.
-    monkeypatch.setattr(spatial_order, "PARQUET_ROW_GROUP_BYTES", 100_000)
+    # table with it. The group size is given: sizing the rows would read the
+    # failing column before the insert does.
+    monkeypatch.setattr(spatial_order, "rows_within_bytes", lambda con, rows: 2048)
     lake.execute("CREATE SCHEMA IF NOT EXISTS lake.row_groups_test")
     table = "lake.row_groups_test.t_failed"
     source = f"read_parquet({sql_literal(_long_lines(tmp_path / 'lines.parquet'))})"

@@ -7,8 +7,10 @@ These settings are used by:
 
 Row Group Size Rationale:
     A writer holds the row group it fills in memory, so a bundle's geometry
-    write sizes its groups from its rows (PARQUET_ROW_GROUP_BYTES,
-    goatlib.io.spatial_order) and uses the 75K below only where that many fit.
+    write and the ingest of an upload with geometry size their groups from
+    their rows
+    (PARQUET_ROW_GROUP_BYTES, goatlib.io.spatial_order) and use the 75K below
+    only where that many fit.
     Otherwise,
     75K rows is a good balance between:
     - I/O efficiency: Larger groups = fewer seeks, better compression
@@ -33,12 +35,13 @@ Parquet V2 Rationale:
 # 50K-100K rows is the recommended range
 PARQUET_ROW_GROUP_SIZE = 75000
 
-# The most a row group of a bundle's geometry write holds, in bytes. A Parquet writer
-# keeps the row group it fills in memory, where it cannot spill, so a cap by
-# rows alone lets large rows outgrow a bounded connection: a London cut's
-# 24,000 shape lines, some the length of Britain, were one row group of
-# several hundred MB. DuckDB fills row groups 2,048 rows at a time, so a
-# group holds at least that many rows whatever the cap.
+# The most a row group of a bundle's geometry write or of the ingest of an
+# upload with geometry holds, in bytes. A Parquet writer keeps the row group it fills in memory,
+# where it cannot spill, so a cap by rows alone lets large rows outgrow a
+# bounded connection: a London cut's 24,000 shape lines, some the length of
+# Britain, were one row group of several hundred MB. DuckDB fills row groups
+# 2,048 rows at a time, so a group holds at least that many rows whatever the
+# cap.
 PARQUET_ROW_GROUP_BYTES = 32_000_000
 
 # Default compression algorithm
