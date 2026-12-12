@@ -2424,6 +2424,7 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
         layer_id: str,
         parquet_path: Path,
         sized_row_groups: bool = False,
+        in_order: bool = False,
     ) -> dict[str, Any]:
         """Ingest parquet file into DuckLake.
 
@@ -2434,9 +2435,15 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
             user_id: User UUID string
             layer_id: Layer UUID string
             parquet_path: Path to the parquet file
-            sized_row_groups: Size the row groups from the geometries
+            sized_row_groups: Size the row groups from the rows
                 (`goatlib.io.spatial_order.create_hilbert_table`), for a
                 bundle's layers, whose few long lines outgrow the default.
+            in_order: The file's rows are in Hilbert order already, as the
+                converter writes an upload (`IOConverter.to_parquet`): they
+                are written in that order, without sorting them again, in
+                row groups sized from the rows. The sort and the default row
+                group of a layer of large rows outgrow the job's DuckLake
+                memory.
 
         Returns:
             Table info dict with table_name, feature_count, extent, geometry_type, columns, size
@@ -2474,13 +2481,14 @@ class BaseToolRunner(SimpleToolRunner, ABC, Generic[TParams]):
                 # Rows in Hilbert order over the layer's extent: spatially close
                 # rows share row groups, which bbox filters then skip
                 # (goatlib.io.spatial_order). The order fixes the feature ids.
-                if geom_col and sized_row_groups:
+                if geom_col and (sized_row_groups or in_order):
                     create_hilbert_table(
                         con,
                         table_name,
                         columns,
                         f"read_parquet({sql_literal(str(parquet_path))})",
                         sql_identifier(geom_col),
+                        in_order=in_order,
                     )
                 elif geom_col:
                     order = hilbert_key(sql_identifier(geom_col), "read_parquet(?)")

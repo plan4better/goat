@@ -794,7 +794,7 @@ or repoint it at schemas its role's grants do not govern.
 A job's login may create nothing, and of the DuckLake catalog's
 `ducklake_metadata` it may only add a table's `parquet_row_group_size` or set
 that row's value again (what `io/spatial_order.py` stores for a layer of large
-geometries; a guard trigger of core's `goat_job_grants()` refuses every other
+rows; a guard trigger of core's `goat_job_grants()` refuses every other
 row, and the job deletes none), so with a grant's role set (`POSTGRES_ROLE`) the tool
 runner's lake attach turns data inlining off (`DATA_INLINING_ROW_LIMIT 0`,
 the ATTACH option; inlined rows would go into catalog tables the write
@@ -1429,6 +1429,16 @@ over the rows' own extent, with `hilbert_key` (`io/spatial_order.py`).
 DuckDB's `ST_Hilbert` without that box maps the coordinates' raw float bits
 and kept no neighbours together: each row group of a German layer spanned the
 whole country, and every tile read the whole table.
+
+An upload is sorted once, when the converter writes it (`io/parquet.py`), and
+its ingest (`tools/layer_import.py`) writes the rows in the file's order
+instead of sorting them again (`create_hilbert_table` with `in_order`). A sort
+holds every row in memory at once, and a writer its whole row group, while the
+job's DuckLake connection has a quarter of the worker
+(`utils/container_memory.py`): a layer of many attributes or of long lines
+outgrows it. So the ingest sizes its row groups from the whole rows
+(`rows_within_bytes`) and writes on one thread, because a DuckLake insert on
+several threads does not keep its rows' order.
 
 A layer's feature ids are its row positions (rowid + 1, a catalog layer's
 `file_row_number`), and projects keep them (atlas pages, exclusions, picked

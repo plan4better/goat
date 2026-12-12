@@ -134,11 +134,9 @@ def write_optimized_parquet(
     # Execute COPY with optimization
     # Use PARQUET_VERSION V2 for better compression (DELTA_BINARY_PACKED, etc.)
     # Row groups within PARQUET_ROW_GROUP_BYTES: as many rows as fit at the
-    # geometries' average size (goatlib.io.spatial_order). A COPY with an
-    # ORDER BY ignores DuckDB's own cap by bytes, so it is a cap by rows.
-    row_group_size = rows_within_bytes(
-        con, f"({source_query})", sql_identifier(geometry_column), row_group_size
-    )
+    # rows' average size (goatlib.io.spatial_order). A COPY with an ORDER BY
+    # ignores DuckDB's own cap by bytes, so it is a cap by rows.
+    row_group_size = rows_within_bytes(con, f"({source_query})", row_group_size)
     copy_sql = f"""
         COPY ({optimized_query})
         TO {sql_literal(output_path)}

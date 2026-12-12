@@ -750,8 +750,12 @@ class LayerImportRunner(BaseToolRunner[LayerImportParams]):
         """Ingest one converted dataset and record it as a layer."""
         layer_id = str(uuid_module.uuid4())
         try:
+            # The converter wrote the rows in Hilbert order (convert_all).
             table_info = self._ingest_to_ducklake(
-                user_id=params.user_id, layer_id=layer_id, parquet_path=parquet
+                user_id=params.user_id,
+                layer_id=layer_id,
+                parquet_path=parquet,
+                in_order=True,
             )
             if table_info.get("geometry_type"):
                 pmtiles_path = self._generate_pmtiles(

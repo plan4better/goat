@@ -756,7 +756,9 @@ def wfs_runner(settings: ToolSettings, db_service: Any) -> LayerImportRunner:
     runner.db_service = db_service
     runner.ingested = []  # type: ignore[attr-defined]
 
-    def ingest(*, user_id: str, layer_id: str, parquet_path: Path) -> dict[str, Any]:
+    def ingest(
+        *, user_id: str, layer_id: str, parquet_path: Path, in_order: bool = False
+    ) -> dict[str, Any]:
         with duckdb.connect() as con:
             row = con.execute(
                 "SELECT count(*) FROM read_parquet(?)", [str(parquet_path)]
