@@ -1,7 +1,6 @@
 """What the print worker's database login can do with DuckLake's catalog.
 
-The print worker's login is a member of the group role ``goat_print``, whose
-grants come from core's ``customer.goat_print_grants()``. Core's
+The print worker's own login is ``goat_print``, whose grants come from core's ``customer.goat_print_grants()``. Core's
 ``tests/authz/test_goat_print_grants.py`` pins the app schema side on core's
 whole schema and keeps the lake out; this file pins the lake side on a real
 catalog. A table layer's thumbnail reads the layer's first rows through a
@@ -11,9 +10,8 @@ it, also a table the owner wrote after the grants ran, and writes nothing to
 the catalog and creates nothing in its schema.
 
 Roles are cluster-wide, so the test never creates ``goat_print``. It creates
-throwaway roles and drops them all: ``goat_print_test_<pid>`` (the group),
-``goat_print_test_<pid>_login`` (the print login) and
-``goat_print_test_<pid>_owner`` (stands for the app's database user, which
+throwaway roles and drops them all: ``goat_print_test_<pid>`` (the print
+login) and ``goat_print_test_<pid>_owner`` (stands for the app's database user, which
 owns the schemas in production).
 
 Runs in the ``goat_unittest`` database only, with the repository's ``.env``
@@ -49,11 +47,10 @@ pytestmark = pytest.mark.integration
 
 DATABASE = "goat_unittest"
 PID = os.getpid()
-GROUP = f"goat_print_test_{PID}"
-LOGIN = f"{GROUP}_login"
-OWNER = f"{GROUP}_owner"
-SCHEMA = f"{GROUP}_customer"
-LAKE = f"{GROUP}_lake"
+LOGIN = f"goat_print_test_{PID}"
+OWNER = f"{LOGIN}_owner"
+SCHEMA = f"{LOGIN}_customer"
+LAKE = f"{LOGIN}_lake"
 
 # core's function, installed into the scratch app schema as the installers do
 # (they rewrite the literal `customer.` to the schema).
@@ -182,7 +179,7 @@ async def _teardown() -> None:
     try:
         for schema in (SCHEMA, LAKE):
             await con.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
-        for role in (LOGIN, GROUP, OWNER):
+        for role in (LOGIN, OWNER):
             if await con.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", role):
                 await con.execute(f"DROP OWNED BY {role} CASCADE")
                 await con.execute(f"DROP ROLE {role}")
@@ -192,7 +189,7 @@ async def _teardown() -> None:
 
 @pytest.fixture(scope="module")
 def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
-    """The owner's catalog with one table layer, the grants run for the group,
+    """The owner's catalog with one table layer, the grants run for the login,
     then a second table layer the owner wrote afterwards."""
     try:
         _run(_fetch(SUPERUSER, "SELECT 1"))
@@ -212,8 +209,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
                 f"CREATE ROLE {OWNER} LOGIN NOSUPERUSER NOCREATEROLE "
                 f"PASSWORD '{owner.password}'",
                 f"GRANT CREATE ON DATABASE {DATABASE} TO {OWNER}",
-                f"CREATE ROLE {GROUP} NOLOGIN",
-                f"CREATE ROLE {LOGIN} LOGIN PASSWORD '{login.password}' IN ROLE {GROUP}",
+                f"CREATE ROLE {LOGIN} LOGIN PASSWORD '{login.password}'",
             )
         )
         _run(
@@ -225,7 +221,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             )
         )
         write_table(owner, lake_path, before, rows=40)
-        _run(_execute(owner, f"SELECT {SCHEMA}.goat_print_grants('{GROUP}', '{LAKE}')"))
+        _run(_execute(owner, f"SELECT {SCHEMA}.goat_print_grants('{LOGIN}', '{LAKE}')"))
         write_table(owner, lake_path, after, rows=3)
         yield World(owner, login, lake_path, before, after)
     finally:

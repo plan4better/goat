@@ -1,20 +1,18 @@
-"""What `customer.goat_print_grants()` gives the group role the print
-worker's login is a member of: what the thumbnail task reads and writes,
-nothing more. The print worker renders user-made maps in a headless browser,
+"""What `customer.goat_print_grants()` gives the print worker's own login
+(`goat_print`): what the thumbnail task reads and writes, nothing more. The print worker renders user-made maps in a headless browser,
 so its login reads the tables the thumbnail queries read (`connection` to the
 columns named, never the sign-in), writes `thumbnail_url` of a layer, a
 project and a bundle, creates nothing and runs no function as its owner.
 
-The last test runs the thumbnail task's own queries and its write as a
-member of the role, against core's whole schema: a table or column the task
+The last test runs the thumbnail task's own queries and its write as the
+role, against core's whole schema: a table or column the task
 starts to read without a grant here fails it, as the missing grant on
 `connection_layer` failed every thumbnail on a cluster whose print login held
 only hand-made grants.
 
 Roles are cluster-wide, so the test never creates `goat_print`. It creates a
-throwaway group `goat_print_test_<pid>` and a login in it (inheriting, as the
-print worker's login does), passes the group's name to the function and drops
-both in teardown. The lake is kept out, as in test_goat_job_grants.py: the
+throwaway login `goat_print_test_<pid>`, passes its name to the function and
+drops it in teardown. The lake is kept out, as in test_goat_job_grants.py: the
 shared test database may hold another run's `ducklake` schema.
 """
 
@@ -42,9 +40,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from tests.conftest import TEST_ASSISTANT_SCHEMA
 
 S = settings.SCHEMA
-GROUP = f"goat_print_test_{os.getpid()}"
-LOGIN = f"{GROUP}_login"
-NO_LAKE = f"{GROUP}_no_lake"
+ROLE = f"goat_print_test_{os.getpid()}"
+NO_LAKE = f"{ROLE}_no_lake"
 
 # What the thumbnail queries read, mirrored here so a change to either side
 # fails this test.
@@ -86,39 +83,35 @@ async def _superuser() -> asyncpg.Connection:
     )
 
 
-async def _grant(admin: asyncpg.Connection, role: str = GROUP) -> None:
+async def _grant(admin: asyncpg.Connection, role: str = ROLE) -> None:
     await admin.execute(f"SELECT {S}.goat_print_grants($1, $2)", role, NO_LAKE)
 
 
-async def _drop_roles(admin: asyncpg.Connection) -> None:
-    for role in (LOGIN, GROUP):
-        if await admin.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", role):
-            await admin.execute(f"DROP OWNED BY {role}")
-            await admin.execute(f"DROP ROLE {role}")
+async def _drop_role(admin: asyncpg.Connection) -> None:
+    if await admin.fetchval("SELECT 1 FROM pg_roles WHERE rolname = $1", ROLE):
+        await admin.execute(f"DROP OWNED BY {ROLE}")
+        await admin.execute(f"DROP ROLE {ROLE}")
 
 
 @pytest.fixture
 async def print_login() -> AsyncIterator[asyncpg.Connection]:
-    """A connection as the print worker's login: a member of the test group,
-    after `goat_print_grants` ran for that group (twice: it is idempotent)."""
+    """A connection as the print worker's login, after `goat_print_grants`
+    ran for it (twice: it is idempotent)."""
     password = secrets.token_urlsafe(24)
     admin = await _superuser()
     try:
-        await _drop_roles(admin)
-        await admin.execute(f"CREATE ROLE {GROUP} NOLOGIN")
-        await admin.execute(
-            f"CREATE ROLE {LOGIN} LOGIN PASSWORD '{password}' IN ROLE {GROUP}"
-        )
+        await _drop_role(admin)
+        await admin.execute(f"CREATE ROLE {ROLE} LOGIN PASSWORD '{password}'")
         await _grant(admin)
         await _grant(admin)
-        login = await asyncpg.connect(**_server(), user=LOGIN, password=password)
+        login = await asyncpg.connect(**_server(), user=ROLE, password=password)
         try:
             yield login
         finally:
             await login.close()
     finally:
         try:
-            await _drop_roles(admin)
+            await _drop_role(admin)
         finally:
             await admin.close()
 
@@ -148,13 +141,13 @@ async def test_reads_what_thumbnails_read_and_nothing_else(
     assert set(READS) | {"connection"} <= set(tables)
     for table in tables:
         readable = await print_login.fetchval(
-            "SELECT has_table_privilege($1, $2, 'SELECT')", LOGIN, f'{S}."{table}"'
+            "SELECT has_table_privilege($1, $2, 'SELECT')", ROLE, f'{S}."{table}"'
         )
         assert readable is (table in READS), table
     for column in await _columns(print_login, "connection"):
         readable = await print_login.fetchval(
             "SELECT has_column_privilege($1, $2, $3, 'SELECT')",
-            LOGIN,
+            ROLE,
             f"{S}.connection",
             column,
         )
@@ -167,12 +160,12 @@ async def test_writes_only_the_thumbnail_url(print_login: asyncpg.Connection) ->
         assert not await print_login.fetchval(
             "SELECT has_table_privilege($1, $2, "
             "'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')",
-            LOGIN,
+            ROLE,
             relation,
         ), table
         assert not await print_login.fetchval(
             "SELECT has_any_column_privilege($1, $2, 'INSERT, REFERENCES')",
-            LOGIN,
+            ROLE,
             relation,
         ), table
     writable = await print_login.fetch(
@@ -182,7 +175,7 @@ async def test_writes_only_the_thumbnail_url(print_login: asyncpg.Connection) ->
         "WHERE c.relnamespace = $1::regnamespace AND c.relkind IN ('r', 'p') "
         "AND has_column_privilege($2, c.oid, a.attnum, 'UPDATE')",
         S,
-        LOGIN,
+        ROLE,
     )
     assert {(r["relname"], r["attname"]) for r in writable} == {
         (table, "thumbnail_url") for table in THUMBNAIL_WRITES
@@ -193,7 +186,7 @@ async def test_writes_only_the_thumbnail_url(print_login: asyncpg.Connection) ->
         "AND CASE WHEN c.relkind = 'S' "
         "THEN has_sequence_privilege($2, c.oid, 'USAGE, SELECT, UPDATE') END",
         S,
-        LOGIN,
+        ROLE,
     )
     assert sequences == []
 
@@ -206,10 +199,10 @@ async def test_creates_nothing_and_runs_nothing_as_the_owner(
     included, installed first as a deploy does), nor the grant function."""
     await init_triggers()
     assert not await print_login.fetchval(
-        "SELECT has_schema_privilege($1, $2, 'CREATE')", LOGIN, S
+        "SELECT has_schema_privilege($1, $2, 'CREATE')", ROLE, S
     )
     assert not await print_login.fetchval(
-        "SELECT has_schema_privilege($1, $2, 'USAGE')", LOGIN, TEST_ASSISTANT_SCHEMA
+        "SELECT has_schema_privilege($1, $2, 'USAGE')", ROLE, TEST_ASSISTANT_SCHEMA
     )
     runnable = await print_login.fetch(
         "SELECT p.oid::regprocedure::text AS signature FROM pg_proc p "
@@ -217,7 +210,7 @@ async def test_creates_nothing_and_runs_nothing_as_the_owner(
         "AND (p.prosecdef OR p.proname = 'goat_print_grants') "
         "AND has_function_privilege($2, p.oid, 'EXECUTE')",
         S,
-        LOGIN,
+        ROLE,
     )
     assert runnable == []
 
@@ -241,27 +234,27 @@ async def test_each_run_takes_back_what_the_list_does_not_name(
     list and nothing else."""
     admin = await _superuser()
     try:
-        await admin.execute(f'GRANT SELECT ON {S}."user" TO {GROUP}')
-        await admin.execute(f"GRANT INSERT ON {S}.layer TO {GROUP}")
-        await admin.execute(f"GRANT CREATE ON SCHEMA {S} TO {GROUP}")
+        await admin.execute(f'GRANT SELECT ON {S}."user" TO {ROLE}')
+        await admin.execute(f"GRANT INSERT ON {S}.layer TO {ROLE}")
+        await admin.execute(f"GRANT CREATE ON SCHEMA {S} TO {ROLE}")
         await _grant(admin)
     finally:
         await admin.close()
     assert not await print_login.fetchval(
-        "SELECT has_table_privilege($1, $2, 'SELECT')", LOGIN, f'{S}."user"'
+        "SELECT has_table_privilege($1, $2, 'SELECT')", ROLE, f'{S}."user"'
     )
     assert not await print_login.fetchval(
-        "SELECT has_table_privilege($1, $2, 'INSERT')", LOGIN, f"{S}.layer"
+        "SELECT has_table_privilege($1, $2, 'INSERT')", ROLE, f"{S}.layer"
     )
     assert not await print_login.fetchval(
-        "SELECT has_schema_privilege($1, $2, 'CREATE')", LOGIN, S
+        "SELECT has_schema_privilege($1, $2, 'CREATE')", ROLE, S
     )
 
 
 async def test_does_nothing_without_the_role() -> None:
     admin = await _superuser()
     try:
-        await _grant(admin, role=f"{GROUP}_absent")
+        await _grant(admin, role=f"{ROLE}_absent")
     finally:
         await admin.close()
 

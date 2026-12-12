@@ -20,7 +20,7 @@ logger.setLevel(logging.INFO)
 
 
 async def apply_print_grants() -> None:
-    """Give the print worker's group role (`goat_print`) what thumbnails read
+    """Give the print worker's own login (`goat_print`) what thumbnails read
     and write, where a deployment created that role; nothing otherwise.
 
     A failure fails the run: a deploy that went on without the grants would

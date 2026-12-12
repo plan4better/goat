@@ -5,11 +5,11 @@ CREATE OR REPLACE FUNCTION customer.goat_print_grants(
 RETURNS void
 LANGUAGE plpgsql
 AS $$
-    -- What the print worker's database login may touch, granted to the group
-    -- role that login is a member of (goat_print). The print worker renders
-    -- user-made maps in a headless browser, so its login gets what the
-    -- thumbnail task (goatlib.tasks.generate_thumbnails) reads and writes,
-    -- and nothing else. Print reports do not use the database.
+    -- What the print worker's own database login (goat_print) may touch.
+    -- The print worker renders user-made maps in a headless browser, so its
+    -- login gets what the thumbnail task (goatlib.tasks.generate_thumbnails)
+    -- reads and writes, and nothing else. Print reports do not use the
+    -- database.
     --
     -- - Reads: the tables the thumbnail queries read; connection to the
     --   columns named, never the sign-in or its hint (refused even if the
@@ -23,8 +23,8 @@ AS $$
     -- first takes back everything the role holds in both schemas, so each
     -- run converges on this list: a table the thumbnail queries start to read
     -- gets nothing until it is named here, and core's
-    -- tests/authz/test_goat_print_grants.py runs those queries as a member of
-    -- the role. A name that does not exist (yet) is skipped with a notice.
+    -- tests/authz/test_goat_print_grants.py runs those queries as the role.
+    -- A name that does not exist (yet) is skipped with a notice.
     -- Idempotent; does nothing while the role does not exist. It takes the
     -- lock of customer.goat_job_grants: both grant on the same tables, and
     -- concurrent GRANTs on one table can fail with "tuple concurrently
