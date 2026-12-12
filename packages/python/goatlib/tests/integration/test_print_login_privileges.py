@@ -69,6 +69,29 @@ GRANTS_SQL = (
 
 DENIED = "permission denied for"
 
+# The app tables goat_print_grants() names, as stubs with the columns it
+# grants by name: the function fails on a name the schema does not have.
+_APP_TABLES = [
+    f"CREATE TABLE {SCHEMA}.{table} ({columns})"
+    for table, columns in {
+        "layer": "id uuid PRIMARY KEY, thumbnail_url text",
+        "project": "id uuid PRIMARY KEY, thumbnail_url text",
+        "bundle": "id uuid PRIMARY KEY, thumbnail_url text",
+        "user_project": "id int",
+        "layer_project": "id int",
+        "layer_project_group": "id int",
+        "layer_style": "id int",
+        "bundle_layer": "id int",
+        "connection_layer": "layer_id uuid",
+        "connection": (
+            "id uuid, parent_id uuid, kind text, status text, name text, "
+            "delivery text, allow_public boolean, deleted_at timestamptz, "
+            "secret_encrypted text, secret_hint jsonb"
+        ),
+        "connection_job_grant": "id uuid",
+    }.items()
+]
+
 
 def _server() -> dict[str, Any]:
     return {
@@ -216,7 +239,7 @@ def world(tmp_path_factory: pytest.TempPathFactory) -> Iterator[World]:
             _execute(
                 owner,
                 f"CREATE SCHEMA {SCHEMA}",
-                f"CREATE TABLE {SCHEMA}.layer (id uuid PRIMARY KEY, thumbnail_url text)",
+                *_APP_TABLES,
                 GRANTS_SQL.read_text().replace("customer.", f"{SCHEMA}."),
             )
         )

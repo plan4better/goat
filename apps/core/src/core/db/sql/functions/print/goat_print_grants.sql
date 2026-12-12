@@ -12,9 +12,10 @@ AS $$
     -- database.
     --
     -- - Reads: the tables the thumbnail queries read; connection to the
-    --   columns named, never the sign-in or its hint (refused even if the
-    --   list names them); DuckLake's catalog, for a table layer's preview
-    --   rows, including the tables the owner's writes create later.
+    --   columns named, never the sign-in or its hint (checked at the end,
+    --   by whatever route the role would get there); DuckLake's catalog, for
+    --   a table layer's preview rows, including the tables the owner's
+    --   writes create later.
     -- - Writes: thumbnail_url of a layer, a project and a bundle.
     -- - No other table, no sequence, no CREATE on either schema, and no
     --   function that runs as its owner.
@@ -24,7 +25,8 @@ AS $$
     -- run converges on this list: a table the thumbnail queries start to read
     -- gets nothing until it is named here, and core's
     -- tests/authz/test_goat_print_grants.py runs those queries as the role.
-    -- A name that does not exist (yet) is skipped with a notice.
+    -- The schema is complete when this runs, so a table or column this list
+    -- names and the schema does not have fails the run: the list is stale.
     -- Idempotent; does nothing while the role does not exist. It takes the
     -- lock of customer.goat_job_grants: both grant on the same tables, and
     -- concurrent GRANTs on one table can fail with "tuple concurrently
@@ -33,8 +35,6 @@ AS $$
         app_schema text;
         g record;
         breach text;
-        missing text;
-        present_columns text;
         previous_lock_timeout text := current_setting('lock_timeout');
     BEGIN
         -- Before the lock: a deployment without the role never waits on it.
@@ -89,38 +89,12 @@ AS $$
                 ('bundle', 'UPDATE', ARRAY['thumbnail_url'])
             ) AS v(tbl, priv, cols)
         LOOP
-            IF (g.tbl = 'connection'
-                AND (g.cols IS NULL OR g.cols && ARRAY['secret_encrypted', 'secret_hint']))
-               OR g.tbl = 'connection_job_grant' THEN
-                RAISE EXCEPTION 'goat_print_grants: % on %.% would reach a sign-in',
-                    g.priv, app_schema, g.tbl;
-            END IF;
-            IF to_regclass(format('%I.%I', app_schema, g.tbl)) IS NULL THEN
-                RAISE NOTICE 'goat_print_grants: no table %.% yet', app_schema, g.tbl;
-                CONTINUE;
-            END IF;
-            SELECT string_agg(c, ', ') FILTER (WHERE NOT present),
-                   string_agg(quote_ident(c), ', ') FILTER (WHERE present)
-            INTO missing, present_columns
-            FROM (
-                SELECT c, EXISTS (
-                    SELECT 1 FROM pg_attribute a
-                    WHERE a.attrelid = format('%I.%I', app_schema, g.tbl)::regclass
-                      AND a.attname = c AND a.attnum > 0 AND NOT a.attisdropped
-                ) AS present
-                FROM unnest(g.cols) AS c
-            ) AS listed;
-            IF missing IS NOT NULL THEN
-                RAISE NOTICE 'goat_print_grants: no column % of %.% yet',
-                    missing, app_schema, g.tbl;
-            END IF;
-            IF g.cols IS NOT NULL AND present_columns IS NULL THEN
-                CONTINUE;
-            END IF;
             EXECUTE format(
                 'GRANT %s%s ON %I.%I TO %I',
                 g.priv,
-                CASE WHEN g.cols IS NULL THEN '' ELSE ' (' || present_columns || ')' END,
+                CASE WHEN g.cols IS NULL THEN ''
+                     ELSE ' (' || (SELECT string_agg(quote_ident(c), ', ')
+                                   FROM unnest(g.cols) AS c) || ')' END,
                 app_schema, g.tbl, role_name
             );
         END LOOP;
@@ -147,14 +121,12 @@ AS $$
 
         -- What the role can do in the end, through PUBLIC or another
         -- membership too: never read a sign-in or a job grant.
-        IF to_regclass(format('%I.connection', app_schema)) IS NOT NULL
-           AND (has_column_privilege(role_name, format('%I.connection', app_schema), 'secret_encrypted', 'SELECT')
-                OR has_column_privilege(role_name, format('%I.connection', app_schema), 'secret_hint', 'SELECT')) THEN
+        IF has_column_privilege(role_name, format('%I.connection', app_schema), 'secret_encrypted', 'SELECT')
+           OR has_column_privilege(role_name, format('%I.connection', app_schema), 'secret_hint', 'SELECT') THEN
             RAISE EXCEPTION 'goat_print_grants: % can read the sign-in of %.connection',
                 role_name, app_schema;
         END IF;
-        IF to_regclass(format('%I.connection_job_grant', app_schema)) IS NOT NULL
-           AND has_table_privilege(role_name, format('%I.connection_job_grant', app_schema), 'SELECT') THEN
+        IF has_table_privilege(role_name, format('%I.connection_job_grant', app_schema), 'SELECT') THEN
             RAISE EXCEPTION 'goat_print_grants: % can read %.connection_job_grant',
                 role_name, app_schema;
         END IF;

@@ -259,6 +259,38 @@ async def test_does_nothing_without_the_role() -> None:
         await admin.close()
 
 
+async def test_a_name_the_schema_lost_fails_the_run(
+    print_login: asyncpg.Connection,
+) -> None:
+    """The schema is complete when a deploy runs the function, so a table or
+    column its list names and the schema no longer has means the list is
+    stale: the run fails instead of leaving thumbnails without the grant."""
+    admin = await _superuser()
+    try:
+        for change, error in (
+            (
+                f"ALTER TABLE {S}.bundle_layer RENAME TO bundle_layer_gone",
+                asyncpg.UndefinedTableError,
+            ),
+            (
+                f"ALTER TABLE {S}.connection RENAME COLUMN delivery TO delivery_gone",
+                asyncpg.UndefinedColumnError,
+            ),
+        ):
+            renamed = admin.transaction()
+            await renamed.start()
+            try:
+                await admin.execute(change)
+                with pytest.raises(error):
+                    await _grant(admin)
+            finally:
+                await renamed.rollback()
+    finally:
+        await admin.close()
+    # Rolled back: the role still holds its grants.
+    await print_login.fetch(f"SELECT 1 FROM {S}.bundle_layer LIMIT 1")
+
+
 class _InTestSchema:
     """The thumbnail task's connection, on the test schema: its queries name
     `customer.`, as they do on every deployment."""
