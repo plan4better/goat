@@ -211,6 +211,9 @@ async def test_initial_data_always_seeds_the_starters(
     monkeypatch.setattr(initial_data, "init_functions", lambda: record("functions"))
     monkeypatch.setattr(initial_data, "init_triggers", lambda: record("triggers"))
     monkeypatch.setattr(
+        initial_data, "apply_print_grants", lambda: record("print_grants")
+    )
+    monkeypatch.setattr(
         initial_data, "seed_roles", lambda s: fake_seed(s, name="roles")
     )
     monkeypatch.setattr(
@@ -226,7 +229,9 @@ async def test_initial_data_always_seeds_the_starters(
 
     await initial_data.main()
 
-    assert calls[-1] == "templates"
+    # The print role's grants run last: a failure there must not keep the
+    # seeds from running, and the function they call is installed by then.
+    assert calls[-2:] == ["templates", "print_grants"]
     assert ("default_org" in calls) is (not auth)
 
 
