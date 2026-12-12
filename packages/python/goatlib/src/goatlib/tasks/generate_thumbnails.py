@@ -526,6 +526,15 @@ def thumbnail_data(item: ItemToProcess) -> dict[str, Any]:
     return data
 
 
+def _query_failure(fetch_errors: list[str]) -> RuntimeError:
+    """The error a run ends with when one of its item queries failed.
+
+    A query that fails (a missing grant, a broken join) stops every thumbnail
+    of its kind, so the run fails in Windmill instead of reporting that
+    nothing needed an update."""
+    return RuntimeError("Thumbnail item queries failed: " + "; ".join(fetch_errors))
+
+
 class ThumbnailGeneratorTask:
     """Task to generate thumbnails for projects and layers.
 
@@ -1418,27 +1427,17 @@ class ThumbnailGeneratorTask:
         finally:
             await context.close()
 
-    async def _render_table_thumbnail(
-        self: Self,
-        item: ItemToProcess,
-    ) -> bytes | None:
-        """Render a table thumbnail as a spreadsheet-style preview using Playwright.
-
-        Queries DuckLake for the schema and first few rows, then renders an HTML table.
-
-        Args:
-            item: ItemToProcess with layer_type="table"
-
-        Returns:
-            PNG image bytes, or None if default thumbnail should be used
-        """
+    def _table_preview(
+        self: Self, item: ItemToProcess
+    ) -> tuple[list[str], list[Any]] | None:
+        """A table layer's first columns and rows, read from DuckLake; None
+        when the layer has no table, no columns or no rows there, or the read
+        fails (the default thumbnail stands in)."""
         from goatlib.utils.layer import (
             LayerNotFoundError,
             get_schema_for_layer,
             layer_id_to_table_name,
         )
-
-        logger.info(f"Rendering table thumbnail for layer {item.id}")
 
         # Query data from DuckLake - get schema and data in one go
         try:
@@ -1498,6 +1497,28 @@ class ThumbnailGeneratorTask:
         if not rows:
             logger.info(f"No data for layer {item.id}, using default thumbnail")
             return None
+        return display_columns, rows
+
+    async def _render_table_thumbnail(
+        self: Self,
+        item: ItemToProcess,
+    ) -> bytes | None:
+        """Render a table thumbnail as a spreadsheet-style preview using Playwright.
+
+        Queries DuckLake for the schema and first few rows, then renders an HTML table.
+
+        Args:
+            item: ItemToProcess with layer_type="table"
+
+        Returns:
+            PNG image bytes, or None if default thumbnail should be used
+        """
+        logger.info(f"Rendering table thumbnail for layer {item.id}")
+
+        preview = self._table_preview(item)
+        if preview is None:
+            return None
+        display_columns, rows = preview
 
         # Truncate column names for display
         def truncate(s: str, max_len: int) -> str:
@@ -2161,6 +2182,8 @@ class ThumbnailGeneratorTask:
                         fetch_errors.append(f"bundles fetch: {e}")
 
             if not items:
+                if fetch_errors:
+                    raise _query_failure(fetch_errors)
                 logger.info("No items found to check")
                 return ThumbnailTaskOutput(
                     total_processed=0,
@@ -2290,6 +2313,8 @@ class ThumbnailGeneratorTask:
             logger.info(
                 f"Completed: {success_count} successful, {error_count + len(fetch_errors)} failed"
             )
+            if fetch_errors:
+                raise _query_failure(fetch_errors)
 
             bundles_processed = sum(
                 1 for r in results if r.item_type == "bundle" and r.success

@@ -1122,6 +1122,19 @@ reads the way a line serves a stop from the calls just before and just after
 it, and puts calls sharing a stop sequence in order by the calls before them,
 so a stop at the area's edge counts as it does in the whole feed.
 
+## Thumbnail runs fail loudly
+
+The scheduled thumbnail task (`tasks/generate_thumbnails.py`, print worker)
+looks for changed projects, layers, table layers and bundles with one query
+each. When one of those queries fails, for example a table its login has no
+grant on, the run still renders what the other queries found and then ends
+as a failed job: a run that reported "nothing to update" instead would hide
+that every thumbnail of that kind stopped. A single item that fails to render
+does not fail the run. Where the print worker has a login of its own, what
+that login may read and write is core's `goat_print_grants()` (see
+`apps/core/README.md`); a new table or column in the thumbnail queries needs a
+line there.
+
 ## Copies behind a project entry
 
 Two tools replace the layer a `layer_project` entry shows instead of adding a

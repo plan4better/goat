@@ -411,11 +411,13 @@ AS $$
         -- a function running as its owner only by name (connection_child).
         -- The billing functions are kept back by name as well, on purpose:
         -- they must stay out of reach even if one stops being SECURITY
-        -- DEFINER (they are revoked from PUBLIC too); so is this function.
+        -- DEFINER (they are revoked from PUBLIC too); so are this function
+        -- and the print role's grants (goat_print_grants).
         FOR fn IN
             SELECT p.oid::regprocedure AS signature,
                    (p.prosecdef AND p.proname <> 'connection_child')
-                   OR p.proname IN ('ai_credits_left', 'charge_ai_answer', 'goat_job_grants') AS kept_back
+                   OR p.proname IN ('ai_credits_left', 'charge_ai_answer', 'goat_job_grants',
+                              'goat_print_grants') AS kept_back
             FROM pg_proc p
             JOIN pg_namespace n ON n.oid = p.pronamespace
             WHERE n.nspname = app_schema
@@ -584,7 +586,8 @@ AS $$
         FROM pg_proc p
         WHERE p.pronamespace = app_schema::regnamespace
           AND ((p.prosecdef AND p.proname <> 'connection_child')
-               OR p.proname IN ('ai_credits_left', 'charge_ai_answer', 'goat_job_grants'))
+               OR p.proname IN ('ai_credits_left', 'charge_ai_answer', 'goat_job_grants',
+                              'goat_print_grants'))
           AND has_function_privilege(role_name, p.oid, 'EXECUTE');
         IF breach IS NOT NULL THEN
             RAISE EXCEPTION 'goat_job_grants: % can execute %', role_name, breach;

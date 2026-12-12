@@ -758,8 +758,9 @@ async def test_owner_running_functions_are_out_of_a_jobs_reach(
 ) -> None:
     """Every SECURITY DEFINER function of the schema but connection_child is
     not executable by the group, however it would get there (PUBLIC
-    included), and neither is goat_job_grants itself. The counting triggers
-    are installed first, as a deploy does."""
+    included), and neither is goat_job_grants itself nor the print role's
+    goat_print_grants. The counting triggers are installed first, as a
+    deploy does."""
     await init_triggers()
     admin = await _superuser()
     try:
@@ -771,18 +772,22 @@ async def test_owner_running_functions_are_out_of_a_jobs_reach(
             GROUP,
             S,
         )
-        grants_runnable = await admin.fetchval(
-            "SELECT has_function_privilege($1, $2, 'EXECUTE')",
-            GROUP,
-            f"{S}.goat_job_grants(text)",
-        )
+        grants_runnable = [
+            await admin.fetchval(
+                "SELECT has_function_privilege($1, $2, 'EXECUTE')", GROUP, signature
+            )
+            for signature in (
+                f"{S}.goat_job_grants(text)",
+                f"{S}.goat_print_grants(text, text)",
+            )
+        ]
     finally:
         await admin.close()
     names = {r["proname"] for r in rows}
     assert {"log_storage_usage", "log_project_count", "connection_child"} <= names
     for r in rows:
         assert r["executable"] is (r["proname"] == "connection_child"), r["signature"]
-    assert grants_runnable is False
+    assert grants_runnable == [False, False]
 
 
 async def test_goat_job_cannot_hang_a_counting_trigger_on_its_own_table(
