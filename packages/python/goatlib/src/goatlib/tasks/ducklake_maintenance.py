@@ -37,7 +37,6 @@ Schedule: daily at 04:00 UTC (registry.py)
 
 import logging
 import os
-import sys
 from typing import Any, Self
 
 from pydantic import BaseModel, Field
@@ -45,7 +44,7 @@ from pydantic import BaseModel, Field
 from goatlib.config.postgres import TASKS_APPLICATION_NAME
 from goatlib.storage import BaseDuckLakeManager
 from goatlib.style.fingerprint import advance_data_snapshots_sql
-from goatlib.tools.base import ToolSettings
+from goatlib.tools.base import SimpleToolRunner, ToolSettings
 from goatlib.utils.credentials import postgres_attach_target
 
 logger = logging.getLogger(__name__)
@@ -183,19 +182,8 @@ class DuckLakeMaintenanceTask:
         self.settings: ToolSettings | None = None
         self._manager: BaseDuckLakeManager | None = None
 
-    @staticmethod
-    def _configure_logging_for_windmill() -> None:
-        root_logger = logging.getLogger()
-        root_logger.setLevel(logging.INFO)
-        for handler in root_logger.handlers[:]:
-            root_logger.removeHandler(handler)
-        h = logging.StreamHandler(sys.stdout)
-        h.setLevel(logging.INFO)
-        h.setFormatter(logging.Formatter("%(name)s - %(levelname)s - %(message)s"))
-        root_logger.addHandler(h)
-
     def init_from_env(self: Self) -> None:
-        self._configure_logging_for_windmill()
+        SimpleToolRunner._configure_logging_for_windmill()  # noqa: SLF001
         self.settings = ToolSettings.from_env()
 
     def _get_manager(self: Self) -> BaseDuckLakeManager:

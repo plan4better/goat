@@ -28,7 +28,6 @@ Schedule: none (run manually)
 """
 
 import logging
-import sys
 import tempfile
 from typing import Any, Dict, List, Self
 
@@ -42,7 +41,7 @@ from goatlib.bundles.importers.pt_network.gtfs_schema import (
 )
 from goatlib.config.postgres import TASKS_APPLICATION_NAME
 from goatlib.storage import BaseDuckLakeManager
-from goatlib.tools.base import ToolSettings
+from goatlib.tools.base import SimpleToolRunner, ToolSettings
 from goatlib.utils.credentials import postgres_attach_target
 from goatlib.utils.layer import layer_id_to_table_name, resolve_layer_schema
 
@@ -83,19 +82,8 @@ class GtfsTypedStorageTask:
         self.settings: ToolSettings | None = None
         self._manager: BaseDuckLakeManager | None = None
 
-    @staticmethod
-    def _configure_logging_for_windmill() -> None:
-        root_logger = logging.getLogger()
-        root_logger.setLevel(logging.INFO)
-        for handler in root_logger.handlers[:]:
-            root_logger.removeHandler(handler)
-        h = logging.StreamHandler(sys.stdout)
-        h.setLevel(logging.INFO)
-        h.setFormatter(logging.Formatter("%(name)s - %(levelname)s - %(message)s"))
-        root_logger.addHandler(h)
-
     def init_from_env(self: Self) -> None:
-        self._configure_logging_for_windmill()
+        SimpleToolRunner._configure_logging_for_windmill()  # noqa: SLF001
         self.settings = ToolSettings.from_env()
 
     def _get_manager(self: Self) -> BaseDuckLakeManager:
