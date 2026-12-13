@@ -47,7 +47,7 @@ from goatlib.config.postgres import TASKS_APPLICATION_NAME
 from goatlib.io.pmtiles import PMTilesConfig, PMTilesGenerator
 from goatlib.storage import BaseDuckLakeManager
 from goatlib.storage.ducklake import catalog_libpq
-from goatlib.tools.base import ToolSettings
+from goatlib.tools.base import SimpleToolRunner, ToolSettings
 from goatlib.tools.catalog_materialize import (
     generate_catalog_pmtiles,
     parquet_geometry_column,
@@ -211,27 +211,9 @@ class PMTilesSyncTask:
         self._catalog_generator: PMTilesGenerator | None = None
         self._spill_dir: tempfile.TemporaryDirectory | None = None
 
-    @staticmethod
-    def _configure_logging_for_windmill() -> None:
-        """Configure Python logging to output to stdout for Windmill."""
-        import sys
-
-        root_logger = logging.getLogger()
-        root_logger.setLevel(logging.INFO)
-
-        for handler in root_logger.handlers[:]:
-            root_logger.removeHandler(handler)
-
-        handler = logging.StreamHandler(sys.stdout)
-        handler.setLevel(logging.INFO)
-        handler.setFormatter(
-            logging.Formatter("%(name)s - %(levelname)s - %(message)s")
-        )
-        root_logger.addHandler(handler)
-
     def init_from_env(self: Self) -> None:
         """Initialize settings from environment variables and Windmill secrets."""
-        self._configure_logging_for_windmill()
+        SimpleToolRunner._configure_logging_for_windmill()  # noqa: SLF001
         self.settings = ToolSettings.from_env()
 
     def _get_manager(self: Self) -> BaseDuckLakeManager:
