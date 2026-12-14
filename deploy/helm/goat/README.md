@@ -2,7 +2,7 @@
 
 Helm chart for deploying GOAT (Geo Open Accessibility Tool) on Kubernetes.
 
-## Scope (v0.9.4)
+## Scope (v0.9.5)
 
 | Service | Default | Notes |
 |---|---|---|
@@ -20,7 +20,7 @@ Helm chart for deploying GOAT (Geo Open Accessibility Tool) on Kubernetes.
 
 ```sh
 helm install goat oci://ghcr.io/plan4better/charts/goat \
-  --version 0.9.4 \
+  --version 0.9.5 \
   --namespace goat --create-namespace \
   --values your-values.yaml
 ```
@@ -1394,6 +1394,7 @@ below 3 for the workers: Windmill 1.607 workers stop at start with fewer.
 
 | Chart version | Adds | Notes |
 |---|---|---|
+| `0.9.5` | GOAT v3.2.5 | |
 | `0.9.4` | GOAT v3.2.4 | |
 | `0.9.3` | GOAT v3.2.3: Saved connections: `connections.secretsKey` (`CONNECTION_SECRETS_KEY`, the Fernet keys that encrypt their sign-ins, from a Secret) for core, geoapi and processes, and `connections.privateHosts` (`CONNECTION_PRIVATE_HOSTS`, separate from `global.rasterPrivateHosts`) for core, geoapi and the tools worker (whitelisted for its jobs; a service's `config` wins); core's migrate hook gets core's storage addresses from the new values (`global.s3`, the assets URL and those keys set in `core.config`, without the key pair), so the upgrade that links existing layers to saved connections tells GOAT's own files from external ones; `global.caBundle` now reaches geoapi too (`GOAT_CA_BUNDLE`, mounted like in core), so the gateway of saved connections trusts a company CA (the tools worker already had it). Jobs and their credentials: each tools job gets its own database login, and a stored sign-in it needs, from a grant processes issues; the tools worker loses `POSTGRES_PASSWORD`, the Keycloak client and `PRINT_BASE_URL` and keeps the object storage key pairs for now; processes gets `CONNECTION_SECRETS_KEY`, the job role admin (`processes.jobCredentials.roleAdmin`: `JOB_ROLE_ADMIN_USER` / `JOB_ROLE_ADMIN_PASSWORD`; with the bundled Postgres a generated Secret `<fullname>-pg-job-admin` whose SQL the cluster runs at its first start, `postInitSQLRefs`, never a managed role) and `JOB_STORAGE_*` (`processes.jobCredentials.storageIssuer`, or the bundled Garage's admin API; not read yet); the tools and workflows workers get `PROCESSES_INTERNAL_URL` (the in-cluster processes service); new `maintenance` worker for GOAT's scheduled tasks (`windmill.workers.maintenance`, follows `tools.enabled`); `windmill.workers.tools.sandbox` runs each tools job in nsjail (off by default; `seLinuxType` for SELinux nodes, null by default; on, it also sets `ADDITIONAL_PYTHON_PATHS` and `NSJAIL_RW_BINDS`); every GOAT worker sets `DISABLE_NSJAIL` explicitly and no worker pod mounts a service account token; `windmill-db-init` takes PUBLIC's CONNECT on the windmill database back; `processes.ingress` refuses a path that routes `/internal/`; with an external Postgres and the tools worker the chart refuses to render without the job role admin; the maintenance worker keeps the tools worker's 4Gi limit; kept-updated copies: `processes.config.CONNECTION_REFRESH_DISPATCH` (`"true"`: processes starts the due refreshes once a minute, once across its replicas; `"false"` only where another install sharing the database dispatches) and `global.timeZone` (`TZ` for core, processes and the tools worker, whitelisted for its jobs; empty by default, which is UTC) | PostgreSQL 16 or newer. Bundled Postgres created by an earlier chart: create the job role admin once and restart processes (`helm upgrade` prints both commands, see "Jobs and their credentials"), or tools jobs fail. External Postgres with the tools worker: the chart refuses to upgrade until `processes.jobCredentials.roleAdmin.existingSecret` names the password of a `goat_job_admin` you created. GOAT's scheduled tasks now run on the `maintenance` tag: the maintenance worker comes with the tools worker unless `windmill.workers.maintenance.enabled` is false, and then they wait in the queue. A `processes.ingress` with `/` as a prefix now fails the whole `helm upgrade` at render time: list the public routes first. A dev or prod Cluster of your own must not declare `goat_job_admin` or `goat_job` as managed roles. Two installs that share one database: set `processes.config.CONNECTION_REFRESH_DISPATCH: "false"` in all of them but one |
 | `0.9.2` | GOAT v3.2.2 | |
