@@ -159,15 +159,14 @@ def cut_network_tables(
     service_date: str,
     workdir: "str | Path",
     kind: "str | None" = None,
-    whole_stations: bool = False,
 ) -> "dict[str, str]":
     """The default network's GTFS tables (``pt_network/gtfs_tables``), cut to
     what a count in ``reference_area_path`` on ``service_date`` reads, as
     parquet by role: the shape ``fetch_gtfs_tables`` gives a bundle's.
 
-    With ``whole_stations`` (ÖV-Güteklassen, which rates stations), a station
-    with a platform in the area keeps all its platforms, those outside it
-    too: an area's edge can run between a station's platforms.
+    A station with a platform in the area keeps all its platforms, those
+    outside it too: an area's edge can run between a station's platforms,
+    and both counts take a station whole (14 Dec 2026).
 
     With ``kind`` (weekday, saturday, sunday) and tables that name typical
     days, each line's trips are those of its own typical date of that kind
@@ -277,12 +276,10 @@ def cut_network_tables(
         con.execute(
             f"INSERT INTO area_stops {stops_where(f's.stop_id IN ({stations})')}"
         )
-        if whole_stations:
-            # Those stations' other platforms, wherever they lie.
-            con.execute(
-                f"INSERT INTO area_stops "
-                f"{stops_where(f's.parent_station IN ({stations})')}"
-            )
+        # Those stations' other platforms, wherever they lie.
+        con.execute(
+            f"INSERT INTO area_stops {stops_where(f's.parent_station IN ({stations})')}"
+        )
         typical = (info.get("typical_days") or {}).get("file")
         index = info["index"]
         if kind and typical:
@@ -398,16 +395,13 @@ def gtfs_tables_for_count(
     pt_network_base_path: str,
     workdir: "str | Path",
     today: "date | None" = None,
-    whole_stations: bool = False,
 ) -> "tuple[dict[str, str], str]":
     """The GTFS tables a count reads, by role, and the date it counts on.
 
     Any network is counted on a kind of day: each line on its own typical date
     of that kind (``typical_days``), stated as one date. The default network's
     typical days come with its build, cut to the area
-    (``cut_network_tables``); a bundle's are worked out here. With
-    ``whole_stations``, the default network's cut keeps every platform of a
-    station with one in the area (a bundle's tables hold them all anyway).
+    (``cut_network_tables``); a bundle's are worked out here.
     """
     kind = str(getattr(weekday, "value", weekday))
     if kind not in KINDS:
@@ -422,7 +416,6 @@ def gtfs_tables_for_count(
         date_of_kind,
         workdir,
         kind=kind,
-        whole_stations=whole_stations,
     )
     return tables, date_of_kind
 

@@ -70,7 +70,7 @@ Trip Count Platform computation is available for areas where public transport [G
 
 ### Results
 
-When the calculation is finished, a new layer called <b>"Trip Count Platform"</b> will be added to the map.
+When the calculation is finished, a new layer called <b>"Trip Count Platform"</b> will be added to the map. It has every platform in the reference area, and the other platforms of their stations, including those just outside the area.
 
 Click on platforms to view details including **platform name**, **total departure count**, and **departure counts per mode**.
 

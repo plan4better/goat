@@ -160,25 +160,8 @@ class OevGueteklasseTool(PTToolBase):
         logger.info("ÖV-Güteklassen analysis completed successfully.")
         return stats
 
-    # Note: _import_gtfs_stops, _import_gtfs_stop_times and _count_pt_services
-    # are inherited from PTToolBase
-
-    def _get_stations_in_area(self: Self, ref_geom_col: str) -> None:
-        """The stops in the reference area (PTToolBase's), and every other
-        platform of a station one of them belongs to: a station is rated
-        whole, and an area's edge can run between its platforms (a station
-        rated on one platform's departures, 2 of its 20; 14 Dec 2026).
-        The trip count, per platform, keeps only the platforms inside."""
-        super()._get_stations_in_area(ref_geom_col)
-        self.con.execute("""
-            INSERT INTO stations_in_area
-            SELECT DISTINCT s.stop_id, s.stop_name, s.parent_station, s.h3_3, s.geom
-            FROM gtfs_stops s
-            WHERE s.parent_station IN (
-                SELECT parent_station FROM stations_in_area
-                WHERE parent_station IS NOT NULL AND parent_station != '')
-              AND s.stop_id NOT IN (SELECT stop_id FROM stations_in_area)
-        """)
+    # Note: _import_gtfs_stops, _import_gtfs_stop_times, _get_stations_in_area,
+    # and _count_pt_services are inherited from PTToolBase
 
     def _calculate_station_categories(
         self: Self,

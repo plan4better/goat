@@ -70,7 +70,7 @@ Die Berechnung der Anzahl Abfahrten ist für Gebiete verfügbar, in denen [GTFS-
 
 ### Ergebnisse
 
-Nach Abschluss der Berechnung wird ein neuer Layer namens <b>"Anzahl Abfahrten Haltepunkte"</b> zur Karte hinzugefügt.
+Nach Abschluss der Berechnung wird ein neuer Layer namens <b>"Anzahl Abfahrten Haltepunkte"</b> zur Karte hinzugefügt. Er enthält jeden Haltepunkt im Referenzgebiet und die übrigen Haltepunkte ihrer Stationen, auch die knapp außerhalb des Gebiets.
 
 Klicken Sie auf Haltepunkte, um Details anzuzeigen, einschließlich **Name des Haltepunkts**, **Gesamtanzahl der Abfahrten** und **Abfahrten pro Verkehrsmittel**.
 

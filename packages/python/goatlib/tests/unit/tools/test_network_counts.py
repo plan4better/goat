@@ -762,33 +762,23 @@ def platform_outside(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return out
 
 
-def test_the_cut_keeps_a_stations_platforms_outside_the_area_when_asked(
+def test_the_cut_keeps_a_stations_platforms_outside_the_area(
     platform_outside: Path, area: Path, tmp_path: Path
 ) -> None:
-    cut = cut_network_tables(platform_outside, area, TUESDAY, tmp_path / "by_platform")
-    assert "S4" not in _ids(cut["stops"], "stop_id")
-    assert "T5" not in _ids(cut["trips"], "trip_id")
-    whole = cut_network_tables(
-        platform_outside, area, TUESDAY, tmp_path / "whole", whole_stations=True
-    )
-    assert "S4" in _ids(whole["stops"], "stop_id")
-    assert "T5" in _ids(whole["trips"], "trip_id")
+    cut = cut_network_tables(platform_outside, area, TUESDAY, tmp_path / "cut")
+    assert "S4" in _ids(cut["stops"], "stop_id")
+    assert "T5" in _ids(cut["trips"], "trip_id")
 
 
-def test_oev_gueteklassen_rates_a_station_on_its_platforms_outside_the_area(
+def test_both_counts_take_a_station_whole_where_the_areas_edge_runs_through_it(
     platform_outside: Path, area: Path, tmp_path: Path
 ) -> None:
-    by_platform = cut_network_tables(platform_outside, area, TUESDAY, tmp_path / "cut1")
-    whole = cut_network_tables(
-        platform_outside, area, TUESDAY, tmp_path / "cut2", whole_stations=True
-    )
-    (tmp_path / "oev1").mkdir()
-    (tmp_path / "oev2").mkdir()
-    # P1 rated on S1's trips only, and then on S4's T5 too: the area's edge
-    # runs between its platforms, and it is rated whole.
-    assert _classes(by_platform, area, tmp_path / "oev1")["P1"] == (120.0, 1)
-    assert _classes(whole, area, tmp_path / "oev2")["P1"] == (60.0, 2)
-    # The trip count stays per platform: only those in the area.
-    counts = _count(whole, area, TUESDAY, "weekday", tmp_path / "count.parquet")
-    assert "S4" not in counts
+    cut = cut_network_tables(platform_outside, area, TUESDAY, tmp_path / "cut")
+    (tmp_path / "oev").mkdir()
+    # P1 rated on S1's trips and S4's T5: the area's edge runs between its
+    # platforms, and it is rated whole.
+    assert _classes(cut, area, tmp_path / "oev")["P1"] == (60.0, 2)
+    # The trip count, per platform, has S4 too.
+    counts = _count(cut, area, TUESDAY, "weekday", tmp_path / "count.parquet")
+    assert counts["S4"] == 1
     assert counts["S1"] == 2
