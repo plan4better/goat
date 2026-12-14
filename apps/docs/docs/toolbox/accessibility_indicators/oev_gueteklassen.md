@@ -119,7 +119,7 @@ First, the number of departures per public transport mode (train, metro, tram, a
 
 ### Calculation steps
 
-1. **Departures per station**: Calculate the number of departures per mode (train, metro, tram, bus) for each station using **GTFS data** (see [Network Datasets](../../data/builtin_datasets)).
+1. **Departures per station**: Calculate the number of departures per mode (train, metro, tram, bus) for each station using **GTFS data** (see [Network Datasets](../../data/builtin_datasets)). A station with a stop or platform in the reference area counts the departures of all its stops and platforms, including those just outside the area.
 2. **Frequency**: Each line's departures are divided by the number of directions it serves the station in, to eliminate the outward and return directions.
 3. **Station type**: For each station, determine the highest-ranking mode of transport served (e.g., if both bus and train are available, the station is classified as a train station).
 4. **Category assignment**: Use the station type and frequency to determine the category (see table below).

@@ -329,7 +329,8 @@ class OevGueteklassenToolRunner(BaseToolRunner[OevGueteklassenToolParams]):
             )
         )
 
-        # The tables to count from, and the date to count on.
+        # The tables to count from, and the date to count on: every platform
+        # of a station with one in the area, as stations are rated whole.
         tables, service_date = gtfs_tables_for_count(
             self,
             bundle_id=params.pt_network_bundle_id,
@@ -338,6 +339,7 @@ class OevGueteklassenToolRunner(BaseToolRunner[OevGueteklassenToolParams]):
             reference_area_path=reference_area_path,
             pt_network_base_path=self.settings.pt_network_base_path,
             workdir=temp_dir,
+            whole_stations=True,
         )
 
         # Build time window (weekday is StrEnum, use .value)
