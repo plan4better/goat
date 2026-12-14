@@ -50,7 +50,8 @@ namespace routing::matrix
             rcfg.egress_max_cost = cfg.egress_max_cost;
             rcfg.access_speed_km_h = cfg.access_speed_km_h;
             rcfg.egress_speed_km_h = cfg.egress_speed_km_h;
-            rcfg.transfer_cost = cfg.transfer_cost;
+            rcfg.boarding_time = cfg.boarding_time;
+            rcfg.alighting_time = cfg.alighting_time;
             return rcfg;
         }
     } // namespace

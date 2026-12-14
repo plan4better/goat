@@ -687,10 +687,11 @@ class PTToolBase(AnalysisTool):
         """)
 
     def _get_stations_in_area(self: Self, ref_geom_col: str) -> None:
-        """Find all stops within the reference area.
+        """Find all stops within the reference area, and every other platform
+        of a station one of them belongs to: an area's edge can run between a
+        station's platforms, and a station is counted whole (14 Dec 2026).
 
-        Creates a table 'stations_in_area' with stops intersecting
-        the reference area.
+        Creates a table 'stations_in_area' with those stops.
 
         Args:
             ref_geom_col: Name of the geometry column in the reference_area view.
@@ -717,6 +718,15 @@ class PTToolBase(AnalysisTool):
                 WHERE {g} IS NOT NULL AND NOT ST_IsEmpty({g})
             ) r
             WHERE ST_Intersects(s.geom, r.{g})
+        """)
+        self.con.execute("""
+            INSERT INTO stations_in_area
+            SELECT DISTINCT s.stop_id, s.stop_name, s.parent_station, s.h3_3, s.geom
+            FROM gtfs_stops s
+            WHERE s.parent_station IN (
+                SELECT parent_station FROM stations_in_area
+                WHERE parent_station IS NOT NULL AND parent_station != '')
+              AND s.stop_id NOT IN (SELECT stop_id FROM stations_in_area)
         """)
 
     def _count_pt_services(self: Self, time_window: PTTimeWindow) -> None:

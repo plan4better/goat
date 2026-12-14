@@ -63,7 +63,7 @@ Die Reisekostenmatrix ist für die **Massenberechnung über viele Ursprünge und
 - Wählen Sie unter <code>ÖV-Modi wählen</code> die gewünschten Verkehrsmittel: Bus, Straßenbahn, Bahn, U-Bahn, Fähre, Seilbahn, Gondel und/oder Standseilbahn.
 - Wählen Sie den <code>Tag</code> (<code>Wochentag</code>, <code>Samstag</code> oder <code>Sonntag</code>) und legen Sie <code>Startzeit</code> und <code>Endzeit</code> für das Analysezeitfenster fest.
 - Legen Sie das <code>Reisezeitlimit (Min)</code> fest, also die maximale Reisedauer, die berücksichtigt werden soll.
-- Optional können Sie <code>Erweiterte Optionen</code> aktivieren, um <code>Max. Umstiege</code>, <code>Zugangsart</code> und <code>Abgangsart</code> zu konfigurieren.
+- Optional können Sie <code>Erweiterte Optionen</code> aktivieren, um <code>Maximale Umstiege</code>, <code>Zugangsart</code> und <code>Abgangsart</code> zu konfigurieren.
 
 </TabItem>
 </Tabs>

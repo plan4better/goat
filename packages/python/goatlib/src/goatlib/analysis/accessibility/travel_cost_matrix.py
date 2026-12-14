@@ -142,6 +142,8 @@ class TravelCostMatrixTool(AnalysisTool):
             cfg.timetable_path = str(params.timetable_path or self._timetable_path)
             cfg.departure_time = self._pt_departure_unix_minutes(params)
             cfg.max_transfers = params.max_transfers
+            cfg.boarding_time = float(params.boarding_time)
+            cfg.alighting_time = float(params.alighting_time)
             cfg.access_mode = access_mode_map[params.access_mode]
             cfg.egress_mode = access_mode_map[params.egress_mode]
             cfg.access_cost_type = (

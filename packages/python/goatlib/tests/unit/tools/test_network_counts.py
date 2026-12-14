@@ -717,3 +717,68 @@ def test_an_area_without_a_shape_holds_no_station(
     assert _count(whole, area, TUESDAY, "weekday", tmp_path / "count.parquet") == {}
     (tmp_path / "classes").mkdir()
     assert _classes(whole, area, tmp_path / "classes") == {}
+
+
+@pytest.fixture(scope="module")
+def platform_outside(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The feed, P1's second platform S4 outside the area (its edge runs
+    between the two), T5 calling there and farther out only."""
+    out = tmp_path_factory.mktemp("gtfs_tables_platform_outside")
+    tables = dict(TABLES)
+    tables["stops"] = TABLES["stops"].replace(
+        "('P1', 'Station', 48.30, 11.20, 1, NULL)",
+        "('P1', 'Station', 48.30, 11.20, 1, NULL),\n"
+        "        ('S4', 'Platform 2', 48.25, 11.25, 0, 'P1')",
+    )
+    tables["trips"] = TABLES["trips"].replace(
+        "('T4', 'R2', 'ONCE')", "('T4', 'R2', 'ONCE'), ('T5', 'R1', 'WK')"
+    )
+    tables["stop_times"] = TABLES["stop_times"].replace(
+        "('T4', 'S2', '08:00:00', 1)",
+        "('T4', 'S2', '08:00:00', 1),\n"
+        "        ('T5', 'S4', '07:50:00', 1), ('T5', 'S3', '08:30:00', 2)",
+    )
+    con = duckdb.connect()
+    for role, query in tables.items():
+        con.execute(f"COPY ({query}) TO '{out / role}.parquet' (FORMAT PARQUET)")
+    (out / "info.json").write_text(
+        json.dumps(
+            {
+                "schema": 1,
+                "tables": [
+                    {
+                        "role": r,
+                        "name": r,
+                        "layer_type": "table",
+                        "geometry_type": None,
+                        "file": f"{r}.parquet",
+                        "rows": 0,
+                    }
+                    for r in tables
+                ],
+            }
+        )
+    )
+    return out
+
+
+def test_the_cut_keeps_a_stations_platforms_outside_the_area(
+    platform_outside: Path, area: Path, tmp_path: Path
+) -> None:
+    cut = cut_network_tables(platform_outside, area, TUESDAY, tmp_path / "cut")
+    assert "S4" in _ids(cut["stops"], "stop_id")
+    assert "T5" in _ids(cut["trips"], "trip_id")
+
+
+def test_both_counts_take_a_station_whole_where_the_areas_edge_runs_through_it(
+    platform_outside: Path, area: Path, tmp_path: Path
+) -> None:
+    cut = cut_network_tables(platform_outside, area, TUESDAY, tmp_path / "cut")
+    (tmp_path / "oev").mkdir()
+    # P1 rated on S1's trips and S4's T5: the area's edge runs between its
+    # platforms, and it is rated whole.
+    assert _classes(cut, area, tmp_path / "oev")["P1"] == (60.0, 2)
+    # The trip count, per platform, has S4 too.
+    counts = _count(cut, area, TUESDAY, "weekday", tmp_path / "count.parquet")
+    assert counts["S4"] == 1
+    assert counts["S1"] == 2

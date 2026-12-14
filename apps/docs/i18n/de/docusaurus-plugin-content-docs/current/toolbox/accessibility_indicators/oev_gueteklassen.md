@@ -120,7 +120,7 @@ Zunächst wird die Anzahl der Abfahrten pro öffentlichem Verkehrsmittel (Zug, U
 
 ### Berechnungsschritte
 
-1. **Abfahrten pro Station**: Berechnung der Anzahl der Abfahrten pro Verkehrsmittel (Zug, U-Bahn, Straßenbahn, Bus) für jede Station mit **GTFS-Daten** (siehe [Netz-Datensätze](../../data/builtin_datasets)).
+1. **Abfahrten pro Station**: Berechnung der Anzahl der Abfahrten pro Verkehrsmittel (Zug, U-Bahn, Straßenbahn, Bus) für jede Station mit **GTFS-Daten** (siehe [Netz-Datensätze](../../data/builtin_datasets)). Eine Station mit einer Haltestelle oder einem Steig im Referenzgebiet zählt die Abfahrten aller ihrer Haltestellen und Steige, auch derer knapp außerhalb des Gebiets.
 2. **Frequenz**: Die Abfahrten jeder Linie werden durch die Zahl der Richtungen geteilt, in denen sie die Station bedient, um die Hin- und Rückrichtungen zu eliminieren.
 3. **Stationstyp**: Für jede Station wird das höchstrangige Verkehrsmittel bestimmt (z.B. wenn sowohl Bus als auch Zug verfügbar sind, wird die Station als Bahnstation klassifiziert).
 4. **Kategorienzuweisung**: Verwendung des Stationstyps und der Frequenz zur Bestimmung der Kategorie (siehe Tabelle unten).

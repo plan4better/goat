@@ -86,4 +86,6 @@ Die **Zugangs-Etappe** (vom Ausgangsort zur ÖV-Haltestelle) und die **Abgangs-E
 
 - **Geschwindigkeit**: die für die Etappe verwendete Reisegeschwindigkeit (bei Berechnung nach `Zeit`).
 
-Standardmäßig verwenden die Zugangs- und die Abgangs-Etappe `Zu Fuß`, ein `Zeit`-Limit von `15 Min` und eine Geschwindigkeit von `5 km/h`.
+- **Einstiegszeit** und **Ausstiegszeit**: Minuten, die vor dem ersten Einstieg und nach dem letzten Ausstieg einer Fahrt hinzugerechnet werden, für den Weg in die Station oder Haltestelle und aus ihr heraus. Umstiege zwischen Fahrzeugen sind davon nicht betroffen. Beide lassen sich zwischen `0` und `10` Minuten einstellen.
+
+Standardmäßig verwenden die Zugangs- und die Abgangs-Etappe `Zu Fuß`, ein `Zeit`-Limit von `15 Min`, eine Geschwindigkeit von `5 km/h` sowie eine Ein- und Ausstiegszeit von je `1 Min`. Die Ein- und Ausstiegszeit zählt zum gesamten `Limit`, nicht zum Limit der Etappe.

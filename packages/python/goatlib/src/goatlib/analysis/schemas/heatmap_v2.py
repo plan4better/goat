@@ -167,6 +167,18 @@ class HeatmapV2Params(PTNetworkOverride):
         description="Allowed PT classes (bus, tram, rail, …). None = all.",
     )
     max_transfers: int = Field(default=5, ge=0, le=5, description="Max PT transfers.")
+    boarding_time: int = Field(
+        default=1,
+        ge=0,
+        le=10,
+        description="Minutes added before the first boarding: getting to the vehicle.",
+    )
+    alighting_time: int = Field(
+        default=1,
+        ge=0,
+        le=10,
+        description="Minutes added after the last alighting: getting off and away from the vehicle.",
+    )
 
     # ---- Heatmap formula -----------------------------------------------------
     heatmap_type: HeatmapType = HeatmapType.gravity

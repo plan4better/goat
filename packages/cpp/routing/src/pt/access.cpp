@@ -138,8 +138,8 @@ namespace routing::pt
             adj, valid_starts, access_budget, /*use_distance=*/false);
 
         // Build seed stops: transit stops reachable within the access budget.
-        // Add transfer_cost to account for access→transit transition time.
-        double const transfer_penalty = cfg.transfer_cost;
+        // Add the boarding time.
+        double const boarding_time = cfg.boarding_time;
         std::vector<nigiri::routing::offset> seeds;
         for (size_t i = 0; i < snapped.size(); ++i)
         {
@@ -150,7 +150,7 @@ namespace routing::pt
             if (std::isinf(access_min) || access_min >= access_budget)
                 continue;
 
-            double seed_cost = access_min + transfer_penalty;
+            double seed_cost = access_min + boarding_time;
             if (seed_cost >= cfg.max_cost)
                 continue;
 

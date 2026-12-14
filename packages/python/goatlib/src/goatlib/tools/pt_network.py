@@ -164,6 +164,10 @@ def cut_network_tables(
     what a count in ``reference_area_path`` on ``service_date`` reads, as
     parquet by role: the shape ``fetch_gtfs_tables`` gives a bundle's.
 
+    A station with a platform in the area keeps all its platforms, those
+    outside it too: an area's edge can run between a station's platforms,
+    and both counts take a station whole (14 Dec 2026).
+
     With ``kind`` (weekday, saturday, sunday) and tables that name typical
     days, each line's trips are those of its own typical date of that kind
     (``typical_days.parquet``), as the old shipped ``stop_times_optimized``
@@ -248,16 +252,34 @@ def cut_network_tables(
               AND ST_Intersects(
                   ST_Point(CAST(s.stop_lon AS DOUBLE), CAST(s.stop_lat AS DOUBLE)), a.geom)
         """)
+
+        # The network's stops matching `cond`, which reads only their ids: the
+        # stops lie in no order a lookup by id skips on, so the matching
+        # rows are found reading the two id columns, and only they are read
+        # whole (reading every stop whole costs most of a lookup).
+        def stops_where(cond: str) -> str:
+            return f"""
+                SELECT * EXCLUDE (file_row_number)
+                FROM read_parquet('{src["stops"]}', file_row_number = true)
+                WHERE file_row_number IN (
+                    SELECT file_row_number
+                    FROM read_parquet('{src["stops"]}', file_row_number = true) s
+                    WHERE {cond}
+                      AND NOT EXISTS (
+                          SELECT 1 FROM area_stops a WHERE a.stop_id = s.stop_id))
+            """
+
+        stations = """SELECT parent_station FROM area_stops
+                      WHERE coalesce(CAST(parent_station AS VARCHAR), '') <> ''"""
         # And their stations, which name a stop's results and place them (a
         # station can lie just outside the area its platforms are in).
-        con.execute(f"""
-            INSERT INTO area_stops
-            SELECT * FROM read_parquet('{src["stops"]}')
-            WHERE stop_id IN (
-                SELECT parent_station FROM area_stops
-                WHERE coalesce(CAST(parent_station AS VARCHAR), '') <> '')
-              AND stop_id NOT IN (SELECT stop_id FROM area_stops)
-        """)
+        con.execute(
+            f"INSERT INTO area_stops {stops_where(f's.stop_id IN ({stations})')}"
+        )
+        # Those stations' other platforms, wherever they lie.
+        con.execute(
+            f"INSERT INTO area_stops {stops_where(f's.parent_station IN ({stations})')}"
+        )
         typical = (info.get("typical_days") or {}).get("file")
         index = info["index"]
         if kind and typical:

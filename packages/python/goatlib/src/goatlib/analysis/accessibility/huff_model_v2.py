@@ -315,6 +315,8 @@ class HuffmodelV2Tool(HeatmapToolBase):
         cfg.timetable_path = str(params.timetable_path or self._timetable_path)
         cfg.arrival_time = int(params.arrival_time)
         cfg.max_transfers = params.max_transfers
+        cfg.boarding_time = float(params.boarding_time)
+        cfg.alighting_time = float(params.alighting_time)
         cfg.transit_modes = list(params.transit_modes or [])
         cfg.access_mode = self._routing_mode_enum(params.access_mode)
         cfg.egress_mode = self._routing_mode_enum(params.egress_mode)

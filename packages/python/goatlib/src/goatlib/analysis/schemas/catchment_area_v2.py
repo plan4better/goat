@@ -160,6 +160,18 @@ class CatchmentAreaV2Params(BaseModel):
     max_transfers: int = Field(
         default=5, ge=0, le=5, description="RAPTOR transfer limit"
     )
+    boarding_time: int = Field(
+        default=1,
+        ge=0,
+        le=10,
+        description="Minutes added before the first boarding: getting to the vehicle.",
+    )
+    alighting_time: int = Field(
+        default=1,
+        ge=0,
+        le=10,
+        description="Minutes added after the last alighting: getting off and away from the vehicle.",
+    )
 
     # PT access/egress
     access_mode: AccessEgressMode = AccessEgressMode.walk

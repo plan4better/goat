@@ -138,7 +138,7 @@ Konfigurieren Sie, wie Nutzer **zu** und **von** ÖV-Haltestellen gelangen:
 - **Zugangsart**: Verkehrsmittel zur Haltestelle (Zu Fuß, Fahrrad, Pedelec, Auto).
 - **Abgangsart**: Verkehrsmittel von der Haltestelle zum Ziel (Zu Fuß, Fahrrad, Pedelec, Auto).
 
-Für jeden Modus können Sie die **maximale Reisezeit oder Entfernung** sowie die **Reisegeschwindigkeit** konfigurieren. Beispielsweise können Sie einen Radfahrer modellieren, der mit 15 km/h bis zu 10 Minuten zur Bahnstation fährt.
+Für jeden Modus können Sie die **maximale Reisezeit oder Entfernung** sowie die **Reisegeschwindigkeit** konfigurieren. Beispielsweise können Sie einen Radfahrer modellieren, der mit 15 km/h bis zu 10 Minuten zur Bahnstation fährt. `Einstiegszeit` und `Ausstiegszeit` rechnen die Minuten für den Weg in die Station und aus ihr heraus hinzu (standardmäßig je `1 Min`).
 
 <p></p>
 

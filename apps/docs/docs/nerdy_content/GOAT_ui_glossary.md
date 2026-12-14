@@ -289,7 +289,9 @@ This glossary lists the English and German labels of the main tools, features an
 | Funicular | Standseilbahn | Funicular railway |
 | Gondola | Gondel | Gondola lift |
 | Access mode | Zugangsart | Mode used to reach the first public transport stop |
-| Max. transfers | Max. Umstiege | Maximum number of public transport transfers |
+| Maximum transfers | Maximale Umstiege | Maximum number of public transport transfers |
+| Boarding time | Einstiegszeit | Minutes added before the first boarding of a public transport journey |
+| Alighting time | Ausstiegszeit | Minutes added after the last alighting of a public transport journey |
 | Street Network | Straßennetz | Street network used for routing |
 | Public Transport Network | ÖPNV-Netz | Public transport network used for routing |
 

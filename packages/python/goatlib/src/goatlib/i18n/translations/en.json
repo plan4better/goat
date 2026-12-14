@@ -797,8 +797,16 @@
       "description": "Measure travel cost by time or distance"
     },
     "max_transfers": {
-      "label": "Max. transfers",
+      "label": "Maximum transfers",
       "description": "Maximum number of transit transfers"
+    },
+    "boarding_time": {
+      "label": "Boarding time (min)",
+      "description": "Minutes added before the first boarding of a public transport journey"
+    },
+    "alighting_time": {
+      "label": "Alighting time (min)",
+      "description": "Minutes added after the last alighting of a public transport journey"
     },
     "speed_kmh": {
       "label": "Speed (km/h)",

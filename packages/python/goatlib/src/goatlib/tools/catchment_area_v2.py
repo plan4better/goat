@@ -850,6 +850,29 @@ class CatchmentAreaV2WindmillParams(ToolInputBase):
             },
         ),
     )
+    boarding_time: int = Field(
+        default=1,
+        description="Minutes added before the first boarding: getting to the vehicle.",
+        json_schema_extra=ui_field(
+            section="configuration",
+            field_order=23,
+            label_key="boarding_time",
+            visible_when={
+                "$and": [
+                    {"routing_mode": "pt"},
+                    {"show_advanced": True},
+                ]
+            },
+            widget_options={
+                "max_value_from": {
+                    "fields": [],
+                    "message": "station_time_limit_message",
+                    "max": 10,
+                    "min": 0,
+                },
+            },
+        ),
+    )
 
     egress_mode: AccessEgressMode = Field(
         default=AccessEgressMode.walk,
@@ -952,6 +975,29 @@ class CatchmentAreaV2WindmillParams(ToolInputBase):
                     {"egress_cost_type": "time"},
                     {"egress_mode": {"$in": ["walk", "bicycle", "pedelec"]}},
                 ]
+            },
+        ),
+    )
+    alighting_time: int = Field(
+        default=1,
+        description="Minutes added after the last alighting: getting off and away from the vehicle.",
+        json_schema_extra=ui_field(
+            section="configuration",
+            field_order=27,
+            label_key="alighting_time",
+            visible_when={
+                "$and": [
+                    {"routing_mode": "pt"},
+                    {"show_advanced": True},
+                ]
+            },
+            widget_options={
+                "max_value_from": {
+                    "fields": [],
+                    "message": "station_time_limit_message",
+                    "max": 10,
+                    "min": 0,
+                },
             },
         ),
     )
@@ -1307,6 +1353,8 @@ class CatchmentAreaV2ToolRunner(CatchmentAreaToolRunner):
             transit_modes=params.pt_modes,
             time_window=time_window,
             max_transfers=params.pt_max_transfers,
+            boarding_time=params.boarding_time,
+            alighting_time=params.alighting_time,
             # PT access/egress
             access_mode=params.access_mode,
             egress_mode=params.egress_mode,
