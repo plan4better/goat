@@ -100,7 +100,8 @@ namespace routing
         double egress_max_cost = 0.0;      // 0 → use default (15 min / 500 m)
         double access_speed_km_h = 0.0;    // 0 → falls back to speed_km_h (time cost type only)
         double egress_speed_km_h = 0.0;    // 0 → falls back to speed_km_h (time cost type only)
-        double transfer_cost = 2.0;        // minutes added at access→transit and transit→egress transitions
+        double boarding_time = 1.0;  // minutes added before the first boarding
+        double alighting_time = 1.0;  // minutes added after the last alighting
 
         // PT transit mode filter (empty → all modes allowed)
         std::vector<std::string> transit_modes;
@@ -147,7 +148,8 @@ namespace routing
         double egress_max_cost = 0.0;
         double access_speed_km_h = 0.0;
         double egress_speed_km_h = 0.0;
-        double transfer_cost = 2.0;
+        double boarding_time = 1.0;
+        double alighting_time = 1.0;
 
         // Reverse mode (street only): seed the search from the destination side
         // on the transposed graph, so cost[origin->destination] is recovered
@@ -243,9 +245,11 @@ namespace routing
         RoutingMode egress_mode = RoutingMode::Walking;
         int access_max_time = 20;       // minutes
         int egress_max_time = 20;       // minutes
-        // Penalty (minutes) added at the access→transit and transit→egress
-        // boundaries, matching the catchment PT pipeline (RequestConfig).
-        double transfer_cost = 2.0;
+        // Boarding and alighting minutes, added at the
+        // access→transit and transit→egress boundaries, matching the
+        // catchment PT pipeline (RequestConfig).
+        double boarding_time = 1.0;
+        double alighting_time = 1.0;
         std::string access_table_path;  // accessegress parquet for access_mode
         std::string egress_table_path;  // accessegress parquet for egress_mode
 

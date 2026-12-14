@@ -83,4 +83,6 @@ The **access leg** (origin to public transport stop) and the **egress leg** (pub
 
 - **Speed**: the travel speed used for the leg (when calculating by `Time`).
 
-By default, both the access and egress legs use `Walk`, a `Time` limit of `15 min`, and a speed of `5 km/h`.
+- **Boarding time** and **Alighting time**: minutes added before the first boarding and after the last alighting of a journey, for getting into and out of the station or stop. Changes between vehicles are not affected. Each can be set between `0` and `10` minutes.
+
+By default, both the access and egress legs use `Walk`, a `Time` limit of `15 min`, a speed of `5 km/h`, and a `1 min` boarding and alighting time. The boarding and alighting time counts towards the overall `Limit`, not the leg's own limit.

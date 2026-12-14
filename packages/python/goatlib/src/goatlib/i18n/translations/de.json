@@ -809,8 +809,16 @@
       "description": "Reisekosten nach Zeit oder Entfernung berechnen"
     },
     "max_transfers": {
-      "label": "Max. Umstiege",
+      "label": "Maximale Umstiege",
       "description": "Maximale Anzahl der Umstiege"
+    },
+    "boarding_time": {
+      "label": "Einstiegszeit (min)",
+      "description": "Minuten, die vor dem ersten Einstieg einer ÖV-Fahrt hinzugerechnet werden"
+    },
+    "alighting_time": {
+      "label": "Ausstiegszeit (min)",
+      "description": "Minuten, die nach dem letzten Ausstieg einer ÖV-Fahrt hinzugerechnet werden"
     },
     "speed_kmh": {
       "label": "Geschw. (km/h)",

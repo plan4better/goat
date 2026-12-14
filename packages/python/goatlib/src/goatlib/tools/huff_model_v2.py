@@ -474,13 +474,36 @@ class HuffModelV2ToolParams(ToolInputBase, HuffmodelV2Params):
             ),
         ),
     )
+    boarding_time: int = Field(
+        default=1,
+        description="Minutes added before the first boarding: getting to the vehicle.",
+        json_schema_extra=ui_field(
+            section="configuration",
+            field_order=25,
+            label_key="boarding_time",
+            visible_when={
+                "$and": [
+                    {"routing_mode": "pt"},
+                    {"show_advanced": True},
+                ]
+            },
+            widget_options={
+                "max_value_from": {
+                    "fields": [],
+                    "message": "station_time_limit_message",
+                    "max": 10,
+                    "min": 0,
+                },
+            },
+        ),
+    )
     egress_mode: Literal["walk"] = Field(
         default="walk",
         description="Mode from transit stops to the opportunity (walk-only for PT).",
         json_schema_extra={
             **ui_field(
                 section="configuration",
-                field_order=25,
+                field_order=26,
                 label_key="pt_egress_mode",
                 group_label="groups.egress_leg",
                 enum_icons=ACCESS_EGRESS_MODE_ICONS,
@@ -499,7 +522,7 @@ class HuffModelV2ToolParams(ToolInputBase, HuffmodelV2Params):
         json_schema_extra={
             **ui_field(
                 section="configuration",
-                field_order=26,
+                field_order=27,
                 label_key="measure_type",
                 enum_labels=COST_TYPE_LABELS,
                 enum_icons=COST_TYPE_ICONS,
@@ -517,7 +540,7 @@ class HuffModelV2ToolParams(ToolInputBase, HuffmodelV2Params):
         description="Egress leg budget (≤ the lookup table max).",
         json_schema_extra=ui_field(
             section="configuration",
-            field_order=27,
+            field_order=28,
             label_key="limit",
             description_key="limit",
             inline_group="egress_cost",
@@ -528,6 +551,29 @@ class HuffModelV2ToolParams(ToolInputBase, HuffmodelV2Params):
                 "pt_egress_time_limit_message",
                 lookup_table=True,
             ),
+        ),
+    )
+    alighting_time: int = Field(
+        default=1,
+        description="Minutes added after the last alighting: getting off and away from the vehicle.",
+        json_schema_extra=ui_field(
+            section="configuration",
+            field_order=29,
+            label_key="alighting_time",
+            visible_when={
+                "$and": [
+                    {"routing_mode": "pt"},
+                    {"show_advanced": True},
+                ]
+            },
+            widget_options={
+                "max_value_from": {
+                    "fields": [],
+                    "message": "station_time_limit_message",
+                    "max": 10,
+                    "min": 0,
+                },
+            },
         ),
     )
 
@@ -701,6 +747,8 @@ class HuffModelV2ToolRunner(BaseToolRunner[HuffModelV2ToolParams]):
                     "max_transfers",
                     "pt_modes",
                     "pt_max_transfers",
+                    "boarding_time",
+                    "alighting_time",
                     "pt_day",
                     "pt_arrival_time",
                     # access/egress mode + cost_type are walk-only / time-only
@@ -726,6 +774,8 @@ class HuffModelV2ToolRunner(BaseToolRunner[HuffModelV2ToolParams]):
             access_max_time=params.access_max_cost,
             egress_max_time=params.egress_max_cost,
             max_transfers=params.pt_max_transfers,
+            boarding_time=params.boarding_time,
+            alighting_time=params.alighting_time,
             transit_modes=transit_modes,
             output_path=str(output_path),
         )

@@ -138,7 +138,7 @@ Configure how users travel **to** and **from** PT stations:
 - **Access mode**: Transport mode to reach the PT station (Walk, Bicycle, Pedelec, Car).
 - **Egress mode**: Transport mode from the PT station to the destination (Walk, Bicycle, Pedelec, Car).
 
-For each mode, configure the **maximum travel time or distance** and the **travel speed**. For example, you can model a cyclist who rides at 15 km/h for up to 10 minutes to reach a train station.
+For each mode, configure the **maximum travel time or distance** and the **travel speed**. For example, you can model a cyclist who rides at 15 km/h for up to 10 minutes to reach a train station. `Boarding time` and `Alighting time` add the minutes for getting into and out of the station (`1 min` each by default).
 
 <p></p>
 

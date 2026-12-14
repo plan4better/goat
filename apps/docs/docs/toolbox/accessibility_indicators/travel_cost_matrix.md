@@ -63,7 +63,7 @@ The Travel Cost Matrix is designed for **batch computation across many origins a
 - Select the <code>Choose PT Modes</code> to analyze: Bus, Tram, Rail, Subway, Ferry, Cable Car, Gondola, and/or Funicular.
 - Select the <code>Day</code> (<code>Weekday</code>, <code>Saturday</code>, or <code>Sunday</code>) and set the <code>Start Time</code> and <code>End Time</code> for the analysis time window.
 - Set the <code>Travel time limit (min)</code>: the maximum journey duration to consider.
-- Optionally, enable <code>Advanced options</code> to configure <code>Max. transfers</code>, <code>Access Mode</code>, and <code>Egress Mode</code>.
+- Optionally, enable <code>Advanced options</code> to configure <code>Maximum transfers</code>, <code>Access Mode</code>, and <code>Egress Mode</code>.
 
 </TabItem>
 </Tabs>

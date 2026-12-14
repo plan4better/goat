@@ -767,7 +767,7 @@ void run_pt(HeatmapConfig const &cfg, duckdb::Connection &con,
     size_t total_reach = 0;  // drives access-join chunk sizing (6b)
     {
         // Build per-group seed lists (serial; cheap). Egress walk + the
-        // transit→egress transfer penalty are baked into the seed offset.
+        // alighting time are baked into the seed offset.
         struct GroupSeeds
         {
             int32_t grp;
@@ -790,7 +790,7 @@ void run_pt(HeatmapConfig const &cfg, duckdb::Connection &con,
                 double const egress_min =
                     rows->GetValue(2, i).GetValue<double>();
                 if (grp != cur_grp) { groups.push_back({grp, {}}); cur_grp = grp; }
-                double const seed_min = egress_min + cfg.transfer_cost;
+                double const seed_min = egress_min + cfg.alighting_time;
                 groups.back().seeds.push_back(nigiri::routing::offset{
                     nigiri::location_idx_t{stop},
                     nigiri::duration_t{
@@ -929,9 +929,9 @@ void run_pt(HeatmapConfig const &cfg, duckdb::Connection &con,
         for (size_t lo = 0; lo < n_grps; lo += chunk_grps)
         {
             size_t const hi = std::min(n_grps, lo + chunk_grps);
-            // cost_min already includes egress + transit + the transit→egress
-            // transfer penalty (baked into the seed). Add the access walk plus
-            // the access→transit transfer penalty here, mirroring catchment.
+            // cost_min already includes egress + transit + the alighting
+            // time (baked into the seed). Add the access walk plus
+            // the boarding time here, mirroring catchment.
             // grp_idx is carried through as opp_idx for the shared reducer.
             std::ostringstream sql;
             sql << std::setprecision(15);
@@ -943,7 +943,7 @@ void run_pt(HeatmapConfig const &cfg, duckdb::Connection &con,
                 << "SELECT h3_cell_to_parent(a.h3_index, " << output_resolution
                 << ")::BIGINT AS cell, pr.grp_idx AS opp_idx, "
                 << "       GREATEST(ROUND(MIN(pr.cost_min + a.cost_minutes + "
-                << cfg.transfer_cost << ")), 1) AS min_cost "
+                << cfg.boarding_time << ")), 1) AS min_cost "
                 << "FROM _pt_reach pr JOIN _access_used a "
                 << "  ON a.stop_idx = pr.stop_idx "
                 << "WHERE pr.grp_idx >= " << lo << " AND pr.grp_idx < " << hi

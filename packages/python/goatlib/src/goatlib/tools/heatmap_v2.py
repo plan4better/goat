@@ -682,6 +682,29 @@ class HeatmapV2WindmillParams(ToolInputBase):
             ),
         ),
     )
+    boarding_time: int = Field(
+        default=1,
+        description="Minutes added before the first boarding: getting to the vehicle.",
+        json_schema_extra=ui_field(
+            section="configuration",
+            field_order=22,
+            label_key="boarding_time",
+            visible_when={
+                "$and": [
+                    {"routing_mode": "pt"},
+                    {"show_advanced": True},
+                ]
+            },
+            widget_options={
+                "max_value_from": {
+                    "fields": [],
+                    "message": "station_time_limit_message",
+                    "max": 10,
+                    "min": 0,
+                },
+            },
+        ),
+    )
     egress_mode: Literal["walk"] = Field(
         default="walk",
         description="Mode from transit stops to the opportunity "
@@ -742,6 +765,29 @@ class HeatmapV2WindmillParams(ToolInputBase):
                 "pt_egress_time_limit_message",
                 lookup_table=True,
             ),
+        ),
+    )
+    alighting_time: int = Field(
+        default=1,
+        description="Minutes added after the last alighting: getting off and away from the vehicle.",
+        json_schema_extra=ui_field(
+            section="configuration",
+            field_order=25,
+            label_key="alighting_time",
+            visible_when={
+                "$and": [
+                    {"routing_mode": "pt"},
+                    {"show_advanced": True},
+                ]
+            },
+            widget_options={
+                "max_value_from": {
+                    "fields": [],
+                    "message": "station_time_limit_message",
+                    "max": 10,
+                    "min": 0,
+                },
+            },
         ),
     )
     pt_max_transfers: int = Field(
@@ -1579,6 +1625,8 @@ class HeatmapV2ToolRunner(BaseToolRunner[HeatmapV2WindmillParams]):
                 else None
             ),
             max_transfers=params.pt_max_transfers,
+            boarding_time=params.boarding_time,
+            alighting_time=params.alighting_time,
             access_mode=_ACCESS_EGRESS_MODE_MAP[params.access_mode],
             egress_mode=_ACCESS_EGRESS_MODE_MAP[params.egress_mode],
             # Analysis/C++ HeatmapConfig names these *_max_time (time-only

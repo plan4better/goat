@@ -117,9 +117,9 @@ namespace routing::pt
         }
 
         // Build Dijkstra sources: each reachable stop seeded at its transit cost
-        // plus the transit→egress transfer penalty.
+        // plus the alighting time.
         // Per-stop egress is capped at min(max_cost - transit, egress_max).
-        double const transfer_penalty = cfg.transfer_cost;
+        double const alighting_time = cfg.alighting_time;
         std::vector<std::pair<int32_t, double>> sources;
         sources.reserve(transit_costs.size());
 
@@ -130,7 +130,7 @@ namespace routing::pt
             int32_t node = (i < stop_nodes.size()) ? stop_nodes[i] : -1;
             if (node < 0 || node >= net.node_count)
                 continue;
-            double const transit_min = *transit_costs[i] + transfer_penalty;
+            double const transit_min = *transit_costs[i] + alighting_time;
             double const remaining = std::min(
                 cfg.max_cost - transit_min, egress_max);
             if (remaining <= 0.0)

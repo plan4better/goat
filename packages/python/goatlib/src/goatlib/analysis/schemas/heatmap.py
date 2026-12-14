@@ -808,6 +808,18 @@ class HuffmodelV2Params(PTNetworkOverride):
         default=None, description="Allowed transit modes."
     )
     max_transfers: int = Field(default=5, description="Max transfers.")
+    boarding_time: int = Field(
+        default=1,
+        ge=0,
+        le=10,
+        description="Minutes added before the first boarding: getting to the vehicle.",
+    )
+    alighting_time: int = Field(
+        default=1,
+        ge=0,
+        le=10,
+        description="Minutes added after the last alighting: getting off and away from the vehicle.",
+    )
 
     # ---- Street network override --------------------------------------------
     # Point the engine at an uploaded street network bundle's graph instead of
