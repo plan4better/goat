@@ -13,7 +13,7 @@ The **Explorer** opens a public transport network in your project as an interact
 
 ## 1. Explanation
 
-A public transport network imported from a [GTFS](https://www.plan4better.de/en/glossary/gtfs) feed arrives in your project as a [bundle](../data/dataset_types.md#datasets-made-of-several-layers): a group of layers (stops, routes, trips, stop times and so on) that belong together. The Explorer reads the whole feed at once and shows it the way riders and planners think of it: **lines** with their directions, **stations** with their platforms, **trips** with their times, and the **calendar** of days on which they run.
+A public transport network imported from a [GTFS](https://www.plan4better.de/en/glossary/gtfs) feed arrives in your project as a [bundle](../../data/dataset_types.md#datasets-made-of-several-layers): a group of layers (stops, routes, trips, stop times and so on) that belong together. The Explorer reads the whole feed at once and shows it the way riders and planners think of it: **lines** with their directions, **stations** with their platforms, **trips** with their times, and the **calendar** of days on which they run.
 
 While the Explorer is open, it draws the network on the map itself: every line in its own colour, the stops from street level, and, during playback, the vehicles that are out at that moment. The bundle's own layers are switched off meanwhile and come back when you leave the Explorer.
 
@@ -21,7 +21,7 @@ Every figure refers to **one date**, which you set in the bottom bar. The operat
 
 :::info
 
-The Explorer opens **public transport bundles made from a GTFS feed**. To import your own feed, see [Your own public transport network](../data/builtin_datasets.md#your-own-public-transport-network). The Explorer is available in the project's `Map` view.
+The Explorer opens **public transport bundles made from a GTFS feed**. If you may edit the bundle, you can also edit the network in the Explorer: see [Editing a Network](./editing.md). To import your own feed, see [Your own public transport network](../../data/builtin_datasets.md#your-own-public-transport-network). The Explorer is available in the project's `Map` view.
 
 :::
 

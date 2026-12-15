@@ -59,6 +59,10 @@
     "message": "Für die Erreichbarkeitsanalyse stehen verschiedene Instrumente zur Verfügung, darunter die Berechnung von Einzugsgebieten, Heatmaps und Indikatoren für den öffentlichen Verkehr.",
     "description": "Die generierte Beschreibung der Indexseite für die Kategorie Erreichbarkeitsindikatoren in der Seitenleiste tutorialSidebar"
   },
+  "sidebar.tutorialSidebar.category.PT Network Explorer": {
+    "message": "ÖPNV-Netz-Explorer",
+    "description": "Das Label für die Kategorie ÖPNV-Netz-Explorer in der Seitenleiste tutorialSidebar"
+  },
   "sidebar.tutorialSidebar.category.Data management": {
     "message": "Datenmanagement",
     "description": "Die Bezeichnung für die Kategorie Datenverwaltung in der Seitenleiste tutorialSidebar"

@@ -13,7 +13,7 @@ Der **Explorer** öffnet ein ÖPNV-Netz Ihres Projekts als interaktive Ansicht: 
 
 ## 1. Erklärung
 
-Ein ÖPNV-Netz, das aus einem [GTFS](https://www.plan4better.de/de/glossar/gtfs)-Feed importiert wurde, kommt als [Bundle](../data/dataset_types.md#datensätze-aus-mehreren-layern) in Ihr Projekt: eine Gruppe von Layern (Haltestellen, Linien, Fahrten, Haltezeiten usw.), die zusammengehören. Der Explorer liest den gesamten Feed auf einmal und zeigt ihn so, wie Fahrgäste und Planende ihn sehen: **Linien** mit ihren Richtungen, **Haltestellen** mit ihren Steigen, **Fahrten** mit ihren Zeiten und den **Kalender** der Tage, an denen sie verkehren.
+Ein ÖPNV-Netz, das aus einem [GTFS](https://www.plan4better.de/de/glossar/gtfs)-Feed importiert wurde, kommt als [Bundle](../../data/dataset_types.md#datensätze-aus-mehreren-layern) in Ihr Projekt: eine Gruppe von Layern (Haltestellen, Linien, Fahrten, Haltezeiten usw.), die zusammengehören. Der Explorer liest den gesamten Feed auf einmal und zeigt ihn so, wie Fahrgäste und Planende ihn sehen: **Linien** mit ihren Richtungen, **Haltestellen** mit ihren Steigen, **Fahrten** mit ihren Zeiten und den **Kalender** der Tage, an denen sie verkehren.
 
 Solange der Explorer geöffnet ist, zeichnet er das Netz selbst auf die Karte: jede Linie in ihrer Farbe, die Haltestellen ab Straßenebene und beim Abspielen die Fahrzeuge, die gerade unterwegs sind. Die Layer des Bundles werden währenddessen ausgeblendet und erscheinen wieder, wenn Sie den Explorer verlassen.
 
@@ -21,7 +21,7 @@ Alle Kennzahlen beziehen sich auf **ein Datum**, das Sie in der unteren Leiste e
 
 :::info
 
-Der Explorer öffnet **ÖPNV-Bundles, die aus einem GTFS-Feed erstellt wurden**. Wie Sie einen eigenen Feed importieren, lesen Sie unter [Eigenes ÖPNV-Netz](../data/builtin_datasets.md#eigenes-öpnv-netz). Der Explorer ist in der Ansicht `Karte` des Projekts verfügbar.
+Der Explorer öffnet **ÖPNV-Bundles, die aus einem GTFS-Feed erstellt wurden**. Wenn Sie das Bundle bearbeiten dürfen, können Sie das Netz im Explorer auch bearbeiten: siehe [Netz bearbeiten](./editing.md). Wie Sie einen eigenen Feed importieren, lesen Sie unter [Eigenes ÖPNV-Netz](../../data/builtin_datasets.md#eigenes-öpnv-netz). Der Explorer ist in der Ansicht `Karte` des Projekts verfügbar.
 
 :::
 
