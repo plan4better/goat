@@ -1,5 +1,5 @@
 ---
-description: "Ask GOAT AI, the AI assistant, about your projects and data: it finds datasets in your workspace and the catalog, reads layers, statistics and attached PDFs and images, styles layers and changes the map, builds, changes and runs workflows, and explains GOAT itself from this documentation. Answers of GOAT AI use AI credits."
+description: "Ask GOAT AI, the AI assistant, about your projects and data: it finds your content, adds data from the catalog, OpenStreetMap, Overture and GOAT's public transport network, reads layers, statistics and attached PDFs and images, styles layers and changes the map, builds, changes and runs workflows, and explains GOAT itself from this documentation. Answers of GOAT AI use AI credits."
 sidebar_position: 2.5
 ---
 
@@ -39,7 +39,7 @@ Type your question into <code>Ask a question</code> and press `Enter` or click <
 - **Context.** Below the text, small chips show what the message tells the assistant about the page, for example the project and view, <code>Selected layer</code>, <code>Map view</code>, <code>Selected workflow</code> or, on the Catalog page, the search and filters. Remove a chip if the assistant should not use it.
 - **Other projects as sources.** Click <code>@ Add source</code>, or type `@`, and pick another project you can open. The assistant may then read that project too, for example to compare it with the open one. A message can use up to 10 sources.
 - **While an answer runs.** <code>Stop</code> ends the answer. You can also write your next message while the assistant is still answering: it waits above the message field as <code>Queued</code> and goes out once the answer ends. <code>Send now</code> stops the running answer and sends it at once; <code>Remove</code> puts its text back into the message field.
-- **PDFs and images.** Click <code>Attach a PDF or image</code> (the paper clip) to attach PDFs and images (PNG, JPEG, WebP, GIF) to the conversation, several at once. You can also drop them onto the dock. Each file shows as a chip with its name and, for a PDF, its number of pages, for example <code>Plan.pdf · 12 pages</code>. Pages with scanned text are read by text recognition (OCR) when the assistant opens them. A file may be at most 50 MB, and a conversation can hold at most 10 files (see [Read attached files](#attached-files)).
+- **PDFs and images.** Click <code>Attach a PDF or image</code> (the paper clip) to attach PDFs and images (PNG, JPEG, WebP, GIF) to the conversation, several at once. You can also drop them onto the dock, or paste an image, such as a screenshot, into the message field. An image shows as a picture in the conversation; click it to see it larger. Each file shows as a chip with its name and, for a PDF, its number of pages, for example <code>Plan.pdf · 12 pages</code>. Pages with scanned text are read by text recognition (OCR) when the assistant opens them. A file may be at most 50 MB, and a conversation can hold at most 10 files (see [Read attached files](#attached-files)).
 - **Data files.** If you drop a data file onto the dock, GOAT opens the usual upload dialog: a data file is uploaded as a dataset, not attached to the message.
 
 The assistant answers in the language you write in.
@@ -51,9 +51,11 @@ While the assistant works, the answer shows the **steps** it takes, such as a se
 Below the newest answer, and below older ones when you point at them, you find:
 
 - <code>Undo</code>, when the answer changed layer styles, the map or workflows (see [Style layers and change the map](#style-and-map) and [Change a workflow with the AI assistant](./workflows/workflow_interface.md#change-a-workflow-with-the-ai-assistant)). You can also ask in words, for example <code>Undo the last change</code>: the assistant then takes back the changes of the last answer that changed something in the same way, if <code>Undo</code> can take them back. If it cannot, for example for an added dataset, it says so.
-- <code>Copy answer</code>, to copy the answer's text.
+- <code>Copy answer</code>, to copy the answer with its formatting: pasted into Word or Outlook, it keeps its tables and bold text; pasted into a text editor, it is Markdown.
 - <code>Answer details</code>: for an answer of GOAT AI, the AI credits it used (where your organization's AI credits are counted), its <code>Steps</code> and, where it is known, where the model runs, for example <code>Runs on a model hosted in the EU.</code> For an answer from your organization's own connection, the <code>Model</code>, the <code>Provider</code> and the token counts.
 - <code>Good answer</code> and <code>Bad answer</code>, to rate the answer. After <code>Bad answer</code> you can say what could be better. Click the chosen button again to remove your rating.
+
+When the assistant looked at the map for an answer (step <code>Looked at the map</code>), the picture it saw shows under the answer as <code>The map as GOAT AI saw it</code>. The picture is not saved: it shows only in the browser tab where it was taken, until you reload the page.
 
 If you close the dock or open another conversation while an answer runs, the answer goes on. A message tells you when it is ready.
 
@@ -75,13 +77,17 @@ What it recommends appears as cards with a short note on why it matters. Each ca
 - <code>Add</code> adds a dataset to the open project, if you may edit it. A notice confirms it, with <code>Undo</code> to remove it again. Outside such a project, <code>Add…</code> first asks which project to add it to.
 - The eye icon shows a <code>Preview</code> of a dataset; <code>All details</code> opens its full information.
 
-When you ask for data about a topic or a place, the assistant looks in your organization's datasets and in the catalog at the same time, and shows your organization's datasets first.
+### Add data to a project {#add-data}
 
-### Search the data catalog
+Ask for the data your question or map needs, for example <code>Which datasets are there about population?</code> or <code>Load all playgrounds in Mannheim from OpenStreetMap</code>. The assistant adds data from these sources:
 
-Ask what data exists, for example <code>Which datasets are there about population?</code> or <code>Which of these datasets may be used commercially?</code> The assistant searches the [GOAT data catalog](./workspace/catalog.md), narrows a place down to its region, and reads a dataset's full record: description, license, publisher, years, extent and, for a bundle, its layers and fields. The datasets it recommends appear as cards marked <code>From the GOAT catalog</code>, with <code>Add</code> and a preview.
+- **Your organization's datasets.** When you ask for data about a topic or a place, the assistant looks in your organization's datasets and in the catalog at the same time, and shows your organization's datasets first.
+- **The [GOAT data catalog](./workspace/catalog.md).** The assistant narrows a place down to its region and reads a dataset's full record: description, license, publisher, years, extent and, for a bundle, its layers and fields. You can also ask about the records, for example <code>Which of these datasets may be used commercially?</code> Its datasets appear as cards marked <code>From the GOAT catalog</code>, with <code>Add</code> and a preview. To see the results on the Catalog page itself, ask for it: the assistant suggests the search and filters in a card (see [Suggestions you apply](#suggestions)).
+- **OpenStreetMap and Overture Maps.** Features of one kind, such as playgrounds, supermarkets or cycle paths, for a place or for the current map view, as a new layer of the project. Its steps show this as <code>Loaded data from OpenStreetMap or Overture</code>, and the answer names the source and its license. OpenStreetMap is mapped by volunteers, so it can be incomplete in places. You can add the same data yourself with [Add layer](./map/layers.md#add-layers).
+- **GOAT's public transport network.** The network cut to a place or to the current map view, as a public transport bundle (GTFS) in the project, also saved in the project's folder. Routing tools use it there, for example for catchment areas and heatmaps by public transport. Its steps show this as <code>Cut the public transport network</code>.
+- **Features it names itself.** For example sites from an attached PDF or rows from a table, as a new layer of the project (see [Read attached files and look up addresses](#attached-files)). Its steps show this as <code>Created a layer in the project</code>. The layer's description says that GOAT AI made it and from which source.
 
-To see the results on the Catalog page itself, ask for it: the assistant suggests the search and filters in a card (see [Suggestions you apply](#suggestions)).
+The assistant adds data only to a project you can edit. It adds a dataset, or loads from OpenStreetMap, Overture or the public transport network, only after you pick it in a card (see [Ask you when there is a choice](#ask-you)); for a load, the card says what it would load, where and about how much. A layer of features it names, it creates when you ask for one. A large load goes on in the background: the step says so, and the layer appears when it is ready.
 
 ### Explain how GOAT works {#how-to}
 
@@ -104,13 +110,13 @@ The numbers come from GOAT, not from the model: statistics, shares and totals ar
 
 Outside a project, you can ask about any project you can open, or add it as a source with <code>@ Add source</code>.
 
-### Read attached files, look up addresses and create layers {#attached-files}
+### Read attached files and look up addresses {#attached-files}
 
 Attach a PDF or an image to your message and ask about it, for example <code>Summarize the conditions in this development plan</code> or <code>Put the five sites from the PDF on the map as points</code>. The assistant:
 
 - **reads attached files**: the outline of a PDF, the pages that contain some words, or pages by number. It reads scanned pages and images when it opens them. Its steps show this as <code>Read an attached PDF</code>;
 - **looks up an address or a place** and can move the map there. Its steps show this as <code>Looked up an address</code>;
-- **creates a layer in the project** from features it names, for example sites from a PDF or rows from a table, in the `Map` view of a project you can edit. Its steps show this as <code>Created a layer in the project</code>. The layer's description says that GOAT AI made it and from which source.
+- **puts what it found on the map** as a new layer, for example sites from a PDF (see [Add data to a project](#add-data)).
 
 The assistant places features by address only where your organization has set up its own geocoder (Pelias). With Mapbox's place search alone, it can show you where an address is, but it does not create features from addresses. An address it cannot find is left out, and the answer names it.
 
@@ -131,11 +137,11 @@ In the `Map` view of a project you can edit, the assistant changes how layers lo
 
 **It edits the current style.** The assistant changes the style the layer shows, also for a large change such as a whole new look, and <code>Undo</code> is the way back. It creates a new named style only when you ask for one, for example <code>as a new style</code> or <code>keep the current one</code>, and two or three variants to choose from when you ask for options, for example <code>give me two options</code>. For variants it then asks in a card which style the map should show; the others stay in the layer's named styles. A layer keeps up to 10 named styles; when it has 10, the assistant asks which one to replace. An open request such as <code>Make it look better</code> gets one change and a short answer.
 
-**It composes the map and keeps it calm.** On a map with several layers the assistant picks the layer you ask about as the focus and gives it one color family, draws the other layers as an outline or in grey, or hides them, and hides layers the result does not need. Showing or hiding a layer is a change it makes itself, never a step it leaves to you. It rounds class limits, writes a unit and a title that says what is counted, and checks the result afterwards, for example that the lowest class is visible on the basemap and that no layer covers the result. If you ask for a green to red scale, it does that, mentions once that people with a color vision deficiency cannot tell these colors apart and offers a safe pair such as orange to blue.
+**It composes the map and keeps it calm.** On a map with several layers the assistant picks the layer you ask about as the focus and gives it one color family, draws the other layers as an outline or in grey, or hides them, and hides layers the result does not need. Showing or hiding a layer is a change it makes itself, never a step it leaves to you. It rounds class limits, writes a unit and a title that says what is counted, and checks the result afterwards, for example by looking at a picture of the map: that the lowest class is visible on the basemap and that no layer covers the result. If you ask for a green to red scale, it does that, mentions once that people with a color vision deficiency cannot tell these colors apart and offers a safe pair such as orange to blue.
 
 **Removing a layer asks first.** To take a layer out of sight, ask the assistant to hide it. When you ask to remove a layer, the assistant first asks in a card and says what goes with it, such as its styles and filter, and where the layer is still used, for example in the dashboard, a workflow or a print layout. Only after you pick the removal does it remove the layer. A removed layer does not come back with <code>Undo</code>.
 
-**What it cannot do.** It cannot switch a filter condition or an area on or off, or draw a shape for an area: use the layer's <code>Filter</code> tab for these. When it adds to an area you switched off, the area stays switched off; an area it sets in place of yours is switched on. It does not change the default style of a dataset, since a style it changes belongs to the layer in this project. It cannot delete a style, upload data or edit features and their values. It reads the map's layers, styles, filters and view, not the picture of the map.
+**What it cannot do.** It cannot switch a filter condition or an area on or off, or draw a shape for an area: use the layer's <code>Filter</code> tab for these. When it adds to an area you switched off, the area stays switched off; an area it sets in place of yours is switched on. It does not change the default style of a dataset, since a style it changes belongs to the layer in this project. It cannot delete a style, upload data or edit features and their values.
 
 ### Suggestions you apply {#suggestions}
 
@@ -149,11 +155,11 @@ In the `Map` and `Workflows` views of a project you can edit, the assistant buil
 
 - **Build**: describe the analysis, and the assistant uses a fitting workflow template or builds the workflow from the tools of your Toolbox, checks it like the editor does and creates it in the project.
 - **Change**: ask it to change a workflow, for example a setting, a step or a note. It changes only what you asked for, and every answer that changed something can be undone.
-- **Run**: ask for a result, and the assistant runs the workflow, waits for it and reports the result with the layers the run saved. A workflow it did not create in this conversation runs only after you agree.
+- **Run**: ask for a result, and the assistant runs the workflow, waits for it and reports the result with the layers the run saved. A workflow it did not create in this conversation runs only after you agree. The results of a workflow it built replace those of its earlier run, so running it again after a change does not add every result twice.
 
 The workflow pages describe each of these in detail: [Build a workflow with the AI assistant](./workflows/workflow_interface.md#build-a-workflow-with-the-ai-assistant), [Change a workflow with the AI assistant](./workflows/workflow_interface.md#change-a-workflow-with-the-ai-assistant) and [Run a workflow with the AI assistant](./workflows/workflow_interface.md#run-a-workflow-with-the-ai-assistant).
 
-### Ask you when there is a choice
+### Ask you when there is a choice {#ask-you}
 
 When only you can decide, for example which of several datasets to use or whether to remove a layer, the assistant asks you in a card with up to four questions, each with a few options. The option it suggests is marked <code>Recommended</code>. Pick an option or <code>Type your own answer</code>, then <code>Send answer</code>; with several questions, <code>Next</code> and <code>Review</code> lead you through them. To answer in the message field instead, click <code>Reply in text instead</code>.
 
