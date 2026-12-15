@@ -89,11 +89,11 @@ Jede Liste zeigt höchstens 200 Zeilen; grenzen Sie die Suche ein, um die übrig
   <div class="content">Klicken Sie auf eine Linie in der Liste oder auf ihren Verlauf auf der Karte. Teilen sich mehrere Linien die Strecke unter dem Mauszeiger, öffnet sich eine Liste der Linien dort zur Auswahl.</div>
 </div>
 
-Der Tab `Explorer` zeigt nun die Linie: ihr Liniensymbol und ihren Namen, Verkehrsmittel, Verkehrsunternehmen, Anzahl der Richtungen und Haltestellen sowie drei Tabs: `Übersicht`, `Haltestellen` und `Fahrplan`. Auf der Karte ist die Linie über dem blassen Netz hervorgehoben, mit ihren Haltestellen und den Namen ihrer Endpunkte, und die Karte zoomt auf sie. Klicken Sie oben auf `Linien`, um zur Liste zurückzukehren.
+Der Tab `Explorer` zeigt nun die Linie: ihr Liniensymbol und ihren Namen, Verkehrsmittel, Verkehrsunternehmen, Anzahl der Richtungen und Haltestellen sowie drei Tabs: `Angebot`, `Haltestellen` und `Fahrplan`. Auf der Karte ist die Linie über dem blassen Netz hervorgehoben, mit ihren Haltestellen und den Namen ihrer Endpunkte, und die Karte zoomt auf sie. Klicken Sie oben auf `Linien`, um zur Liste zurückzukehren.
 
-#### Übersicht
+#### Angebot
 
-Der Tab `Übersicht` beschreibt das Angebot der Linie am gewählten Datum, je Richtung. Jeder Abschnitt zeigt das Datum, auf das er sich bezieht.
+Der Tab `Angebot` beschreibt das Angebot der Linie am gewählten Datum, je Richtung. Jeder Abschnitt zeigt das Datum, auf das er sich bezieht.
 
 - `Takt`: wie oft die Linie in jeder Verkehrszeit fährt, in Minuten. `1 Fahrt` bedeutet eine einzige Fahrt in dieser Verkehrszeit.
 - `Fahrzeuge im Einsatz`: ein Diagramm, wie viele Fahrzeuge der Linie im Tagesverlauf unterwegs sind.
@@ -177,7 +177,7 @@ Jede Stufe zeigt ihre ungefähren Jahreskosten. Die unterste Stufe zeigt außerd
 
 ### Einstellungen
 
-Der Dialog `Einstellungen` enthält die Annahmen hinter den Kennzahlen. Er öffnet sich über das Symbol `Kostensätze` auf der Kostenkarte und über das Symbol `Verkehrszeiten` in der `Übersicht` einer Linie und hat vier Tabs:
+Der Dialog `Einstellungen` enthält die Annahmen hinter den Kennzahlen. Er öffnet sich über das Symbol `Kostensätze` auf der Kostenkarte und über das Symbol `Verkehrszeiten` im Tab `Angebot` einer Linie und hat vier Tabs:
 
 - `Kostensätze`: Wählen Sie die `Währung` und das `Verkehrsunternehmen` und legen Sie für jede Fahrzeugart des Unternehmens einen `Satz pro km` und optional einen `Satz pro Stunde` fest. Ein leeres Feld verwendet den darin angezeigten Standardwert. Bei U-Bahn und Bahn gilt der Satz `Pro Zuggarnitur`. Unternehmen mit eigenen Sätzen sind mit `Sätze gesetzt` gekennzeichnet. Eine Formel unter den Feldern zeigt, wie die Kosten berechnet werden.
 - `Datenzeitraum`: die Tage, über die die Jahreswerte gerechnet werden. Das Diagramm `Tägliche Fahrten` zeigt die Fahrten je Tag über den gesamten Feed; ziehen Sie die beiden Griffe (`Erster Tag` und `Letzter Tag`), um den Zeitraum festzulegen, oder wählen Sie `Optimaler Zeitraum` (der Abschnitt, den der Fahrplan vollständig abdeckt, standardmäßig verwendet) oder `Gesamter Zeitraum`.
