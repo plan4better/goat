@@ -240,7 +240,7 @@ The bundle is added as soon as its edges and nodes are in. Its routing graph is 
 
 <div class="step">
   <div class="step-number">5</div>
-  <div class="content">Under <code>Modes</code>, choose the modes whose lines are kept. <code>Exclude long-distance lines</code>, on by default, leaves out high-speed and InterCity trains, night trains, long-distance coaches and long ferries, recognised by how far their trips run and how far apart they stop.</div>
+  <div class="content">Under <code>Modes</code>, choose the modes whose lines are kept. <code>Exclude long-distance lines</code>, on by default, removes a line with all its trips if, on a typical trip, its stops are more than 20 km apart on average, or it covers more than 150 km and stops less often than every 12 km (distances in a straight line). This usually takes out high-speed and InterCity trains, night trains, long-distance coaches and long ferry routes, while regional trains and coaches that stop often in town stay.</div>
 </div>
 
 <div class="step">
