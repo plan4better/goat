@@ -153,7 +153,7 @@ Wählen Sie eine Linie aus und wählen Sie `Haltestellen bearbeiten`. Die zweite
 
 Eine eingefügte Haltestelle erhält auf jeder Fahrt eine Zeit nach ihrer Lage zwischen ihren Nachbarn. Der Linienweg wird durch sie neu gezeichnet, sofern sie nicht schon darauf liegt.
 
-Um den Modus zu verlassen, klicken Sie auf `Fertig`, drücken Esc oder klicken auf die Karte abseits der Linie.
+Um den Modus zu verlassen, klicken Sie auf `Fertig` oder drücken Esc. Sobald Sie darin eine Bearbeitung angewendet haben, verlässt ihn auch ein Klick auf die Karte abseits der Linie.
 
 #### Verlauf bearbeiten
 

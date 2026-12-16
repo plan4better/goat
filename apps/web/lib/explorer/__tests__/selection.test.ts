@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   clearExplorerSelection,
+  editApplied,
   explorerReducer,
   openExplorer,
   openExplorerPanel,
@@ -62,12 +63,26 @@ describe("the line modes", () => {
     let state = explorerReducer(open(), selectExplorerRoute("R1"));
     state = explorerReducer(state, setEditDraft({ kind: "stop-delete", stop_idx: 3 }));
     state = explorerReducer(state, setEditMode({ route_idx: 0, kind: "stops" }));
-    expect(state.edit.mode).toEqual({ route_idx: 0, kind: "stops" });
+    expect(state.edit.mode).toEqual({ route_idx: 0, kind: "stops", edited: false });
     expect(state.edit.draft).toBeNull();
     expect(state.edit.tool).toBe("select");
     expect(explorerReducer(state, selectExplorerRoute("R2")).edit.mode).toBeNull();
     expect(explorerReducer(state, setEditTool("stop")).edit.mode).toBeNull();
     // Select again keeps it.
-    expect(explorerReducer(state, setEditTool("select")).edit.mode).toEqual({ route_idx: 0, kind: "stops" });
+    expect(explorerReducer(state, setEditTool("select")).edit.mode).toEqual({
+      route_idx: 0,
+      kind: "stops",
+      edited: false,
+    });
+  });
+
+  it("is edited once an edit is applied in it, and fresh again when entered anew", () => {
+    let state = explorerReducer(open(), selectExplorerRoute("R1"));
+    state = explorerReducer(state, setEditMode({ route_idx: 0, kind: "stops" }));
+    expect(state.edit.mode?.edited).toBe(false);
+    state = explorerReducer(state, editApplied({ id: "a", kind: "stop_rename", label: "a" }));
+    expect(state.edit.mode?.edited).toBe(true);
+    state = explorerReducer(state, setEditMode({ route_idx: 0, kind: "path" }));
+    expect(state.edit.mode?.edited).toBe(false);
   });
 });

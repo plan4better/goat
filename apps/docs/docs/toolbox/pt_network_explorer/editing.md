@@ -153,7 +153,7 @@ Select a line and choose `Edit stops`. The bar's second row shows a direction pi
 
 An inserted stop gets a time on each trip from its position between its neighbours. The path is redrawn through it unless it already lies on it.
 
-To leave the mode, click `Done`, press Esc or click the map away from the line.
+To leave the mode, click `Done` or press Esc. Once you have applied an edit in it, a click on the map away from the line leaves it too.
 
 #### Edit path mode
 

@@ -123,7 +123,10 @@ export interface ExplorerEdit {
   dialog: ExplorerEditDialog | null;
   /** A line edited on the map until Done (the modes): its stops added,
    * removed and cut back ("stops"), or its path dragged ("path"). */
-  mode: { route_idx: number; kind: ExplorerEditMode } | null;
+  /** `edited`: an edit was applied in it since it was entered. Only then
+   * does a click off the line leave it (decided 16 Dec 2026): one finding
+   * out how the mode works is not thrown out of it. */
+  mode: { route_idx: number; kind: ExplorerEditMode; edited?: boolean } | null;
   /** This user edits the open bundle (its session is ready): what the map,
    * outside the Explorer's data, needs to know to let a stop be dragged. */
   enabled: boolean;
@@ -598,6 +601,7 @@ const explorerSlice = createSlice({
       state.edit.changes.push(action.payload);
       state.edit.redo = [];
       letDraftGo(state.edit);
+      if (state.edit.mode) state.edit.mode.edited = true;
     },
     /** Saved into the bundle: the changes are its own now, with no undo. */
     editsSaved: (state) => {
@@ -635,7 +639,7 @@ const explorerSlice = createSlice({
     /** Into "Edit stops" or "Edit path" on a line, or out of it: in it,
      * Select, and no draft but the mode's own. The map stays where it is. */
     setEditMode: (state, action: PayloadAction<ExplorerEdit["mode"]>) => {
-      state.edit.mode = action.payload;
+      state.edit.mode = action.payload && { ...action.payload, edited: false };
       state.edit.tool = "select";
       letDraftGo(state.edit);
       state.path = null;
