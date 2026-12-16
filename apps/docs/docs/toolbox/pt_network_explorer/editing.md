@@ -9,7 +9,7 @@ sidebar_position: 1
   <Video src={require('/img/toolbox/pt_network_explorer/pt_network_explorer_editing.mp4').default} alt="Editing a network in the PT Network Explorer" />
 </div>
 
-With edit rights on a public transport bundle, the [Explorer](./pt_network_explorer.md) is also an editor: **change stops, lines, timetables and trips, see what each change does to trips, vehicles and operating cost, and save the result into the bundle.**
+In the [Explorer](./pt_network_explorer.md), you can also edit a public transport network on the map: **change stops, lines, timetables and trips, see what each change does to trips, vehicles and operating cost, and save the result into the bundle.**
 
 ## 1. Explanation
 
@@ -40,26 +40,33 @@ You can edit a network if you have **edit permission** on its bundle: you own it
 
 ### <img src={require('/img/icons/explorer/edit-bar.png').default} alt="" style={{ width: '0.85em', height: '0.85em', marginRight: '0.45em', verticalAlign: '-0.08em' }}/>The edit bar {#the-edit-bar}
 
-The **edit bar** sits at the top of the map, next to the round map buttons, on both tabs of the left panel. On a narrow screen it shows icons only.
+The **edit bar** sits at the top of the map and has two rows:
+
+- **Tools**, always shown: for edits on the network as a whole, such as creating a stop or a line.
+- **Actions**, shown once you select a line, stop or trip on the map: for edits on that line, stop or trip.
+
+**Tools**
 
 | Tool | Key | What it does |
 |------|-----|--------------|
-| `Select` | V | Select a line, stop or trip to see its actions. Drag a selected stop to move it. |
+| `Select` | V | Select a line, stop or trip to show its actions. Drag a selected stop to move it. |
 | `Stop` | S | Click on the map to create a stop, station or entrance. |
 | `Line` | L | Select stops on the map in order to create a line. |
 | `Snap` | | On by default: new and changed paths of bus, trolleybus and tram lines follow the streets. |
 | `Undo`, `Redo` | Ctrl+Z, Ctrl+Y | Undo or redo the last edit (⌘Z, ⇧⌘Z on a Mac). |
 | Edit count | | `No edits` or the number of edits. Opens the [edits list](#the-edits-list-saving-and-discarding). |
 
-A grey hint under the bar says what to do next.
+**Actions**
 
-**Selection actions.** With `Select`, click a line, stop or trip to show its actions in a second row of the bar:
+With `Select`, click on the map to show the actions of:
 
 - a **line**: `Edit stops`, `Edit path`, `Service` and `Properties`;
 - a **stop**: `Properties`, and `Remove from line` if it is on the selected line;
 - a **trip** (open in the right panel): `Service` and `Duplicate`.
 
-A right click shows the same actions as a menu. To delete a stop, line or trip, use the red button in its `Properties` or `Service` dialog.
+A right click shows the same actions as a menu. To delete a stop, line or trip, use the red button in its `Properties` or `Service` dialog. In `Edit stops` or `Edit path`, the actions row shows the mode instead, with `Done` to leave it.
+
+A grey hint under the bar says what to do next.
 
 ### <img src={require('/img/icons/explorer/stops.png').default} alt="" style={{ width: '0.85em', height: '0.85em', marginRight: '0.45em', verticalAlign: '-0.08em' }}/>Stops, stations and entrances {#stops-stations-and-entrances}
 
@@ -236,8 +243,8 @@ If you exit the Explorer, or leave the map view or the project, with unsaved edi
 
 **Speed.** Each trip's times are scaled from its first departure: at +10%, a 30-minute trip takes 30 × 100 / 110 ≈ 27 minutes. The range is −50% to +100%. A warning appears if trips would average faster than their mode usually runs (80 km/h for buses, 70 for trams, 100 for metro, 200 for rail, 60 for ferries).
 
-**Snap.** Bus, trolleybus and tram paths are routed along the street network. Where no plausible route is found, the stretch is drawn straight and a message says so. Other modes are drawn straight.
+**Snap.** Bus, trolleybus and tram paths follow the car route between stops from [OSRM](https://project-osrm.org/) on OpenStreetMap data, through the public service of FOSSGIS ([routing.openstreetmap.de](https://routing.openstreetmap.de)), the same router as the map's car measurement. Being a car route, it doesn't use bus-only roads or lanes. Where no plausible route is found, the stretch is drawn straight and a message says so. Other modes are drawn straight.
 
-**Moving a stop.** Paths are redrawn over at least 60 m, or three times the distance moved, on either side of the stop, never past the neighbouring stops. A move under 1 m changes nothing.
+**Moving a stop.** Only the path near the stop is redrawn, up to the stops before and after it. A move under 1 m doesn't count as an edit.
 
 **Saving.** A save writes all edits or none. It is refused if someone saved the bundle after you opened it, and stopped after 50 seconds; in both cases nothing is saved.

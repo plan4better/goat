@@ -9,7 +9,7 @@ sidebar_position: 1
   <Video src={require('/img/toolbox/pt_network_explorer/pt_network_explorer_editing.mp4').default} alt="Ein Netz im ÖPNV-Netz-Explorer bearbeiten" />
 </div>
 
-Wenn Sie ein ÖPNV-Bundle bearbeiten dürfen, ist der [Explorer](./pt_network_explorer.md) auch ein Editor: **Ändern Sie Haltestellen, Linien, Fahrpläne und Fahrten, sehen Sie, was jede Änderung an Fahrten, Fahrzeugen und Betriebskosten bewirkt, und speichern Sie das Ergebnis im Bundle.**
+Im [Explorer](./pt_network_explorer.md) können Sie ein ÖPNV-Netz auch direkt auf der Karte bearbeiten: **Ändern Sie Haltestellen, Linien, Fahrpläne und Fahrten, sehen Sie, was jede Änderung an Fahrten, Fahrzeugen und Betriebskosten bewirkt, und speichern Sie das Ergebnis im Bundle.**
 
 ## 1. Erklärung
 
@@ -40,26 +40,33 @@ Sie können ein Netz bearbeiten, wenn Sie **Bearbeitungsrechte** an seinem Bundl
 
 ### <img src={require('/img/icons/explorer/edit-bar.png').default} alt="" style={{ width: '0.85em', height: '0.85em', marginRight: '0.45em', verticalAlign: '-0.08em' }}/>Die Bearbeitungsleiste {#die-bearbeitungsleiste}
 
-Die **Bearbeitungsleiste** liegt oben auf der Karte, neben den runden Schaltflächen der Karte, auf beiden Tabs des linken Panels. Auf einem schmalen Bildschirm zeigt sie nur Symbole.
+Die **Bearbeitungsleiste** liegt oben auf der Karte und hat zwei Zeilen:
+
+- **Werkzeuge**, immer sichtbar: für Bearbeitungen am Netz als Ganzes, etwa eine Haltestelle oder Linie anlegen.
+- **Aktionen**, sichtbar, sobald Sie eine Linie, Haltestelle oder Fahrt auf der Karte auswählen: für Bearbeitungen an dieser Linie, Haltestelle oder Fahrt.
+
+**Werkzeuge**
 
 | Werkzeug | Taste | Funktion |
 |----------|-------|----------|
-| `Auswählen` | V | Eine Linie, Haltestelle oder Fahrt auswählen, um ihre Aktionen zu sehen. Eine ausgewählte Haltestelle ziehen, um sie zu verschieben. |
+| `Auswählen` | V | Eine Linie, Haltestelle oder Fahrt auswählen, um ihre Aktionen anzuzeigen. Eine ausgewählte Haltestelle ziehen, um sie zu verschieben. |
 | `Haltestelle` | S | Auf die Karte klicken, um eine Haltestelle, Station oder einen Eingang anzulegen. |
 | `Linie` | L | Haltestellen der Reihe nach auf der Karte auswählen, um eine Linie anzulegen. |
 | `Einrasten` | | Standardmäßig an: Neue und geänderte Linienwege von Bus-, O-Bus- und Straßenbahnlinien folgen den Straßen. |
 | `Rückgängig`, `Wiederholen` | Strg+Z, Strg+Y | Die letzte Bearbeitung rückgängig machen oder wiederholen (auf einem Mac ⌘Z, ⇧⌘Z). |
 | Anzahl der Bearbeitungen | | `Keine Bearbeitungen` oder die Anzahl der Bearbeitungen. Öffnet die [Liste der Bearbeitungen](#liste-der-bearbeitungen-speichern-und-verwerfen). |
 
+**Aktionen**
+
+Klicken Sie mit `Auswählen` auf die Karte, um die Aktionen anzuzeigen von:
+
+- einer **Linie**: `Haltestellen bearbeiten`, `Verlauf bearbeiten`, `Angebot` und `Eigenschaften`;
+- einer **Haltestelle**: `Eigenschaften` und, wenn sie an der ausgewählten Linie liegt, `Aus Linie … entfernen`;
+- einer **Fahrt** (im rechten Panel geöffnet): `Angebot` und `Duplizieren`.
+
+Ein Rechtsklick zeigt dieselben Aktionen als Menü. Um eine Haltestelle, Linie oder Fahrt zu löschen, nutzen Sie die rote Schaltfläche in ihrem Dialog `Eigenschaften` oder `Fahrtenangebot`. In `Haltestellen bearbeiten` oder `Verlauf bearbeiten` zeigt die Zeile der Aktionen stattdessen den Modus, mit `Fertig` zum Verlassen.
+
 Ein grauer Hinweis unter der Leiste sagt, was als Nächstes zu tun ist.
-
-**Aktionen der Auswahl.** Klicken Sie mit `Auswählen` auf eine Linie, Haltestelle oder Fahrt, um ihre Aktionen in einer zweiten Zeile der Leiste zu sehen:
-
-- eine **Linie**: `Haltestellen bearbeiten`, `Verlauf bearbeiten`, `Angebot` und `Eigenschaften`;
-- eine **Haltestelle**: `Eigenschaften` und, wenn sie an der ausgewählten Linie liegt, `Aus Linie … entfernen`;
-- eine **Fahrt** (im rechten Panel geöffnet): `Angebot` und `Duplizieren`.
-
-Ein Rechtsklick zeigt dieselben Aktionen als Menü. Um eine Haltestelle, Linie oder Fahrt zu löschen, nutzen Sie die rote Schaltfläche in ihrem Dialog `Eigenschaften` oder `Fahrtenangebot`.
 
 ### <img src={require('/img/icons/explorer/stops.png').default} alt="" style={{ width: '0.85em', height: '0.85em', marginRight: '0.45em', verticalAlign: '-0.08em' }}/>Haltestellen, Stationen und Eingänge {#haltestellen-stationen-und-eingänge}
 
@@ -236,8 +243,8 @@ Wenn Sie den Explorer, die Kartenansicht oder das Projekt mit ungespeicherten Be
 
 **Geschwindigkeit.** Die Zeiten jeder Fahrt werden ab ihrer ersten Abfahrt skaliert: Bei +10 % dauert eine 30-Minuten-Fahrt 30 × 100 / 110 ≈ 27 Minuten. Der Bereich ist −50 % bis +100 %. Eine Warnung erscheint, wenn Fahrten im Schnitt schneller wären, als ihr Verkehrsmittel üblicherweise fährt (80 km/h bei Bussen, 70 bei Straßenbahnen, 100 bei U-Bahnen, 200 bei Zügen, 60 bei Fähren).
 
-**Einrasten.** Linienwege von Bus-, O-Bus- und Straßenbahnlinien werden über das Straßennetz geführt. Wo sich kein plausibler Weg findet, wird der Abschnitt gerade gezeichnet, und eine Meldung weist darauf hin. Andere Verkehrsmittel werden gerade gezeichnet.
+**Einrasten.** Linienwege von Bus-, O-Bus- und Straßenbahnlinien folgen der Autoroute zwischen den Haltestellen, berechnet von [OSRM](https://project-osrm.org/) auf OpenStreetMap-Daten über den öffentlichen Dienst der FOSSGIS ([routing.openstreetmap.de](https://routing.openstreetmap.de)), denselben Router wie die Auto-Messung auf der Karte. Als Autoroute nutzt sie keine reinen Busstraßen oder Busspuren. Wo sich kein plausibler Weg findet, wird der Abschnitt gerade gezeichnet, und eine Meldung weist darauf hin. Andere Verkehrsmittel werden gerade gezeichnet.
 
-**Haltestelle verschieben.** Die Linienwege werden auf beiden Seiten der Haltestelle über mindestens 60 m oder das Dreifache der Verschiebung neu gezeichnet, nie über die benachbarten Haltestellen hinaus. Eine Verschiebung unter 1 m ändert nichts.
+**Haltestelle verschieben.** Nur der Linienweg in der Nähe der Haltestelle wird neu gezeichnet, bis zu den Haltestellen davor und danach. Eine Verschiebung unter 1 m zählt nicht als Bearbeitung.
 
 **Speichern.** Eine Speicherung schreibt alle Bearbeitungen oder keine. Sie wird abgelehnt, wenn jemand das Bundle gespeichert hat, nachdem Sie es geöffnet haben, und nach 50 Sekunden abgebrochen; in beiden Fällen wird nichts gespeichert.
