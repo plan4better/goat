@@ -60,6 +60,7 @@ import type { ChangeSummary } from "@/lib/explorer/edit/types";
 import { clock } from "@/lib/explorer/format";
 import { type Period, periodName, rateFor } from "@/lib/explorer/settings";
 import {
+  askDraftApply,
   closeExplorerPanel,
   openExplorerPanel,
   selectExplorerRoute,
@@ -459,6 +460,21 @@ export function useDraftEdit(): DraftEdit | null {
       setApplying(false);
     }
   }, [now, said, priced, session, applyChange, dispatch, draft]);
+  // A dialog's one-step edit: applied as soon as it is built, with no
+  // Apply bar; refused, or nothing to change, the dialog stays open (why is
+  // said in the toast above, or on its field).
+  const asked = useAppSelector((s) => s.explorer.edit.applyAsked);
+  useEffect(() => {
+    if (!asked || !now || applying) return;
+    if (!now.built.ok || !now.built.rows.sql.length) {
+      dispatch(askDraftApply(false));
+      return;
+    }
+    if (!said) return;
+    dispatch(askDraftApply(false));
+    void apply();
+  }, [asked, now, said, applying, apply, dispatch]);
+
   // Cancelling a line being drawn puts the Route tool down too.
   const cancel = useCallback(
     () => dispatch(draft?.kind === "line-new" ? setEditTool("select") : setEditDraft(null)),

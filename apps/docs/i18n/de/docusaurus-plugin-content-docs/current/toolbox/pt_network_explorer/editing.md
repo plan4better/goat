@@ -91,7 +91,7 @@ Eine neue Haltestelle ist `Nicht bedient`, bis Sie sie unter [Haltestellen bearb
 
 #### Eigenschaften einer Haltestelle bearbeiten
 
-Wählen Sie die Haltestelle aus und wählen Sie `Eigenschaften`, um `Name`, `Station`, `Rollstuhl` oder `Lage` zu ändern; der `Typ` ist fest. Klicken Sie auf `Vorschau` und dann in der Anwenden-Leiste auf `Fertig`. Eine Feldänderung und eine Verschiebung sind getrennte Bearbeitungen: Wenden Sie die eine an, bevor Sie die andere vornehmen.
+Wählen Sie die Haltestelle aus und wählen Sie `Eigenschaften`, um `Name`, `Station`, `Rollstuhl` oder `Lage` zu ändern; der `Typ` ist fest. Klicken Sie auf `Anwenden`. Eine Feldänderung und eine Verschiebung sind getrennte Bearbeitungen: Wenden Sie die eine an, bevor Sie die andere vornehmen.
 
 #### Haltestelle verschieben
 
@@ -136,7 +136,7 @@ Die Linie fährt in beide Richtungen über dieselben Haltestellen, getaktet nach
 
 #### Eigenschaften einer Linie bearbeiten
 
-Wählen Sie die Linie aus und wählen Sie `Eigenschaften`, um `Kurzname`, `Langname`, `Beschreibung`, `Verkehrsmittel`, `Verkehrsunternehmen`, `Farbe` oder `Textfarbe` zu ändern. Klicken Sie auf `Vorschau` und dann in der Anwenden-Leiste auf `Fertig`. Ein anderes Verkehrsmittel oder Unternehmen ändert auch die Betriebskosten der Linie, da andere Kostensätze gelten.
+Wählen Sie die Linie aus und wählen Sie `Eigenschaften`, um `Kurzname`, `Langname`, `Beschreibung`, `Verkehrsmittel`, `Verkehrsunternehmen`, `Farbe` oder `Textfarbe` zu ändern, und klicken Sie auf `Anwenden`. Ein anderes Verkehrsmittel oder Unternehmen ändert auch die Betriebskosten der Linie, da andere Kostensätze gelten.
 
 #### Haltestellen bearbeiten
 
@@ -196,6 +196,8 @@ Während Sie eine Bearbeitung vornehmen, zeigt die Karte eine Vorschau: neue Lin
 - `Abbrechen` und die Schaltfläche, die die Bearbeitung anwendet, etwa `Haltestelle zur Linie hinzufügen` oder `Fertig`, bei einer Löschung in Rot.
 
 Ist die Bearbeitung nicht möglich, bleibt die Schaltfläche grau, und eine Meldung sagt, warum, zum Beispiel `Eine Linie braucht mindestens zwei Haltestellen.` Fehler in einem Feld erscheinen unter dem Feld.
+
+Der Dialog `Eigenschaften` einer Haltestelle oder Linie wendet seine Änderungen direkt mit `Anwenden` an, ohne die Anwenden-Leiste.
 
 `Abbrechen` oder Esc verwirft den Entwurf, ebenso ein Werkzeugwechsel, ein anderes geöffnetes Element oder das Aufheben der Auswahl. Angewendete Bearbeitungen bleiben.
 

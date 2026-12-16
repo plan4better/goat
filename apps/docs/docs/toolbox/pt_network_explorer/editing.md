@@ -91,7 +91,7 @@ A new stop is `Not served` until you add it to a line in [Edit stops](#edit-stop
 
 #### Edit a stop's properties
 
-Select the stop and choose `Properties` to change its `Name`, `Station`, `Wheelchair` or `Location`; its `Type` is fixed. Click `Preview`, then `Done` in the Apply bar. A field change and a move are separate edits: apply one before making the other.
+Select the stop and choose `Properties` to change its `Name`, `Station`, `Wheelchair` or `Location`; its `Type` is fixed. Click `Apply`. A field change and a move are separate edits: apply one before making the other.
 
 #### Move a stop
 
@@ -136,7 +136,7 @@ The line runs both ways along the same stops, timed by the network's average spe
 
 #### Edit a line's properties
 
-Select the line and choose `Properties` to change its `Short name`, `Long name`, `Description`, `Mode`, `Agency`, `Colour` or `Text colour`. Click `Preview`, then `Done` in the Apply bar. A new mode or agency also changes the line's operating cost, as other cost rates apply.
+Select the line and choose `Properties` to change its `Short name`, `Long name`, `Description`, `Mode`, `Agency`, `Colour` or `Text colour`, and click `Apply`. A new mode or agency also changes the line's operating cost, as other cost rates apply.
 
 #### Edit stops mode
 
@@ -196,6 +196,8 @@ While you make an edit, the map previews it: new paths dotted in the line's colo
 - `Cancel` and the button that applies the edit, such as `Add stop to line` or `Done`, in red for a delete.
 
 If the edit can't be made, the button stays grey and a message says why, for example `A line needs at least two stops.` Mistakes in a field show under the field.
+
+A stop's or line's `Properties` dialog applies its changes directly with `Apply`, without the Apply bar.
 
 `Cancel` or Esc drops the draft, as does switching tools, opening another item or clearing the selection. Applied edits stay.
 
