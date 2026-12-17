@@ -1619,8 +1619,10 @@
     },
     "headings": {
       "attribution": "Attribution",
+      "data_as_of": "Data as of",
       "data_category": "Data Category",
       "data_reference_year": "Data Reference Year",
+      "data_source": "Data source",
       "description": "Description",
       "distribution_url": "Distribution URL",
       "distributor_email": "Distributor Email",

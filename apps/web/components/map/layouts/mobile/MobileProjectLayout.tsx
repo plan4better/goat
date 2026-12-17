@@ -767,7 +767,7 @@ const MobileProjectLayout = ({
                   gap: 2,
                 }}>
                 {activeRightPanel === MapSidebarItemID.PROPERTIES && (
-                  <PropertiesPanel activeLayer={activeLayer} showFields={false} />
+                  <PropertiesPanel activeLayer={activeLayer} showFields={false} publicView />
                 )}
                 {activeRightPanel === MapSidebarItemID.STYLE && (
                   <SimpleLayerStyle

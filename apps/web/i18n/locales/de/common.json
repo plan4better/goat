@@ -1711,8 +1711,10 @@
     },
     "headings": {
       "attribution": "Namensnennung",
+      "data_as_of": "Datenstand",
       "data_category": "Kategorie",
       "data_reference_year": "Referenzjahr",
+      "data_source": "Datenquelle",
       "description": "Beschreibung",
       "distribution_url": "Datengeber-URL",
       "distributor_email": "E-Mail des Datengebers",
