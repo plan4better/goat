@@ -52,6 +52,20 @@ from goatlib.tools.project_schemas import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _plain_table_writes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A mocked connection cannot measure rows, so the import's ordered write
+    (`create_hilbert_table`, run for real in test_project_import_order) is the
+    statement it ends in."""
+
+    def create(
+        con: Any, table: str, columns: str, relation: str, geometry: str, **_: Any
+    ) -> None:
+        con.execute(f"CREATE TABLE {table} AS SELECT {columns} FROM {relation}")
+
+    monkeypatch.setattr("goatlib.tools.project_import.create_hilbert_table", create)
+
+
 class TestProjectImportParams:
     """Test parameter validation."""
 
