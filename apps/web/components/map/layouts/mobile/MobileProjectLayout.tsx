@@ -63,6 +63,19 @@ const DRAWER_BLEEDING_WITH_HEADER = 56;
 // pan-into-view logic below both derive from this.
 const drawerHeightRatio = 0.6;
 
+/** Sideways travel (px) that shows where a touch is going; below Swiper's own threshold. */
+const SIDEWAYS_MIN_DISTANCE = 4;
+
+/** Whether an element between `target` and `root` can still scroll sideways when the finger moves by `dx`. */
+const scrollsSideways = (target: Element, root: Element, dx: number): boolean => {
+  for (let el: Element | null = target; el && el !== root; el = el.parentElement) {
+    const hidden = el.scrollWidth - el.clientWidth;
+    if (hidden <= 1 || !["auto", "scroll"].includes(getComputedStyle(el).overflowX)) continue;
+    if (dx < 0 ? el.scrollLeft < hidden - 1 : el.scrollLeft > 1) return true;
+  }
+  return false;
+};
+
 // --- Types ---
 type DrawerView = "default" | "layerInfo" | "basemapSelector" | "layerSettings";
 
@@ -477,9 +490,23 @@ const MobileProjectLayout = ({
     setOpen(true);
   };
 
-  // Stops propagation for internal scrolling
+  // A touch that starts in the sheet's content scrolls it or swipes between the panels; it never drags the sheet.
+  // The drawer skips a touch marked this way (MUI's own opt-out). Stopping the event instead would also keep it from
+  // Swiper, which listens for touch moves on the document.
+  const contentTouchRef = useRef<{ x: number; scrolls?: boolean }>({ x: 0 });
+  const handleContentTouchStart = (event: React.TouchEvent) => {
+    (event.nativeEvent as TouchEvent & { defaultMuiPrevented?: boolean }).defaultMuiPrevented = true;
+    contentTouchRef.current = { x: event.touches[0]?.clientX ?? 0 };
+  };
+  // A wide table scrolls sideways under the finger; only once it is at its end does a swipe change the panel. Decided
+  // once per touch, so a table that reaches its end while scrolling does not jump to the next panel.
   const handleContentTouchMove = (event: React.TouchEvent) => {
-    event.stopPropagation();
+    const touch = contentTouchRef.current;
+    const dx = (event.touches[0]?.clientX ?? touch.x) - touch.x;
+    if (touch.scrolls === undefined && Math.abs(dx) >= SIDEWAYS_MIN_DISTANCE) {
+      touch.scrolls = scrollsSideways(event.target as Element, event.currentTarget, dx);
+    }
+    if (touch.scrolls) event.stopPropagation();
   };
 
   // --- Derived State ---
@@ -698,7 +725,7 @@ const MobileProjectLayout = ({
               // rounded top, so rounding here would notch under the flat puller.
               backgroundColor: drawerBgColor,
             }}
-            // Attach touch move handler to prevent drawer swipe when scrolling content
+            onTouchStart={handleContentTouchStart}
             onTouchMove={handleContentTouchMove}>
             {/* Conditional Rendering based on drawerView */}
             {drawerView === "layerInfo" && layerInfo && activePopupConfig && (
@@ -779,14 +806,22 @@ const MobileProjectLayout = ({
               </Box>
             )}
 
-            {drawerView === "default" && project?.builder_config?.interface && (
+            {/* Hidden behind the other views, not removed: a tap on the map opens a popup here and can set a filter
+                at the same time, and the filter widget has to be there to take it. */}
+            {project?.builder_config?.interface && (
               <Swiper
                 pagination={{
                   clickable: true,
                   el: "#swiper-pagination-container", // Target the div in puller area
                 }}
                 modules={[Pagination]}
-                style={{ height: "100%", width: "100%" }}
+                style={{
+                  height: "100%",
+                  width: "100%",
+                  display: drawerView === "default" ? "block" : "none",
+                }}
+                // A slider moves by the same gesture.
+                noSwipingSelector=".swiper-no-swiping, .MuiSlider-root"
                 // Ensure Swiper doesn't conflict with drawer swipe
                 touchStartPreventDefault={false} // Let drawer handle swipe if needed
                 // Swiper defaults to threshold 0 with preventClicks on, so a

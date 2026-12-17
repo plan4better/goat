@@ -45,3 +45,13 @@ export const duplicateWidget = (
     copy,
   };
 };
+
+/** The project layers a dashboard's filters pick from by a click on the map. */
+export const clickFilterLayerIds = (panels: BuilderPanelSchema[] | undefined): number[] =>
+  (panels ?? []).flatMap((panel) =>
+    (panel.widgets ?? []).flatMap(({ config }) =>
+      config?.type === "filter" && config.options?.filter_by_map_click && config.setup?.layer_project_id
+        ? [config.setup.layer_project_id]
+        : []
+    )
+  );

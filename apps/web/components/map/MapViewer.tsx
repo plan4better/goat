@@ -141,6 +141,9 @@ interface MapProps {
   /** The layout shows the popup in its own drawer (the published map on a phone): the map marks the feature only.
    * Otherwise the map shows the popup itself, in a window of any width. */
   popupInDrawer?: boolean;
+  /** The layers a dashboard's filters pick from by a map click: a click filters by the topmost of their features,
+   * also where another layer is drawn above it. */
+  clickFilterLayers?: readonly number[];
 }
 
 /**
@@ -190,6 +193,7 @@ const MapViewer: React.FC<MapProps> = ({
   isEditor,
   activeFeatureMarker = true,
   popupInDrawer = false,
+  clickFilterLayers,
 }) => {
   const { t, i18n } = useTranslation("common");
   const theme = useTheme();
@@ -671,7 +675,9 @@ const MapViewer: React.FC<MapProps> = ({
     //    (lines, small points) often fall outside that single pixel.
     //  - Desktop hairline strokes: the same problem at smaller scale.
     // Re-querying within a small bounding box recovers the feature
-    // without changing behavior when there's already a direct hit.
+    // without changing behavior when there's already a direct hit. A touch
+    // carries no features at all, so the exact point is asked first: the box
+    // alone could answer with a neighboring polygon.
     if ((!features || features.length === 0) && mapRef?.current) {
       const TAP_BUFFER = 8;
       const map = mapRef.current.getMap();
@@ -679,14 +685,16 @@ const MapViewer: React.FC<MapProps> = ({
         [e.point.x - TAP_BUFFER, e.point.y - TAP_BUFFER],
         [e.point.x + TAP_BUFFER, e.point.y + TAP_BUFFER],
       ];
-      features = map.queryRenderedFeatures(bbox, {
+      const options = {
         // Unlike react-map-gl's event delegation (which ignores unknown ids),
         // queryRenderedFeatures throws if ANY id is absent from the style.
         // interactiveLayerIds includes cluster sub-layer ids that only exist in
         // certain marker modes (and can be transiently missing during style
         // reloads), so restrict the query to layers currently in the style.
         layers: interactiveLayerIds.filter((id) => map.getLayer(id)),
-      }) as typeof features;
+      };
+      features = map.queryRenderedFeatures(e.point, options) as typeof features;
+      if (!features?.length) features = map.queryRenderedFeatures(bbox, options) as typeof features;
     }
 
     const map = mapRef?.current?.getMap();
@@ -783,14 +791,14 @@ const MapViewer: React.FC<MapProps> = ({
     };
 
     // Click-to-filter: dispatch clicked feature independently of popup interaction settings.
-    // This finds the topmost feature from ANY layer (regardless of interaction type).
+    // The topmost feature of the layers the filters pick from, whatever is drawn above it.
     const filterHit =
       map && (mapMode === "builder" || mapMode === "public")
         ? topFeature(
             map,
             features?.filter((f) => !isHexagon(f)),
             layers,
-            () => true
+            (layer) => clickFilterLayers?.includes(Number(layer.id)) ?? false
           )
         : undefined;
     /** Highlights the feature a click filters by, unless the popup block already highlighted one (`didHighlight`). */
