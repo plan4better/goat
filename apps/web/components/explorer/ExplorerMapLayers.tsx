@@ -1284,8 +1284,8 @@ export function ExplorerMapLayers() {
         />
       </Source>
       {/* The network's stops from street level, to click for a timetable:
-          a grey dot in a ring of the map's ground (StopMarker's, on white);
-          a stop no line calls at hollow, the colours the other way round. */}
+          a grey dot in a ring of the map's ground (StopMarker's, on white),
+          served or not. */}
       <Source key="explorer-stops" id="explorer-stops" type="geojson" data={network.stops}>
         <Layer
           id="explorer-stop-dot"
@@ -1294,8 +1294,8 @@ export function ExplorerMapLayers() {
           filter={["==", ["get", "kind"], "stop"]}
           paint={{
             "circle-radius": ["interpolate", ["linear"], ["zoom"], 13, 2, 16, 4],
-            "circle-color": ["case", ["get", "served"], palette.stop, palette.stopRing],
-            "circle-stroke-color": ["case", ["get", "served"], palette.stopRing, palette.stop],
+            "circle-color": palette.stop,
+            "circle-stroke-color": palette.stopRing,
             "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 13, 1, 16, 2],
             "circle-opacity": selectedRouteId ? 0.6 : 1,
             "circle-stroke-opacity": selectedRouteId ? 0.6 : 1,

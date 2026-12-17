@@ -45,8 +45,8 @@ export interface NetworkDrawing {
   routes: Map<string, NetworkRoute>;
   /** Every stop vehicles call at (not stations), to click for its timetable. */
   stops: FeatureCollection<Point, NetworkStopProps>;
-  /** Each station as a faint area around its stops, to click for the
-   * timetable of them all. */
+  /** Each station as a faint area around its stops, served or not, to
+   * click for the timetable of them all. */
   stations: FeatureCollection<Polygon, NetworkStopProps>;
   /** Paths an edit redrew, from the snapshot: drawn in place of their tiles,
    * which show the bundle as saved. */
@@ -58,11 +58,11 @@ export interface NetworkDrawing {
 export interface NetworkStopProps {
   stop_idx: number;
   name: string;
-  /** Some route calls here (stops only; a station is its stops'). */
-  served?: boolean;
   /** What the point is: a stop or platform; a station drawn as a point, as
    * none of its stops is served yet; an entrance or exit. */
   kind?: "stop" | "station" | "entrance";
+  /** A stop or platform of a station: not one a new station may take. */
+  in_station?: boolean;
 }
 
 const NO_STOPS: FeatureCollection<Point, NetworkStopProps> = { type: "FeatureCollection", features: [] };
@@ -139,30 +139,29 @@ export async function networkShapes(
 
 /** Every stop as a point: platforms and stops on their own (location_type
  * 0), each known by its station's name where it has one. Stops no route
- * calls at are drawn too, marked: a stop just placed is one, and a feed may
- * keep stops for service yet to come (decided 28 Oct 2026). So are the
- * places a station is reached by (entrances and exits, 2), and a station
- * with no area yet, none of its stops served (`networkStations`): each to
- * click and edit. */
+ * calls at are drawn as any other (11 Dec 2026, in place of marked: a stop
+ * just placed is one, and a feed may keep stops for service yet to come).
+ * So are the places a station is reached by (entrances and exits, 2), and a
+ * station with no area, none of its stops placed (`networkStations`): each
+ * to click and edit. */
 export async function networkStops(db: SqlRunner): Promise<FeatureCollection<Point, NetworkStopProps>> {
   const rows = await db.all<{
     stop_idx: number;
     name: string;
     lon: number;
     lat: number;
-    served: boolean;
     kind: "stop" | "station" | "entrance";
+    in_station: boolean;
   }>(`
-    WITH served AS (SELECT DISTINCT UNNEST(stops) AS stop_idx FROM patterns),
-    areas AS (
-      SELECT DISTINCT c.parent_idx AS stop_idx FROM stops c JOIN served USING (stop_idx)
-      WHERE c.parent_idx IS NOT NULL
+    WITH areas AS (
+      SELECT DISTINCT parent_idx AS stop_idx FROM stops
+      WHERE parent_idx IS NOT NULL AND COALESCE(location_type, 0) = 0 AND lon IS NOT NULL AND lat IS NOT NULL
     )
     SELECT s.stop_idx, s.lon, s.lat,
            CASE COALESCE(s.location_type, 0) WHEN 0 THEN COALESCE(p.name, s.name, s.stop_id)
                 ELSE COALESCE(s.name, s.stop_id) END AS name,
-           s.stop_idx IN (SELECT stop_idx FROM served) AS served,
-           CASE COALESCE(s.location_type, 0) WHEN 0 THEN 'stop' WHEN 1 THEN 'station' ELSE 'entrance' END AS kind
+           CASE COALESCE(s.location_type, 0) WHEN 0 THEN 'stop' WHEN 1 THEN 'station' ELSE 'entrance' END AS kind,
+           s.parent_idx IS NOT NULL AS in_station
     FROM stops s LEFT JOIN stops p ON p.stop_idx = s.parent_idx
     WHERE s.lon IS NOT NULL AND s.lat IS NOT NULL
       AND (COALESCE(s.location_type, 0) IN (0, 2)
@@ -172,7 +171,12 @@ export async function networkStops(db: SqlRunner): Promise<FeatureCollection<Poi
     features: rows.map((r) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: [r.lon, r.lat] },
-      properties: { stop_idx: r.stop_idx, name: r.name, served: !!r.served, kind: r.kind },
+      properties: {
+        stop_idx: r.stop_idx,
+        name: r.name,
+        kind: r.kind,
+        in_station: !!r.in_station,
+      },
     })),
   };
 }
@@ -222,9 +226,8 @@ export function stationArea(stops: [number, number][], margin = STATION_MARGIN_M
  * cover. */
 export async function networkStations(db: SqlRunner): Promise<FeatureCollection<Polygon, NetworkStopProps>> {
   const rows = await db.all<{ station: number; name: string; lon: number; lat: number }>(`
-    WITH served AS (SELECT DISTINCT UNNEST(stops) AS stop_idx FROM patterns)
     SELECT s.parent_idx AS station, COALESCE(p.name, p.stop_id) AS name, s.lon, s.lat
-    FROM stops s JOIN served USING (stop_idx) JOIN stops p ON p.stop_idx = s.parent_idx
+    FROM stops s JOIN stops p ON p.stop_idx = s.parent_idx
     WHERE COALESCE(s.location_type, 0) = 0 AND s.lon IS NOT NULL AND s.lat IS NOT NULL
     ORDER BY s.parent_idx`);
   const byStation = new Map<number, { name: string; points: [number, number][] }>();

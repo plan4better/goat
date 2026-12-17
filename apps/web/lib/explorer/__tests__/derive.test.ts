@@ -1044,7 +1044,7 @@ describe("network shapes", () => {
 });
 
 describe("network stops", () => {
-  it("draws every stop by its station's name, those no route calls at marked", async () => {
+  it("draws every stop by its station's name, served or not, and says which are in a station", async () => {
     const stops = (await networkStops(db)).features.map((f) => f.properties);
     expect(stops.map((p) => p.name).sort()).toEqual([
       "Fifth",
@@ -1055,7 +1055,7 @@ describe("network stops", () => {
       "Third",
       "Unused",
     ]);
-    expect(stops.filter((p) => !p.served).map((p) => p.name)).toEqual(["Unused"]);
+    expect(stops.filter((p) => p.in_station).map((p) => p.name)).toContain("Main Station");
   });
 });
 
@@ -1085,9 +1085,17 @@ describe("station areas", () => {
       expect(Math.hypot((lon - 13.4) * kx, (lat - 52.5) * 110540)).toBeCloseTo(12, 0);
   });
 
-  it("draws a station round the stops some route calls at", async () => {
-    const stations = (await networkStations(db)).features;
+  it("draws a station round its stops, served or not", async () => {
+    let stations = (await networkStations(db)).features;
     expect(stations.map((f) => f.properties.name)).toEqual(["Main Station"]);
+    // A new station with a platform no line calls at yet: an area, no dot.
+    await db.exec(`INSERT INTO stops (stop_idx, stop_id, name, lat, lon, location_type)
+      VALUES (960, 'NS', 'New Station', 52.51, 13.41, 1)`);
+    await db.exec(`UPDATE stops SET parent_idx = 960 WHERE stop_id = 'X'`);
+    stations = (await networkStations(db)).features;
+    expect(stations.map((f) => f.properties.name)).toContain("New Station");
+    const dots = (await networkStops(db)).features.map((f) => f.properties);
+    expect(dots.some((p) => p.kind === "station" && p.stop_idx === 960)).toBe(false);
   });
 });
 
