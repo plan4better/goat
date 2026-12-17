@@ -11,7 +11,7 @@ export type { FormatNumberTypes } from "@/lib/validations/common";
 export const informationTypes = z.enum(["layers", "bookmarks", "comments"]);
 export const dataTypes = z.enum(["filter", "table", "numbers", "feature_list", "rich_text"]);
 export const chartTypes = z.enum(["histogram_chart", "categories_chart", "pie_chart"]);
-export const elementTypes = z.enum(["text", "divider", "image", "tabs", "links"]);
+export const elementTypes = z.enum(["text", "divider", "image", "tabs", "links", "embed"]);
 export const widgetTypes = z.enum([
   ...informationTypes.options,
   ...dataTypes.options,
@@ -534,6 +534,36 @@ export const linksElementConfigSchema = z.object({
     .default({}),
 });
 
+// A web page or HTML code of its own in a sandboxed iframe, in the panel or in a dialog behind a button.
+export const embedSourceTypes = z.enum(["url", "html"]);
+export const embedDisplayTypes = z.enum(["inline", "dialog"]);
+
+export const embedElementConfigSchema = z.object({
+  type: z.literal("embed"),
+  setup: z
+    .object({
+      title: z.string().optional(),
+      // `{filter}` becomes the values selected in a filter widget, `{link}` the value of the "#<link_name>=<value>" link
+      url: z.string().optional(),
+      source: embedSourceTypes.optional().default("url"),
+      // The code gets the same two values as `window.embed = { filter: string[], link: string }`
+      html: z.string().optional(),
+      display: embedDisplayTypes.optional().default("inline"),
+      height: z.number().positive().optional(),
+      button_label: z.string().optional(),
+      dialog_title: z.string().optional(),
+      link_name: z.string().optional(),
+      layer_project_id: z.number().optional(),
+      filter_field: z.string().optional(),
+    })
+    .default({}),
+  options: z
+    .object({
+      description: z.string().optional(),
+    })
+    .default({}),
+});
+
 export const configSchemas = z.union([
   informationLayersConfigSchema,
   numbersDataConfigSchema,
@@ -547,6 +577,7 @@ export const configSchemas = z.union([
   imageElementConfigSchema,
   tabsContainerConfigSchema,
   linksElementConfigSchema,
+  embedElementConfigSchema,
   richTextDataConfigSchema,
 ]);
 
@@ -563,6 +594,7 @@ export const widgetSchemaMap = {
   image: imageElementConfigSchema,
   tabs: tabsContainerConfigSchema,
   links: linksElementConfigSchema,
+  embed: embedElementConfigSchema,
   rich_text: richTextDataConfigSchema,
 };
 
@@ -588,12 +620,14 @@ export type RichTextDataSchema = z.infer<typeof richTextDataConfigSchema>;
 
 export type WidgetChartConfig = HistogramChartSchema | CategoriesChartSchema | PieChartSchema;
 export type LinksElementSchema = z.infer<typeof linksElementConfigSchema>;
+export type EmbedElementSchema = z.infer<typeof embedElementConfigSchema>;
 export type WidgetElementConfig =
   | TextElementSchema
   | DividerElementSchema
   | ImageElementSchema
   | TabsContainerSchema
-  | LinksElementSchema;
+  | LinksElementSchema
+  | EmbedElementSchema;
 export type WidgetInformationConfig = LayerInformationSchema;
 export type WidgetDataConfig =
   | NumbersDataSchema

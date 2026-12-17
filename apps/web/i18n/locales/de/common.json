@@ -6617,5 +6617,22 @@
   "explorer_line_mode_path_hint": "Linie ziehen, um umzuleiten",
   "explorer_insert_existing_stop": "Bestehende Haltestelle einfügen",
   "explorer_create_new_stop": "Neue Haltestelle anlegen",
-  "explorer_save_timeout": "Das Speichern hat zu lange gedauert, daher wurde nichts gespeichert. Bitte erneut versuchen."
+  "explorer_save_timeout": "Das Speichern hat zu lange gedauert, daher wurde nichts gespeichert. Bitte erneut versuchen.",
+  "embed_button_label": "Beschriftung des Knopfs",
+  "embed_dialog_title": "Titel des Dialogs",
+  "embed_display": "Anzeige",
+  "embed_display_dialog": "Knopf mit Dialog",
+  "embed_display_inline": "Im Panel",
+  "embed_filter_field": "Feld",
+  "embed_filter_layer": "Auswahl übergeben aus dem Filter auf",
+  "embed_height": "Höhe (px)",
+  "embed_link_name": "Öffnen über Links auf #",
+  "embed_empty": "Tragen Sie die Adresse einer Webseite oder HTML-Code ein.",
+  "embed_open": "Öffnen",
+  "embed_source": "Inhalt",
+  "embed_source_html": "HTML-Code",
+  "embed_source_url": "Webadresse",
+  "embed_url": "Adresse der Seite",
+  "reset_view": "Zurücksetzen",
+  "reset_view_tooltip": "Zurück zur Startansicht"
 }

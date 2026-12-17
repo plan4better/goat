@@ -67,6 +67,7 @@ const WidgetTab = () => {
           elementTypes.enum.image,
           elementTypes.enum.tabs,
           elementTypes.enum.links,
+          elementTypes.enum.embed,
         ] as WidgetTypes[],
       },
     ],

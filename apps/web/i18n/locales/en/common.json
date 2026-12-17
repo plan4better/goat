@@ -6609,5 +6609,22 @@
   "explorer_line_mode_path_hint": "Drag the line to reroute",
   "explorer_insert_existing_stop": "Insert existing stop",
   "explorer_create_new_stop": "Create new stop",
-  "explorer_save_timeout": "Saving took too long, so nothing was saved. Try again."
+  "explorer_save_timeout": "Saving took too long, so nothing was saved. Try again.",
+  "embed_button_label": "Button label",
+  "embed_dialog_title": "Dialog title",
+  "embed_display": "Display",
+  "embed_display_dialog": "Button with dialog",
+  "embed_display_inline": "In the panel",
+  "embed_filter_field": "Field",
+  "embed_filter_layer": "Pass on the filter on",
+  "embed_height": "Height (px)",
+  "embed_link_name": "Open from links to #",
+  "embed_empty": "Enter the address of a web page or HTML code.",
+  "embed_open": "Open",
+  "embed_source": "Content",
+  "embed_source_html": "HTML code",
+  "embed_source_url": "Web address",
+  "embed_url": "Address of the page",
+  "reset_view": "Reset",
+  "reset_view_tooltip": "Back to the start view"
 }

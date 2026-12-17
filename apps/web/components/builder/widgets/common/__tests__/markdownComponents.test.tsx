@@ -89,6 +89,12 @@ describe("popup markdown components", () => {
     expect(anchor?.getAttribute("target")).toBe("_blank");
   });
 
+  it("keeps in-page links like #download in the same tab", () => {
+    const anchor = renderMarkdown("[Download](#download=trees)").container.querySelector("a");
+    expect(anchor?.getAttribute("href")).toBe("#download=trees");
+    expect(anchor?.getAttribute("target")).toBeNull();
+  });
+
   it("does not build a player from an http or non-video URL", () => {
     expect(renderMarkdown("http://host/clip.mp4").container.querySelector("video")).toBeNull();
     expect(

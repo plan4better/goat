@@ -1,10 +1,16 @@
 import { Box, Typography } from "@mui/material";
 
 import type { BuilderWidgetSchema, ProjectLayer, ProjectLayerGroup } from "@/lib/validations/project";
-import type { LinksElementSchema, TabsContainerSchema, WidgetElementConfig } from "@/lib/validations/widget";
+import type {
+  EmbedElementSchema,
+  LinksElementSchema,
+  TabsContainerSchema,
+  WidgetElementConfig,
+} from "@/lib/validations/widget";
 
 import DividerElementWidget from "@/components/builder/widgets/elements/Divider";
 import ImageElementWidget from "@/components/builder/widgets/elements/Image";
+import EmbedElementWidget from "@/components/builder/widgets/elements/Embed";
 import LinksElementWidget from "@/components/builder/widgets/elements/Links";
 import TabsWidget from "@/components/builder/widgets/elements/Tabs";
 import type { TextEditorContext } from "@/components/builder/widgets/elements/text/Text";
@@ -65,6 +71,9 @@ const WidgetElement: React.FC<WidgetElementProps> = ({
         />
       )}
       {config.type === "links" && <LinksElementWidget config={config as LinksElementSchema} />}
+      {config.type === "embed" && (
+        <EmbedElementWidget config={config as EmbedElementSchema} />
+      )}
       {config.type === "tabs" && widget && projectLayers && projectLayerGroups && (
         <TabsWidget
           widget={widget}

@@ -41,11 +41,17 @@ const MarkdownProse = ({ children }: { children: string }) => (
           // eslint-disable-next-line jsx-a11y/alt-text
           return <img {...props} style={style} />;
         },
-        a: ({ node: _, href, children, ...props }) => (
-          <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
-            {children}
-          </a>
-        ),
+        // "#..." links act on the page itself (e.g. open the dialog of an embed widget).
+        a: ({ node: _, href, children, ...props }) =>
+          href?.startsWith("#") ? (
+            <a href={href} {...props}>
+              {children}
+            </a>
+          ) : (
+            <a href={href} target="_blank" rel="noopener noreferrer" {...props}>
+              {children}
+            </a>
+          ),
       }}>
       {children}
     </ReactMarkdown>

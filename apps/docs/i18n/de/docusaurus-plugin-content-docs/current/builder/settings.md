@@ -30,6 +30,7 @@ Verfügbare Steuerelemente:
 | `Zoom-Steuerung` | Schaltflächen zum Hinein- und Herauszoomen |
 | `Auswahl Hintergrundkarten` | Dropdown zum Wechseln der Hintergrundkarte |
 | `Vollbildmodus` | Vollbildmodus ein-/ausschalten |
+| `Zurücksetzen` | Veröffentlichtes Dashboard in der Startansicht neu laden: Kartenposition, Filter und Sichtbarkeit der Layer. Erscheint nur im veröffentlichten Dashboard |
 | `Meinen Standort finden` | Karte auf den aktuellen Standort des Betrachters zentrieren |
 | `Projektinfo` | Projektinfo-Panel anzeigen |
 

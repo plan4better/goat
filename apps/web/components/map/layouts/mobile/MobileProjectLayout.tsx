@@ -35,6 +35,7 @@ import AttributionControl from "@/components/map/controls/Attribution";
 import { BaseMapSelectorList, BasemapSelectorButton } from "@/components/map/controls/BasemapSelector";
 import { CustomBasemapDialog } from "@/components/map/controls/CustomBasemapDialog";
 import Scalebar from "@/components/map/controls/Scalebar";
+import { ResetView } from "@/components/map/controls/ResetView";
 import { UserLocation } from "@/components/map/controls/UserLocation";
 import { Compass } from "@/components/map/controls/Compass";
 import { ViewControl } from "@/components/map/controls/ViewControl";
@@ -598,6 +599,9 @@ const MobileProjectLayout = ({
             )}
             {hasControl("find_my_location") && (
               <UserLocation tooltip={t("find_location")} />
+            )}
+            {viewOnly && hasControl("reset") && (
+              <ResetView tooltip={t("reset_view_tooltip", { defaultValue: "Back to the start view" })} />
             )}
             {hasControl("basemap") && allowedStyles.length > 0 && (
               <BasemapSelectorButton
