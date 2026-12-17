@@ -62,7 +62,8 @@ function formatNumber(
   value: number,
   cfg: DisplayConfig,
   defaultDecimals = 2,
-  naturalForUndefined = false
+  naturalForUndefined = false,
+  locale?: string
 ): string {
   let decimals: number;
   if (cfg.decimals === undefined) {
@@ -82,7 +83,13 @@ function formatNumber(
   }
 
   let s = value.toFixed(decimals);
-  if (cfg.thousands_separator) {
+  if (locale) {
+    s = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+      useGrouping: !!cfg.thousands_separator,
+    }).format(value);
+  } else if (cfg.thousands_separator) {
     const [intPart, fracPart] = s.split(".");
     const withSep = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
     s = fracPart !== undefined ? `${withSep}.${fracPart}` : withSep;
@@ -95,7 +102,7 @@ export function formatFieldValue(
   value: unknown,
   kind: FieldKind,
   cfg: DisplayConfig,
-  /** The reader's language, for a percent. */
+  /** The reader's language, for decimal and thousands separators. */
   locale?: string
 ): string {
   if (value === null || value === undefined) return "";
@@ -134,7 +141,7 @@ export function formatFieldValue(
       }).format(value);
       return cfg.always_show_sign && value > 0 ? `+${text}` : text;
     }
-    return formatNumber(value, cfg, 2, true);
+    return formatNumber(value, cfg, 2, true, locale);
   }
 
   // Only the dimensioned kinds get unit formatting; anything else (including
@@ -163,5 +170,5 @@ export function formatFieldValue(
     displayValue = value / factor;
   }
 
-  return `${formatNumber(displayValue, cfg)} ${unit}`;
+  return `${formatNumber(displayValue, cfg, 2, false, locale)} ${unit}`;
 }

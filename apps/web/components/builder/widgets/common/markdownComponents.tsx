@@ -69,6 +69,13 @@ export const popupMarkdownComponents: Components = {
   a: ({ href, title, children, ...props }) => {
     const embed = parseVideoEmbed(href, title);
     if (embed) return <VideoEmbedPlayer {...embed} />;
+    // "#..." links act on the page itself (e.g. open the dialog of an embed widget).
+    if (href?.startsWith("#"))
+      return (
+        <a href={href} title={title ?? undefined} {...props}>
+          {children}
+        </a>
+      );
     return (
       <a href={href} title={title ?? undefined} target="_blank" rel="noopener noreferrer" {...props}>
         {children}

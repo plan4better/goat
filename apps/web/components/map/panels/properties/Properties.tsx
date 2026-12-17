@@ -102,17 +102,28 @@ interface PropertiesPanelProps {
   /** The person may edit the dataset, so sees its address whole. Off by default (a shared or a public map): anyone
    * else sees it without its query string and fragment, where a key or a signature may sit. */
   canEdit?: boolean;
+  /** A published map: its viewers get what the author wrote about the data, not where GOAT reads it from. No source,
+   * no address (a remote file's opens the whole file) and no size. */
+  publicView?: boolean;
 }
 
-const PropertiesPanel = ({ activeLayer, showFields = true, canEdit = false }: PropertiesPanelProps) => {
+const PropertiesPanel = ({
+  activeLayer,
+  showFields = true,
+  canEdit = false,
+  publicView = false,
+}: PropertiesPanelProps) => {
   const { t, i18n } = useTranslation("common");
   const dateLocale = useDateFnsLocale();
   const labels = useCatalogLabels();
   const record = recordOf(activeLayer);
   const description = text(activeLayer.description);
   const lineage = text(record?.["processing:lineage"]);
-  const updatedAt = datasetUpdatedAt(activeLayer);
-  const origin = layerOrigin(activeLayer);
+  // The data's own date, as the author states it ("12/2024"): it says more than when GOAT last changed the dataset,
+  // which is then left out.
+  const dataAsOf = text(record?.data_as_of);
+  const updatedAt = dataAsOf ? undefined : datasetUpdatedAt(activeLayer);
+  const origin = publicView ? undefined : layerOrigin(activeLayer);
   // Which layer's fields are all shown: another layer opens with its list short again.
   const [allFieldsOf, setAllFieldsOf] = useState<string>();
 
@@ -134,10 +145,13 @@ const PropertiesPanel = ({ activeLayer, showFields = true, canEdit = false }: Pr
   const shownFields = allFieldsOf === activeLayer.layer_id ? fields : fields.slice(0, FIELDS_SHOWN);
 
   const facts: { key: string; label: string; value: ReactNode }[] = [
+    { key: "data_as_of", label: t("metadata.headings.data_as_of"), value: dataAsOf },
+    { key: "data_source", label: t("metadata.headings.data_source"), value: text(record?.data_source) },
     {
       key: "size",
       label: t("size"),
-      value: activeLayer.size ? prettyBytes(activeLayer.size, { locale: i18n.language }) : undefined,
+      value:
+        activeLayer.size && !publicView ? prettyBytes(activeLayer.size, { locale: i18n.language }) : undefined,
     },
     { key: "publisher", label: t("metadata.headings.publisher"), value: text(record?.publisher) },
     { key: "license", label: t("metadata.headings.license"), value: text(record?.license) },

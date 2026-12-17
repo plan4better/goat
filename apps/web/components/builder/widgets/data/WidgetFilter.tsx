@@ -560,6 +560,7 @@ export const FilterDataWidget = ({ id, config: rawConfig, projectLayers }: Filte
             color={rawConfig?.options?.color}
             labelMap={rawConfig?.options?.label_map}
             showAllOption={rawConfig?.setup.show_all_option}
+            allOptionLabel={rawConfig?.setup.all_option_label}
           />
         )}
       {layer &&

@@ -1,11 +1,11 @@
 ---
-description: "Round off a dashboard with Text, Divider, Image, Tabs and Links widgets: format text, separate sections, group widgets into tabs and add links or popups."
+description: "Round off a dashboard with Text, Divider, Image, Tabs, Links and Embed widgets: format text, group widgets into tabs, add links and show other web pages."
 sidebar_position: 4
 ---
 
 # Project Elements
 
-This section of widgets offer **extra elements to make your dashboard rounded**: **Text**, **Divider**, **Image**, **Tabs**, and **Links**.
+This section of widgets offer **extra elements to make your dashboard rounded**: **Text**, **Divider**, **Image**, **Tabs**, **Links**, and **Embed**.
 
 ## Text
 
@@ -113,10 +113,17 @@ The Links widget **displays a row of labelled links or popup triggers**, useful 
   </div>
 </div>
 
-::::tip
-Check out our **[Gallery](https://www.plan4better.de/en/gallery)** for further dashboard inspirations.
-::::
+## Embed
 
-<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <Video src={require('/img/builder/builder_viewer_dashboard.mp4').default} alt="recent datasets" style={{ maxHeight: "450px", maxWidth: "auto", objectFit: "cover"}}/>
-</div>
+The Embed widget **shows another web page or your own HTML code in your dashboard**, for example a survey, a video, a chart or a page with downloads. Under `Content`, choose:
+
+- `Web address`: enter an address that starts with `https://`. The page must allow being embedded; many sites block this.
+- `HTML code`: write or paste HTML, CSS and JavaScript. The code is saved with the dashboard. Put styles and scripts into the code itself.
+
+Further settings:
+
+- `Display`: `In the panel` shows the page right away, with the `Height (px)` you set. `Button with dialog` adds a button that opens the page in a dialog.
+- `Pass on the filter on`: passes the selection of a filter widget to the page. Choose the layer and the field the filter works on and write `{filter}` into the address, for example `https://example.com/page?city={filter}`. Several values are separated by commas. HTML code reads them as a list from `window.embed.filter`.
+- `Open from links to #`: opens the dialog from a text, for example a layer description. With the name `download`, a link to `#download` opens the dialog. `#download=trees` also passes `trees` to the page, where the address contains `{link}`; HTML code reads it from `window.embed.link`.
+
+The content runs separately from GOAT and has no access to your dashboard or your account. The provider of an embedded page receives the visitor's IP address, so mention it in your privacy notice.

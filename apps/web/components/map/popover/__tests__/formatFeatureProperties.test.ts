@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { formatFeatureProperties } from "../formatFeatureProperties";
+import { renderTemplate } from "../renderTemplate";
 
 describe("formatFeatureProperties", () => {
   const layerFields = [
@@ -64,6 +65,17 @@ describe("formatFeatureProperties", () => {
       lang: "de",
     });
     expect(decorated.byColumn.value).toBe("65,94");
+  });
+
+  it("keeps numbers an HTML template can calculate with, in every language", () => {
+    const input = {
+      properties: { share: 94.27 },
+      layerFields: [{ name: "share", type: "number", kind: "number" }] as never,
+      lang: "de",
+    };
+    expect(formatFeatureProperties(input).byColumn.share).toBe("94,27");
+    const { byColumn } = formatFeatureProperties({ ...input, plainNumbers: true });
+    expect(renderTemplate("{{ share | round: 1 }} %", byColumn)).toBe("94.3 %");
   });
 
   it("returns empty string for null / undefined values", () => {

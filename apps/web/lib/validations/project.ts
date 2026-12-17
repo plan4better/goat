@@ -112,6 +112,7 @@ export const CONTROL_KEYS = [
   "fullscreen",
   "find_my_location",
   "project_info",
+  "reset",
 ] as const;
 export type ControlKey = (typeof CONTROL_KEYS)[number];
 

@@ -458,3 +458,61 @@ describe("PropertiesPanel origin", () => {
     expect(screen.queryByText("address")).toBeNull();
   });
 });
+
+describe("PropertiesPanel on a public map", () => {
+  it("gives a viewer neither the source nor the address of a remote file, nor its size", () => {
+    // The address opens the whole file (gigabytes), and a viewer of a published map has no use for it.
+    render(
+      <PropertiesPanel
+        activeLayer={remoteFile("https://example.org/b.tif", { size: 2_500_000 })}
+        showFields={false}
+        publicView
+      />
+    );
+
+    expect(screen.queryByText("source")).toBeNull();
+    expect(screen.queryByText("address")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.queryByText("size")).toBeNull();
+  });
+
+  it("keeps the provider's date", () => {
+    render(
+      <PropertiesPanel
+        activeLayer={layer({ catalog_item: CATALOG_ITEM })}
+        showFields={false}
+        publicView
+      />
+    );
+
+    expect(screen.getByText("metadata.headings.updated")).toBeDefined();
+  });
+});
+
+describe("PropertiesPanel data status and source", () => {
+  const stated = (provenance: Record<string, unknown>) =>
+    ({ id: 1, layer_id: "layer-1", updated_at: "2026-08-28T18:50:55Z", other_properties: { provenance } }) as never;
+
+  it("lists the data status and the data source the layer states, in that order", () => {
+    render(
+      <PropertiesPanel activeLayer={stated({ data_as_of: "12/2024", data_source: "© GeoBasis-DE / BKG (2025)" })} />
+    );
+
+    const details = screen.getByRole("heading", { name: "details" }).closest("section") as HTMLElement;
+    expect(within(details).getByText("metadata.headings.data_as_of").parentElement).toBe(
+      within(details).getByText("12/2024").parentElement?.parentElement
+    );
+    expect(within(details).getByText("© GeoBasis-DE / BKG (2025)")).toBeDefined();
+    expect(
+      within(details)
+        .getAllByText(/^metadata\.headings\.(data_as_of|data_source)$/)
+        .map((label) => label.textContent)
+    ).toEqual(["metadata.headings.data_as_of", "metadata.headings.data_source"]);
+  });
+
+  it("leaves out when GOAT last changed the dataset once the layer states its data status", () => {
+    render(<PropertiesPanel activeLayer={stated({ data_as_of: "12/2024" })} />);
+
+    expect(screen.queryByText("metadata.headings.updated")).toBeNull();
+  });
+});

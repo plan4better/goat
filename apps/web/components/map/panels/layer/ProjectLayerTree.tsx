@@ -112,6 +112,7 @@ import {
   TABLES_PREFIX,
   catalogBundleGroups,
   foldBundleTables,
+  foldingGroupChanges,
   followCatalogUpdateInWorkflow,
   formatApiDataForDnd,
   formatDndDataForApi,
@@ -440,6 +441,9 @@ interface ProjectLayerTreeProps {
   groupInfo?: Record<string, string>;
   /** Content shown under a group row instead of its layers, keyed by group ID */
   groupContent?: Record<number, React.ReactNode>;
+  /** Folding groups: no visibility toggle on the row, only the arrow. Opening one switches nothing on,
+   * closing one switches off everything under it. */
+  foldingGroupIds?: number[];
   /** Project owner's user id, used to decide whether feature editing is offered.
    * Passed in rather than fetched so the public dashboard, which renders this
    * tree read-only, makes no authenticated request. */
@@ -474,6 +478,7 @@ export const ProjectLayerTree = ({
   headerContent,
   groupInfo,
   groupContent,
+  foldingGroupIds,
   projectOwnerId,
 }: ProjectLayerTreeProps) => {
   const { t } = useTranslation("common");
@@ -506,6 +511,11 @@ export const ProjectLayerTree = ({
 
   const [items, setItems] = useState<ProjectTreeItem[]>([]);
   const itemsRef = useRef<ProjectTreeItem[]>([]);
+  const foldingGroups = useMemo(() => new Set(foldingGroupIds ?? []), [foldingGroupIds]);
+  const isFoldingGroup = useCallback(
+    (node: ProjectLayerTreeNode) => node.type === "group" && foldingGroups.has(node.id),
+    [foldingGroups]
+  );
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
@@ -1389,7 +1399,11 @@ export const ProjectLayerTree = ({
           {/* Visibility toggle - very right when position is "right".
             A locked layer has no map entry to toggle, and never reaches
             the map anyway (see D7). */}
-          {togglePosition !== "left" && !hideActions && node.layer_type !== "table" && !node.locked && (
+          {togglePosition !== "left" &&
+            !hideActions &&
+            node.layer_type !== "table" &&
+            !node.locked &&
+            !isFoldingGroup(node) && (
             <VisibilityToggle
               toggleStyle={toggleStyle}
               visible={nodeVisibility}
@@ -1406,6 +1420,7 @@ export const ProjectLayerTree = ({
       handleVisibilityToggle,
       leaveExplorer,
       exploredBundleId,
+      isFoldingGroup,
       handleProperties,
       handleStyle,
       handleDuplicate,
@@ -1529,6 +1544,9 @@ export const ProjectLayerTree = ({
           // whole — but only in edit mode, where that panel exists at all.
           isSelectable: !!item.isBundleGroup && isEditMode,
           legendContent: groupContent?.[node.id],
+          // A folding group opens with its arrow while still hidden (opening shows it), and a
+          // closed one is not "off": it has no switch, so its row is never faded.
+          ...(isFoldingGroup(node) && { canExpand: true, isVisible: true }),
         };
       }
 
@@ -1645,13 +1663,20 @@ export const ProjectLayerTree = ({
     groupContent,
     layerRows,
     gatewayAccess,
+    isFoldingGroup,
   ]);
 
   const renderPrefix = useCallback(
     togglePosition === "left"
       ? (item: ProjectTreeItem) => {
           const node = item.data as ProjectLayerTreeNode;
-          if (hideActions || node.layer_type === "table" || node.locked || item.tablesOf !== undefined)
+          if (
+            hideActions ||
+            node.layer_type === "table" ||
+            node.locked ||
+            item.tablesOf !== undefined ||
+            isFoldingGroup(node)
+          )
             return null;
           const nodeVisibility = node.visible !== false;
           return (
@@ -1666,7 +1691,7 @@ export const ProjectLayerTree = ({
           );
         }
       : () => null,
-    [togglePosition, hideActions, toggleStyle, handleVisibilityToggle]
+    [togglePosition, hideActions, toggleStyle, handleVisibilityToggle, isFoldingGroup]
   );
 
   // --- RENDER ---
@@ -1784,7 +1809,30 @@ export const ProjectLayerTree = ({
             // Always update local state so expand/collapse arrows work in view mode.
             // Persist only in edit mode: legends as map state, order and groups by the tree PUT.
             const changes = treeChanges(itemsRef.current, newItems);
-            setItems(newItems);
+            const folds = foldingGroupChanges(itemsRef.current, newItems, foldingGroups);
+            const switched = new Map<string, boolean>([
+              ...folds.groups.map(([id, visible]): [string, boolean] => [`group-${id}`, visible]),
+              ...folds.layers.map((id): [string, boolean] => [`layer-${id}`, false]),
+            ]);
+            setItems(
+              switched.size === 0
+                ? newItems
+                : newItems.map((i) => {
+                    const visible = switched.get(`${i.data.type}-${i.data.id}`);
+                    if (visible === undefined) return i;
+                    // A layer switched off closes its legend, as with its own toggle.
+                    return {
+                      ...i,
+                      data: { ...i.data, visible },
+                      ...(i.data.type === "layer" ? { collapsed: true } : {}),
+                    };
+                  })
+            );
+            for (const [id, visible] of folds.groups) void onGroupStateChange?.(id, { visible });
+            for (const id of folds.layers) {
+              dispatch(emitInteractionEvent({ type: "visibility_changed", sourceId: id, value: false }));
+              void onLayerStateChange?.(id, { visible: false });
+            }
             if (!isEditMode) return;
             for (const [id, expanded] of changes.legends)
               void onLayerStateChange?.(id, { legend_expanded: expanded });

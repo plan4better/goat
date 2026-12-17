@@ -30,6 +30,7 @@ import { openingMode, openingTilt, storableView } from "@/lib/scene/view";
 import { initView, setSelectedBuilderItem } from "@/lib/store/map/slice";
 import { StyleStoresProvider, useEditedLayers } from "@/lib/style/editor/StyleStores";
 import { basemapTone } from "@/lib/style/tone";
+import { clickFilterLayerIds } from "@/lib/utils/builderWidgets";
 import { createSnapToCursorModifier } from "@/lib/utils/dnd-modifier";
 import { getLocFromUrl, writeLocToUrl, writeMapLocToUrl } from "@/lib/utils/map/loc-url";
 import {
@@ -175,6 +176,10 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
     }
   }, [_project]);
 
+  const clickFilterLayers = useMemo(
+    () => clickFilterLayerIds(project?.builder_config?.interface),
+    [project?.builder_config?.interface]
+  );
   const primaryColor = project?.builder_config?.settings?.primary_color;
   const iconColor = project?.builder_config?.settings?.icon_color;
   const fontColor = project?.builder_config?.settings?.font_color;
@@ -706,6 +711,7 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
                                   projectId={projectId}
                                   containerSx={{ zIndex: 0 }}
                                   layers={mapLayers}
+                                  clickFilterLayers={clickFilterLayers}
                                   locale={projectMap?.map.locale}
                                   mapRef={mapRef}
                                   maxExtent={project?.max_extent || undefined}

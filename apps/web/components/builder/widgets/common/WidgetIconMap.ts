@@ -31,4 +31,5 @@ export const iconMap: IconMap = {
   [elementTypes.enum.image]: ICON_NAME.IMAGE,
   [elementTypes.enum.tabs]: ICON_NAME.LIST,
   [elementTypes.enum.links]: ICON_NAME.LINK,
+  [elementTypes.enum.embed]: ICON_NAME.CODE,
 };

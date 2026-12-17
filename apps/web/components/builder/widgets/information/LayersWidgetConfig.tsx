@@ -78,6 +78,7 @@ const LayersWidgetConfig = ({ config, onChange }: LayersWidgetConfigProps) => {
   const groupInfo = config.setup?.group_info ?? {};
 
   const groupSwitchers = config.setup?.group_switchers ?? {};
+  const foldingGroups: number[] = config.setup?.folding_groups ?? [];
 
   /** "list" is the plain tree; the other types show the group one layer at a time. */
   const handleGroupTypeChange = useCallback(
@@ -288,6 +289,29 @@ const LayersWidgetConfig = ({ config, onChange }: LayersWidgetConfigProps) => {
                         />
                       )}
                     </Stack>
+                  )}
+                  {/* A folding group has no switch on its row: opening it shows nothing yet,
+                      closing it switches off everything under it. Not for a switcher group,
+                      whose row already picks one layer. */}
+                  {!groupSwitchers[String(group.id)] && (
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          size="small"
+                          checked={foldingGroups.includes(group.id)}
+                          onChange={() =>
+                            handleSetupChange(
+                              "folding_groups",
+                              foldingGroups.includes(group.id)
+                                ? foldingGroups.filter((id) => id !== group.id)
+                                : [...foldingGroups, group.id]
+                            )
+                          }
+                        />
+                      }
+                      label={<Typography variant="body2">{t("fold_only")}</Typography>}
+                      sx={{ ml: 3, mb: 0.5 }}
+                    />
                   )}
                   {/* Layers in group */}
                   {groupLayers.map((l) => (
