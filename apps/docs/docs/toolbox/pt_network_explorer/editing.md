@@ -209,6 +209,8 @@ Edits that add, remove or reroute stops on a line can apply to:
 - a **direction**, for example `→ Hauptbahnhof`;
 - `Whole line`: both directions, the other way round between the same two stops.
 
+At a station, an edit also covers trips calling at its other stops or platforms.
+
 Each option shows its number of trips. Options whose trips don't call there are greyed out (`None of its trips call here`). Moving or deleting a stop always applies to all its lines (`Stop, all lines`).
 
 ### <img src={require('/img/icons/explorer/edits.png').default} alt="" style={{ width: '0.85em', height: '0.85em', marginRight: '0.45em', verticalAlign: '-0.08em' }}/>The edits list, saving and discarding {#the-edits-list-saving-and-discarding}

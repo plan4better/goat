@@ -57,7 +57,8 @@ export interface ScopeOption {
 
 const list = (xs: number[]) => (xs.length ? xs.map(sqlNumber).join(", ") : "NULL");
 
-/** The trips of `scope` at `level` whose pattern calls at `stop_idx`. */
+/** The trips of `scope` at `level` whose pattern calls at `stop_idx`, at
+ * any stop of its place (samePlace). */
 async function tripsAt(
   db: SqlRunner,
   scope: LineScope,
@@ -71,10 +72,11 @@ async function tripsAt(
         ? `pattern_idx IN (${list(scope.direction)})`
         : `route_idx = ${sqlNumber(scope.route_idx)}`;
   const where = `t.pattern_idx IN (SELECT pattern_idx FROM patterns WHERE ${patterns})`;
+  const place = await samePlace(db, stop_idx);
   return (
     await db.all<{ trip_idx: number }>(`
       SELECT t.trip_idx FROM trips t JOIN patterns p USING (pattern_idx)
-      WHERE ${where} AND list_contains(p.stops, ${sqlNumber(stop_idx)}) ORDER BY t.trip_idx`)
+      WHERE ${where} AND list_has_any(p.stops, [${list(place)}]) ORDER BY t.trip_idx`)
   ).map((r) => r.trip_idx);
 }
 
@@ -101,9 +103,10 @@ export interface RemoveFromLineFacts extends DeleteStopFacts {
   paths: MoveStopFacts["paths"];
 }
 
-/** The stops either side of `stop_idx` on the trips' patterns: each pair
- * once, whichever way round (reroutePath draws both). */
-async function neighbourPairs(db: SqlRunner, stop_idx: number, trips: number[]): Promise<[number, number][]> {
+/** The stops either side of a call at `place` on the trips' patterns: each
+ * pair once, whichever way round (reroutePath draws both). */
+async function neighbourPairs(db: SqlRunner, place: number[], trips: number[]): Promise<[number, number][]> {
+  const here = new Set(place);
   const rows = await db.all<{ stops: ArrayLike<number> }>(`
     SELECT stops FROM patterns
     WHERE pattern_idx IN (SELECT pattern_idx FROM trips WHERE trip_idx IN (${list(trips)}))`);
@@ -113,7 +116,7 @@ async function neighbourPairs(db: SqlRunner, stop_idx: number, trips: number[]):
     stops.forEach((x, i) => {
       const a = stops[i - 1];
       const b = stops[i + 1];
-      if (x !== stop_idx || a === undefined || b === undefined || a === b) return;
+      if (!here.has(x) || a === undefined || b === undefined || a === b) return;
       pairs.set([Math.min(a, b), Math.max(a, b)].join(","), [a, b]);
     });
   }
@@ -156,8 +159,10 @@ export async function removeFromLine(
   const trips = await tripsAt(db, scope, scope.level, stop_idx);
   if (!trips.length)
     return { ok: false, refused: { code: "goat_scope_empty", severity: "error" }, facts, checks: [] };
-  const pairs = await neighbourPairs(db, stop_idx, trips);
-  const built = await removeStops(db, [stop_idx], facts, trips);
+  // Its calls at any stop of its place (samePlace).
+  const place = await samePlace(db, stop_idx);
+  const pairs = await neighbourPairs(db, place, trips);
+  const built = await removeStops(db, place, facts, trips);
   if (!built.ok) return { ...built, facts };
   const rows: ChangeRows = { ...built.rows, kind: "line_stop_remove" };
   if (!pairs.length || !db.fork) {
@@ -210,13 +215,28 @@ type LonLat = [number, number];
 
 /** The patterns' condition for calling at `a` then `b` back to back (or, the
  * whole line, either way round: its other direction). */
-function adjacent(a: number, b: number, eitherWay: boolean): string {
-  const pair = (x: number, y: number) =>
-    `list_contains(list_transform(range(1, len(p.stops)), k -> [p.stops[k], p.stops[k + 1]]), [${sqlNumber(x)}, ${sqlNumber(y)}])`;
+/** The stops a line calls at as `stop_idx`'s place (decided 10 Dec 2026):
+ * the stop, its station, and the station's other stops; by the stations the
+ * bundle has, never by name or distance. A variant calling at another
+ * platform of the stations either side runs the same stretch. */
+export async function samePlace(db: SqlRunner, stop_idx: number): Promise<number[]> {
+  const rows = await db.all<{ stop_idx: number }>(`
+    SELECT s.stop_idx FROM stops s, (SELECT stop_idx, parent_idx FROM stops WHERE stop_idx = ${sqlNumber(stop_idx)}) me
+    WHERE s.stop_idx = me.stop_idx
+       OR (me.parent_idx IS NOT NULL AND s.parent_idx = me.parent_idx AND COALESCE(s.location_type, 0) = 0)
+    ORDER BY 1`);
+  return rows.length ? rows.map((r) => r.stop_idx) : [stop_idx];
+}
+
+function adjacent(a: number[], b: number[], eitherWay: boolean): string {
+  const pair = (x: number[], y: number[]) =>
+    `len(list_filter(range(1, len(p.stops)), k -> list_contains([${list(x)}], p.stops[k])
+       AND list_contains([${list(y)}], p.stops[k + 1]))) > 0`;
   return eitherWay ? `(${pair(a, b)} OR ${pair(b, a)})` : pair(a, b);
 }
 
-/** The trips of `scope` at `level` that call at `a` then `b` back to back. */
+/** The trips of `scope` at `level` that call at `a` then `b` back to back,
+ * each at any stop of its place (samePlace). */
 export async function tripsBetween(
   db: SqlRunner,
   scope: LineScope,
@@ -224,6 +244,7 @@ export async function tripsBetween(
   a: number,
   b: number
 ): Promise<number[]> {
+  const [as, bs] = await Promise.all([samePlace(db, a), samePlace(db, b)]);
   const where =
     level === "variant"
       ? `t.pattern_idx = ${sqlNumber(scope.pattern_idx)}`
@@ -233,7 +254,7 @@ export async function tripsBetween(
   return (
     await db.all<{ trip_idx: number }>(`
       SELECT t.trip_idx FROM trips t JOIN patterns p USING (pattern_idx)
-      WHERE ${where} AND ${adjacent(a, b, level === "line")} ORDER BY t.trip_idx`)
+      WHERE ${where} AND ${adjacent(as, bs, level === "line")} ORDER BY t.trip_idx`)
   ).map((r) => r.trip_idx);
 }
 
@@ -384,6 +405,10 @@ export async function addToLine(
   facts.trip_idxs = trips;
   const tripList = list(trips);
   const eitherWay = scope.level === "line";
+  // A call at `a` or `b`: at any stop of its place.
+  const [atA, atB] = (await Promise.all([samePlace(db, a), samePlace(db, b)])).map((xs) => new Set(xs));
+  const pair = (x: number, y: number) =>
+    (atA.has(x) && atB.has(y)) || (eitherWay && atB.has(x) && atA.has(y));
 
   // Each pattern of those trips, the stop added after every call at `a`
   // followed by `b` (or the other way round); one only some of whose trips
@@ -408,12 +433,7 @@ export async function addToLine(
   const changed: { pattern_idx: number; after: number[]; to: number; split: boolean }[] = [];
   for (const p of patterns) {
     const stops = Array.from(p.stops);
-    const after = stops.flatMap((s, i) =>
-      i + 1 < stops.length &&
-      ((s === a && stops[i + 1] === b) || (eitherWay && s === b && stops[i + 1] === a))
-        ? [i]
-        : []
-    );
+    const after = stops.flatMap((s, i) => (i + 1 < stops.length && pair(s, stops[i + 1]) ? [i] : []));
     if (!after.length) continue;
     const added = stops.flatMap((s, i) => (after.includes(i) ? [s, stop_idx] : [s]));
     const key = added.join(",");
@@ -512,8 +532,8 @@ export async function addToLine(
       WHERE st.trip_idx IN (${tripList})
       WINDOW w AS (PARTITION BY st.trip_idx ORDER BY st.stop_sequence)
     )
-    WHERE (stop_idx = ${sqlNumber(a)} AND next_stop = ${sqlNumber(b)})
-       ${eitherWay ? `OR (stop_idx = ${sqlNumber(b)} AND next_stop = ${sqlNumber(a)})` : ""}
+    WHERE (stop_idx IN (${list([...atA])}) AND next_stop IN (${list([...atB])}))
+       ${eitherWay ? `OR (stop_idx IN (${list([...atB])}) AND next_stop IN (${list([...atA])}))` : ""}
     QUALIFY row_number() OVER (PARTITION BY trip_idx ORDER BY seq) = 1
     ORDER BY trip_idx`);
   // Each trip's time there: the share of its time between the stops either
@@ -745,6 +765,9 @@ export async function cutLine(
     checks: [],
   });
   const trips = await tripsAt(db, scope, scope.level, stop_idx);
+  // A call at any stop of its place (samePlace).
+  const place = await samePlace(db, stop_idx);
+  const atPlace = new Set(place);
   if (!trips.length) return refuse("goat_scope_empty");
   facts.trips = trips.length;
   facts.trip_idxs = trips;
@@ -770,7 +793,7 @@ export async function cutLine(
       WHERE st.trip_idx IN (${tripList})
     ),
     here AS (
-      SELECT trip_idx, min(stop_sequence) AS seq FROM c WHERE stop_idx = ${x} GROUP BY trip_idx
+      SELECT trip_idx, min(stop_sequence) AS seq FROM c WHERE stop_idx IN (${list(place)}) GROUP BY trip_idx
     )
     SELECT h.trip_idx, t.trip_id, h.seq,
            CAST(count(*) FILTER (WHERE ${end === "end" ? "c.stop_sequence <= h.seq" : "c.stop_sequence >= h.seq"}) AS INTEGER) AS kept,
@@ -812,7 +835,7 @@ export async function cutLine(
   const touched = new Set<number>();
   for (const p of patterns) {
     const stops = Array.from(p.stops);
-    const at = stops.indexOf(stop_idx);
+    const at = stops.findIndex((s) => atPlace.has(s));
     if (at < 0) continue;
     const cut = end === "end" ? stops.slice(0, at + 1) : stops.slice(at);
     if (cut.length === stops.length) continue;

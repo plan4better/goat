@@ -209,6 +209,8 @@ Bearbeitungen, die Haltestellen einer Linie hinzufügen, entfernen oder umleiten
 - eine **Richtung**, zum Beispiel `→ Hauptbahnhof`;
 - `Ganze Linie`: beide Richtungen, in der Gegenrichtung zwischen denselben zwei Haltestellen.
 
+An einer Station gilt eine Bearbeitung auch für Fahrten, die an ihren anderen Haltestellen oder Steigen halten.
+
 Jede Option zeigt ihre Anzahl an Fahrten. Optionen, deren Fahrten dort nicht halten, sind ausgegraut (`Keine ihrer Fahrten hält hier`). Das Verschieben oder Löschen einer Haltestelle gilt immer für alle ihre Linien (`Haltestelle, alle Linien`).
 
 ### <img src={require('/img/icons/explorer/edits.png').default} alt="" style={{ width: '0.85em', height: '0.85em', marginRight: '0.45em', verticalAlign: '-0.08em' }}/>Liste der Bearbeitungen, speichern und verwerfen {#liste-der-bearbeitungen-speichern-und-verwerfen}

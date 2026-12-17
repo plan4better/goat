@@ -97,6 +97,29 @@ describe("3.2 remove a stop from a line", () => {
     expect(short.find((o) => o.level === "variant")).toMatchObject({ trips: 0, none: "not_here" });
   });
 
+  it("takes it off a variant calling at another platform of its station", async () => {
+    const s2 = await idx(db, "S2");
+    const [{ next }] = await db.all<{ next: number }>(
+      "SELECT CAST(max(stop_idx) + 1 AS INTEGER) AS next FROM stops"
+    );
+    const [station, s2b] = [next, next + 1];
+    await db.exec(`INSERT INTO stops SELECT * REPLACE (${station} AS stop_idx, 'ST2' AS stop_id, 1 AS location_type)
+      FROM stops WHERE stop_idx = ${s2}`);
+    await db.exec(
+      `INSERT INTO stops SELECT * REPLACE (${s2b} AS stop_idx, 'S2b' AS stop_id) FROM stops WHERE stop_idx = ${s2}`
+    );
+    await db.exec(`UPDATE stops SET parent_idx = ${station} WHERE stop_idx IN (${s2}, ${s2b})`);
+    await db.exec(`UPDATE stop_times SET stop_idx = ${s2b}
+      WHERE stop_idx = ${s2} AND trip_idx IN (SELECT trip_idx FROM trips WHERE trip_id = 'T4')`);
+    await db.exec(`UPDATE patterns SET stops = list_transform(stops, s -> CASE WHEN s = ${s2} THEN ${s2b} ELSE s END)
+      WHERE pattern_idx = 2`);
+    const built = await removeFromLine(db, s2, { ...scope, level: "direction" });
+    if (!built.ok) throw new Error(built.refused.code);
+    await new EditSession(db).apply({ id: "r", label: "Removed", ...built.rows });
+    expect(Array.from(await calls(db, "T1"))).toEqual(["S1", "S3", "S4", "S5"]);
+    expect(Array.from(await calls(db, "T4"))).toEqual(["S1", "S3"]);
+  });
+
   it("previews the part of the path a first or last stop taken off cuts, as a cut does", async () => {
     const last = await removeFromLine(db, await idx(db, "S5"), scope);
     const cutEnd = await cutLine(db, await idx(db, "S4"), "end", scope);
@@ -197,6 +220,47 @@ describe("3.1 add a stop to a line", () => {
     expect(ops.some((o) => o.role === "stops")).toBe(false);
     await session.undo();
     expect(await all(db)).toBe(before);
+  });
+
+  it("adds it to a variant calling at another platform of the stations either side", async () => {
+    // S2 and a second platform, S2b, of one station; T4 (pattern 2) calls at
+    // S2b.
+    const [s2, s3, x] = [await idx(db, "S2"), await idx(db, "S3"), await idx(db, "X")];
+    const [{ next }] = await db.all<{ next: number }>(
+      "SELECT CAST(max(stop_idx) + 1 AS INTEGER) AS next FROM stops"
+    );
+    const [station, s2b] = [next, next + 1];
+    await db.exec(`INSERT INTO stops SELECT * REPLACE (${station} AS stop_idx, 'ST2' AS stop_id, 1 AS location_type)
+      FROM stops WHERE stop_idx = ${s2}`);
+    await db.exec(`INSERT INTO stops SELECT * REPLACE (${s2b} AS stop_idx, 'S2b' AS stop_id, lat + 0.0003 AS lat)
+      FROM stops WHERE stop_idx = ${s2}`);
+    await db.exec(`UPDATE stops SET parent_idx = ${station} WHERE stop_idx IN (${s2}, ${s2b})`);
+    await db.exec(`UPDATE stop_times SET stop_idx = ${s2b}
+      WHERE stop_idx = ${s2} AND trip_idx IN (SELECT trip_idx FROM trips WHERE trip_id = 'T4')`);
+    await db.exec(`UPDATE patterns SET stops = list_transform(stops, s -> CASE WHEN s = ${s2} THEN ${s2b} ELSE s END)
+      WHERE pattern_idx = 2`);
+    const built = await addToLine(db, x, s2, s3, { ...scope, level: "direction" });
+    if (!built.ok) throw new Error(built.refused.code);
+    await new EditSession(db).apply({ id: "a", label: "Added", ...built.rows });
+    expect((await times("T1")).map((r) => r.stop_id)).toEqual(["S1", "S2", "X", "S3", "S4", "S5"]);
+    expect((await times("T4")).map((r) => r.stop_id)).toEqual(["S1", "S2b", "X", "S3"]);
+  });
+
+  it("leaves a variant calling at a stop of the same name outside the station", async () => {
+    // S2b named as S2 and beside it, but no stop of its station: not its place.
+    const [s2, s3, x] = [await idx(db, "S2"), await idx(db, "S3"), await idx(db, "X")];
+    const [{ next }] = await db.all<{ next: number }>(
+      "SELECT CAST(max(stop_idx) + 1 AS INTEGER) AS next FROM stops"
+    );
+    await db.exec(`INSERT INTO stops SELECT * REPLACE (${next} AS stop_idx, 'S2b' AS stop_id, NULL AS parent_idx)
+      FROM stops WHERE stop_idx = ${s2}`);
+    await db.exec(`UPDATE stop_times SET stop_idx = ${next}
+      WHERE stop_idx = ${s2} AND trip_idx IN (SELECT trip_idx FROM trips WHERE trip_id = 'T4')`);
+    await db.exec(`UPDATE patterns SET stops = list_transform(stops, s -> CASE WHEN s = ${s2} THEN ${next} ELSE s END)
+      WHERE pattern_idx = 2`);
+    const built = await addToLine(db, x, s2, s3, { ...scope, level: "direction" });
+    if (!built.ok) throw new Error(built.refused.code);
+    expect(built.facts.trips).toBe(2);
   });
 
   it("places a stop lying on the path where it passes, the path as it was", async () => {

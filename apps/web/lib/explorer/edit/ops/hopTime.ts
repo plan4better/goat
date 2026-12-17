@@ -16,7 +16,7 @@
  */
 import type { SqlRunner } from "@/lib/explorer/db/types";
 import { gtfsTime } from "@/lib/explorer/edit/ops/deleteLine";
-import { type LineScope, type ScopeLevel, tripsBetween } from "@/lib/explorer/edit/ops/lineStops";
+import { type LineScope, type ScopeLevel, samePlace, tripsBetween } from "@/lib/explorer/edit/ops/lineStops";
 import type { Built } from "@/lib/explorer/edit/ops/types";
 import { sqlNumber } from "@/lib/explorer/edit/sql";
 import type { GtfsRowOp, Touch } from "@/lib/explorer/edit/types";
@@ -149,10 +149,13 @@ export async function setHopTimes(
     : null;
   // At the whole line, the other direction runs it from `b` to `a`.
   const eitherWay = scope.level === "line";
+  // Each stretch at any stop of the places either end (samePlace).
   const asked = new Map<string, Hop>();
   for (const h of hops) {
-    asked.set(`${h.a}-${h.b}`, h);
-    if (eitherWay && !asked.has(`${h.b}-${h.a}`)) asked.set(`${h.b}-${h.a}`, h);
+    const [as, bs] = await Promise.all([samePlace(db, h.a), samePlace(db, h.b)]);
+    for (const x of as) for (const y of bs) asked.set(`${x}-${y}`, h);
+    if (eitherWay)
+      for (const x of bs) for (const y of as) if (!asked.has(`${x}-${y}`)) asked.set(`${x}-${y}`, h);
   }
 
   const updates: { trip_id: string; trip_idx: number; seq: number; a: number | null; d: number | null }[] =
