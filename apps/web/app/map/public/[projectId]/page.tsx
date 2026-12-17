@@ -24,6 +24,7 @@ import { selectProjectLayers } from "@/lib/store/layer/selectors";
 import { setProjectLayerGroups, setProjectLayers } from "@/lib/store/layer/slice";
 import { initView, setMapMode, setProject } from "@/lib/store/map/slice";
 import { basemapTone } from "@/lib/style/tone";
+import { clickFilterLayerIds } from "@/lib/utils/builderWidgets";
 import { filterSelectableProjectLayers } from "@/lib/utils/map/layer";
 import { getLocFromUrl, writeLocToUrl, writeMapLocToUrl } from "@/lib/utils/map/loc-url";
 import type { ProjectLayerGroup } from "@/lib/validations/project";
@@ -143,6 +144,10 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
     }
   }, [_project]);
 
+  const clickFilterLayers = useMemo(
+    () => clickFilterLayerIds(project?.builder_config?.interface),
+    [project?.builder_config?.interface]
+  );
   const mapView = project?.builder_config?.settings?.map_view;
   const minZoom = mapView?.min_zoom ?? undefined;
   const maxZoom = mapView?.max_zoom ?? undefined;
@@ -260,6 +265,7 @@ export default function MapPage(props: { params: Promise<{ projectId: string }> 
                 </Box>
                 <SceneMapViewer
                   layers={drawnLayers}
+                  clickFilterLayers={clickFilterLayers}
                   locale={sharedProject?.config.map?.locale}
                   mapRef={mapRef}
                   touchZoomRotate

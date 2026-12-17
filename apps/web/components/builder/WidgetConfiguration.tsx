@@ -4,7 +4,13 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { removeTemporaryFilter } from "@/lib/store/map/slice";
 import { hasNestedSchemaPath } from "@/lib/utils/zod";
 import type { BuilderWidgetSchema } from "@/lib/validations/project";
-import type { LayerInformationSchema, LinksElementSchema, RichTextDataSchema, TabsContainerSchema } from "@/lib/validations/widget";
+import type {
+  EmbedElementSchema,
+  LayerInformationSchema,
+  LinksElementSchema,
+  RichTextDataSchema,
+  TabsContainerSchema,
+} from "@/lib/validations/widget";
 import { widgetSchemaMap } from "@/lib/validations/widget";
 
 import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
@@ -18,6 +24,7 @@ import {
   WidgetStyle,
 } from "@/components/builder/widgets/common/WidgetCommonConfigs";
 import RichTextConfig from "@/components/builder/widgets/data/RichTextConfig";
+import EmbedConfiguration from "@/components/builder/widgets/elements/EmbedConfiguration";
 import LinksConfiguration from "@/components/builder/widgets/elements/LinksConfiguration";
 import TabsWidgetConfig from "@/components/builder/widgets/elements/TabsWidgetConfig";
 import LayersWidgetConfig from "@/components/builder/widgets/information/LayersWidgetConfig";
@@ -88,6 +95,16 @@ const WidgetConfiguration = ({ onChange, samePanelWidgets }: WidgetConfiguration
     return (
       <LinksConfiguration
         config={widgetConfig as LinksElementSchema}
+        onChange={handleConfigChange}
+      />
+    );
+  }
+
+  // Special handling for embed widget
+  if (widgetConfig.type === "embed") {
+    return (
+      <EmbedConfiguration
+        config={widgetConfig as EmbedElementSchema}
         onChange={handleConfigChange}
       />
     );

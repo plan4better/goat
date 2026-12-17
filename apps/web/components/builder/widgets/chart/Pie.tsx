@@ -270,13 +270,13 @@ export const PieChartWidget = ({ config: rawConfig }: { config: PieChartSchema }
 
       if (data.length === 0) return baseColor; // Keep full color for "No data" state
 
-      return isHovering || selectedValues.length > 0
+      return (isCenterActiveLayout && isHovering) || selectedValues.length > 0
         ? isSelected
           ? baseColor
           : `${baseColor}${OPACITY_MODIFIER}`
         : baseColor;
     });
-  }, [displayData, baseColors, selectedValues, data.length, isHovering]);
+  }, [displayData, baseColors, selectedValues, data.length, isHovering, isCenterActiveLayout]);
 
   const piePaddingAngle = useMemo(() => {
     if (data.length === 0) return 0;
@@ -303,6 +303,10 @@ export const PieChartWidget = ({ config: rawConfig }: { config: PieChartSchema }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const handlePieEnter = (_: any, index: number) => {
+    // Hovering a slice only does something where the centre label follows it.
+    // In the other layouts every share is already printed next to the chart,
+    // so a hover highlight looks interactive without adding anything.
+    if (!isCenterActiveLayout) return;
     setActiveIndex(index);
   };
 

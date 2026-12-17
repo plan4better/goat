@@ -1,5 +1,5 @@
 ---
-description: "Runden Sie Ihr Dashboard mit den Widgets Text, Trennlinie, Bild, Tabs und Links ab: Text formatieren, Abschnitte trennen, Widgets in Tabs gruppieren."
+description: "Runden Sie Ihr Dashboard mit den Widgets Text, Trennlinie, Bild, Tabs, Links und Einbetten ab: Text formatieren, Widgets in Tabs gruppieren, Webseiten einbetten."
 sidebar_position: 4
 ---
 
@@ -7,7 +7,7 @@ sidebar_position: 4
 
 # Projektelemente
 
-Dieser Abschnitt bietet zusätzliche Widgets, **um Ihr Dashboard abzurunden**: **Text**, **Trennlinie**, **Bild**, **Tabs** und **Links**. Ziehen Sie das Widget per Drag & Drop auf ein Panel.
+Dieser Abschnitt bietet zusätzliche Widgets, **um Ihr Dashboard abzurunden**: **Text**, **Trennlinie**, **Bild**, **Tabs**, **Links** und **Einbetten**. Ziehen Sie das Widget per Drag & Drop auf ein Panel.
 
 
 ### Text
@@ -117,14 +117,17 @@ Das Links-Widget **zeigt eine Reihe von beschrifteten Links oder Popup-Auslöser
   </div>
 </div>
 
-<p></p>
+## Einbetten
 
-:::tip
+Das Widget „Einbetten“ **zeigt eine andere Webseite oder eigenen HTML-Code in Ihrem Dashboard**, zum Beispiel eine Umfrage, ein Video, ein Diagramm oder eine Seite mit Downloads. Wählen Sie unter `Inhalt`:
 
-Schauen Sie sich unsere **[Galerie](https://www.plan4better.de/en/gallery)** für weitere Dashboard-Inspirationen an.
+- `Webadresse`: Tragen Sie eine Adresse ein, die mit `https://` beginnt. Die Seite muss das Einbetten erlauben, viele Anbieter sperren es.
+- `HTML-Code`: Schreiben oder fügen Sie HTML, CSS und JavaScript ein. Der Code wird mit dem Dashboard gespeichert. Stile und Skripte gehören direkt in den Code.
 
-:::
-<p></p>
-<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-  <Video src={require('/img/builder/builder_viewer_dashboard.mp4').default} alt="recent datasets" style={{ maxHeight: "auto", maxWidth: "80%", objectFit: "cover"}}/>
-</div> 
+Weitere Einstellungen:
+
+- `Anzeige`: `Im Panel` zeigt die Seite direkt, mit der eingestellten `Höhe (px)`. `Knopf mit Dialog` fügt einen Knopf hinzu, der die Seite in einem Dialog öffnet.
+- `Auswahl übergeben aus dem Filter auf`: übergibt die Auswahl eines Filter-Widgets an die Seite. Wählen Sie den Layer und das Feld des Filters und schreiben Sie `{filter}` in die Adresse, zum Beispiel `https://example.com/seite?stadt={filter}`. Mehrere Werte sind durch Kommas getrennt. HTML-Code liest sie als Liste aus `window.embed.filter`.
+- `Öffnen über Links auf #`: öffnet den Dialog aus einem Text, zum Beispiel aus einer Layer-Beschreibung. Mit dem Namen `download` öffnet ein Link auf `#download` den Dialog. `#download=baeume` übergibt zusätzlich `baeume` an die Seite, wenn die Adresse `{link}` enthält. HTML-Code liest den Wert aus `window.embed.link`.
+
+Der Inhalt läuft getrennt von GOAT und hat keinen Zugriff auf Ihr Dashboard oder Ihr Konto. Der Anbieter einer eingebetteten Seite erhält die IP-Adresse der Besucher, nennen Sie ihn deshalb in Ihrer Datenschutzerklärung.

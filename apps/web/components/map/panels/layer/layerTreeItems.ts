@@ -229,3 +229,42 @@ export function treeChanges(
   });
   return { legends, tree };
 }
+
+/** What opening or closing a folding group switches. A folding group's row has no visibility toggle, only its arrow:
+ * opening it shows the group and leaves its layers as they are (off, so nothing appears until one is picked); closing
+ * it hides the group and every layer under it, at any depth. */
+export function foldingGroupChanges(
+  beforeRows: ProjectTreeItem[],
+  afterRows: ProjectTreeItem[],
+  foldingGroups: ReadonlySet<number>
+): { groups: Array<[number, boolean]>; layers: number[] } {
+  const groups: Array<[number, boolean]> = [];
+  const layers: number[] = [];
+  if (foldingGroups.size === 0) return { groups, layers };
+  const before = new Map(beforeRows.map((item) => [item.id, item]));
+  const children = new Map<string, ProjectTreeItem[]>();
+  for (const item of afterRows) {
+    if (!item.parentId) continue;
+    children.set(item.parentId, [...(children.get(item.parentId) ?? []), item]);
+  }
+  const shownLayersUnder = (rowId: string): number[] =>
+    (children.get(rowId) ?? []).flatMap((child) =>
+      child.data.type === "group"
+        ? shownLayersUnder(child.id)
+        : shown(child.data)
+          ? [idOf(child)]
+          : []
+    );
+  for (const item of afterRows) {
+    if (item.data.type !== "group" || !foldingGroups.has(item.data.id)) continue;
+    const old = before.get(item.id);
+    if (!old || !!old.collapsed === !!item.collapsed) continue;
+    if (item.collapsed) {
+      if (shown(item.data)) groups.push([item.data.id, false]);
+      layers.push(...shownLayersUnder(item.id));
+    } else if (!shown(item.data)) {
+      groups.push([item.data.id, true]);
+    }
+  }
+  return { groups, layers };
+}

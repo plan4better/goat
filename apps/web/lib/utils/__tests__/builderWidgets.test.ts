@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { duplicateWidget } from "@/lib/utils/builderWidgets";
+import { clickFilterLayerIds, duplicateWidget } from "@/lib/utils/builderWidgets";
 import type { BuilderPanelSchema } from "@/lib/validations/project";
 
 const panels = [
@@ -53,5 +53,21 @@ describe("duplicateWidget", () => {
 
   it("returns undefined for an unknown widget", () => {
     expect(duplicateWidget(panels, "missing")).toBeUndefined();
+  });
+});
+
+describe("clickFilterLayerIds", () => {
+  it("lists the layers of the filters that pick from a map click", () => {
+    const filter = (layer_project_id: number | undefined, filter_by_map_click: boolean) => ({
+      id: `f${layer_project_id}`,
+      type: "widget",
+      config: { type: "filter", setup: { layer_project_id }, options: { filter_by_map_click } },
+    });
+    const withFilters = [
+      ...panels,
+      { ...panels[0], id: "p2", widgets: [filter(8, true), filter(9, false), filter(undefined, true)] },
+    ] as unknown as BuilderPanelSchema[];
+    expect(clickFilterLayerIds(withFilters)).toEqual([8]);
+    expect(clickFilterLayerIds(undefined)).toEqual([]);
   });
 });

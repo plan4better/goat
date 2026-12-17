@@ -20,6 +20,7 @@ const CONFIGURABLE_CONTROLS: ControlKey[] = [
   "fullscreen",
   "find_my_location",
   "project_info",
+  "reset",
 ];
 
 interface MapControlsLayoutProps {
@@ -80,6 +81,7 @@ const MapControlsLayout = ({ controlPositions, onChange }: MapControlsLayoutProp
     fullscreen: t("fullscreen"),
     find_my_location: t("find_my_location"),
     project_info: t("project_info"),
+    reset: t("reset_view", { defaultValue: "Reset" }),
   };
 
   const corners: { key: CornerKey; label: string }[] = [

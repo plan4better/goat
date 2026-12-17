@@ -50,6 +50,7 @@ import { BasemapSelector } from "@/components/map/controls/BasemapSelector";
 import { CustomBasemapDialog } from "@/components/map/controls/CustomBasemapDialog";
 import { Fullscren } from "@/components/map/controls/Fullscreen";
 import Scalebar from "@/components/map/controls/Scalebar";
+import { ResetView } from "@/components/map/controls/ResetView";
 import { UserLocation } from "@/components/map/controls/UserLocation";
 import { Compass } from "@/components/map/controls/Compass";
 import { CONTROL_COLUMN_SX } from "@/components/map/controls/controlColumn";
@@ -181,7 +182,7 @@ const PublicProjectLayout = ({
 
       if (activeRight === MapSidebarItemID.PROPERTIES) {
         title = `${t("data_source_info")}: ${activeLayer.name || t("layer")}`;
-        content = <PropertiesPanel activeLayer={activeLayer} showFields={false} />;
+        content = <PropertiesPanel activeLayer={activeLayer} showFields={false} publicView />;
       } else if (activeRight === MapSidebarItemID.STYLE) {
         title = `${t("style")}: ${activeLayer.name || t("layer")}`;
         // The map's layer, with its style (the builder's rows have none).
@@ -625,6 +626,15 @@ const PublicProjectLayout = ({
           return <Fullscren key="fullscreen" tooltipOpen={t("fullscreen")} tooltipExit={t("exit_fullscreen")} />;
         case "find_my_location":
           return <UserLocation key="find_my_location" tooltip={t("find_location")} />;
+        case "reset":
+          // Only on the published map: in the editor a reload would just reopen the editor.
+          return viewOnly ? (
+            <ResetView
+              key="reset"
+              tooltip={t("reset_view_tooltip", { defaultValue: "Back to the start view" })}
+              placement={isRightCorner ? "left" : "right"}
+            />
+          ) : null;
         case "project_info":
           return project ? (
             <ProjectInfo

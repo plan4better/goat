@@ -30,6 +30,7 @@ Available controls:
 | `Zoom controls` | Zoom in / zoom out buttons |
 | `Basemap switcher` | Dropdown to switch the background map |
 | `Fullscreen` | Toggle fullscreen mode |
+| `Reset` | Reload the published dashboard in its start view: map position, filters and layer visibility. Only shown in the published dashboard |
 | `Find my location` | Center the map on the viewer's current location |
 | `Project info` | Show the project info panel |
 

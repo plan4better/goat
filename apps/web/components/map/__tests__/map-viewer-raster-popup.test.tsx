@@ -22,7 +22,7 @@ import {
   loadedRasterValues,
 } from "@/lib/api/rasters";
 import { featureEditorReducer } from "@/lib/store/featureEditor/slice";
-import { mapReducer, setMapCursor, setPopupInfo } from "@/lib/store/map/slice";
+import { mapReducer, setMapCursor, setMapMode, setPopupInfo } from "@/lib/store/map/slice";
 import type { LayerStyle } from "@/lib/style/generated/types";
 import { coverageUrl } from "@/lib/style/layerSource";
 import { tilePixelAt, tileValueAt } from "@/lib/style/raster/tileValues";
@@ -890,6 +890,61 @@ describe("MapViewer raster popup", () => {
     }
   });
 
+  it("a click filters by the layer the filters pick from, also under another layer", async () => {
+    const layer = (id: number) =>
+      ({ id, layer_id: `dataset-${id}`, name: `Layer ${id}`, type: "feature", visible: true }) as unknown as ViewLayer;
+    const featureOf = (id: number) => ({ id, layer: { id: `${id}-fill` }, properties: { name: `n${id}` }, geometry: null });
+    const actual = await vi.importActual<typeof import("@/lib/style/render/viewLayers")>(
+      "@/lib/style/render/viewLayers"
+    );
+    vi.mocked(topFeature).mockImplementation(((
+      _map: unknown,
+      features: Array<{ id: number }> | undefined,
+      layers: ViewLayer[],
+      accept: (layer: ViewLayer) => boolean
+    ) => {
+      for (const feature of features ?? []) {
+        const hit = layers.find((l) => l.id === feature.id);
+        if (hit && accept(hit)) return { feature, layer: hit };
+      }
+      return undefined;
+    }) as never);
+    try {
+      const clicked = async (clickFilterLayers?: number[]) => {
+        const store = viewer({ layers: [layer(7), layer(8)], clickFilterLayers });
+        await act(async () => {
+          store.dispatch(setMapMode("public"));
+        });
+        await act(async () =>
+          (recorded.map.onClick as (e: unknown) => void)({
+            features: [featureOf(7), featureOf(8)],
+            point: { x: 10, y: 10 },
+            lngLat: here,
+          })
+        );
+        const filter = store.getState().map.clickedFeatureForFilter;
+        cleanup();
+        return filter;
+      };
+      expect(await clicked([8])).toMatchObject({ layerProjectId: 8, properties: { name: "n8" } });
+      expect(await clicked([8, 7])).toMatchObject({ layerProjectId: 7 });
+      expect(await clicked()).toBeUndefined();
+      // A touch carries no features: the exact point is asked before the box around it.
+      const asked = vi
+        .spyOn(fakeMap, "queryRenderedFeatures")
+        .mockImplementation(((at: unknown) => (Array.isArray(at) ? [featureOf(7)] : [featureOf(8)])) as never);
+      const store = viewer({ layers: [layer(7), layer(8)], clickFilterLayers: [7, 8] });
+      await act(async () => {
+        store.dispatch(setMapMode("public"));
+      });
+      await click();
+      expect(store.getState().map.clickedFeatureForFilter).toMatchObject({ layerProjectId: 8 });
+      asked.mockRestore();
+    } finally {
+      vi.mocked(topFeature).mockImplementation(actual.topFeature);
+    }
+  });
+
   it("a click-only image keeps its click popup while the mouse moves", async () => {
     const facts = { count: 1, dtype: "uint8", scaled: false, colorTable: true, colorInterp: ["palette"] };
     vi.mocked(loadedRasterTileset).mockReturnValue({
@@ -1194,7 +1249,7 @@ describe("MapViewer raster popup", () => {
     });
     viewer({ layers: [formatted] }, "de");
     await click();
-    await waitFor(() => expect(popupText()).toContain("65.9"));
+    await waitFor(() => expect(popupText()).toContain("65,9"));
     expect(popupText()).not.toContain("65,937");
     cleanup();
     // An image's joined row of whole numbers stays as it is.

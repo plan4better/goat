@@ -16,6 +16,8 @@ interface ChipsFilterProps {
   multiple?: boolean;
   wrap?: boolean;
   showAllOption?: boolean;
+  /** Label of the chip that clears the filter; with it, a single-select filter shows that chip too. */
+  allOptionLabel?: string;
   customOrder?: string[];
   cqlFilter?: object;
   color?: string;
@@ -31,6 +33,7 @@ const ChipsFilter = ({
   multiple = false,
   wrap = true,
   showAllOption = true,
+  allOptionLabel,
   customOrder,
   cqlFilter,
   color = DEFAULT_WIDGET_COLOR,
@@ -63,8 +66,15 @@ const ChipsFilter = ({
   }, [labelMap]);
 
   const allSelected = allValues.length > 0 && allValues.every((v) => selectedValues.includes(v));
+  // Single select: the "all" chip stands for no value picked, the whole data.
+  const showAllChip = showAllOption && (multiple || !!allOptionLabel);
+  const allChipSelected = multiple ? allSelected : selectedValues.length === 0;
 
   const handleAllClick = () => {
+    if (!multiple) {
+      onSelectedValuesChange([]);
+      return;
+    }
     if (allSelected) {
       onSelectedValuesChange([]);
     } else {
@@ -128,16 +138,19 @@ const ChipsFilter = ({
             borderRadius: 2,
           },
         }}>
-        {multiple && showAllOption && (
+        {showAllChip && (
           <>
             <Chip
-              label={t("all")}
+              label={allOptionLabel || t("all")}
               size="small"
               clickable
               onClick={handleAllClick}
-              sx={selectableChipSx(theme, allSelected, color)}
+              sx={selectableChipSx(theme, allChipSelected, color)}
             />
-            <Divider orientation="vertical" flexItem sx={{ mx: 0.5, borderColor: theme.palette.text.disabled }} />
+            {/* The divider sets "all" apart from values that add up; in single select it is one choice among the others. */}
+            {multiple && (
+              <Divider orientation="vertical" flexItem sx={{ mx: 0.5, borderColor: theme.palette.text.disabled }} />
+            )}
           </>
         )}
         {visibleValues.map((value) => {
