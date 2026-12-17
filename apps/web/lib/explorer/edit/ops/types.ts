@@ -4,6 +4,7 @@
  * Operations never word anything themselves: the panel and the Apply bar do,
  * in the user's language.
  */
+import type { MoveStopFacts } from "@/lib/explorer/edit/ops/moveStop";
 import type { EditChange } from "@/lib/explorer/edit/types";
 
 /** A change as an operation builds it; the words are added by the caller. */
@@ -20,6 +21,16 @@ export interface Check {
   field?: string;
 }
 
+/** A path an edit draws anew or cuts, for the map's preview. */
+export type PathPreview = MoveStopFacts["paths"][number];
+
 export type Built<F> =
-  | { ok: true; rows: ChangeRows; facts: F; checks: Check[] }
+  | {
+      ok: true;
+      rows: ChangeRows;
+      facts: F;
+      checks: Check[];
+      /** The paths it cuts back (withTrimmedPaths), the part cut faint. */
+      cut?: PathPreview[];
+    }
   | { ok: false; refused: Check; facts: F | null; checks: Check[] };

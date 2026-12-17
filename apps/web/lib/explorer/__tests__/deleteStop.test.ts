@@ -83,7 +83,7 @@ describe("2.3 delete stop", () => {
   it("saves the stop, its stop times and the new headsigns as bundle rows", async () => {
     const built = await deleteStop(db, await idx(db, "S5"));
     if (!built.ok) throw new Error(built.refused.code);
-    expect(built.rows.gtfs).toEqual([
+    expect(built.rows.gtfs.filter((o) => o.op !== "reshape")).toEqual([
       { role: "stop_times", op: "delete", key: { trip_id: "T1", stop_sequence: 5 } },
       { role: "stop_times", op: "delete", key: { trip_id: "T2", stop_sequence: 5 } },
       { role: "stop_times", op: "delete", key: { trip_id: "T3", stop_sequence: 1 } },
@@ -91,6 +91,10 @@ describe("2.3 delete stop", () => {
       { role: "stops", op: "delete", key: { stop_id: "S5" } },
       { role: "trips", op: "update", key: { trip_id: "T1" }, values: { trip_headsign: "Fourth" } },
       { role: "trips", op: "update", key: { trip_id: "T2" }, values: { trip_headsign: "Fourth" } },
+    ]);
+    // The path T1 and T2 ran, cut back to S4, where they end now.
+    expect(built.rows.gtfs.filter((o) => o.op === "reshape")).toMatchObject([
+      { role: "shapes", stretches: [{ to: null, points: [] }] },
     ]);
   });
 

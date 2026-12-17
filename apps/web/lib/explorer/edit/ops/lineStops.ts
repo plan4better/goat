@@ -25,14 +25,13 @@ import { metres } from "@/lib/explorer/edit/ops/geo";
 import {
   type MoveStopFacts,
   type Router,
-  cutAt as cutPath,
   moveStop,
 } from "@/lib/explorer/edit/ops/moveStop";
 import { reroutePath } from "@/lib/explorer/edit/ops/reroute";
+import { pathsOf, withTrimmedPaths } from "@/lib/explorer/edit/ops/trimPaths";
 import type { Built, ChangeRows } from "@/lib/explorer/edit/ops/types";
 import { sqlNumber, sqlText } from "@/lib/explorer/edit/sql";
 import type { GtfsRowOp, Touch } from "@/lib/explorer/edit/types";
-import { modeOf, routeColor } from "@/lib/explorer/modes";
 
 /** How much of a line an edit on it changes, narrowest first. */
 export const SCOPE_LEVELS = ["variant", "direction", "line"] as const;
@@ -161,11 +160,15 @@ export async function removeFromLine(
   const built = await removeStops(db, [stop_idx], facts, trips);
   if (!built.ok) return { ...built, facts };
   const rows: ChangeRows = { ...built.rows, kind: "line_stop_remove" };
-  if (!pairs.length || !db.fork) return { ...built, facts, rows };
+  if (!pairs.length || !db.fork) {
+    const trimmed = await withTrimmedPaths(db, rows, await pathsOf(db, trips));
+    return { ...built, facts, rows: trimmed.rows, cut: trimmed.cut };
+  }
 
   // The path between its neighbours drawn anew, on the network as the
   // removal leaves it. A path drawn through the stops (no shape of the
   // feed's) is drawn anew by removeStops: passed over here.
+  let redrawn = { rows, checks: built.checks };
   const fork = await db.fork();
   try {
     await fork.exec("BEGIN TRANSACTION");
@@ -185,13 +188,16 @@ export async function removeFromLine(
         facts.paths.push(...drawn.facts.paths);
         for (const c of drawn.checks) if (!checks.some((x) => x.code === c.code)) checks.push(c);
       }
-      return { ok: true, facts, checks, rows: { ...rows, ...out, shapes: [...shapes] } };
+      redrawn = { rows: { ...rows, ...out, shapes: [...shapes] }, checks };
     } finally {
       await fork.exec("ROLLBACK");
     }
   } finally {
     await fork.close();
   }
+  // Its first or last stop taken off: its paths end where its trips now do.
+  const trimmed = await withTrimmedPaths(db, redrawn.rows, await pathsOf(db, trips));
+  return { ok: true, facts, checks: redrawn.checks, rows: trimmed.rows, cut: trimmed.cut };
 }
 
 // 3.1: a stop added to a line --------------------------------------------
@@ -848,33 +854,6 @@ export async function cutLine(
       );
   }
 
-  // For the map: each path the trips run, faint past the cut.
-  const [route] = await db.all<{ color: string | null; route_type: number | null }>(
-    `SELECT color, route_type FROM routes WHERE route_idx = ${sqlNumber(scope.route_idx)}`
-  );
-  const color = routeColor(route?.color ?? null, modeOf(route?.route_type ?? null));
-  const places = await db.all<{ shape_idx: number; shape_id: string; d: number }>(`
-    SELECT DISTINCT ps.shape_idx, m.shape_id, ps.d FROM pattern_shape_stops ps
-    JOIN patterns p USING (pattern_idx) JOIN shapes_meta m USING (shape_idx)
-    WHERE ps.pattern_idx IN (SELECT pattern_idx FROM trips WHERE trip_idx IN (${tripList}))
-      AND ps.shape_idx IN (SELECT shape_idx FROM trips WHERE trip_idx IN (${tripList}))
-      AND p.stops[ps.i + 1] = ${x} AND ps.d IS NOT NULL`);
-  for (const pl of places) {
-    if (facts.paths.some((q) => q.shape_idx === pl.shape_idx)) continue;
-    const pts = await db.all<{ lon: number; lat: number; d: number }>(
-      `SELECT lon, lat, d FROM shape_points WHERE shape_idx = ${sqlNumber(pl.shape_idx)} ORDER BY i`
-    );
-    if (pts.length < 2) continue;
-    facts.paths.push({
-      shape_idx: pl.shape_idx,
-      color,
-      coordinates: pts.map((q) => [q.lon, q.lat]),
-      drawn: [],
-      replaces: pl.shape_id,
-      old: cutPath(pts, [end === "end" ? { a: pl.d, b: null } : { a: null, b: pl.d }]),
-    });
-  }
-
   // The stop times past the cut, and their extras.
   const cutAt = `CASE trip_idx ${calls.map((c) => `WHEN ${c.trip_idx} THEN ${c.seq}`).join(" ")} END`;
   const gone = `trip_idx IN (${tripList}) AND stop_sequence ${end === "end" ? ">" : "<"} ${cutAt}`;
@@ -923,5 +902,11 @@ export async function cutLine(
     { table: "patterns", where: `pattern_idx IN (${pats})` },
     { table: "pattern_shape_stops", where: `pattern_idx IN (${pats})` },
   ];
-  return { ok: true, facts, checks: [], rows: { kind: "line_cut", touches, sql, gtfs } };
+  // Its paths end where its trips now do.
+  const trimmed = await withTrimmedPaths(
+    db,
+    { kind: "line_cut", touches, sql, gtfs },
+    await pathsOf(db, trips)
+  );
+  return { ok: true, facts, checks: [], rows: trimmed.rows, cut: trimmed.cut };
 }

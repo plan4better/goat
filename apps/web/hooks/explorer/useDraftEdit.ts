@@ -256,7 +256,7 @@ export function useDraftEdit(): DraftEdit | null {
     !(draft.kind === "line-extend" && draft.adds.length === 0);
   const drawn = now ?? (buildable && shown?.kind !== "stop-move" ? shown : null);
   useEffect(() => {
-    const paths =
+    const own =
       (drawn?.kind === "stop-move" ||
         drawn?.kind === "line-stop-add" ||
         drawn?.kind === "line-stop-remove" ||
@@ -268,6 +268,10 @@ export function useDraftEdit(): DraftEdit | null {
       (drawn.built.ok || drawn.kind === "line-new")
         ? (drawn.built.facts?.paths ?? null)
         : null;
+    // Any edit's paths cut back (withTrimmedPaths): the part cut faint.
+    const cut = drawn?.built.ok ? (drawn.built.cut ?? []) : [];
+    const all = [...(own ?? []), ...cut];
+    const paths = all.length ? all : null;
     const line = (coordinates: [number, number][], kind: DraftPathKind, color: string) => ({
       type: "Feature" as const,
       geometry: { type: "LineString" as const, coordinates },

@@ -211,7 +211,9 @@ class Stretch(BaseModel):
     """A stretch of a shape drawn anew: from and to as shares of its length
     (none: its start or end), straight through ``points`` (lon, lat). The
     moved stop is ``points[stop_point]``: the first, or, where the stretch
-    follows the streets to it, wherever the route reaches it."""
+    follows the streets to it, wherever the route reaches it. No points, to
+    its start or end: that end cut off, no trip running it any more (a line
+    shortened, 17 Dec 2026)."""
 
     model_config = {"populate_by_name": True}
 
@@ -220,11 +222,21 @@ class Stretch(BaseModel):
     #: Where the stop drawn through was on the shape, as a share: its stop
     #: times move on by as far as its new point lies past it.
     at: Optional[float] = Field(None, ge=0, le=1)
-    points: List[Tuple[float, float]] = Field(..., min_length=1, max_length=10_000)
+    points: List[Tuple[float, float]] = Field(..., max_length=10_000)
     stop_point: int = Field(0, ge=0)
 
     @model_validator(mode="after")
     def _stop_on_it(self) -> "Stretch":
+        if not self.points:
+            # No points cuts one end off: never a stretch inside the shape,
+            # nor the whole of it.
+            if (self.start is None) == (self.end is None):
+                raise ValueError(
+                    "a stretch with no points runs to exactly one end of its shape"
+                )
+            if self.stop_point:
+                raise ValueError("stop_point is past the stretch's points")
+            return self
         if self.stop_point >= len(self.points):
             raise ValueError("stop_point is past the stretch's points")
         return self
