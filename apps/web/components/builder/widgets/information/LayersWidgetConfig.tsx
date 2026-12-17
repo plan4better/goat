@@ -123,27 +123,6 @@ const LayersWidgetConfig = ({ config, onChange }: LayersWidgetConfigProps) => {
     [excludedLayers, handleOptionChange]
   );
 
-  const toggleGroupExclusion = useCallback(
-    (groupId: number) => {
-      const groupLayerIds = filteredLayers
-        .filter((l) => l.layer_project_group_id === groupId)
-        .map((l) => l.id);
-      const allExcluded = groupLayerIds.every((id) => excludedLayers.includes(id));
-      let current = [...excludedLayers];
-      if (allExcluded) {
-        // Include all
-        current = current.filter((id) => !groupLayerIds.includes(id));
-      } else {
-        // Exclude all
-        groupLayerIds.forEach((id) => {
-          if (!current.includes(id)) current.push(id);
-        });
-      }
-      handleOptionChange("excluded_layers", current);
-    },
-    [excludedLayers, handleOptionChange]
-  );
-
   const toggleArrayOption = useCallback(
     (key: string, arr: number[], id: number) => {
       const current = [...arr];
@@ -194,6 +173,138 @@ const LayersWidgetConfig = ({ config, onChange }: LayersWidgetConfigProps) => {
     [layerGroups]
   );
 
+  const childGroups = (parentId: number) =>
+    (layerGroups || []).filter((g) => g.parent_id === parentId).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+  /** The layers of a group and of every group below it. */
+  const subtreeLayerIds = (groupId: number): number[] => [
+    ...filteredLayers.filter((l) => l.layer_project_group_id === groupId).map((l) => l.id),
+    ...childGroups(groupId).flatMap((g) => subtreeLayerIds(g.id)),
+  ];
+
+  // A group's checkbox covers its subgroups' layers too
+  const toggleGroupExclusion = (groupId: number) => {
+    const groupLayerIds = subtreeLayerIds(groupId);
+    const allExcluded = groupLayerIds.every((id) => excludedLayers.includes(id));
+    let current = [...excludedLayers];
+    if (allExcluded) {
+      // Include all
+      current = current.filter((id) => !groupLayerIds.includes(id));
+    } else {
+      // Exclude all
+      groupLayerIds.forEach((id) => {
+        if (!current.includes(id)) current.push(id);
+      });
+    }
+    handleOptionChange("excluded_layers", current);
+  };
+
+  // Every group, its subgroups below it: a subgroup gets the same settings as a top-level one
+  const renderGroup = (group: (typeof topLevelGroups)[number], depth: number): React.ReactNode => {
+    const groupLayers = filteredLayers.filter((l) => l.layer_project_group_id === group.id);
+    const subtreeIds = subtreeLayerIds(group.id);
+    const allExcluded = subtreeIds.length > 0 && subtreeIds.every((id) => excludedLayers.includes(id));
+    const someExcluded = subtreeIds.some((id) => excludedLayers.includes(id));
+    return (
+      <Stack key={group.id} spacing={0} sx={{ pl: depth ? 2 : 0 }}>
+        {/* Group row */}
+        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ py: 0.25 }}>
+          <Checkbox
+            size="small"
+            checked={!allExcluded}
+            indeterminate={someExcluded && !allExcluded}
+            onChange={() => toggleGroupExclusion(group.id)}
+            sx={{ p: 0.25 }}
+          />
+          <GroupIconButton
+            marker={opts[`group_icon_${group.id}`] as Marker | undefined}
+            onSelectMarker={(marker) => handleOptionChange(`group_icon_${group.id}`, marker)}
+          />
+          <Typography variant="body2" fontWeight={600} sx={{ flex: 1 }} noWrap>
+            {group.name}
+          </Typography>
+          <GroupInfoButton
+            groupName={group.name}
+            value={groupInfo[String(group.id)] ?? ""}
+            onChange={(value) => handleGroupInfoChange(group.id, value)}
+          />
+        </Stack>
+        {/* How the group is shown: a list, or one layer at a time. Offered where there is
+            something to switch between (the switcher leaves out tables and locked layers),
+            and always once set, so it can be undone. */}
+        {(groupSwitchers[String(group.id)] ||
+          groupLayers.filter((l) => !excludedLayers.includes(l.id) && l.type !== "table" && !l.locked)
+            .length >= 2) && (
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ pl: 3.5, pb: 0.5 }}>
+            <Select
+              size="small"
+              value={groupSwitchers[String(group.id)]?.layout ?? "list"}
+              onChange={(e) => handleGroupTypeChange(group.id, e.target.value as "list" | GroupSwitcherLayoutType)}
+              inputProps={{ "aria-label": `${t("layout_style")}: ${group.name}` }}
+              sx={{ fontSize: "0.8125rem", minWidth: 110, "& .MuiSelect-select": { py: 0.5 } }}>
+              <MenuItem value="list">{t("list")}</MenuItem>
+              <MenuItem value="chips">{t("chips")}</MenuItem>
+              <MenuItem value="slider">{t("slider")}</MenuItem>
+              <MenuItem value="dropdown">{t("dropdown")}</MenuItem>
+            </Select>
+            {groupSwitchers[String(group.id)] && (
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={groupSwitchers[String(group.id)]?.show_play ?? false}
+                    onChange={(e) => handleGroupPlayChange(group.id, e.target.checked)}
+                  />
+                }
+                label={<Typography variant="body2">{t("play")}</Typography>}
+                sx={{ ml: 0 }}
+              />
+            )}
+          </Stack>
+        )}
+        {/* A folding group has no switch on its row: opening it shows nothing yet,
+            closing it switches off everything under it. Not for a switcher group,
+            whose row already picks one layer. */}
+        {!groupSwitchers[String(group.id)] && (
+          <FormControlLabel
+            control={
+              <Checkbox
+                size="small"
+                checked={foldingGroups.includes(group.id)}
+                onChange={() =>
+                  handleSetupChange(
+                    "folding_groups",
+                    foldingGroups.includes(group.id)
+                      ? foldingGroups.filter((id) => id !== group.id)
+                      : [...foldingGroups, group.id]
+                  )
+                }
+              />
+            }
+            label={<Typography variant="body2">{t("fold_only")}</Typography>}
+            sx={{ ml: 3, mb: 0.5 }}
+          />
+        )}
+        {/* Layers in group */}
+        {groupLayers.map((l) => (
+          <ConfigLayerRow
+            key={l.id}
+            name={l.name || ""}
+            included={!excludedLayers.includes(l.id)}
+            legendShow={!legendHiddenLayers.includes(l.id)}
+            legendSimple={legendSimpleLayers.includes(l.id)}
+            downloadable={downloadableLayers.includes(l.id)}
+            onToggleInclude={() => toggleLayerExclusion(l.id)}
+            onToggleLegend={() => toggleArrayOption("legend_hidden_layers", legendHiddenLayers, l.id)}
+            onToggleSimpleLegend={() => toggleArrayOption("legend_simple_layers", legendSimpleLayers, l.id)}
+            onToggleDownload={() => toggleArrayOption("downloadable_layers", downloadableLayers, l.id)}
+          />
+        ))}
+        {childGroups(group.id).map((child) => renderGroup(child, depth + 1))}
+      </Stack>
+    );
+  };
+
   return (
     <Stack direction="column" spacing={2} justifyContent="space-between">
       {/* Info */}
@@ -229,108 +340,7 @@ const LayersWidgetConfig = ({ config, onChange }: LayersWidgetConfigProps) => {
         active
         baseOptions={
           <Stack spacing={0}>
-            {topLevelGroups.map((group) => {
-              const groupLayers = filteredLayers.filter((l) => l.layer_project_group_id === group.id);
-              const allExcluded = groupLayers.length > 0 && groupLayers.every((l) => excludedLayers.includes(l.id));
-              const someExcluded = groupLayers.some((l) => excludedLayers.includes(l.id));
-              return (
-                <Stack key={group.id} spacing={0}>
-                  {/* Group row */}
-                  <Stack direction="row" alignItems="center" spacing={0.5} sx={{ py: 0.25 }}>
-                    <Checkbox
-                      size="small"
-                      checked={!allExcluded}
-                      indeterminate={someExcluded && !allExcluded}
-                      onChange={() => toggleGroupExclusion(group.id)}
-                      sx={{ p: 0.25 }}
-                    />
-                    <GroupIconButton
-                      marker={opts[`group_icon_${group.id}`] as Marker | undefined}
-                      onSelectMarker={(marker) => handleOptionChange(`group_icon_${group.id}`, marker)}
-                    />
-                    <Typography variant="body2" fontWeight={600} sx={{ flex: 1 }} noWrap>
-                      {group.name}
-                    </Typography>
-                    <GroupInfoButton
-                      groupName={group.name}
-                      value={groupInfo[String(group.id)] ?? ""}
-                      onChange={(value) => handleGroupInfoChange(group.id, value)}
-                    />
-                  </Stack>
-                  {/* How the group is shown: a list, or one layer at a time. Offered where there is
-                      something to switch between (the switcher leaves out tables and locked layers),
-                      and always once set, so it can be undone. */}
-                  {(groupSwitchers[String(group.id)] ||
-                    groupLayers.filter((l) => !excludedLayers.includes(l.id) && l.type !== "table" && !l.locked)
-                      .length >= 2) && (
-                    <Stack direction="row" alignItems="center" spacing={1} sx={{ pl: 3.5, pb: 0.5 }}>
-                      <Select
-                        size="small"
-                        value={groupSwitchers[String(group.id)]?.layout ?? "list"}
-                        onChange={(e) => handleGroupTypeChange(group.id, e.target.value as "list" | GroupSwitcherLayoutType)}
-                        inputProps={{ "aria-label": `${t("layout_style")}: ${group.name}` }}
-                        sx={{ fontSize: "0.8125rem", minWidth: 110, "& .MuiSelect-select": { py: 0.5 } }}>
-                        <MenuItem value="list">{t("list")}</MenuItem>
-                        <MenuItem value="chips">{t("chips")}</MenuItem>
-                        <MenuItem value="slider">{t("slider")}</MenuItem>
-                        <MenuItem value="dropdown">{t("dropdown")}</MenuItem>
-                      </Select>
-                      {groupSwitchers[String(group.id)] && (
-                        <FormControlLabel
-                          control={
-                            <Checkbox
-                              size="small"
-                              checked={groupSwitchers[String(group.id)]?.show_play ?? false}
-                              onChange={(e) => handleGroupPlayChange(group.id, e.target.checked)}
-                            />
-                          }
-                          label={<Typography variant="body2">{t("play")}</Typography>}
-                          sx={{ ml: 0 }}
-                        />
-                      )}
-                    </Stack>
-                  )}
-                  {/* A folding group has no switch on its row: opening it shows nothing yet,
-                      closing it switches off everything under it. Not for a switcher group,
-                      whose row already picks one layer. */}
-                  {!groupSwitchers[String(group.id)] && (
-                    <FormControlLabel
-                      control={
-                        <Checkbox
-                          size="small"
-                          checked={foldingGroups.includes(group.id)}
-                          onChange={() =>
-                            handleSetupChange(
-                              "folding_groups",
-                              foldingGroups.includes(group.id)
-                                ? foldingGroups.filter((id) => id !== group.id)
-                                : [...foldingGroups, group.id]
-                            )
-                          }
-                        />
-                      }
-                      label={<Typography variant="body2">{t("fold_only")}</Typography>}
-                      sx={{ ml: 3, mb: 0.5 }}
-                    />
-                  )}
-                  {/* Layers in group */}
-                  {groupLayers.map((l) => (
-                    <ConfigLayerRow
-                      key={l.id}
-                      name={l.name || ""}
-                      included={!excludedLayers.includes(l.id)}
-                      legendShow={!legendHiddenLayers.includes(l.id)}
-                      legendSimple={legendSimpleLayers.includes(l.id)}
-                      downloadable={downloadableLayers.includes(l.id)}
-                      onToggleInclude={() => toggleLayerExclusion(l.id)}
-                      onToggleLegend={() => toggleArrayOption("legend_hidden_layers", legendHiddenLayers, l.id)}
-                      onToggleSimpleLegend={() => toggleArrayOption("legend_simple_layers", legendSimpleLayers, l.id)}
-                      onToggleDownload={() => toggleArrayOption("downloadable_layers", downloadableLayers, l.id)}
-                    />
-                  ))}
-                </Stack>
-              );
-            })}
+            {topLevelGroups.map((group) => renderGroup(group, 0))}
             {/* Ungrouped layers */}
             {filteredLayers
               .filter((l) => !l.layer_project_group_id)
