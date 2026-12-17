@@ -1436,7 +1436,8 @@ A tile or any bbox query skips the row groups whose `bbox` column misses its
 window, which only helps when neighbours on the map are neighbours in the
 file. Every write of a layer's rows (the ingest and replace in `tools/base.py`
 and `tools/layer_replace.py`, the workflow result in `tools/finalize_layer.py`,
-the catalog copy in `tools/catalog_materialize.py`, and the parquet writers in
+the catalog copy in `tools/catalog_materialize.py`, the project import in
+`tools/project_import.py`, and the parquet writers in
 `io/parquet.py` and `io/geoparquet.py`) therefore sorts along a Hilbert curve
 over the rows' own extent, with `hilbert_key` (`io/spatial_order.py`).
 DuckDB's `ST_Hilbert` without that box maps the coordinates' raw float bits
@@ -1445,7 +1446,9 @@ whole country, and every tile read the whole table.
 
 An upload is sorted once, when the converter writes it (`io/parquet.py`), and
 its ingest (`tools/layer_import.py`) writes the rows in the file's order
-instead of sorting them again (`create_hilbert_table` with `in_order`). A sort
+instead of sorting them again (`create_hilbert_table` with `in_order`). So
+does a project import, as the export wrote each layer in the lake's order;
+it computes the layer's `bbox` anew, which an archive may lack. A sort
 holds every row in memory at once, and a writer its whole row group, while the
 job's DuckLake connection has a quarter of the worker
 (`utils/container_memory.py`): a layer of many attributes or of long lines

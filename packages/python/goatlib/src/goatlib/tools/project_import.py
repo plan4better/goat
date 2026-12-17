@@ -31,7 +31,9 @@ from pydantic import BaseModel, Field
 
 from goatlib.connections.resources import without_service_keys
 from goatlib.filter.area_layers import node_area_refs
-from goatlib.io.bbox_columns import is_bbox_struct
+from goatlib.io.bbox_columns import BBOX_COLUMN, is_bbox_struct
+from goatlib.io.spatial_order import create_hilbert_table
+from goatlib.io.sql import sql_identifier, sql_literal
 from goatlib.models.project import DEFAULT_INITIAL_VIEW_STATE
 from goatlib.style.compute import stamp_computed
 from goatlib.style.configs import config_styles, stamp_config_styles, versioned
@@ -685,7 +687,11 @@ class ProjectImportRunner(SimpleToolRunner):
         new_user_id: str,
         new_layer_id: str,
     ) -> None:
-        """Create a DuckLake table from a parquet file (excluding bbox column)."""
+        """Create a DuckLake table from a parquet file.
+
+        The archive's bounding-box columns are left out and a layer with a
+        geometry gets its ``bbox`` anew: geoapi skips row groups on it, and an
+        archive may come without one."""
         if self.settings is None:
             raise RuntimeError("Settings not initialized")
 
@@ -702,6 +708,7 @@ class ProjectImportRunner(SimpleToolRunner):
         ).fetchall()
         safe_col_re = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_ ]*$")
         columns = []
+        geometry = None  # an SQL expression for the layer's geometry
         for col in columns_result:
             name = col[0]
             if name == "bbox" or is_bbox_struct(str(col[1])):
@@ -714,14 +721,36 @@ class ProjectImportRunner(SimpleToolRunner):
             # its geometry as WKB BLOB. Restore the geometry type.
             if name == "geometry" and str(col[1]).upper() == "BLOB":
                 columns.append('ST_GeomFromWKB("geometry") AS "geometry"')
+                geometry = 'ST_GeomFromWKB("geometry")'
                 continue
+            if geometry is None and "GEOMETRY" in str(col[1]).upper():
+                geometry = sql_identifier(name)
             columns.append(f'"{name}"')
         col_list = ", ".join(columns)
 
-        # Create table from parquet
-        self.duckdb_con.execute(
-            f"CREATE TABLE {table_path} AS SELECT {col_list} FROM '{parquet_path}'"
-        )
+        if geometry is None:
+            self.duckdb_con.execute(
+                f"CREATE TABLE {table_path} AS SELECT {col_list} FROM '{parquet_path}'"
+            )
+        else:
+            # The export wrote the rows in the lake's order, which is a Hilbert
+            # curve over the layer (goatlib.io.spatial_order). Kept on one
+            # thread and in row groups sized from the rows, nearby rows share
+            # row groups and a tile reads only its own. A plain CREATE TABLE AS
+            # scrambles them, and every tile then reads the whole table.
+            g = geometry
+            bbox = (
+                f"struct_pack(xmin := ST_XMin({g}), ymin := ST_YMin({g}), "
+                f"xmax := ST_XMax({g}), ymax := ST_YMax({g})) AS {BBOX_COLUMN}"
+            )
+            create_hilbert_table(
+                self.duckdb_con,
+                table_path,
+                f"{col_list}, {bbox}",
+                f"read_parquet({sql_literal(str(parquet_path))})",
+                geometry,
+                in_order=True,
+            )
 
         self._track_new_table(new_layer_id, table_path)
         logger.info("Created DuckLake table: %s", table_path)
