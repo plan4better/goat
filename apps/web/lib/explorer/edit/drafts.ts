@@ -102,6 +102,9 @@ export type EditDraft =
       /** Placed on a line in "Edit stops": once created, added to
        * it between `a` and `b` (the insert's own Apply next). */
       onLine?: { a: number; b: number; scope: LineScope };
+      /** A station's platforms: stops without a station of their own that
+       * join it when it is created (11 Dec 2026), by stop_idx. */
+      platforms?: number[];
     }
   /** 2.3: a stop deleted, with all that calls there. */
   | { kind: "stop-delete"; stop_idx: number }

@@ -79,7 +79,7 @@ A grey hint under the bar says what to do next.
 
 <div class="step">
   <div class="step-number">2</div>
-  <div class="content">Fill in the fields in the right panel:<ul><li><code>Name</code>: required.</li><li><code>Type</code>: <code>Stop or platform</code> (default), <code>Station</code> or <code>Entrance or exit</code>.</li><li><code>Wheelchair</code>: <code>Unknown</code>, <code>Accessible</code> or <code>Not accessible</code>; in a station, <code>Inherit from station</code>.</li><li><code>Station</code>: optional for a stop or platform (<code>Not in a station</code>), required for an entrance.</li><li><code>Location</code>: the clicked position as latitude and longitude; type another to move it.</li></ul></div>
+  <div class="content">Fill in the fields in the right panel:<ul><li><code>Name</code>: required.</li><li><code>Type</code>: <code>Stop or platform</code> (default), <code>Station</code> or <code>Entrance or exit</code>.</li><li><code>Wheelchair</code>: <code>Unknown</code>, <code>Accessible</code> or <code>Not accessible</code>; in a station, <code>Inherit from station</code>.</li><li><code>Station</code>: optional for a stop or platform (<code>Not in a station</code>), required for an entrance.</li><li><code>In this station</code>, for a station: its stops or platforms. Click stops not yet in a station on the map, or search under <code>Add a stop or platform</code>; the × removes one.</li><li><code>Location</code>: the clicked position as latitude and longitude; type another to move it.</li></ul></div>
 </div>
 
 <div class="step">

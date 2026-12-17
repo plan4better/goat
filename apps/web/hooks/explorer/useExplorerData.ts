@@ -456,6 +456,8 @@ export interface LocationRow {
   lon: number | null;
   /** Its station's name, where it has one (useLocationsOfType). */
   parent_name?: string | null;
+  /** Its station, where it has one (useLocationsOfType). */
+  parent_idx?: number | null;
 }
 
 const LOCATION_COLUMNS = `stop_idx, stop_id, COALESCE(name, stop_id) AS name,
@@ -468,7 +470,7 @@ export function useLocationsOfType(db: SqlRunner | undefined, location_type: num
     d.all<LocationRow>(
       `SELECT s.stop_idx, s.stop_id, COALESCE(s.name, s.stop_id) AS name,
               CAST(COALESCE(s.location_type, 0) AS INTEGER) AS location_type, s.platform_code, s.lat, s.lon,
-              p.name AS parent_name
+              p.name AS parent_name, s.parent_idx
        FROM stops s LEFT JOIN stops p ON p.stop_idx = s.parent_idx
        WHERE COALESCE(s.location_type, 0) = ${Number(location_type)} ORDER BY 3`
     )

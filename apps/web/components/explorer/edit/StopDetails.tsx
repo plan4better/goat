@@ -14,11 +14,13 @@ import WorkspacesOutlinedIcon from "@mui/icons-material/WorkspacesOutlined";
 import {
   Autocomplete,
   Box,
+  IconButton,
   List,
   ListItemButton,
   MenuItem,
   Stack,
   TextField,
+  Tooltip,
   Typography,
   createFilterOptions,
 } from "@mui/material";
@@ -64,6 +66,7 @@ import { useExplorer } from "@/components/explorer/ExplorerContext";
 import { RouteListItem } from "@/components/explorer/RouteListItem";
 import { ICON_GAP, PX, SectionHeader } from "@/components/explorer/SectionHeader";
 import { StopMarker } from "@/components/explorer/StopMarker";
+import { MapPickNote } from "@/components/explorer/edit/MapPickNote";
 import { SELECTOR_HEIGHT } from "@/components/map/panels/common/Selector";
 
 /** The label column, as wide as the longest label ("Description"). */
@@ -692,14 +695,32 @@ export function LinesSection({ lines }: { lines: RouteRow[] }) {
   );
 }
 
+/** A station being created: the stops in no station yet picked to join it
+ * (11 Dec 2026), from the search or on the map (the Stop tool's click by
+ * one). */
+export interface PlatformPicking {
+  platforms: number[];
+  onChange: (next: number[]) => void;
+  /** Where the station is: the search lists the nearest first. */
+  at: [number, number];
+}
+
 /** What belongs to a station: its stops and platforms, its entrances; each
- * opens as itself. */
-export function StationSection({ stop_idx }: { stop_idx: number | null }) {
+ * opens as itself. A station being created lists the stops picked for it
+ * instead, each to take off again, and the search to pick more. */
+export function StationSection({
+  stop_idx,
+  picking,
+}: {
+  stop_idx: number | null;
+  picking?: PlatformPicking;
+}) {
   const { t } = useTranslation("common");
   const dispatch = useAppDispatch();
   const { db } = useExplorer();
   const query = useChildLocations(stop_idx === null ? undefined : db, stop_idx ?? -1);
   const children = stop_idx === null ? [] : (query.data ?? []);
+  if (picking) return <PickedPlatforms picking={picking} />;
   return (
     // What belongs together under the station: a group's mark.
     <DetailsSection icon={<WorkspacesOutlinedIcon sx={{ fontSize: 15 }} />} label={t("explorer_in_station")}>
@@ -736,18 +757,86 @@ export function StationSection({ stop_idx }: { stop_idx: number | null }) {
   );
 }
 
+/** A new station's stops picked to join it, and the search for more: only
+ * stops and platforms in no station yet. */
+function PickedPlatforms({ picking }: { picking: PlatformPicking }) {
+  const { t } = useTranslation("common");
+  const { db } = useExplorer();
+  const stops = useLocationsOfType(db, 0);
+  const all = useMemo(() => stops.data ?? [], [stops.data]);
+  const byIdx = useMemo(() => new Map(all.map((s) => [s.stop_idx, s])), [all]);
+  const free = useMemo(
+    () => all.filter((s) => s.parent_idx == null && !picking.platforms.includes(s.stop_idx)),
+    [all, picking.platforms]
+  );
+  const { at } = picking;
+  const away = useCallback(
+    (o: LocationRow) => (o.lon === null || o.lat === null ? null : metres([o.lon, o.lat], at)),
+    [at]
+  );
+  return (
+    <DetailsSection icon={<WorkspacesOutlinedIcon sx={{ fontSize: 15 }} />} label={t("explorer_in_station")}>
+      <Box sx={{ px: PX, pb: 2 }}>
+        {/* How they are picked, till the first is. */}
+        {!picking.platforms.length && <MapPickNote text={t("explorer_station_pick_note")} />}
+        {picking.platforms.map((idx) => {
+          const s = byIdx.get(idx);
+          return (
+            // As the station's rows: its mark, its name; here a way to take it off.
+            <Stack key={idx} direction="row" alignItems="center" spacing={1.5} sx={{ minHeight: 36 }}>
+              <Box sx={{ width: 16, display: "flex", justifyContent: "center", color: "text.secondary" }}>
+                {typeIcon(0)}
+              </Box>
+              <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>
+                {s?.platform_code ? t("explorer_platform", { code: s.platform_code }) : (s?.name ?? "…")}
+              </Typography>
+              <Tooltip title={t("explorer_station_platform_remove")} placement="top">
+                <IconButton
+                  size="small"
+                  aria-label={t("explorer_station_platform_remove")}
+                  onClick={() => picking.onChange(picking.platforms.filter((x) => x !== idx))}
+                  sx={{ color: "text.secondary" }}>
+                  <Icon iconName={ICON_NAME.XCLOSE} style={{ fontSize: 11 }} htmlColor="inherit" />
+                </IconButton>
+              </Tooltip>
+            </Stack>
+          );
+        })}
+        <Box sx={{ mt: picking.platforms.length ? 1 : 0 }}>
+          <NearestPicker
+            // Empty again for the next stop, once one is added.
+            key={picking.platforms.length}
+            options={free}
+            loading={stops.loading}
+            away={away}
+            value={null}
+            onChange={(s) => s !== null && picking.onChange([...picking.platforms, s])}
+            mark={<StopMarker size={10} />}
+            label={t("explorer_station_add_platform")}
+            placeholder={t("explorer_insert_choose")}
+            noOptions={t("explorer_no_stops")}
+          />
+        </Box>
+      </Box>
+    </DetailsSection>
+  );
+}
+
 /** The sections a location type has after its fields. */
 export function TypeSections({
   type,
   stop_idx,
   lines,
+  picking,
 }: {
   type: LocationType;
   stop_idx: number | null;
   lines: RouteRow[];
+  /** A station being created: its platforms to pick (StationSection). */
+  picking?: PlatformPicking;
 }) {
   if (type === 0) return <LinesSection lines={lines} />;
-  if (type === 1) return <StationSection stop_idx={stop_idx} />;
+  if (type === 1) return <StationSection stop_idx={stop_idx} picking={picking} />;
   return null;
 }
 

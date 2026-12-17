@@ -579,6 +579,8 @@ const explorerSlice = createSlice({
         // Its id is drawn by the panel, from the snapshot; kept on a move.
         stop_id: draft?.kind === "stop-new" ? draft.stop_id : null,
         values: draft?.kind === "stop-new" ? draft.values : NO_STOP_VALUES,
+        // A station's platforms picked so far stay with it.
+        ...(draft?.kind === "stop-new" && draft.platforms ? { platforms: draft.platforms } : {}),
       };
       state.panel = { stack: [], fromRoute: null };
       state.path = null;

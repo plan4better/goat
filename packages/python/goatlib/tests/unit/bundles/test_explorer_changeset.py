@@ -440,6 +440,45 @@ def test_a_station_made_a_stop_strands_its_platforms(
     ) == {("wrong_parent_location_type", "S1")}
 
 
+def test_a_new_station_takes_its_platforms_in_one_save(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # As the Explorer saves a station created with stops picked for it: the
+    # station inserted, then each stop given it as its station.
+    apply(
+        con,
+        [
+            {
+                "role": "stops",
+                "op": "insert",
+                "key": {"stop_id": "N"},
+                "values": {
+                    "stop_name": "New Station",
+                    "stop_lat": 52.5,
+                    "stop_lon": 13.43,
+                    "location_type": 1,
+                },
+            },
+            *(
+                {
+                    "role": "stops",
+                    "op": "update",
+                    "key": {"stop_id": s},
+                    "values": {"parent_station": "N"},
+                }
+                for s in ("S4", "X")
+            ),
+        ],
+    )
+    assert con.execute(
+        "SELECT stop_id FROM stops WHERE parent_station = 'N' ORDER BY 1"
+    ).fetchall() == [("S4",), ("X",)]
+    # S4 keeps its stop times.
+    assert one(con, "SELECT count(*) > 0 FROM stop_times WHERE stop_id = 'S4'") == (
+        True,
+    )
+
+
 def test_a_served_stop_stays_a_stop(con: duckdb.DuckDBPyConnection) -> None:
     assert refused(
         con,

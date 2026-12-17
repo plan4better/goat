@@ -16,7 +16,7 @@
 import { useTheme } from "@mui/material/styles";
 import type { FeatureCollection } from "geojson";
 import type { MapGeoJSONFeature, MapLayerMouseEvent } from "maplibre-gl";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 
@@ -33,6 +33,7 @@ import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
 import { EditModeLayers } from "@/components/explorer/edit/EditModeLayers";
 import { PickStopLayers } from "@/components/explorer/edit/PickStopLayers";
+import { notPickable, pickingPlatforms, snapStop } from "@/components/explorer/edit/stopSnap";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -261,12 +262,26 @@ export function ExplorerEditLayers() {
     return f ? (f.geometry.coordinates as LonLat) : null;
   }, [picked, network.stops]);
 
-  // The Stop tool: a crosshair, and a click places the stop there. The
-  // map's cursor is the measure tool's way too: given back on leaving.
+  // The Stop tool: a crosshair, and a click places the stop there; for a
+  // station being created, a click by a stop in no station adds it to the
+  // station instead (its platforms, 11 Dec 2026). The map's cursor is the
+  // measure tool's way too: given back on leaving.
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
   useEffect(() => {
     if (!map || tool !== "stop") return;
     dispatch(setMapCursor("crosshair"));
-    const onClick = (e: MapLayerMouseEvent) => dispatch(placeStop({ lon: e.lngLat.lng, lat: e.lngLat.lat }));
+    const onClick = (e: MapLayerMouseEvent) => {
+      const now = draftNow.current;
+      if (now?.kind === "stop-new" && pickingPlatforms(now)) {
+        const hit = snapStop(map.getMap(), e.point, notPickable(now), undefined, true);
+        if (hit) {
+          dispatch(setEditDraft({ ...now, platforms: [...(now.platforms ?? []), hit.stop_idx] }));
+          return;
+        }
+      }
+      dispatch(placeStop({ lon: e.lngLat.lng, lat: e.lngLat.lat }));
+    };
     map.on("click", onClick);
     return () => {
       map.off("click", onClick);

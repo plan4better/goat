@@ -578,7 +578,7 @@ async function build(
     case "stop-new":
       return {
         kind: draft.kind,
-        built: await createStop(db, draft.lon, draft.lat, draft.values, draft.stop_id ?? ""),
+        built: await createStop(db, draft.lon, draft.lat, draft.values, draft.stop_id ?? "", draft.platforms),
       };
     case "stop-delete":
       return { kind: draft.kind, built: await deleteStop(db, draft.stop_idx) };
@@ -763,7 +763,11 @@ function wordsFor(
             ...raw,
           }),
           impact:
-            locationKind(b.built.facts?.location_type) === "stop" ? t("explorer_not_served") : undefined,
+            locationKind(b.built.facts?.location_type) === "stop"
+              ? t("explorer_not_served")
+              : b.built.facts?.platforms
+                ? t("explorer_station_platforms_joining", { count: b.built.facts.platforms })
+                : undefined,
         },
         bar: { action: t(`explorer_create_${locationKind(b.built.facts?.location_type)}`) },
       };

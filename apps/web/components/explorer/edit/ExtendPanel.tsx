@@ -41,14 +41,8 @@ import { HopLine } from "@/components/explorer/RouteStops";
 import { PX } from "@/components/explorer/SectionHeader";
 import { StopMarker } from "@/components/explorer/StopMarker";
 import { directionLabel } from "@/components/explorer/directionWords";
-import {
-  FOCUS_NAME,
-  HopDistance,
-  MapPickNote,
-  RailEnd,
-  STOP_ROW,
-  StopLine,
-} from "@/components/explorer/edit/LineRows";
+import { FOCUS_NAME, HopDistance, RailEnd, STOP_ROW, StopLine } from "@/components/explorer/edit/LineRows";
+import { MapPickNote } from "@/components/explorer/edit/MapPickNote";
 import { NearestPicker, fieldSx } from "@/components/explorer/edit/StopDetails";
 import { SELECTOR_HEIGHT } from "@/components/map/panels/common/Selector";
 
