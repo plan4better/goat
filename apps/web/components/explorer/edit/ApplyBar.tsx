@@ -3,8 +3,10 @@
  * edit ends, a panel of its own under the right panel. For an edit on a line, how far
  * it reaches (Apply to); what it takes with it (a delete's card), its ≈
  * cost; Cancel, and the
- * edit's own action, greyed out while it is refused (why is said once, in a
- * toast: useDraftEdit).
+ * edit's own action, greyed out while it is refused. Why is said once, in a
+ * toast (useDraftEdit); for the edits taking a stop off trips, in the bar
+ * itself, beside the action it holds back (decided 17 Dec 2026: a toast
+ * reads as background work, gone before it is read).
  * What else an edit changes is the panel's to show, in sections of its own
  * kind (a stop's delete card).
  */
@@ -14,7 +16,7 @@ import { useTranslation } from "react-i18next";
 
 import { ICON_NAME } from "@p4b/ui/components/Icon";
 
-import type { DraftEdit } from "@/hooks/explorer/useDraftEdit";
+import { type DraftEdit, refusalInBar } from "@/hooks/explorer/useDraftEdit";
 
 import { PX, SectionHeader } from "@/components/explorer/SectionHeader";
 import { FixedScope, ScopePicker } from "@/components/explorer/edit/ScopePicker";
@@ -32,6 +34,14 @@ export function ApplyBar({
   const { t } = useTranslation("common");
   const { built, bar, applying } = edit;
   const nothing = built?.ok ? !built.rows.sql.length : true;
+  const refused = built && !built.ok && refusalInBar(edit.draft.kind) ? built.refused : null;
+  const blocked = refused && {
+    title: t("explorer_blocked_title"),
+    reason: t(`explorer_check_${refused.code}`, {
+      ...refused.params,
+      interpolation: { escapeValue: false },
+    }),
+  };
 
   return (
     // A panel of its own under the right panel, as the operating cost is
@@ -43,7 +53,12 @@ export function ApplyBar({
       {/* The edit as the change list will keep it: its name, and what else
           it changes. A destructive one on the delete cards' red ground,
           unless it has a card of its own below. */}
-      {titled && edit.words && <ChangeRow words={edit.words} danger={!!bar?.danger && !impact} />}
+      {/* Refused: why, in its place (17 Dec 2026). */}
+      {blocked ? (
+        <Blocked {...blocked} />
+      ) : (
+        titled && edit.words && <ChangeRow words={edit.words} danger={!!bar?.danger && !impact} />
+      )}
       {/* How far an edit on a line reaches, then what it takes with it,
           where it has a card for it. */}
       {/* Its tip where there is a choice to explain (ExplorerTips). */}
@@ -63,7 +78,8 @@ export function ApplyBar({
       {impact}
       {/* As the operating cost card: its coins, and the change a year in
           the card's step figures. */}
-      <Box>
+      {/* Refused, it has no cost to show. */}
+      <Box sx={{ display: blocked ? "none" : undefined }}>
         <SectionHeader icon={ICON_NAME.COINS} label={t("explorer_operating_cost")} px={0} />
         {bar?.costs ? (
           <Stack direction="row" alignItems="center" spacing={1} sx={{ minHeight: 24 }}>
@@ -114,6 +130,30 @@ export function ApplyBar({
           {bar?.action ?? t("done")}
         </Button>
       </Stack>
+    </Box>
+  );
+}
+
+/** Why the edit cannot be made, kept beside the action it holds back. */
+function Blocked({ title, reason }: { title: string; reason: string }) {
+  return (
+    <Box
+      role="alert"
+      sx={(theme) => ({
+        mb: "8px",
+        px: "12px",
+        py: "10px",
+        borderRadius: 1.5,
+        border: 1,
+        borderColor: alpha(theme.palette.error.main, 0.35),
+        bgcolor: alpha(theme.palette.error.main, 0.05),
+      })}>
+      <Typography variant="body2" fontWeight={700} color="error.main">
+        {title}
+      </Typography>
+      <Typography variant="body2" sx={{ mt: 0.5 }}>
+        {reason}
+      </Typography>
     </Box>
   );
 }

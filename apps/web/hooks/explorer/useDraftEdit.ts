@@ -148,6 +148,11 @@ export interface DraftEdit {
 
 /** The draft edit, for the panel parts that show what it changes. */
 export const DraftEditContext = createContext<DraftEdit | null>(null);
+
+/** The edits taking a stop off trips, whose refusal the Apply bar keeps
+ * beside their action instead of a toast (17 Dec 2026). */
+export const refusalInBar = (kind: EditDraft["kind"]) =>
+  kind === "line-stop-remove" || kind === "line-cut" || kind === "stop-delete";
 export const useDraftEditShown = () => useContext(DraftEditContext);
 
 let ids = 0;
@@ -227,7 +232,7 @@ export function useDraftEdit(): DraftEdit | null {
     if (!now) return;
     const words = (c: Check) =>
       t(`explorer_check_${c.code}`, { ...c.params, interpolation: { escapeValue: false } });
-    if (!now.built.ok && !now.built.refused.field)
+    if (!now.built.ok && !now.built.refused.field && !refusalInBar(now.kind))
       toast.error(words(now.built.refused), { toastId: now.built.refused.code });
     for (const c of now.built.checks)
       if (c.severity === "notice") toast.warning(words(c), { toastId: c.code });
