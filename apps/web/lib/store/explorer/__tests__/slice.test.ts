@@ -235,10 +235,33 @@ describe("explorer slice", () => {
     state = explorerReducer(state, setExplorerDrawing(drawing("R1")));
     expect(state.pattern).toEqual({ direction: 20, pattern_idx: null });
     expect(state.clickedShapes).toBeNull();
-    // A shape both directions run on tells nothing: the first direction.
+    // A shape both directions run on: the first of them.
     state = explorerReducer(state, selectExplorerRouteAt({ routeId: "R2", shapeIds: ["both"] }));
     state = explorerReducer(state, setExplorerDrawing(drawing("R2")));
-    expect(state.pattern).toBeNull();
+    expect(state.pattern).toEqual({ direction: 10, pattern_idx: null });
+    // The line's first direction runs elsewhere: never it (a network of one
+    // route, its directions far apart).
+    const network = {
+      ...drawing("R3"),
+      patternShapes: { 5: ["elsewhere"], 10: ["out", "both"], 20: ["back", "both"] },
+      directions: [
+        { key: 5, patterns: [5], name: { kind: "to" as const, place: "Far", via: null }, variants: [] },
+        ...drawing("R3").directions,
+      ],
+    };
+    state = explorerReducer(state, selectExplorerRouteAt({ routeId: "R3", shapeIds: ["both"] }));
+    state = explorerReducer(state, setExplorerDrawing(network));
+    expect(state.pattern).toEqual({ direction: 10, pattern_idx: null });
+    // Of those running there, the one with the most trips there.
+    state = explorerReducer(state, selectExplorerRouteAt({ routeId: "R4", shapeIds: ["both"] }));
+    state = explorerReducer(
+      state,
+      setExplorerDrawing({
+        ...drawing("R4"),
+        patternShapeTrips: { 10: { out: 50, both: 4 }, 20: { both: 30 } },
+      })
+    );
+    expect(state.pattern).toEqual({ direction: 20, pattern_idx: null });
   });
 
   it("mirrors the session's changes, and undo and redo in order", () => {

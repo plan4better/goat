@@ -30,7 +30,7 @@ import { NO_LINE_VALUES } from "@/lib/explorer/edit/drafts";
 import { routeMatches } from "@/lib/explorer/filters";
 import { highlightStore } from "@/lib/explorer/highlightStore";
 import { mapColor, mapPalette } from "@/lib/explorer/mapPalette";
-import { setExplorerPicker } from "@/lib/explorer/mapPick";
+import { nearestLines, setExplorerPicker } from "@/lib/explorer/mapPick";
 import { tint } from "@/lib/explorer/modes";
 import { networkStore, shapeColorExpression } from "@/lib/explorer/network";
 import { playbackClock } from "@/lib/explorer/playback";
@@ -321,8 +321,15 @@ export function ExplorerMapLayers() {
   // What a click offers to choose from: the lines under it, or the selected
   // line's directions where they share the track.
   const [choice, setChoice] = useState<
-    | { lon: number; lat: number; routeIds: string[]; shapeIds?: string[]; directions?: undefined }
-    | { lon: number; lat: number; directions: number[]; routeIds?: undefined; shapeIds?: undefined }
+    | {
+        lon: number;
+        lat: number;
+        routeIds: string[];
+        /** Each line's shapes nearest the click, its direction picked by them. */
+        shapesOf?: Record<string, string[]>;
+        directions?: undefined;
+      }
+    | { lon: number; lat: number; directions: number[]; routeIds?: undefined; shapesOf?: undefined }
     | null
   >(null);
   const pattern = useAppSelector((s) => s.explorer.pattern);
@@ -533,10 +540,30 @@ export function ExplorerMapLayers() {
     };
     /** The network's shapes under `point` that run a line the filter keeps:
      * the faded ones are not picked. */
+    const shownLinesNear = (point: { x: number; y: number }, radii = HIT_RADII) =>
+      near(point, LINE_LAYERS, radii).filter((f) =>
+        (network.shapes.get(String(f.properties?.shape_id ?? f.id))?.route_ids ?? []).some(kept)
+      );
     const shownShapesNear = (point: { x: number; y: number }, radii = HIT_RADII) =>
-      near(point, LINE_LAYERS, radii)
-        .map((f) => String(f.properties?.shape_id ?? f.id))
-        .filter((id) => (network.shapes.get(id)?.route_ids ?? []).some(kept));
+      shownLinesNear(point, radii).map((f) => String(f.properties?.shape_id ?? f.id));
+    /** Of the lines found, the ones nearest `point` as drawn (nearestLines). */
+    const nearestShapes = (point: { x: number; y: number }, found: ReturnType<typeof near>) =>
+      nearestLines(
+        point,
+        found.flatMap((f) => {
+          const g = f.geometry;
+          const parts =
+            g.type === "LineString" ? [g.coordinates] : g.type === "MultiLineString" ? g.coordinates : [];
+          return parts.length
+            ? [
+                {
+                  id: String(f.properties?.shape_id ?? f.id),
+                  parts: parts.map((line) => line.map((c) => map.project(c as [number, number]))),
+                },
+              ]
+            : [];
+        })
+      );
     const vehicleAt = (point: { x: number; y: number }) => {
       for (const r of HIT_RADII) {
         const found = vehicles.hit(point, r);
@@ -645,8 +672,10 @@ export function ExplorerMapLayers() {
       // The shapes under the pointer, kept: a route picked by them opens in
       // their direction (selectExplorerRouteAt).
       let clicked: string[] = [];
+      let found: ReturnType<typeof near> = [];
       const routesOf = (radii: number[]) => {
-        clicked = shownShapesNear(e.point, radii);
+        found = shownLinesNear(e.point, radii);
+        clicked = found.map((f) => String(f.properties?.shape_id ?? f.id));
         return [...new Set(clicked.flatMap((id) => network.shapes.get(id)?.route_ids ?? []))].filter(kept);
       };
       let routeIds = routesOf(HIT_RADII.slice(0, 1));
@@ -669,10 +698,24 @@ export function ExplorerMapLayers() {
         }
         routeIds = routesOf(HIT_RADII);
       }
+      // A line's direction from its shapes nearest the click: the other
+      // direction's track beside it is in the box too at a city's zoom.
+      const nearestOf = (routeId: string) =>
+        nearestShapes(
+          e.point,
+          found.filter((f) =>
+            (network.shapes.get(String(f.properties?.shape_id ?? f.id))?.route_ids ?? []).includes(routeId)
+          )
+        );
       if (routeIds.length === 1) {
-        dispatch(selectExplorerRouteAt({ routeId: routeIds[0], shapeIds: clicked }));
+        dispatch(selectExplorerRouteAt({ routeId: routeIds[0], shapeIds: nearestOf(routeIds[0]) }));
       } else if (routeIds.length > 1)
-        setChoice({ lon: e.lngLat.lng, lat: e.lngLat.lat, routeIds, shapeIds: clicked });
+        setChoice({
+          lon: e.lngLat.lng,
+          lat: e.lngLat.lat,
+          routeIds,
+          shapesOf: Object.fromEntries(routeIds.map((id) => [id, nearestOf(id)])),
+        });
       else dismiss();
     };
     // A click on nothing lets go of what is open, the latest first: the line
@@ -1499,7 +1542,7 @@ export function ExplorerMapLayers() {
                     dense
                     title={idle ? t("explorer_route_no_trips_on_date") : undefined}
                     onClick={() => {
-                      dispatch(selectExplorerRouteAt({ routeId: id, shapeIds: choice.shapeIds ?? [] }));
+                      dispatch(selectExplorerRouteAt({ routeId: id, shapeIds: choice.shapesOf?.[id] ?? [] }));
                       setChoice(null);
                     }}
                     sx={{ px: 1.5, gap: 1.25, minHeight: 34, opacity: idle ? 0.5 : 1 }}>

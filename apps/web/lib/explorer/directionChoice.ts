@@ -89,10 +89,24 @@ export function choiceFromValue(value: string): ExplorerPatternChoice {
 export function directionsOnShapes(
   shapeIds: string[],
   directions: { key: number; patterns: number[] }[],
-  patternShapes: Record<number, string[]>
+  patternShapes: Record<number, string[]>,
+  /** Each pattern's trips per shape: given, the directions with the most
+   * trips on the shapes come first, the line's order between equals. */
+  patternShapeTrips?: Record<number, Record<string, number>>
 ): number[] {
   const hit = new Set(shapeIds);
-  return directions
-    .filter((d) => d.patterns.some((p) => (patternShapes[p] ?? []).some((s) => hit.has(s))))
+  const on = directions.filter((d) =>
+    d.patterns.some((p) => (patternShapes[p] ?? []).some((s) => hit.has(s)))
+  );
+  if (!patternShapeTrips) return on.map((d) => d.key);
+  const trips = (d: { patterns: number[] }) =>
+    d.patterns.reduce(
+      (sum, p) =>
+        sum + Object.entries(patternShapeTrips[p] ?? {}).reduce((n, [s, k]) => n + (hit.has(s) ? k : 0), 0),
+      0
+    );
+  return on
+    .map((d) => ({ key: d.key, trips: trips(d) }))
+    .sort((a, b) => b.trips - a.trips)
     .map((d) => d.key);
 }

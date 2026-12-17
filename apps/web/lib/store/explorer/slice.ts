@@ -150,6 +150,9 @@ export interface ExplorerRouteDrawing {
   /** Each pattern's shapes — the feed's, or the line through its stops —:
    * what the map highlights when the Stops tab shows that pattern. */
   patternShapes: Record<number, string[]>;
+  /** Each pattern's trips on each of its shapes: of the directions running
+   * where the line is clicked, the one with the most trips there opens. */
+  patternShapeTrips?: Record<number, Record<string, number>>;
   /** The route's directions, each with its patterns (its main one first)
    * and its name: which pattern the map highlights for the picker's choice,
    * and how the map offers a direction to pick. */
@@ -480,14 +483,20 @@ const explorerSlice = createSlice({
     setExplorerDrawing: (state, action: PayloadAction<ExplorerRouteDrawing | null>) => {
       state.drawing = action.payload;
       // Clicked on the map: the direction of the shapes clicked, set with the
-      // drawing, so no view shows the first direction in between. Shapes both
-      // directions run on tell nothing: the first stays.
+      // drawing, so no view shows the first direction in between. Where
+      // several run on them, the one with the most trips there: never one
+      // that does not run there (a network of one route, Greater Anglia's,
+      // has 36 directions, a dozen of them through Ipswich).
       const clicked = state.clickedShapes;
       const drawing = action.payload;
       if (clicked && drawing && clicked.routeId === drawing.routeId) {
-        const keys = directionsOnShapes(clicked.shapeIds, drawing.directions, drawing.patternShapes);
-        if (keys.length === 1 && state.pattern === null)
-          state.pattern = { direction: keys[0], pattern_idx: null };
+        const keys = directionsOnShapes(
+          clicked.shapeIds,
+          drawing.directions,
+          drawing.patternShapes,
+          drawing.patternShapeTrips
+        );
+        if (keys.length && state.pattern === null) state.pattern = { direction: keys[0], pattern_idx: null };
         state.clickedShapes = null;
       }
     },

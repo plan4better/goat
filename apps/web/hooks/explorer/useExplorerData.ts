@@ -223,9 +223,9 @@ async function summarize(
 
   // The map: the route's shapes — the feed's, or the line through the stops
   // of trips without one (the snapshot's stop chains).
-  const shapes = await db.all<{ shape_id: string; pattern_idx: number }>(`
-    SELECT DISTINCT s.shape_id, t.pattern_idx FROM trips t JOIN shapes_meta s USING (shape_idx)
-    WHERE ${inTripRange(route, "t.")}`);
+  const shapes = await db.all<{ shape_id: string; pattern_idx: number; n: number }>(`
+    SELECT s.shape_id, t.pattern_idx, CAST(count(*) AS INTEGER) AS n FROM trips t JOIN shapes_meta s USING (shape_idx)
+    WHERE ${inTripRange(route, "t.")} GROUP BY 1, 2`);
   const coord = (idx: number): [number, number] | null => {
     const s = stops.get(idx);
     return s && s.lon != null && s.lat != null ? [s.lon, s.lat] : null;
@@ -264,6 +264,10 @@ async function summarize(
       })),
       patternShapes: shapes.reduce<Record<number, string[]>>((acc, s) => {
         (acc[s.pattern_idx] ??= []).push(s.shape_id);
+        return acc;
+      }, {}),
+      patternShapeTrips: shapes.reduce<Record<number, Record<string, number>>>((acc, s) => {
+        (acc[s.pattern_idx] ??= {})[s.shape_id] = s.n;
         return acc;
       }, {}),
       patternEnds: Object.fromEntries(
