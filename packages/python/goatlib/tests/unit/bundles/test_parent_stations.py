@@ -108,6 +108,68 @@ def test_a_stop_joins_the_station_its_feed_has(tmp_path: Path) -> None:
     assert _parents(path)["f:de:05374:48101:2:24"] == "f:de:05374:48101"
 
 
+def test_a_stop_joins_the_station_with_its_place_id_first(tmp_path: Path) -> None:
+    # A station with the place's own id and DELFI's <place>_G, the one
+    # platform with a station in the latter: the bay without one takes the
+    # station named by its place.
+    path = _stops(
+        tmp_path,
+        [
+            ("f", "f:de:08127:20016", "Hessental Ost", 49.0967, 9.7668, 1, None),
+            ("f", "f:de:08127:20016_G", "Hessental Ost", 49.0967, 9.7669, 1, None),
+            (
+                "f",
+                "f:de:08127:20016:3:2",
+                "Hessental Ost",
+                49.0968,
+                9.7675,
+                0,
+                "f:de:08127:20016_G",
+            ),
+            ("f", "f:de:08127:20016:1:1", "Hessental Ost", 49.0961, 9.7655, 0, None),
+        ],
+    )
+    add_parent_stations(duckdb.connect(), stops=path)
+    assert _parents(path)["f:de:08127:20016:1:1"] == "f:de:08127:20016"
+
+
+def test_a_stop_joins_the_station_the_rest_of_its_place_has(tmp_path: Path) -> None:
+    # DELFI's station is <place>_G, an id naming no place; the platforms have
+    # it, the place's own stop and a bay do not: they join it, no second
+    # station is made.
+    path = _stops(
+        tmp_path,
+        [
+            ("f", "f:de:08127:20015_G", "Hessental Bahnhof", 49.0967, 9.7668, 1, None),
+            (
+                "f",
+                "f:de:08127:20015:3:2",
+                "Hessental Bahnhof",
+                49.0968,
+                9.7675,
+                0,
+                "f:de:08127:20015_G",
+            ),
+            ("f", "f:de:08127:20015", "Hessental Bahnhof", 49.0967, 9.7674, 0, None),
+            (
+                "f",
+                "f:de:08127:20015:1:1",
+                "Hessental Bahnhof",
+                49.0961,
+                9.7655,
+                0,
+                None,
+            ),
+        ],
+    )
+    counts = add_parent_stations(duckdb.connect(), stops=path)
+    assert counts == {"place": 2, "nearby": 0, "name": 0, "stations": 0}
+    parents = _parents(path)
+    assert parents["f:de:08127:20015"] == "f:de:08127:20015_G"
+    assert parents["f:de:08127:20015:1:1"] == "f:de:08127:20015_G"
+    assert list(_stations(path)) == ["f:de:08127:20015_G"]
+
+
 def test_stops_of_a_name_chained_nearby_share_a_station(tmp_path: Path) -> None:
     # A, B and C each within reach of the next (C 310 m from A); D, of the
     # same name 5 km away, is another place and alone.

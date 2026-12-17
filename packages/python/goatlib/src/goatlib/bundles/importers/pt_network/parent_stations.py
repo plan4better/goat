@@ -9,8 +9,10 @@ stop, and most feeds in the Netherlands, Austria, Denmark and Hungary. So
 
 1. **Place ids.** Stop ids in the scheme of Germany (DHID) and Austria name
    their place: ``de:08118:3456:0:3`` is a bay of ``de:08118:3456``. A feed's
-   stops of one place share a station, the feed's own where it has one; a
-   stop far from the rest of its place (``PLACE_M``) is left to the steps
+   stops of one place share a station, the feed's own where it has one: the
+   station with the place's id, else the one the place's other stops have
+   (DELFI's ``de:08127:20015_G``, which names no place), within ``STATION_M``.
+   A stop far from the rest of its place (``PLACE_M``) is left to the steps
    after.
 2. **A named station nearby.** A stop takes the station of the nearest stop of
    its feed with the same name within ``LINK_M`` that has one: a bus bay
@@ -54,6 +56,11 @@ SPAN_M = 500
 #: be of the place: one id given to two places (DELFI's ``de:05154:35265``,
 #: Kleve and Kleve near Itzehoe, 162 km apart) is two places.
 PLACE_M = 1000
+
+#: How far, in metres, a stop may lie from the station the rest of its place
+#: has, and join it: a station's platforms and bays lie within a few hundred
+#: metres of it.
+STATION_M = 500
 
 #: The place part of a stop id in the DHID scheme (Germany, Austria), after
 #: an optional prefix (a merged network's ``<feed>:``): country, region, place.
@@ -173,13 +180,36 @@ def _group(con: "DuckDBPyConnection", stops: str, cols: Set[str]) -> Dict[str, i
                    any_value(s.kind) AS existing_kind
             FROM placed p LEFT JOIN _ps_stops s ON s.stop_id = p.place
             GROUP BY ALL
+        ),
+        -- The station the place's other stops have in the feed, where they
+        -- agree on one: a stop of the place left without it joins it.
+        owned AS (
+            SELECT o.feed, regexp_extract(o.stop_id, '{PLACE_ID_PATTERN}', 1) AS place,
+                   min(o.parent) AS station
+            FROM _ps_stops o
+            WHERE o.kind = 0 AND o.parent IS NOT NULL
+            GROUP BY ALL
+            HAVING place <> '' AND count(DISTINCT o.parent) = 1
+        ),
+        theirs AS (
+            SELECT p.sid, w.station
+            FROM placed p
+            JOIN owned w USING (feed, place)
+            JOIN _ps_stops i ON i.sid = p.sid
+            JOIN _ps_stops st ON st.stop_id = w.station AND st.feed = p.feed AND st.kind = 1
+            WHERE _hav_m(i.lat, i.lon, st.lat, st.lon) <= {STATION_M}
         )
         SELECT p.sid,
-               CASE WHEN g.existing_kind IS NULL OR g.existing_kind = 1 THEN p.place
+               -- The station with the place's id, else the one the rest of
+               -- the place has, else a new one.
+               CASE WHEN g.existing_kind = 1 THEN p.place
+                    WHEN t.station IS NOT NULL THEN t.station
+                    WHEN g.existing_kind IS NULL THEN p.place
                     ELSE p.place || '{STATION_SUFFIX}' END AS station,
-               coalesce(g.existing_kind = 1, false) AS known
+               t.station IS NOT NULL OR coalesce(g.existing_kind = 1, false) AS known
         FROM placed p JOIN places g USING (feed, place)
-        WHERE g.n >= 2 OR g.existing_kind = 1
+        LEFT JOIN theirs t USING (sid)
+        WHERE g.n >= 2 OR g.existing_kind = 1 OR t.station IS NOT NULL
         """
     )
     con.execute(
