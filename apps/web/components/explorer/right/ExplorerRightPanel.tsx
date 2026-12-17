@@ -190,7 +190,8 @@ function RightPanel() {
             {whole && <Box sx={{ borderTop: 1, borderColor: "divider", flexShrink: 0 }}>{applyBar}</Box>}
           </FloatingPanel>
         )}
-        {edit && !whole && (
+        {/* A dialog's one-step edit has no Apply bar: its dialog applies it. */}
+        {edit && !whole && edit.draft.kind !== "route-details" && edit.draft.kind !== "stop-details" && (
           <FloatingPanel width={EXPLORER_RIGHT_PANEL_WIDTH} minHeight={0} sx={{ flexShrink: 0 }}>
             {applyBar}
           </FloatingPanel>
