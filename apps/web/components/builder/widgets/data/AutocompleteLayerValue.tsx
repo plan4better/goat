@@ -195,8 +195,10 @@ const AutocompleteLayerValue = (props: AutocompleteLayerValueProps) => {
             maxHeight: "350px",
           },
         }}
-        renderOption={(renderProps, option: OptionItem, { selected }) => (
-          <li {...renderProps} key={option.value}>
+        renderOption={({ key: _key, ...renderProps }, option: OptionItem, { selected }) => (
+          // The key goes before the spread: after it, JSX falls back to createElement and React
+          // warns about the li's children
+          <li key={option.value} {...renderProps}>
             {props.multiple && <Checkbox sx={{ mr: 1, p: 0 }} size="small" checked={selected} />}
             <Typography variant="body2" fontWeight="bold">
               {getLabel(option.value)}
