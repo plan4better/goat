@@ -62,8 +62,11 @@ describe("embedDocument", () => {
   });
 
   it("does not let a value break out of the script", () => {
-    const html = embedDocument("<p></p>", [], "</script><script>alert(1)</script>") ?? "";
-    expect(html.match(/<script>/g)).toHaveLength(1);
+    for (const value of ["</script><script>alert(1)</script>", "</SCRIPT><SCRIPT>alert(1)</SCRIPT>"]) {
+      const html = embedDocument("<p></p>", [value], value) ?? "";
+      // Every "<" in a value is escaped, so the document has only the one tag it puts in itself.
+      expect(html.split("<").length - 1).toBe("<!doctype html><script></script><p></p>".split("<").length - 1);
+    }
   });
 });
 
