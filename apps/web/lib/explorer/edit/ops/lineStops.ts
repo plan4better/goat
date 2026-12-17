@@ -24,6 +24,7 @@ import { type DeleteStopFacts, removeStops, tripFiguresSql } from "@/lib/explore
 import { metres } from "@/lib/explorer/edit/ops/geo";
 import {
   type MoveStopFacts,
+  ROAD_MODES,
   type Router,
   moveStop,
 } from "@/lib/explorer/edit/ops/moveStop";
@@ -32,6 +33,7 @@ import { pathsOf, withTrimmedPaths } from "@/lib/explorer/edit/ops/trimPaths";
 import type { Built, ChangeRows } from "@/lib/explorer/edit/ops/types";
 import { sqlNumber, sqlText } from "@/lib/explorer/edit/sql";
 import type { GtfsRowOp, Touch } from "@/lib/explorer/edit/types";
+import { modeOf } from "@/lib/explorer/modes";
 
 /** How much of a line an edit on it changes, narrowest first. */
 export const SCOPE_LEVELS = ["variant", "direction", "line"] as const;
@@ -208,8 +210,14 @@ export async function removeFromLine(
 // 3.1: a stop added to a line --------------------------------------------
 
 /** How near a line's path a stop added to it lies on it: the path stays,
- * the stop placed where the path passes it (6 Nov 2026). */
+ * the stop placed where the path passes it (6 Nov 2026). For a line on the
+ * streets, which Snap redraws along them; ON_TRACK_M for the others. */
 export const ON_PATH_M = 15;
+
+/** The same for a line Snap does not route (rail, ferry, cable): a station
+ * stands beside its tracks, and the path drawn straight to it would lose
+ * the tracks' own line between its neighbours (decided 11 Dec 2026). */
+export const ON_TRACK_M = 50;
 
 type LonLat = [number, number];
 
@@ -343,7 +351,8 @@ function nearestOn(
 /** 3.1: `stop_idx` added between `a` and `b` for the trips `scope` takes,
  * timed as the planner chose (`timing`, 3 Dec 2026: automatic or manual,
  * minutes after the stop before), the trips' other times kept.
- * Within ON_PATH_M of the path it is placed where the path passes it; else
+ * Within ON_PATH_M of the path (ON_TRACK_M for a line not on the streets)
+ * it is placed where the path passes it; else
  * the path between `a` and `b` is drawn anew through it, straight or with
  * Snap along the streets, as a stop moved there from that point is (a
  * copy where another pattern runs the stretch without it). */
@@ -368,8 +377,8 @@ export async function addToLine(
            COALESCE(s.location_type, 0) AS location_type
     FROM stops s LEFT JOIN stops p ON p.stop_idx = s.parent_idx WHERE s.stop_idx = ${x}`);
   if (!stop) throw new Error(`No stop ${stop_idx}`);
-  const [line] = await db.all<{ line: string }>(`
-    SELECT COALESCE(NULLIF(short_name, ''), long_name, route_id) AS line FROM routes
+  const [line] = await db.all<{ line: string; route_type: number | null }>(`
+    SELECT COALESCE(NULLIF(short_name, ''), long_name, route_id) AS line, route_type FROM routes
     WHERE route_idx = ${sqlNumber(scope.route_idx)}`);
   const facts: AddToLineFacts = {
     stop_id: stop.stop_id,
@@ -457,6 +466,8 @@ export async function addToLine(
     touched.add(p.pattern_idx).add(to);
   }
 
+  const onPath = ROAD_MODES.has(modeOf(line?.route_type ?? null)) ? ON_PATH_M : ON_TRACK_M;
+
   // Their places on the paths their trips run: the stop where the path
   // passes nearest it between its neighbours; the stops past it one on.
   const shapes = await db.all<{ pattern_idx: number; shape_idx: number }>(`
@@ -491,7 +502,7 @@ export async function addToLine(
           facts.split_m[c.pattern_idx] ??= [Math.abs(near.d - lo), Math.abs(hi - near.d)];
         }
         facts.off_path_m = Math.max(facts.off_path_m, near.off);
-        if (near.off > ON_PATH_M) off.push({ pattern: c.to, from: near.at });
+        if (near.off > onPath) off.push({ pattern: c.to, from: near.at });
         return [
           `(${sqlNumber(c.to)}, ${s}, ${i + 1 + c.after.filter((k) => k < i).length}, ${sqlNumber(near.d)})`,
         ];

@@ -237,7 +237,7 @@ Wenn Sie den Explorer, die Kartenansicht oder das Projekt mit ungespeicherten Be
 
 ## 4. Technische Details
 
-**Eingefügte Haltestelle.** Auf jeder Fahrt erhält die Haltestelle eine Zeit nach ihrem Anteil am Linienweg zwischen ihren Nachbarn: auf halber Strecke, nach halber Zeit. Die Zeiten werden auf die Minute gerundet und reichen nie über die nächste Haltestelle hinaus. Ohne Zeit an einem der Nachbarn bleibt die neue Haltestelle ohne Zeit. Andere Zeiten ändern sich nicht.
+**Eingefügte Haltestelle.** Auf jeder Fahrt erhält die Haltestelle eine Zeit nach ihrem Anteil am Linienweg zwischen ihren Nachbarn: auf halber Strecke, nach halber Zeit. Die Zeiten werden auf die Minute gerundet und reichen nie über die nächste Haltestelle hinaus. Ohne Zeit an einem der Nachbarn bleibt die neue Haltestelle ohne Zeit. Andere Zeiten ändern sich nicht. Eine Haltestelle bis 15 m neben dem Linienweg (50 m außer bei Bus-, O-Bus- und Straßenbahnlinien) wird auf ihn gelegt; sonst wird der Linienweg durch sie neu gezeichnet.
 
 **Neue Linie.** Die Abfahrten folgen zwischen erster und letzter Abfahrt dem Takt jeder Verkehrszeit. Die Fahrzeit ergibt sich aus der Durchschnittsgeschwindigkeit des Netzes für das Verkehrsmittel (oder aller Verkehrsmittel, wenn es keine gibt), gerundet auf die Minute, mindestens 1 Minute; die Haltestellen werden nach Entfernung getaktet. Die Standardtakte sind 20 Minuten (Früh), 10 (HVZ vorm.), 15 (Mittag), 10 (HVZ nachm.), 20 (Abend) und 30 (Nacht), jeweils 2 bis 120 Minuten.
 

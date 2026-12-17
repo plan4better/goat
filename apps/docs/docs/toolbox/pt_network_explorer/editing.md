@@ -237,7 +237,7 @@ If you exit the Explorer, or leave the map view or the project, with unsaved edi
 
 ## 4. Technical details
 
-**Inserted stop.** On each trip, the stop is timed by its share of the path between its neighbours: halfway along, halfway through the time. Times are rounded to the minute and never pass the next stop. Without a time at either neighbour, the new stop stays untimed. Other times don't change.
+**Inserted stop.** On each trip, the stop is timed by its share of the path between its neighbours: halfway along, halfway through the time. Times are rounded to the minute and never pass the next stop. Without a time at either neighbour, the new stop stays untimed. Other times don't change. A stop within 15 m of the path (50 m for modes other than bus, trolleybus and tram) is placed on it; otherwise the path is redrawn through it.
 
 **New line.** Departures follow each time period's headway between the first and last departure. The running time comes from the network's average speed for the mode (or all modes, if none), rounded to the minute, at least 1 minute; stops are timed by distance. Default headways are 20 minutes (Early), 10 (AM peak), 15 (Midday), 10 (PM peak), 20 (Evening) and 30 (Night), each from 2 to 120 minutes.
 

@@ -279,6 +279,27 @@ describe("3.1 add a stop to a line", () => {
     expect((await times("T1")).map((r) => r.stop_id)).toEqual(["S1", "S2", "ON", "S3", "S4", "S5"]);
   });
 
+  it("keeps a rail line's path for a stop beside its tracks, and redraws a bus's", async () => {
+    // A stop 30 m off SH1 halfway between S2 and S3 (0.00027 degrees of
+    // latitude): beside the track for a train, off the street for a bus.
+    const [mid] = await db.all<{ lon: number; lat: number }>(`
+      WITH placed AS (SELECT i, d FROM pattern_shape_stops WHERE pattern_idx = 0 AND shape_idx = 0)
+      SELECT lon, lat FROM shape_points WHERE shape_idx = 0
+      ORDER BY abs(d - ((SELECT d FROM placed WHERE i = 1) + (SELECT d FROM placed WHERE i = 2)) / 2) LIMIT 1`);
+    await db.exec(`INSERT INTO stops (stop_idx, stop_id, name, lat, lon, location_type)
+                   VALUES (950, 'BY', 'By the line', ${mid.lat + 0.00027}, ${mid.lon}, 0)`);
+    const [s2, s3] = [await idx(db, "S2"), await idx(db, "S3")];
+    const bus = await addToLine(db, 950, s2, s3, scope);
+    if (!bus.ok) throw new Error(bus.refused.code);
+    expect(bus.facts.off_path_m).toBeGreaterThan(15);
+    expect(bus.facts.off_path_m).toBeLessThan(50);
+    expect(bus.rows.gtfs.some((o) => o.op === "reshape")).toBe(true);
+    await db.exec("UPDATE routes SET route_type = 2 WHERE route_idx = 0");
+    const rail = await addToLine(db, 950, s2, s3, scope);
+    if (!rail.ok) throw new Error(rail.refused.code);
+    expect(rail.rows.gtfs.some((o) => o.op === "reshape")).toBe(false);
+  });
+
   const onTheLine = async () => {
     // A stop halfway between S2 and S3, on SH1: the path runs straight
     // between them (its points are at the stops).
