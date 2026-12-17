@@ -20,7 +20,13 @@ export async function copiesBox(
   const calls = copies
     .filter((c) => c.table === "stop_times")
     .map((c) => `SELECT s.lon, s.lat FROM ${c.name} x JOIN stops s USING (stop_idx)`);
-  const parts = own.length ? own : calls;
+  // The stops' own rows where it has any; else where its stop times call: a
+  // stop taken off a line touches its stops' rows but changes none of them
+  // (17 Dec 2026: it had no place to fly to).
+  return (await boxOf(db, own)) ?? (await boxOf(db, calls));
+}
+
+async function boxOf(db: SqlRunner, parts: string[]): Promise<Box | null> {
   if (!parts.length) return null;
   const [b] = await db.all<{ w: number | null; s: number | null; e: number | null; n: number | null }>(`
     SELECT min(lon) AS w, min(lat) AS s, max(lon) AS e, max(lat) AS n

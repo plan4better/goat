@@ -96,6 +96,13 @@ describe("3.2 remove a stop from a line", () => {
     expect(short.find((o) => o.level === "variant")).toMatchObject({ trips: 0, none: "not_here" });
   });
 
+  it("is placed where its trips call, for the edits list to show it", async () => {
+    const built = await removeFromLine(db, await idx(db, "S3"), scope);
+    if (!built.ok) throw new Error(built.refused.code);
+    const summary = await new EditSession(db).apply({ id: "r", label: "Remove", ...built.rows });
+    expect(summary.bbox).toBeDefined();
+  });
+
   it("refuses to leave a trip with fewer than two stops", async () => {
     // The short turn S1..S3 without two of its three stops: refused at the second.
     const first = await removeFromLine(db, await idx(db, "S3"), { ...scope, pattern_idx: 2 });
