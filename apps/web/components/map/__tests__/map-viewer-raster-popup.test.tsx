@@ -1194,7 +1194,7 @@ describe("MapViewer raster popup", () => {
     });
     viewer({ layers: [formatted] }, "de");
     await click();
-    await waitFor(() => expect(popupText()).toContain("65.9"));
+    await waitFor(() => expect(popupText()).toContain("65,9"));
     expect(popupText()).not.toContain("65,937");
     cleanup();
     // An image's joined row of whole numbers stays as it is.

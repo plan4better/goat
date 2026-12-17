@@ -266,8 +266,9 @@ export function PopupContent({
         properties,
         layerFields: layerFields as LayerField[],
         lang: i18n.language,
+        plainNumbers: popup.mode !== "simple",
       }),
-    [properties, layerFields, i18n.language],
+    [properties, layerFields, i18n.language, popup.mode],
   );
 
   const thumbColor = alpha(theme.palette.text.primary, 0.3);

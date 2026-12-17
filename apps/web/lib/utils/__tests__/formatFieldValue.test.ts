@@ -118,4 +118,12 @@ describe("formatFieldValue", () => {
       ).toBe("2.5 km");
     });
   });
+
+  it("uses the reader's separators when a language is given", () => {
+    const cfg = { decimals: 1, thousands_separator: true } as const;
+    expect(formatFieldValue(258879.5, "number", cfg, "de")).toBe("258.879,5");
+    expect(formatFieldValue(258879.5, "number", cfg, "en")).toBe("258,879.5");
+    expect(formatFieldValue(80.5, "number", { decimals: 1 }, "de")).toBe("80,5");
+    expect(formatFieldValue(2500, "length", { unit: "km", decimals: 1 }, "de")).toBe("2,5 km");
+  });
 });

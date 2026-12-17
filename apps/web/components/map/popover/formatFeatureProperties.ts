@@ -32,6 +32,9 @@ export interface FormatFeaturePropertiesInput {
   fieldOrder?: string[];
   fieldDecorators?: Record<string, FieldDecorator>;
   lang: string;
+  /** Numbers with a decimal point in every language, for an HTML template: its filters calculate with them, and
+   * "94,27" is no number to them. */
+  plainNumbers?: boolean;
 }
 
 export interface FormatFeaturePropertiesResult {
@@ -61,6 +64,7 @@ export function formatFeatureProperties(
     fieldOrder,
     fieldDecorators,
     lang,
+    plainNumbers,
   } = input;
 
   const byName = new Map(layerFields.map((f) => [f.name, f]));
@@ -103,6 +107,7 @@ export function formatFeatureProperties(
         numericValue,
         kind as LayerFieldKind,
         f.display_config ?? {},
+        plainNumbers ? undefined : lang,
       );
     }
     if (decorator?.prefix || decorator?.suffix) {
