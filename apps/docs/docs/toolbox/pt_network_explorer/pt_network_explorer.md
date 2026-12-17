@@ -13,7 +13,7 @@ The **Explorer** opens a public transport network in your project as an interact
 
 ## 1. Explanation
 
-A public transport network imported from a [GTFS](https://www.plan4better.de/en/glossary/gtfs) feed arrives in your project as a [bundle](../data/dataset_types.md#datasets-made-of-several-layers): a group of layers (stops, routes, trips, stop times and so on) that belong together. The Explorer reads the whole feed at once and shows it the way riders and planners think of it: **lines** with their directions, **stations** with their platforms, **trips** with their times, and the **calendar** of days on which they run.
+A public transport network imported from a [GTFS](https://www.plan4better.de/en/glossary/gtfs) feed arrives in your project as a [bundle](../../data/dataset_types.md#datasets-made-of-several-layers): a group of layers (stops, routes, trips, stop times and so on) that belong together. The Explorer reads the whole feed at once and shows it the way riders and planners think of it: **lines** with their directions, **stations** with their platforms, **trips** with their times, and the **calendar** of days on which they run.
 
 While the Explorer is open, it draws the network on the map itself: every line in its own colour, the stops from street level, and, during playback, the vehicles that are out at that moment. The bundle's own layers are switched off meanwhile and come back when you leave the Explorer.
 
@@ -21,7 +21,7 @@ Every figure refers to **one date**, which you set in the bottom bar. The operat
 
 :::info
 
-The Explorer opens **public transport bundles made from a GTFS feed**. To import your own feed, see [Your own public transport network](../data/builtin_datasets.md#your-own-public-transport-network). The Explorer is available in the project's `Map` view.
+The Explorer opens **public transport bundles made from a GTFS feed**. If you may edit the bundle, you can also edit the network in the Explorer: see [Editing a Network](./editing.md). To import your own feed, see [Your own public transport network](../../data/builtin_datasets.md#your-own-public-transport-network). The Explorer is available in the project's `Map` view.
 
 :::
 
@@ -89,16 +89,16 @@ The lists show at most 200 rows each; narrow the search to find the rest.
   <div class="content">Click a line in the list, or click its line on the map. Where several lines share the track under the pointer, a list of the lines there opens to choose from.</div>
 </div>
 
-The `Explorer` tab now shows the line: its badge and name, its transport mode, agency, number of directions and stops, and three tabs: `Overview`, `Stops` and `Schedule`. On the map, the line is highlighted over the faded network, with its stops and the names of its ends, and the map zooms to it. Click `Lines` at the top to go back to the list.
+The `Explorer` tab now shows the line: its badge and name, its transport mode, agency, number of directions and stops, and three tabs: `Service`, `Stops` and `Schedule`. On the map, the line is highlighted over the faded network, with its stops and the names of its ends, and the map zooms to it. Click `Lines` at the top to go back to the list.
 
-#### Overview
+#### Service
 
-The `Overview` tab describes the line's service on the selected date, per direction. Each section shows the date it refers to.
+The `Service` tab describes the line's service on the selected date, per direction. Each section shows the date it refers to.
 
 - `Headways`: how often the line runs in each time period, in minutes. `1 trip` means a single trip in that period.
 - `Vehicles in service`: a chart of how many of the line's vehicles are out through the day.
 - `Running time`: the approximate end-to-end travel time in each time period (the median).
-- `Span of service`: the first and last departure of each direction.
+- `Service span`: the first and last departure of each direction.
 
 The time periods (`Early`, `AM peak`, `Midday`, `PM peak`, `Evening`, `Night`) can be changed with the `Time periods` icon next to `Headways` and `Running time`; see [Settings](#settings). If the line does not run on the selected date, pick another day in the bottom bar.
 
@@ -177,7 +177,7 @@ Each step shows its approximate yearly cost. The deepest step also shows its `Ve
 
 ### Settings
 
-The `Settings` dialog holds the assumptions behind the figures. It opens from the `Cost rates` icon on the cost card and from the `Time periods` icon in a line's `Overview`, and has four tabs:
+The `Settings` dialog holds the assumptions behind the figures. It opens from the `Cost rates` icon on the cost card and from the `Time periods` icon in a line's `Service` tab, and has four tabs:
 
 - `Cost rates`: choose the `Currency` and the `Agency`, then set a `Rate per km` and, optionally, a `Rate per hour` for each kind of vehicle the agency runs. A field left empty uses the default shown in it. For metro and rail, the rate is `Per trainset`. Agencies with their own rates say `rates set`. A formula under the fields shows how the cost is calculated.
 - `Data period`: the days the yearly figures are counted over. A chart shows the `Daily trips` across the whole feed; drag the two handles (`First day` and `Last day`) to set the period, or choose `Optimum period` (the stretch the timetable fully covers, used by default) or `Entire period`.

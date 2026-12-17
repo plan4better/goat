@@ -118,7 +118,7 @@ Linking to your own street network is also what lets a timetable analysis accoun
 After the upload, the bundle is ready as soon as its layers are in; its timetable and its links to the street network are built next, in the background (see [Bundles](../map/layers.md#bundles)). If no stop can be reached from the street network you linked, usually because it covers another region, that build fails and the jobs menu says so. The bundle stays, with the status <code>Build failed</code>: delete it and upload the feed again, linked to a street network that covers it.
 
 :::tip Explore your network
-Once imported, a public transport network can be opened in the [PT Network Explorer](../toolbox/pt_network_explorer.md) from its bundle in a project: browse its lines, stations and timetables, play its vehicles on the map and estimate its operating cost.
+Once imported, a public transport network can be opened in the [PT Network Explorer](../toolbox/pt_network_explorer/pt_network_explorer.md) from its bundle in a project: browse its lines, stations and timetables, play its vehicles on the map and estimate its operating cost.
 :::
 
 For the file formats these networks are imported from and the layers they are made of, see [Dataset Types](./dataset_types.md#street-networks). For the import steps, see [Adding content](../workspace/content.md#adding-content).

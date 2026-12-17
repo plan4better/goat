@@ -241,7 +241,7 @@ Das Datenpaket wird hinzugefügt, sobald seine Kanten und Knoten da sind. Sein R
 
 <div class="step">
   <div class="step-number">5</div>
-  <div class="content">Wählen Sie unter <code>Verkehrsmittel</code> die Verkehrsmittel, deren Linien erhalten bleiben. <code>Fernverkehrslinien ausschließen</code>, standardmäßig eingeschaltet, lässt Hochgeschwindigkeits- und InterCity-Züge, Nachtzüge, Fernbusse und lange Fährverbindungen weg, erkannt daran, wie weit ihre Fahrten reichen und wie weit ihre Halte auseinanderliegen.</div>
+  <div class="content">Wählen Sie unter <code>Verkehrsmittel</code> die Verkehrsmittel, deren Linien erhalten bleiben. <code>Fernverkehrslinien ausschließen</code>, standardmäßig eingeschaltet, entfernt eine Linie mit allen Fahrten, wenn auf einer typischen Fahrt ihre Halte im Schnitt mehr als 20 km auseinanderliegen oder sie mehr als 150 km überspannt und seltener als alle 12 km hält (Entfernungen in Luftlinie). Das trifft meist Hochgeschwindigkeits- und InterCity-Züge, Nachtzüge, Fernbusse und lange Fährverbindungen, während Regionalzüge und Busse, die in der Stadt oft halten, bleiben.</div>
 </div>
 
 <div class="step">

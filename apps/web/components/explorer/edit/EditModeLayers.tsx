@@ -20,8 +20,9 @@
  * The Explorer's own clicks stand down meanwhile (ExplorerMapLayers). A
  * click that takes nothing in the mode, off the line and its stops, is Done
  * (decided 8 Dec 2026): the mode is left as a click elsewhere leaves a
- * selection. Not while an edit begun in it is open: that has its own
- * Apply and Cancel (the handlers are off then).
+ * selection. Only once an edit was applied in it (16 Dec 2026): before, one
+ * finding out how the mode works stays in it. Not while an edit begun in it
+ * is open: that has its own Apply and Cancel (the handlers are off then).
  */
 import { useTheme } from "@mui/material/styles";
 import type { FeatureCollection } from "geojson";
@@ -62,6 +63,7 @@ export function EditModeLayers() {
   const { current: map } = useMap();
   const on = useAppSelector((s) => s.explorer.active && !!s.explorer.edit.mode);
   const kind = useAppSelector((s) => s.explorer.edit.mode?.kind ?? null);
+  const edited = useAppSelector((s) => !!s.explorer.edit.mode?.edited);
   const busy = useAppSelector((s) => !!s.explorer.edit.draft || !!s.explorer.lineMenu);
   const mode = useSyncExternalStore(modeStore.subscribe, modeStore.getSnapshot, () => null);
   const [hover, setHover] = useState<Hover | null>(null);
@@ -70,8 +72,8 @@ export function EditModeLayers() {
   const [dragAt, setDragAt] = useState<LonLat | null>(null);
   const live = on && !!mode && !busy;
   // The latest, for the map's handlers.
-  const now = useRef({ mode, hover, live, kind, dragging: false });
-  now.current = { ...now.current, mode, hover, live, kind };
+  const now = useRef({ mode, hover, live, kind, edited, dragging: false });
+  now.current = { ...now.current, mode, hover, live, kind, edited };
 
   // The path under the pointer, and the point on it; on one of the line's
   // stops, the stop is what is pointed at (a click opens its menu).
@@ -130,13 +132,13 @@ export function EditModeLayers() {
       const m = now.current.mode;
       if (!m) return;
       // Off the line and its stops, where the click is (a touch has no
-      // hover): Done.
+      // hover): Done, once an edit was applied in the mode; before, nothing.
       const stop = now.current.kind === "stops" ? lineStop(e, ON_STOP_PX) : null;
       const onLine =
         stretchAt(m.line, e.lngLat.lng, e.lngLat.lat).off <=
         ON_LINE_PX * metresPerPixel(e.lngLat.lat, raw.getZoom());
       if (!stop && !onLine) {
-        dispatch(setEditMode(null));
+        if (now.current.edited) dispatch(setEditMode(null));
         return;
       }
       // A click edits stops only; the path is dragged.

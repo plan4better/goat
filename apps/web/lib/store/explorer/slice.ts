@@ -103,6 +103,10 @@ export interface ExplorerEdit {
   saveProblem: string | null;
   /** The edit being made, not yet applied (lib/explorer/edit/drafts.ts). */
   draft: EditDraft | null;
+  /** The draft to apply as soon as it is built, with no Apply bar: a line's
+   * or a stop's properties, a one-step edit from their dialog (decided 11
+   * Dec 2026). */
+  applyAsked: boolean;
   /** The service dialog (4.1), open for a line and the direction it opened
    * on (Direction.key); it fills itself from a headway draft of that line. */
   service: {
@@ -119,7 +123,10 @@ export interface ExplorerEdit {
   dialog: ExplorerEditDialog | null;
   /** A line edited on the map until Done (the modes): its stops added,
    * removed and cut back ("stops"), or its path dragged ("path"). */
-  mode: { route_idx: number; kind: ExplorerEditMode } | null;
+  /** `edited`: an edit was applied in it since it was entered. Only then
+   * does a click off the line leave it (decided 16 Dec 2026): one finding
+   * out how the mode works is not thrown out of it. */
+  mode: { route_idx: number; kind: ExplorerEditMode; edited?: boolean } | null;
   /** This user edits the open bundle (its session is ready): what the map,
    * outside the Explorer's data, needs to know to let a stop be dragged. */
   enabled: boolean;
@@ -283,6 +290,7 @@ const NO_EDITS: ExplorerEdit = {
   exit: null,
   saveProblem: null,
   draft: null,
+  applyAsked: false,
   service: null,
   dialog: null,
   mode: null,
@@ -345,6 +353,7 @@ const initialState: ExplorerState = {
  * with the tool, and Select is back. */
 function letDraftGo(edit: ExplorerEdit): void {
   edit.draft = null;
+  edit.applyAsked = false;
   if (edit.tool === "route") edit.tool = "select";
 }
 
@@ -592,6 +601,7 @@ const explorerSlice = createSlice({
       state.edit.changes.push(action.payload);
       state.edit.redo = [];
       letDraftGo(state.edit);
+      if (state.edit.mode) state.edit.mode.edited = true;
     },
     /** Saved into the bundle: the changes are its own now, with no undo. */
     editsSaved: (state) => {
@@ -618,13 +628,18 @@ const explorerSlice = createSlice({
     setServiceDialog: (state, action: PayloadAction<ExplorerEdit["service"]>) => {
       state.edit.service = action.payload;
     },
+    /** Apply the draft as soon as it is built (a dialog's one-step edit),
+     * or no longer (it was refused). */
+    askDraftApply: (state, action: PayloadAction<boolean>) => {
+      state.edit.applyAsked = action.payload && !!state.edit.draft;
+    },
     setEditDialog: (state, action: PayloadAction<ExplorerEdit["dialog"]>) => {
       state.edit.dialog = action.payload;
     },
     /** Into "Edit stops" or "Edit path" on a line, or out of it: in it,
      * Select, and no draft but the mode's own. The map stays where it is. */
     setEditMode: (state, action: PayloadAction<ExplorerEdit["mode"]>) => {
-      state.edit.mode = action.payload;
+      state.edit.mode = action.payload && { ...action.payload, edited: false };
       state.edit.tool = "select";
       letDraftGo(state.edit);
       state.path = null;
@@ -703,6 +718,7 @@ export const {
   editRedone,
   setChangeListOpen,
   setServiceDialog,
+  askDraftApply,
   setEditDialog,
   setEditMode,
   askToLeave,
