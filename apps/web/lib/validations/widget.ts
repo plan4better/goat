@@ -115,6 +115,9 @@ export const informationLayersConfigSchema = informationConfigSchema.extend({
       group_info: z.record(z.string(), z.string()).optional(),
       // Per group id; a group without an entry is a plain list
       group_switchers: z.record(z.string(), groupSwitcherSchema).optional(),
+      // Groups opened with their arrow only, without a visibility switch: opening one switches nothing on,
+      // closing one switches off every layer under it
+      folding_groups: z.array(z.number()).optional(),
     })
     .default({}),
   options: informationConfigOptionsBaseSchema
@@ -288,6 +291,8 @@ export const filterDataConfigSchema = dataConfigSchema.extend({
       min_visible_options: z.number().min(1).max(20).optional().default(5),
       wrap: z.boolean().optional().default(true),
       show_all_option: z.boolean().optional().default(true),
+      // Chips: label of the chip that clears the filter. With it, a single-select filter shows that chip too.
+      all_option_label: z.string().optional(),
       default_value: z.array(z.string()).optional(),
       custom_order: z.array(z.string()).optional(), // Custom chip order (values in desired order)
       // Range-specific settings

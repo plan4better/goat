@@ -60,6 +60,7 @@ export const LayerInformationWidget = ({
   );
   const downloadableLayers: number[] = opts?.downloadable_layers ?? [];
   const groupSwitchers = config.setup?.group_switchers;
+  const foldingGroups = config.setup?.folding_groups;
   const outOfZoomBehavior = opts?.out_of_zoom_behavior ?? "hide";
 
   // Subscribe to currentZoom when we need it for zoom-based behavior (hide or dim)
@@ -186,6 +187,7 @@ export const LayerInformationWidget = ({
           dimOutOfZoom={outOfZoomBehavior === "dim"}
           groupInfo={config.setup?.group_info}
           groupContent={groupContent}
+          foldingGroupIds={foldingGroups}
         />
       )}
     </Box>

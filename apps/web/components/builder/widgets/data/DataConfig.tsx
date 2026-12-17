@@ -454,6 +454,25 @@ export const WidgetFilterLayout = ({
                       label={<Typography variant="body2">{t("show_all_button")}</Typography>}
                     />
                   )}
+                  <TextFieldInput
+                    type="text"
+                    label={t("all_option_label")}
+                    placeholder={t("all")}
+                    clearable={false}
+                    value={config.setup.all_option_label || ""}
+                    onChange={(value: string) => {
+                      onChange({
+                        ...config,
+                        setup: {
+                          ...config.setup,
+                          all_option_label: value || undefined,
+                        },
+                      });
+                    }}
+                  />
+                  <Typography variant="caption" color="text.secondary">
+                    {t("all_option_label_help")}
+                  </Typography>
                 </Stack>
               </>
             )}
