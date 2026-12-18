@@ -79,7 +79,7 @@ A grey hint under the bar says what to do next.
 
 <div class="step">
   <div class="step-number">2</div>
-  <div class="content">Fill in the fields in the right panel:<ul><li><code>Name</code>: required.</li><li><code>Type</code>: <code>Stop or platform</code> (default), <code>Station</code> or <code>Entrance or exit</code>.</li><li><code>Wheelchair</code>: <code>Unknown</code>, <code>Accessible</code> or <code>Not accessible</code>; in a station, <code>Inherit from station</code>.</li><li><code>Station</code>: optional for a stop or platform (<code>Not in a station</code>), required for an entrance.</li><li><code>Location</code>: the clicked position as latitude and longitude; type another to move it.</li></ul></div>
+  <div class="content">Fill in the fields in the right panel:<ul><li><code>Name</code>: required.</li><li><code>Type</code>: <code>Stop or platform</code> (default), <code>Station</code> or <code>Entrance or exit</code>.</li><li><code>Wheelchair</code>: <code>Unknown</code>, <code>Accessible</code> or <code>Not accessible</code>; in a station, <code>Inherit from station</code>.</li><li><code>Station</code>: optional for a stop or platform (<code>Not in a station</code>), required for an entrance.</li><li><code>In this station</code>, for a station: its stops or platforms. Click stops not yet in a station on the map, or search under <code>Add a stop or platform</code>; the × removes one.</li><li><code>Location</code>: the clicked position as latitude and longitude; type another to move it.</li></ul></div>
 </div>
 
 <div class="step">
@@ -209,6 +209,8 @@ Edits that add, remove or reroute stops on a line can apply to:
 - a **direction**, for example `→ Hauptbahnhof`;
 - `Whole line`: both directions, the other way round between the same two stops.
 
+At a station, an edit also covers trips calling at its other stops or platforms.
+
 Each option shows its number of trips. Options whose trips don't call there are greyed out (`None of its trips call here`). Moving or deleting a stop always applies to all its lines (`Stop, all lines`).
 
 ### <img src={require('/img/icons/explorer/edits.png').default} alt="" style={{ width: '0.85em', height: '0.85em', marginRight: '0.45em', verticalAlign: '-0.08em' }}/>The edits list, saving and discarding {#the-edits-list-saving-and-discarding}
@@ -235,7 +237,7 @@ If you exit the Explorer, or leave the map view or the project, with unsaved edi
 
 ## 4. Technical details
 
-**Inserted stop.** On each trip, the stop is timed by its share of the path between its neighbours: halfway along, halfway through the time. Times are rounded to the minute and never pass the next stop. Without a time at either neighbour, the new stop stays untimed. Other times don't change.
+**Inserted stop.** On each trip, the stop is timed by its share of the path between its neighbours: halfway along, halfway through the time. Times are rounded to the minute and never pass the next stop. Without a time at either neighbour, the new stop stays untimed. Other times don't change. A stop within 15 m of the path (50 m for modes other than bus, trolleybus and tram) is placed on it; otherwise the path is redrawn through it.
 
 **New line.** Departures follow each time period's headway between the first and last departure. The running time comes from the network's average speed for the mode (or all modes, if none), rounded to the minute, at least 1 minute; stops are timed by distance. Default headways are 20 minutes (Early), 10 (AM peak), 15 (Midday), 10 (PM peak), 20 (Evening) and 30 (Night), each from 2 to 120 minutes.
 

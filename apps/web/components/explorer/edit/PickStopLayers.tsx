@@ -15,7 +15,7 @@ import { networkStore } from "@/lib/explorer/network";
 
 import { useAppSelector } from "@/hooks/store/ContextHooks";
 
-import { notPickable, snapStop } from "@/components/explorer/edit/stopSnap";
+import { notPickable, pickingPlatforms, snapStop } from "@/components/explorer/edit/stopSnap";
 
 type LonLat = [number, number];
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -27,7 +27,11 @@ export function PickStopLayers() {
   const tool = useAppSelector((s) => s.explorer.edit.tool);
   const draft = useAppSelector((s) => s.explorer.edit.draft);
   const picking =
-    active && (tool === "route" || draft?.kind === "line-extend" || draft?.kind === "line-stop-add");
+    active &&
+    (tool === "route" ||
+      draft?.kind === "line-extend" ||
+      draft?.kind === "line-stop-add" ||
+      pickingPlatforms(draft));
   // The latest, for the pointer's handler.
   const draftNow = useRef(draft);
   draftNow.current = draft;
@@ -49,7 +53,8 @@ export function PickStopLayers() {
     const onMove = (e: MapLayerMouseEvent) => {
       // Not while the map is dragged.
       if (e.originalEvent.buttons & 1) return;
-      const next = snapStop(raw, e.point, notPickable(draftNow.current));
+      const now = draftNow.current;
+      const next = snapStop(raw, e.point, notPickable(now), undefined, pickingPlatforms(now));
       setSnapped((was) => (was?.stop_idx === next?.stop_idx ? was : next));
     };
     const onLeave = () => setSnapped(null);

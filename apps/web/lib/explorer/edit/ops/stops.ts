@@ -17,7 +17,7 @@ import {
 } from "@/lib/explorer/edit/ops/stopRules";
 import type { Built, Check } from "@/lib/explorer/edit/ops/types";
 import { sqlNumber, sqlText } from "@/lib/explorer/edit/sql";
-import type { GtfsValue } from "@/lib/explorer/edit/types";
+import type { GtfsRowOp, GtfsValue } from "@/lib/explorer/edit/types";
 
 export { cleanStopValues, sameStopValues } from "@/lib/explorer/edit/ops/stopRules";
 
@@ -187,24 +187,35 @@ export interface NewStopFacts {
   stop_id: string;
   name: string;
   location_type: LocationType;
+  /** A station's platforms joining it. */
+  platforms: number;
 }
 
 /** 2.1: a location where it was placed: a stop, unserved until a line
  * calls there (added from the line, 3.1), a station or an entrance. Its id
- * is the one given, checked unused. */
+ * is the one given, checked unused. A station takes the `platforms` picked
+ * for it, stops without a station of their own (11 Dec 2026). */
 export async function createStop(
   db: SqlRunner,
   lon: number,
   lat: number,
   values: StopValues,
-  stopId?: string
+  stopId?: string,
+  platforms: number[] = []
 ): Promise<Built<NewStopFacts>> {
   const to = cleanStopValues(values);
   const [{ next }] = await db.all<{ next: number }>(
     "SELECT CAST(COALESCE(max(stop_idx) + 1, 0) AS INTEGER) AS next FROM stops"
   );
   const stop_id = (stopId ?? (await newStopId(db))).trim();
-  const facts = { stop_idx: next, stop_id, name: to.name, location_type: to.location_type };
+  const joining = to.location_type === 1 ? [...new Set(platforms)] : [];
+  const facts = {
+    stop_idx: next,
+    stop_id,
+    name: to.name,
+    location_type: to.location_type,
+    platforms: joining.length,
+  };
   const checks: Check[] = [];
   const refused = await refusalOf(db, to, stop_id);
   if (refused) return { ok: false, refused, facts, checks };
@@ -217,6 +228,15 @@ export async function createStop(
       checks,
     };
 
+  // Each a stop or platform, in no station yet.
+  const kids = joining.length
+    ? await db.all<{ stop_idx: number; stop_id: string; location_type: number; parent_idx: number | null }>(`
+        SELECT stop_idx, stop_id, COALESCE(location_type, 0) AS location_type, parent_idx FROM stops
+        WHERE stop_idx IN (${joining.map(sqlNumber).join(", ")})`)
+    : [];
+  if (kids.length < joining.length || kids.some((k) => k.location_type !== 0 || k.parent_idx !== null))
+    return { ok: false, refused: { code: "goat_platform_in_station", severity: "error" }, facts, checks };
+
   const columns = ["stop_idx", "stop_id", "lat", "lon"];
   const snapshot = [sqlNumber(next), sqlText(stop_id), sqlNumber(lat), sqlNumber(lon)];
   const gtfs: Record<string, GtfsValue> = { stop_lat: lat, stop_lon: lon };
@@ -227,15 +247,34 @@ export async function createStop(
     // A new row says only what it has: GTFS's empty is a field left out.
     if (value.gtfs !== null) gtfs[COLUMNS[k].gtfs] = value.gtfs;
   }
+  const kidList = kids.map((k) => sqlNumber(k.stop_idx)).join(", ");
   return {
     ok: true,
     facts,
     checks,
     rows: {
       kind: "stop_create",
-      touches: [{ table: "stops", where: `stop_idx = ${sqlNumber(next)}` }],
-      sql: [`INSERT INTO stops (${columns.join(", ")}) VALUES (${snapshot.join(", ")})`],
-      gtfs: [{ role: "stops", op: "insert", key: { stop_id }, values: gtfs }],
+      touches: [
+        { table: "stops", where: `stop_idx = ${sqlNumber(next)}` },
+        ...(kids.length ? [{ table: "stops", where: `stop_idx IN (${kidList})` }] : []),
+      ],
+      sql: [
+        `INSERT INTO stops (${columns.join(", ")}) VALUES (${snapshot.join(", ")})`,
+        ...(kids.length
+          ? [`UPDATE stops SET parent_idx = ${sqlNumber(next)} WHERE stop_idx IN (${kidList})`]
+          : []),
+      ],
+      gtfs: [
+        { role: "stops", op: "insert", key: { stop_id }, values: gtfs },
+        ...kids.map(
+          (k): GtfsRowOp => ({
+            role: "stops",
+            op: "update",
+            key: { stop_id: k.stop_id },
+            values: { parent_station: stop_id },
+          })
+        ),
+      ],
     },
   };
 }

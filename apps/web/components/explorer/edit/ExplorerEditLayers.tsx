@@ -16,13 +16,14 @@
 import { useTheme } from "@mui/material/styles";
 import type { FeatureCollection } from "geojson";
 import type { MapGeoJSONFeature, MapLayerMouseEvent } from "maplibre-gl";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Layer, Source, useMap } from "react-map-gl/maplibre";
 
 import { draftPathsStore, previewedStore } from "@/lib/explorer/edit/draftStore";
 import { metres } from "@/lib/explorer/edit/ops/geo";
 import { mapColor, mapPalette } from "@/lib/explorer/mapPalette";
+import { tint } from "@/lib/explorer/modes";
 import { networkStore } from "@/lib/explorer/network";
 import { pickedStop, placeStop, setEditDraft } from "@/lib/store/explorer/slice";
 import { setMapCursor } from "@/lib/store/map/slice";
@@ -32,6 +33,7 @@ import { useAppDispatch, useAppSelector } from "@/hooks/store/ContextHooks";
 
 import { EditModeLayers } from "@/components/explorer/edit/EditModeLayers";
 import { PickStopLayers } from "@/components/explorer/edit/PickStopLayers";
+import { notPickable, pickingPlatforms, snapStop } from "@/components/explorer/edit/stopSnap";
 
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 
@@ -260,12 +262,26 @@ export function ExplorerEditLayers() {
     return f ? (f.geometry.coordinates as LonLat) : null;
   }, [picked, network.stops]);
 
-  // The Stop tool: a crosshair, and a click places the stop there. The
-  // map's cursor is the measure tool's way too: given back on leaving.
+  // The Stop tool: a crosshair, and a click places the stop there; for a
+  // station being created, a click by a stop in no station adds it to the
+  // station instead (its platforms, 11 Dec 2026). The map's cursor is the
+  // measure tool's way too: given back on leaving.
+  const draftNow = useRef(draft);
+  draftNow.current = draft;
   useEffect(() => {
     if (!map || tool !== "stop") return;
     dispatch(setMapCursor("crosshair"));
-    const onClick = (e: MapLayerMouseEvent) => dispatch(placeStop({ lon: e.lngLat.lng, lat: e.lngLat.lat }));
+    const onClick = (e: MapLayerMouseEvent) => {
+      const now = draftNow.current;
+      if (now?.kind === "stop-new" && pickingPlatforms(now)) {
+        const hit = snapStop(map.getMap(), e.point, notPickable(now), undefined, true);
+        if (hit) {
+          dispatch(setEditDraft({ ...now, platforms: [...(now.platforms ?? []), hit.stop_idx] }));
+          return;
+        }
+      }
+      dispatch(placeStop({ lon: e.lngLat.lng, lat: e.lngLat.lat }));
+    };
     map.on("click", onClick);
     return () => {
       map.off("click", onClick);
@@ -382,18 +398,10 @@ export function ExplorerEditLayers() {
   // The paths as they would run, once the drop is built (not while
   // dragging): dotted in their line's colour, over the path each replaces,
   // drawn here in the network's stead and faint where it is drawn anew.
-  // A stop being added to a line, or taken off one, shows its paths as a
-  // moved one does.
-  const shown =
-    (!!moving ||
-      draft?.kind === "line-stop-add" ||
-      draft?.kind === "line-stop-remove" ||
-      draft?.kind === "line-extend" ||
-      draft?.kind === "line-new" ||
-      draft?.kind === "line-cut" ||
-      !!rerouting) &&
-    !dragAt &&
-    !bend;
+  // Any edit with paths to show (useDraftEdit says which): a stop added to
+  // or taken off a line shows them as a moved one does, and an edit cutting
+  // paths back the part cut, faint.
+  const shown = !!draft && !dragAt && !bend;
   // In the colours the network is drawn in for the basemap under it: a dark
   // line lifted on a dark one, as ExplorerMapLayers draws it.
   const basemap = useAppSelector((s) => s.map.activeBasemap?.value);
@@ -403,7 +411,15 @@ export function ExplorerEditLayers() {
       ...paths,
       features: paths.features.map((f) => ({
         ...f,
-        properties: { ...f.properties, color: mapColor(f.properties.color, palette) },
+        // The part cut paler, not see-through: the many paths along a street
+        // would add up to solid again, as the map's faded lines would.
+        properties: {
+          ...f.properties,
+          color:
+            f.properties.kind === "replaced"
+              ? tint(mapColor(f.properties.color, palette), palette.fadedShare, palette.ground)
+              : mapColor(f.properties.color, palette),
+        },
       })),
     };
   }, [paths, basemap]);
@@ -425,7 +441,7 @@ export function ExplorerEditLayers() {
           filter={["!=", ["get", "kind"], "new"]}
           paint={{
             "line-color": ["get", "color"],
-            "line-opacity": ["case", ["==", ["get", "kind"], "replaced"], 0.25, 0.9],
+            "line-opacity": 0.9,
             "line-width": ["interpolate", ["linear"], ["zoom"], 8, 1.2, 14, 3.5],
           }}
         />

@@ -26,6 +26,7 @@
 import type { SqlRunner } from "@/lib/explorer/db/types";
 import { gtfsTime } from "@/lib/explorer/edit/ops/deleteLine";
 import { freshTripIds } from "@/lib/explorer/edit/ops/headway";
+import { pathsOf, withTrimmedPaths } from "@/lib/explorer/edit/ops/trimPaths";
 import type { Built, Check } from "@/lib/explorer/edit/ops/types";
 import { sqlNumber, sqlText } from "@/lib/explorer/edit/sql";
 import type { GtfsRowOp, Touch } from "@/lib/explorer/edit/types";
@@ -452,7 +453,13 @@ export async function deleteTrips(db: SqlRunner, trip_idxs: number[]): Promise<B
     { table: "frequencies", where: `trip_idx IN (${all})` },
     { table: "patterns", where: `pattern_idx IN (${patterns})` },
   ];
-  return { ok: true, rows: { kind: "trips_delete", touches, sql, gtfs }, facts, checks: [] };
+  // Trips gone: the paths they ran end where the trips left on them do.
+  const trimmed = await withTrimmedPaths(
+    db,
+    { kind: "trips_delete", touches, sql, gtfs },
+    await pathsOf(db, idxs)
+  );
+  return { ok: true, rows: trimmed.rows, facts, checks: [], cut: trimmed.cut };
 }
 
 /** A stop time typed: null leaves the stop untimed. */

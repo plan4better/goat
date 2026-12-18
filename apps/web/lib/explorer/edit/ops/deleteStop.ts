@@ -33,6 +33,7 @@
 import type { SqlRunner } from "@/lib/explorer/db/types";
 import { STOP_CHAIN_PREFIX, chainId, chainShapeSql, chainStopsSql } from "@/lib/explorer/edit/ops/chains";
 import { metresSql } from "@/lib/explorer/edit/ops/geo";
+import { pathsOf, withTrimmedPaths } from "@/lib/explorer/edit/ops/trimPaths";
 import type { Built, Check } from "@/lib/explorer/edit/ops/types";
 import { sqlNumber, sqlText } from "@/lib/explorer/edit/sql";
 import type { GtfsRowOp, Touch } from "@/lib/explorer/edit/types";
@@ -87,8 +88,14 @@ export async function deleteStop(db: SqlRunner, stop_idx: number): Promise<Built
     headsigns: 0,
     trip_idxs: [],
   };
-  if (stop.location_type === 0) return removeStops(db, [stop_idx], facts);
-  return deleteLocation(db, stop_idx, facts);
+  const built =
+    stop.location_type === 0
+      ? await removeStops(db, [stop_idx], facts)
+      : await deleteLocation(db, stop_idx, facts);
+  if (!built.ok) return built;
+  // A first or last stop gone: its trips' paths end where they now do.
+  const trimmed = await withTrimmedPaths(db, built.rows, await pathsOf(db, built.facts.trip_idxs));
+  return { ...built, rows: trimmed.rows, cut: trimmed.cut };
 }
 
 /** The stops `gone` (stops or platforms) out of the network and every trip

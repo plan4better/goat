@@ -440,6 +440,45 @@ def test_a_station_made_a_stop_strands_its_platforms(
     ) == {("wrong_parent_location_type", "S1")}
 
 
+def test_a_new_station_takes_its_platforms_in_one_save(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # As the Explorer saves a station created with stops picked for it: the
+    # station inserted, then each stop given it as its station.
+    apply(
+        con,
+        [
+            {
+                "role": "stops",
+                "op": "insert",
+                "key": {"stop_id": "N"},
+                "values": {
+                    "stop_name": "New Station",
+                    "stop_lat": 52.5,
+                    "stop_lon": 13.43,
+                    "location_type": 1,
+                },
+            },
+            *(
+                {
+                    "role": "stops",
+                    "op": "update",
+                    "key": {"stop_id": s},
+                    "values": {"parent_station": "N"},
+                }
+                for s in ("S4", "X")
+            ),
+        ],
+    )
+    assert con.execute(
+        "SELECT stop_id FROM stops WHERE parent_station = 'N' ORDER BY 1"
+    ).fetchall() == [("S4",), ("X",)]
+    # S4 keeps its stop times.
+    assert one(con, "SELECT count(*) > 0 FROM stop_times WHERE stop_id = 'S4'") == (
+        True,
+    )
+
+
 def test_a_served_stop_stays_a_stop(con: duckdb.DuckDBPyConnection) -> None:
     assert refused(
         con,
@@ -1110,6 +1149,91 @@ def test_a_path_rerouted_between_two_stops_moves_the_stops_past_it_on(
         ).fetchall()
         == times
     )
+
+
+def _points(con: duckdb.DuckDBPyConnection, shape_id: str) -> List[Any]:
+    return con.execute(
+        "SELECT shape_pt_lon, shape_pt_lat FROM shapes WHERE shape_id = $s "
+        "ORDER BY shape_pt_sequence",
+        {"s": shape_id},
+    ).fetchall()
+
+
+def test_a_path_whose_end_no_trip_runs_any_more_ends_earlier(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # SH1 cut off past 60 % of its length (a line ended earlier): the points
+    # before stay, the path ends between its points there, and the stops on
+    # the part kept keep their distances.
+    before = [_dist(con, "T1", k) for k in range(1, 4)]
+    old = _points(con, "SH1")
+    apply(
+        con,
+        [
+            {
+                "role": "shapes",
+                "op": "reshape",
+                "key": {"shape_id": "SH1"},
+                "source": "SH1",
+                "trips": ["T1"],
+                "stretches": [{"from": 0.6, "to": None, "points": []}],
+            }
+        ],
+    )
+    new = _points(con, "SH1")
+    assert new[0] == old[0]
+    assert new[-1] not in old
+    assert len(new) <= len(old)
+    assert [_dist(con, "T1", k) for k in range(1, 4)] == before
+
+
+def test_a_path_whose_start_no_trip_runs_any_more_starts_later(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # SH1 cut off before 40 % of its length (a line started later): it ends
+    # as it did, and the stops past the cut all lie the same way nearer its
+    # new start.
+    before = [_dist(con, "T1", k) for k in range(3, 6)]
+    old = _points(con, "SH1")
+    apply(
+        con,
+        [
+            {
+                "role": "shapes",
+                "op": "reshape",
+                "key": {"shape_id": "SH1"},
+                "source": "SH1",
+                "trips": ["T1"],
+                "stretches": [{"from": None, "to": 0.4, "points": []}],
+            }
+        ],
+    )
+    new = _points(con, "SH1")
+    assert new[-1] == old[-1]
+    assert new[0] not in old
+    after = [_dist(con, "T1", k) for k in range(3, 6)]
+    moved = [y - x for x, y in zip(before, after)]
+    assert moved[0] < 0
+    assert moved == pytest.approx([moved[0]] * 3)
+
+
+def test_a_stretch_with_no_points_cuts_exactly_one_end(
+    con: duckdb.DuckDBPyConnection,
+) -> None:
+    # Neither end (the whole shape) nor both (a stretch inside it).
+    for start, end in ((None, None), (0.2, 0.6)):
+        with pytest.raises(ValidationError):
+            ChangeSet(
+                ops=[
+                    {
+                        "role": "shapes",
+                        "op": "reshape",
+                        "key": {"shape_id": "SH1"},
+                        "source": "SH1",
+                        "stretches": [{"from": start, "to": end, "points": []}],
+                    }
+                ]
+            )
 
 
 def _line_deleted(

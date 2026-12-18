@@ -65,11 +65,6 @@ export function DeleteStopCascade({
         <Typography variant="body2" fontWeight={700} color="inherit" sx={{ flex: 1 }}>
           {t(`explorer_delete_${locationKind(f?.location_type)}`)}
         </Typography>
-        {!built.ok && (
-          <Typography variant="caption" fontWeight={700} color="inherit">
-            {t("explorer_not_possible")}
-          </Typography>
-        )}
       </Stack>
       {built.ok && (f?.location_type === 0 || f?.location_type === 1) && (
         <>

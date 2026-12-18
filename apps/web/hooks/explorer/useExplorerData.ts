@@ -223,9 +223,9 @@ async function summarize(
 
   // The map: the route's shapes — the feed's, or the line through the stops
   // of trips without one (the snapshot's stop chains).
-  const shapes = await db.all<{ shape_id: string; pattern_idx: number }>(`
-    SELECT DISTINCT s.shape_id, t.pattern_idx FROM trips t JOIN shapes_meta s USING (shape_idx)
-    WHERE ${inTripRange(route, "t.")}`);
+  const shapes = await db.all<{ shape_id: string; pattern_idx: number; n: number }>(`
+    SELECT s.shape_id, t.pattern_idx, CAST(count(*) AS INTEGER) AS n FROM trips t JOIN shapes_meta s USING (shape_idx)
+    WHERE ${inTripRange(route, "t.")} GROUP BY 1, 2`);
   const coord = (idx: number): [number, number] | null => {
     const s = stops.get(idx);
     return s && s.lon != null && s.lat != null ? [s.lon, s.lat] : null;
@@ -264,6 +264,10 @@ async function summarize(
       })),
       patternShapes: shapes.reduce<Record<number, string[]>>((acc, s) => {
         (acc[s.pattern_idx] ??= []).push(s.shape_id);
+        return acc;
+      }, {}),
+      patternShapeTrips: shapes.reduce<Record<number, Record<string, number>>>((acc, s) => {
+        (acc[s.pattern_idx] ??= {})[s.shape_id] = s.n;
         return acc;
       }, {}),
       patternEnds: Object.fromEntries(
@@ -456,6 +460,8 @@ export interface LocationRow {
   lon: number | null;
   /** Its station's name, where it has one (useLocationsOfType). */
   parent_name?: string | null;
+  /** Its station, where it has one (useLocationsOfType). */
+  parent_idx?: number | null;
 }
 
 const LOCATION_COLUMNS = `stop_idx, stop_id, COALESCE(name, stop_id) AS name,
@@ -468,7 +474,7 @@ export function useLocationsOfType(db: SqlRunner | undefined, location_type: num
     d.all<LocationRow>(
       `SELECT s.stop_idx, s.stop_id, COALESCE(s.name, s.stop_id) AS name,
               CAST(COALESCE(s.location_type, 0) AS INTEGER) AS location_type, s.platform_code, s.lat, s.lon,
-              p.name AS parent_name
+              p.name AS parent_name, s.parent_idx
        FROM stops s LEFT JOIN stops p ON p.stop_idx = s.parent_idx
        WHERE COALESCE(s.location_type, 0) = ${Number(location_type)} ORDER BY 3`
     )

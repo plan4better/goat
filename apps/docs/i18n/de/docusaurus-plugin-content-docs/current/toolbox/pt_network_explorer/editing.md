@@ -79,7 +79,7 @@ Ein grauer Hinweis unter der Leiste sagt, was als Nächstes zu tun ist.
 
 <div class="step">
   <div class="step-number">2</div>
-  <div class="content">Füllen Sie die Felder im rechten Panel aus:<ul><li><code>Name</code>: erforderlich.</li><li><code>Typ</code>: <code>Haltestelle oder Steig</code> (Standard), <code>Station</code> oder <code>Eingang oder Ausgang</code>.</li><li><code>Rollstuhl</code>: <code>Unbekannt</code>, <code>Barrierefrei</code> oder <code>Nicht barrierefrei</code>; in einer Station <code>Von der Station übernehmen</code>.</li><li><code>Station</code>: optional für eine Haltestelle oder einen Steig (<code>Keiner Station zugeordnet</code>), erforderlich für einen Eingang.</li><li><code>Lage</code>: die angeklickte Position als Breite und Länge; geben Sie eine andere ein, um sie zu verschieben.</li></ul></div>
+  <div class="content">Füllen Sie die Felder im rechten Panel aus:<ul><li><code>Name</code>: erforderlich.</li><li><code>Typ</code>: <code>Haltestelle oder Steig</code> (Standard), <code>Station</code> oder <code>Eingang oder Ausgang</code>.</li><li><code>Rollstuhl</code>: <code>Unbekannt</code>, <code>Barrierefrei</code> oder <code>Nicht barrierefrei</code>; in einer Station <code>Von der Station übernehmen</code>.</li><li><code>Station</code>: optional für eine Haltestelle oder einen Steig (<code>Keiner Station zugeordnet</code>), erforderlich für einen Eingang.</li><li><code>In dieser Station</code>, für eine Station: ihre Haltestellen oder Steige. Klicken Sie auf der Karte auf Haltestellen, die noch keiner Station zugeordnet sind, oder suchen Sie unter <code>Haltestelle oder Steig hinzufügen</code>; das × entfernt eine.</li><li><code>Lage</code>: die angeklickte Position als Breite und Länge; geben Sie eine andere ein, um sie zu verschieben.</li></ul></div>
 </div>
 
 <div class="step">
@@ -209,6 +209,8 @@ Bearbeitungen, die Haltestellen einer Linie hinzufügen, entfernen oder umleiten
 - eine **Richtung**, zum Beispiel `→ Hauptbahnhof`;
 - `Ganze Linie`: beide Richtungen, in der Gegenrichtung zwischen denselben zwei Haltestellen.
 
+An einer Station gilt eine Bearbeitung auch für Fahrten, die an ihren anderen Haltestellen oder Steigen halten.
+
 Jede Option zeigt ihre Anzahl an Fahrten. Optionen, deren Fahrten dort nicht halten, sind ausgegraut (`Keine ihrer Fahrten hält hier`). Das Verschieben oder Löschen einer Haltestelle gilt immer für alle ihre Linien (`Haltestelle, alle Linien`).
 
 ### <img src={require('/img/icons/explorer/edits.png').default} alt="" style={{ width: '0.85em', height: '0.85em', marginRight: '0.45em', verticalAlign: '-0.08em' }}/>Liste der Bearbeitungen, speichern und verwerfen {#liste-der-bearbeitungen-speichern-und-verwerfen}
@@ -235,7 +237,7 @@ Wenn Sie den Explorer, die Kartenansicht oder das Projekt mit ungespeicherten Be
 
 ## 4. Technische Details
 
-**Eingefügte Haltestelle.** Auf jeder Fahrt erhält die Haltestelle eine Zeit nach ihrem Anteil am Linienweg zwischen ihren Nachbarn: auf halber Strecke, nach halber Zeit. Die Zeiten werden auf die Minute gerundet und reichen nie über die nächste Haltestelle hinaus. Ohne Zeit an einem der Nachbarn bleibt die neue Haltestelle ohne Zeit. Andere Zeiten ändern sich nicht.
+**Eingefügte Haltestelle.** Auf jeder Fahrt erhält die Haltestelle eine Zeit nach ihrem Anteil am Linienweg zwischen ihren Nachbarn: auf halber Strecke, nach halber Zeit. Die Zeiten werden auf die Minute gerundet und reichen nie über die nächste Haltestelle hinaus. Ohne Zeit an einem der Nachbarn bleibt die neue Haltestelle ohne Zeit. Andere Zeiten ändern sich nicht. Eine Haltestelle bis 15 m neben dem Linienweg (50 m außer bei Bus-, O-Bus- und Straßenbahnlinien) wird auf ihn gelegt; sonst wird der Linienweg durch sie neu gezeichnet.
 
 **Neue Linie.** Die Abfahrten folgen zwischen erster und letzter Abfahrt dem Takt jeder Verkehrszeit. Die Fahrzeit ergibt sich aus der Durchschnittsgeschwindigkeit des Netzes für das Verkehrsmittel (oder aller Verkehrsmittel, wenn es keine gibt), gerundet auf die Minute, mindestens 1 Minute; die Haltestellen werden nach Entfernung getaktet. Die Standardtakte sind 20 Minuten (Früh), 10 (HVZ vorm.), 15 (Mittag), 10 (HVZ nachm.), 20 (Abend) und 30 (Nacht), jeweils 2 bis 120 Minuten.
 

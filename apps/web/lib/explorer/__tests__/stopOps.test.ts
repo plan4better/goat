@@ -193,6 +193,31 @@ describe("2.1 create stop", () => {
     expect(built.ok).toBe(true);
   });
 
+  it("makes a station with the stops picked for it, refusing one in a station, and undo frees them", async () => {
+    const [x, s1] = [await idx(db, "X"), await idx(db, "S1")];
+    const before = await db.all("SELECT * FROM stops ORDER BY stop_idx");
+    const built = await createStop(db, 13.47, 52.52, v({ name: "Depot", location_type: 1 }), "DEPOT", [x]);
+    if (!built.ok) throw new Error(built.refused.code);
+    expect(built.facts.platforms).toBe(1);
+    expect(built.rows.gtfs).toContainEqual({
+      role: "stops",
+      op: "update",
+      key: { stop_id: "X" },
+      values: { parent_station: "DEPOT" },
+    });
+    const session = new EditSession(db);
+    await session.apply({ id: "c1", label: "Created", ...built.rows });
+    expect((await stopRecord(db, x))?.parent_idx).toBe(built.facts.stop_idx);
+    await session.undo();
+    expect(await db.all("SELECT * FROM stops ORDER BY stop_idx")).toEqual(before);
+    // S1 is a platform of P already.
+    const taken = await createStop(db, 13.47, 52.52, v({ name: "Depot", location_type: 1 }), "DEPOT", [s1]);
+    expect(taken.ok ? null : taken.refused.code).toBe("goat_platform_in_station");
+    // A stop, not a station, takes none.
+    const stop = await createStop(db, 13.47, 52.52, v({ name: "Depot" }), "DEPOT", [x]);
+    expect(stop.ok && stop.facts.platforms).toBe(0);
+  });
+
   it("waits for a name", async () => {
     const built = await createStop(db, 13.47, 52.52, v({ name: "", wheelchair: 0 }), "goat_x");
     expect(built.ok).toBe(false);

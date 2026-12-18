@@ -211,7 +211,9 @@ class Stretch(BaseModel):
     """A stretch of a shape drawn anew: from and to as shares of its length
     (none: its start or end), straight through ``points`` (lon, lat). The
     moved stop is ``points[stop_point]``: the first, or, where the stretch
-    follows the streets to it, wherever the route reaches it."""
+    follows the streets to it, wherever the route reaches it. No points, to
+    its start or end: that end cut off, no trip running it any more (a line
+    shortened, 17 Dec 2026)."""
 
     model_config = {"populate_by_name": True}
 
@@ -220,11 +222,21 @@ class Stretch(BaseModel):
     #: Where the stop drawn through was on the shape, as a share: its stop
     #: times move on by as far as its new point lies past it.
     at: Optional[float] = Field(None, ge=0, le=1)
-    points: List[Tuple[float, float]] = Field(..., min_length=1, max_length=10_000)
+    points: List[Tuple[float, float]] = Field(..., max_length=10_000)
     stop_point: int = Field(0, ge=0)
 
     @model_validator(mode="after")
     def _stop_on_it(self) -> "Stretch":
+        if not self.points:
+            # No points cuts one end off: never a stretch inside the shape,
+            # nor the whole of it.
+            if (self.start is None) == (self.end is None):
+                raise ValueError(
+                    "a stretch with no points runs to exactly one end of its shape"
+                )
+            if self.stop_point:
+                raise ValueError("stop_point is past the stretch's points")
+            return self
         if self.stop_point >= len(self.points):
             raise ValueError("stop_point is past the stretch's points")
         return self
@@ -413,21 +425,26 @@ def _squash(ops: Iterable[_Parsed]) -> Dict[str, Dict[Tuple[Any, ...], _Net]]:
     its row as it was when copied, not as the change set leaves it: what the
     change set wrote to it by then, over the bundle's row it comes from, if
     any (a row made in the change set comes from none)."""
+    ops = list(ops)
     out: Dict[str, Dict[Tuple[Any, ...], _Net]] = {}
-    # Each row written so far as a copy would take it: (the bundle's row
-    # under it, or None; the values written over it).
+    # Each row copied from, as a copy would take it so far: (the bundle's
+    # row under it, or None; the values written over it). Only those, and
+    # a copy of a row only written before it, not one the bundle has as it
+    # is: a save of many rows copies few of them.
+    copied = {(role, c) for role, _, _, _, c in ops if c is not None}
     then: Dict[
         Tuple[str, Tuple[Any, ...]], Tuple[Optional[Tuple[Any, ...]], Dict[str, Any]]
     ] = {}
     for role, op, key, values, copy_of in ops:
-        if copy_of is not None:
-            under, over = then.get((role, copy_of), (copy_of, {}))
+        if copy_of is not None and (role, copy_of) in then:
+            under, over = then[(role, copy_of)]
             values, copy_of = {**over, **values}, under
-        if op == "insert":
-            then[(role, key)] = (copy_of, dict(values))
-        elif op == "update":
-            under, over = then.get((role, key), (key, {}))
-            then[(role, key)] = (under, {**over, **values})
+        if (role, key) in copied:
+            if op == "insert":
+                then[(role, key)] = (copy_of, dict(values))
+            elif op == "update":
+                under, over = then.get((role, key), (key, {}))
+                then[(role, key)] = (under, {**over, **values})
         # A row deleted is copied after as it was (a row replaced by a copy
         # of itself).
         rows = out.setdefault(role, {})
@@ -2218,16 +2235,29 @@ def _drop_unused_shapes(t: _Tables, freed: Set[str], applied: Applied) -> Set[st
     if not freed or not t.has("shapes"):
         return set()
     shapes = t.name("shapes")
-    unused = {
+    # The trips first: most saves free none (a redrawn shape is run on), and
+    # the shapes, the larger table, are read only for those that are free.
+    run = {
         str(r[0])
         for r in t.con.execute(
-            f"SELECT DISTINCT shape_id FROM {shapes} "
-            "WHERE CAST(shape_id AS VARCHAR) IN (SELECT UNNEST($freed)) "
-            f"AND shape_id NOT IN (SELECT shape_id FROM {t.name('trips')} "
-            "WHERE shape_id IS NOT NULL)",
+            f"SELECT DISTINCT CAST(shape_id AS VARCHAR) FROM {t.name('trips')} "
+            "WHERE CAST(shape_id AS VARCHAR) IN (SELECT UNNEST($freed))",
             {"freed": sorted(freed)},
         ).fetchall()
     }
+    free = freed - run
+    unused = (
+        {
+            str(r[0])
+            for r in t.con.execute(
+                f"SELECT DISTINCT CAST(shape_id AS VARCHAR) FROM {shapes} "
+                "WHERE CAST(shape_id AS VARCHAR) IN (SELECT UNNEST($free))",
+                {"free": sorted(free)},
+            ).fetchall()
+        }
+        if free
+        else set()
+    )
     if unused:
         t.con.execute(
             f"DELETE FROM {shapes} WHERE CAST(shape_id AS VARCHAR) IN (SELECT UNNEST($u))",

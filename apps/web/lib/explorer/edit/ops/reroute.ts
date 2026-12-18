@@ -23,7 +23,7 @@
  */
 import type { SqlRunner } from "@/lib/explorer/db/types";
 import { STOP_CHAIN_PREFIX } from "@/lib/explorer/edit/ops/chains";
-import { type LineScope, type ScopeLevel, tripsBetween } from "@/lib/explorer/edit/ops/lineStops";
+import { type LineScope, type ScopeLevel, samePlace, tripsBetween } from "@/lib/explorer/edit/ops/lineStops";
 import {
   type MoveStopFacts,
   ROAD_MODES,
@@ -123,6 +123,8 @@ export async function reroutePath(
     return { ok: true, facts, checks, rows: { kind: "path_reroute", touches: [], sql: [], gtfs: [] } };
 
   const taken = new Set(inScope);
+  // A call at `a` or `b`: at any stop of its place.
+  const [atA, atB] = (await Promise.all([samePlace(db, a), samePlace(db, b)])).map((xs) => new Set(xs));
   // Given trips: both ways round, for whichever of them run it back.
   const eitherWay = scope.level === "line" || !!given;
   const trips = await db.all<{
@@ -206,8 +208,8 @@ export async function reroutePath(
       const stops = stopsOf.get(p) ?? [];
       return stops.flatMap((x, i) => {
         const y = stops[i + 1];
-        const fore = x === a && y === b;
-        const back = eitherWay && x === b && y === a;
+        const fore = atA.has(x) && atB.has(y);
+        const back = eitherWay && atB.has(x) && atA.has(y);
         if (!fore && !back) return [];
         const lo = placeOf(p, i);
         const hi = placeOf(p, i + 1);

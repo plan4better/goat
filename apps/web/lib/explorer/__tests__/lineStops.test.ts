@@ -19,6 +19,7 @@ const TABLES = {
   trips: "trip_idx",
   patterns: "pattern_idx",
   pattern_shape_stops: "pattern_idx, shape_idx, i",
+  shape_points: "shape_idx, i",
 };
 async function all(db: SqlRunner): Promise<string> {
   const out: Record<string, unknown> = {};
@@ -96,6 +97,58 @@ describe("3.2 remove a stop from a line", () => {
     expect(short.find((o) => o.level === "variant")).toMatchObject({ trips: 0, none: "not_here" });
   });
 
+  it("takes it off a variant calling at another platform of its station", async () => {
+    const s2 = await idx(db, "S2");
+    const [{ next }] = await db.all<{ next: number }>(
+      "SELECT CAST(max(stop_idx) + 1 AS INTEGER) AS next FROM stops"
+    );
+    const [station, s2b] = [next, next + 1];
+    await db.exec(`INSERT INTO stops SELECT * REPLACE (${station} AS stop_idx, 'ST2' AS stop_id, 1 AS location_type)
+      FROM stops WHERE stop_idx = ${s2}`);
+    await db.exec(
+      `INSERT INTO stops SELECT * REPLACE (${s2b} AS stop_idx, 'S2b' AS stop_id) FROM stops WHERE stop_idx = ${s2}`
+    );
+    await db.exec(`UPDATE stops SET parent_idx = ${station} WHERE stop_idx IN (${s2}, ${s2b})`);
+    await db.exec(`UPDATE stop_times SET stop_idx = ${s2b}
+      WHERE stop_idx = ${s2} AND trip_idx IN (SELECT trip_idx FROM trips WHERE trip_id = 'T4')`);
+    await db.exec(`UPDATE patterns SET stops = list_transform(stops, s -> CASE WHEN s = ${s2} THEN ${s2b} ELSE s END)
+      WHERE pattern_idx = 2`);
+    const built = await removeFromLine(db, s2, { ...scope, level: "direction" });
+    if (!built.ok) throw new Error(built.refused.code);
+    await new EditSession(db).apply({ id: "r", label: "Removed", ...built.rows });
+    expect(Array.from(await calls(db, "T1"))).toEqual(["S1", "S3", "S4", "S5"]);
+    expect(Array.from(await calls(db, "T4"))).toEqual(["S1", "S3"]);
+  });
+
+  it("previews the part of the path a first or last stop taken off cuts, as a cut does", async () => {
+    const last = await removeFromLine(db, await idx(db, "S5"), scope);
+    const cutEnd = await cutLine(db, await idx(db, "S4"), "end", scope);
+    const first = await removeFromLine(db, await idx(db, "S1"), scope);
+    const cutStart = await cutLine(db, await idx(db, "S2"), "start", scope);
+    if (!last.ok || !cutEnd.ok || !first.ok || !cutStart.ok) throw new Error("refused");
+    expect(last.cut?.length).toBeGreaterThan(0);
+    for (const p of last.cut ?? []) expect(p.old?.replaced.length).toBeGreaterThan(0);
+    expect(last.cut?.map((p) => p.old)).toEqual(cutEnd.cut?.map((p) => p.old));
+    // The path's start its short turn still runs: nothing cut, so none faint.
+    expect(first.cut).toEqual([]);
+    expect(cutStart.cut).toEqual([]);
+  });
+
+  it("is placed where its trips call, for the edits list to show it", async () => {
+    const built = await removeFromLine(db, await idx(db, "S3"), scope);
+    if (!built.ok) throw new Error(built.refused.code);
+    const summary = await new EditSession(db).apply({ id: "r", label: "Remove", ...built.rows });
+    expect(summary.bbox).toBeDefined();
+  });
+
+  it("ends the path at the new last stop when the last one is taken off", async () => {
+    const built = await removeFromLine(db, await idx(db, "S5"), scope);
+    if (!built.ok) throw new Error(built.refused.code);
+    await new EditSession(db).apply({ id: "r", label: "Remove", ...built.rows });
+    const r = await reachOf(db, "T1");
+    expect(r.last).toBeCloseTo(r.hi, 3);
+  });
+
   it("refuses to leave a trip with fewer than two stops", async () => {
     // The short turn S1..S3 without two of its three stops: refused at the second.
     const first = await removeFromLine(db, await idx(db, "S3"), { ...scope, pattern_idx: 2 });
@@ -169,6 +222,47 @@ describe("3.1 add a stop to a line", () => {
     expect(await all(db)).toBe(before);
   });
 
+  it("adds it to a variant calling at another platform of the stations either side", async () => {
+    // S2 and a second platform, S2b, of one station; T4 (pattern 2) calls at
+    // S2b.
+    const [s2, s3, x] = [await idx(db, "S2"), await idx(db, "S3"), await idx(db, "X")];
+    const [{ next }] = await db.all<{ next: number }>(
+      "SELECT CAST(max(stop_idx) + 1 AS INTEGER) AS next FROM stops"
+    );
+    const [station, s2b] = [next, next + 1];
+    await db.exec(`INSERT INTO stops SELECT * REPLACE (${station} AS stop_idx, 'ST2' AS stop_id, 1 AS location_type)
+      FROM stops WHERE stop_idx = ${s2}`);
+    await db.exec(`INSERT INTO stops SELECT * REPLACE (${s2b} AS stop_idx, 'S2b' AS stop_id, lat + 0.0003 AS lat)
+      FROM stops WHERE stop_idx = ${s2}`);
+    await db.exec(`UPDATE stops SET parent_idx = ${station} WHERE stop_idx IN (${s2}, ${s2b})`);
+    await db.exec(`UPDATE stop_times SET stop_idx = ${s2b}
+      WHERE stop_idx = ${s2} AND trip_idx IN (SELECT trip_idx FROM trips WHERE trip_id = 'T4')`);
+    await db.exec(`UPDATE patterns SET stops = list_transform(stops, s -> CASE WHEN s = ${s2} THEN ${s2b} ELSE s END)
+      WHERE pattern_idx = 2`);
+    const built = await addToLine(db, x, s2, s3, { ...scope, level: "direction" });
+    if (!built.ok) throw new Error(built.refused.code);
+    await new EditSession(db).apply({ id: "a", label: "Added", ...built.rows });
+    expect((await times("T1")).map((r) => r.stop_id)).toEqual(["S1", "S2", "X", "S3", "S4", "S5"]);
+    expect((await times("T4")).map((r) => r.stop_id)).toEqual(["S1", "S2b", "X", "S3"]);
+  });
+
+  it("leaves a variant calling at a stop of the same name outside the station", async () => {
+    // S2b named as S2 and beside it, but no stop of its station: not its place.
+    const [s2, s3, x] = [await idx(db, "S2"), await idx(db, "S3"), await idx(db, "X")];
+    const [{ next }] = await db.all<{ next: number }>(
+      "SELECT CAST(max(stop_idx) + 1 AS INTEGER) AS next FROM stops"
+    );
+    await db.exec(`INSERT INTO stops SELECT * REPLACE (${next} AS stop_idx, 'S2b' AS stop_id, NULL AS parent_idx)
+      FROM stops WHERE stop_idx = ${s2}`);
+    await db.exec(`UPDATE stop_times SET stop_idx = ${next}
+      WHERE stop_idx = ${s2} AND trip_idx IN (SELECT trip_idx FROM trips WHERE trip_id = 'T4')`);
+    await db.exec(`UPDATE patterns SET stops = list_transform(stops, s -> CASE WHEN s = ${s2} THEN ${next} ELSE s END)
+      WHERE pattern_idx = 2`);
+    const built = await addToLine(db, x, s2, s3, { ...scope, level: "direction" });
+    if (!built.ok) throw new Error(built.refused.code);
+    expect(built.facts.trips).toBe(2);
+  });
+
   it("places a stop lying on the path where it passes, the path as it was", async () => {
     // A stop on SH1 halfway between S2 and S3.
     const [mid] = await db.all<{ lon: number; lat: number }>(`
@@ -183,6 +277,27 @@ describe("3.1 add a stop to a line", () => {
     expect(built.rows.gtfs.some((o) => o.op === "reshape")).toBe(false);
     await new EditSession(db).apply({ id: "a", label: "Added", ...built.rows });
     expect((await times("T1")).map((r) => r.stop_id)).toEqual(["S1", "S2", "ON", "S3", "S4", "S5"]);
+  });
+
+  it("keeps a rail line's path for a stop beside its tracks, and redraws a bus's", async () => {
+    // A stop 30 m off SH1 halfway between S2 and S3 (0.00027 degrees of
+    // latitude): beside the track for a train, off the street for a bus.
+    const [mid] = await db.all<{ lon: number; lat: number }>(`
+      WITH placed AS (SELECT i, d FROM pattern_shape_stops WHERE pattern_idx = 0 AND shape_idx = 0)
+      SELECT lon, lat FROM shape_points WHERE shape_idx = 0
+      ORDER BY abs(d - ((SELECT d FROM placed WHERE i = 1) + (SELECT d FROM placed WHERE i = 2)) / 2) LIMIT 1`);
+    await db.exec(`INSERT INTO stops (stop_idx, stop_id, name, lat, lon, location_type)
+                   VALUES (950, 'BY', 'By the line', ${mid.lat + 0.00027}, ${mid.lon}, 0)`);
+    const [s2, s3] = [await idx(db, "S2"), await idx(db, "S3")];
+    const bus = await addToLine(db, 950, s2, s3, scope);
+    if (!bus.ok) throw new Error(bus.refused.code);
+    expect(bus.facts.off_path_m).toBeGreaterThan(15);
+    expect(bus.facts.off_path_m).toBeLessThan(50);
+    expect(bus.rows.gtfs.some((o) => o.op === "reshape")).toBe(true);
+    await db.exec("UPDATE routes SET route_type = 2 WHERE route_idx = 0");
+    const rail = await addToLine(db, 950, s2, s3, scope);
+    if (!rail.ok) throw new Error(rail.refused.code);
+    expect(rail.rows.gtfs.some((o) => o.op === "reshape")).toBe(false);
   });
 
   const onTheLine = async () => {
@@ -256,6 +371,16 @@ describe("3.1 add a stop to a line", () => {
   });
 });
 
+const reachOf = async (db: SqlRunner, trip_id: string) =>
+  (
+    await db.all<{ first: number; last: number; lo: number; hi: number }>(`
+      SELECT (SELECT min(d) FROM shape_points WHERE shape_idx = t.shape_idx) AS first,
+             (SELECT max(d) FROM shape_points WHERE shape_idx = t.shape_idx) AS last,
+             (SELECT min(ps.d) FROM pattern_shape_stops ps WHERE ps.pattern_idx = t.pattern_idx AND ps.shape_idx = t.shape_idx) AS lo,
+             (SELECT max(ps.d) FROM pattern_shape_stops ps WHERE ps.pattern_idx = t.pattern_idx AND ps.shape_idx = t.shape_idx) AS hi
+      FROM trips t WHERE t.trip_id = '${trip_id}'`)
+  )[0];
+
 describe("1.4 cut a line back", () => {
   let db: SqlRunner;
   let scope: LineScope;
@@ -271,9 +396,9 @@ describe("1.4 cut a line back", () => {
     expect(built.facts).toMatchObject({ end: "end", dropped: 1 });
     expect(built.facts.trips).toBe(built.facts.trip_idxs.length);
     expect(built.facts.trips).toBeGreaterThan(0);
-    // The path stays; the part past the cut is previewed faint.
-    expect(built.facts.paths.length).toBeGreaterThan(0);
-    for (const p of built.facts.paths) expect(p.old?.replaced.length).toBeGreaterThan(0);
+    // The part of the path cut is previewed faint.
+    expect(built.cut?.length).toBeGreaterThan(0);
+    for (const p of built.cut ?? []) expect(p.old?.replaced.length).toBeGreaterThan(0);
     const session = new EditSession(db);
     await session.apply({ id: "c", label: "Cut", ...built.rows });
     expect(Array.from(await calls(db, "T1"))).toEqual(["S1", "S2", "S3", "S4"]);
@@ -288,7 +413,16 @@ describe("1.4 cut a line back", () => {
     // The bundle loses each trip's stop time at S5, nothing else of the stop.
     const deleted = built.rows.gtfs.filter((o) => o.role === "stop_times" && o.op === "delete");
     expect(deleted).toHaveLength(built.facts.trips);
-    expect(built.rows.gtfs.every((o) => o.role !== "stops" && o.op !== "reshape")).toBe(true);
+    expect(built.rows.gtfs.every((o) => o.role !== "stops")).toBe(true);
+    // Its path now ends at S4, where the furthest of its trips does: in the
+    // snapshot, and for the bundle a reshape dropping its end.
+    const [reach] = await db.all<{ last: number; hi: number }>(`
+      SELECT (SELECT max(d) FROM shape_points WHERE shape_idx = t.shape_idx) AS last,
+             (SELECT max(ps.d) FROM pattern_shape_stops ps WHERE ps.pattern_idx = t.pattern_idx AND ps.shape_idx = t.shape_idx) AS hi
+      FROM trips t WHERE t.trip_id = 'T1'`);
+    expect(reach.last).toBeCloseTo(reach.hi, 3);
+    const reshape = built.rows.gtfs.find((o) => o.op === "reshape");
+    expect(reshape).toMatchObject({ role: "shapes", stretches: [{ to: null, points: [] }] });
     await session.undo();
     expect(await all(db)).toBe(before);
   });
@@ -313,6 +447,27 @@ describe("1.4 cut a line back", () => {
     expect(p.n).toBe(1);
     await session.undo();
     expect(await all(db)).toBe(before);
+  });
+
+  it("ends its path where the furthest of the path's trips now ends", async () => {
+    // The direction cut back at S2: every trip on the path now ends there.
+    const built = await cutLine(db, await idx(db, "S2"), "end", { ...scope, level: "direction" });
+    if (!built.ok) throw new Error(built.refused.code);
+    await new EditSession(db).apply({ id: "c", label: "Cut", ...built.rows });
+    const r = await reachOf(db, "T1");
+    expect(r.last).toBeCloseTo(r.hi, 3);
+    expect(built.rows.shapes?.length).toBeGreaterThan(0);
+  });
+
+  it("keeps a path's start that another trip on it still runs", async () => {
+    // The variant started at S2: its short turn, on the same path, still
+    // starts at S1.
+    const built = await cutLine(db, await idx(db, "S2"), "start", scope);
+    if (!built.ok) throw new Error(built.refused.code);
+    expect(built.rows.gtfs.some((o) => o.op === "reshape")).toBe(false);
+    await new EditSession(db).apply({ id: "c", label: "Cut", ...built.rows });
+    const r = await reachOf(db, "T4");
+    expect(r.first).toBeCloseTo(r.lo, 3);
   });
 
   it("refuses a cut that leaves one stop, cuts nothing, or ends a trip where it has no time", async () => {

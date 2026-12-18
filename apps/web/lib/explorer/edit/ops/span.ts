@@ -29,6 +29,7 @@
 import type { SqlRunner } from "@/lib/explorer/db/types";
 import { gtfsTime } from "@/lib/explorer/edit/ops/deleteLine";
 import { type DayTypeGroup, carriersAt, freshTripIds, serviceUnits } from "@/lib/explorer/edit/ops/headway";
+import { pathsOf, withTrimmedPaths } from "@/lib/explorer/edit/ops/trimPaths";
 import type { Built, Check } from "@/lib/explorer/edit/ops/types";
 import { sqlNumber, sqlText } from "@/lib/explorer/edit/sql";
 import type { GtfsRowOp, Touch } from "@/lib/explorer/edit/types";
@@ -391,5 +392,11 @@ export async function setSpan(
     { table: "patterns", where: `pattern_idx IN (${list(affectedPatterns)})` },
   ];
   const checks: Check[] = [];
-  return { ok: true, rows: { kind: "span", touches, sql, gtfs }, facts, checks };
+  // Trips dropped: the paths they ran end where the trips left on them do.
+  const trimmed = await withTrimmedPaths(
+    db,
+    { kind: "span", touches, sql, gtfs },
+    await pathsOf(db, [...remove])
+  );
+  return { ok: true, rows: trimmed.rows, facts, checks, cut: trimmed.cut };
 }

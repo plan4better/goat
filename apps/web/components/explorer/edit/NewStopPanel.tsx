@@ -78,7 +78,16 @@ export function NewStopPanel({ draft }: { draft: Extract<EditDraft, { kind: "sto
           />
         </Box>
         <Divider />
-        <TypeSections type={draft.values.location_type} stop_idx={null} lines={[]} />
+        <TypeSections
+          type={draft.values.location_type}
+          stop_idx={null}
+          lines={[]}
+          picking={{
+            platforms: draft.platforms ?? [],
+            onChange: (platforms) => dispatch(setEditDraft({ ...draft, platforms })),
+            at: [draft.lon, draft.lat],
+          }}
+        />
       </Box>
     </Stack>
   );

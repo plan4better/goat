@@ -20,17 +20,25 @@ export const SNAP_PX = 24;
  * extended's terminus and the stops it already runs on to, the two a stop
  * is added between. */
 export function notPickable(draft: EditDraft | null): Set<number> {
+  if (draft?.kind === "stop-new") return new Set(draft.platforms ?? []);
   if (draft?.kind === "line-new") return new Set(draft.stops.slice(-1));
   if (draft?.kind === "line-extend") return new Set([draft.stop_idx, ...draft.adds]);
   if (draft?.kind === "line-stop-add") return new Set([draft.a, draft.b]);
   return new Set();
 }
 
+/** A station being created: the stops a click on the map adds to it, those
+ * in no station yet (the Stop tool's click places it elsewhere). */
+export const pickingPlatforms = (draft: EditDraft | null) =>
+  draft?.kind === "stop-new" && draft.values.location_type === 1;
+
 export function snapStop(
   map: MapLibre,
   point: { x: number; y: number },
   skip: Set<number> = new Set(),
-  px = SNAP_PX
+  px = SNAP_PX,
+  /** Only stops in no station (a station's platforms to pick). */
+  free = false
 ): { stop_idx: number; at: LonLat } | null {
   const layers = PICK_LAYERS.filter((l) => map.getLayer(l));
   if (!layers.length) return null;
@@ -44,6 +52,7 @@ export function snapStop(
     const kind = f.properties?.kind;
     if (kind !== undefined && kind !== "stop") continue;
     if (skip.has(Number(f.properties?.stop_idx))) continue;
+    if (free && f.properties?.in_station !== false) continue;
     const at = f.geometry.coordinates as LonLat;
     const p = map.project(at);
     const d = Math.hypot(p.x - point.x, p.y - point.y);

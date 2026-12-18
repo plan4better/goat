@@ -51,7 +51,8 @@ import { RouteBadge, routeName } from "@/components/explorer/RouteBadge";
 import { PatternRow } from "@/components/explorer/RouteCalendar";
 import { ICON_GAP, PX } from "@/components/explorer/SectionHeader";
 import { StopMarker } from "@/components/explorer/StopMarker";
-import { FOCUS_NAME, MapPickNote, StopLine } from "@/components/explorer/edit/LineRows";
+import { FOCUS_NAME, StopLine } from "@/components/explorer/edit/LineRows";
+import { MapPickNote } from "@/components/explorer/edit/MapPickNote";
 import { ColourField } from "@/components/explorer/edit/RouteDetails";
 import { SchedulerDialog } from "@/components/explorer/edit/SchedulerDialog";
 import {

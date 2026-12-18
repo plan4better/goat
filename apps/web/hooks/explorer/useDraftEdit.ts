@@ -148,6 +148,11 @@ export interface DraftEdit {
 
 /** The draft edit, for the panel parts that show what it changes. */
 export const DraftEditContext = createContext<DraftEdit | null>(null);
+
+/** The edits taking a stop off trips, whose refusal the Apply bar keeps
+ * beside their action instead of a toast (17 Dec 2026). */
+export const refusalInBar = (kind: EditDraft["kind"]) =>
+  kind === "line-stop-remove" || kind === "line-cut" || kind === "stop-delete";
 export const useDraftEditShown = () => useContext(DraftEditContext);
 
 let ids = 0;
@@ -227,7 +232,7 @@ export function useDraftEdit(): DraftEdit | null {
     if (!now) return;
     const words = (c: Check) =>
       t(`explorer_check_${c.code}`, { ...c.params, interpolation: { escapeValue: false } });
-    if (!now.built.ok && !now.built.refused.field)
+    if (!now.built.ok && !now.built.refused.field && !refusalInBar(now.kind))
       toast.error(words(now.built.refused), { toastId: now.built.refused.code });
     for (const c of now.built.checks)
       if (c.severity === "notice") toast.warning(words(c), { toastId: c.code });
@@ -251,7 +256,7 @@ export function useDraftEdit(): DraftEdit | null {
     !(draft.kind === "line-extend" && draft.adds.length === 0);
   const drawn = now ?? (buildable && shown?.kind !== "stop-move" ? shown : null);
   useEffect(() => {
-    const paths =
+    const own =
       (drawn?.kind === "stop-move" ||
         drawn?.kind === "line-stop-add" ||
         drawn?.kind === "line-stop-remove" ||
@@ -263,6 +268,10 @@ export function useDraftEdit(): DraftEdit | null {
       (drawn.built.ok || drawn.kind === "line-new")
         ? (drawn.built.facts?.paths ?? null)
         : null;
+    // Any edit's paths cut back (withTrimmedPaths): the part cut faint.
+    const cut = drawn?.built.ok ? (drawn.built.cut ?? []) : [];
+    const all = [...(own ?? []), ...cut];
+    const paths = all.length ? all : null;
     const line = (coordinates: [number, number][], kind: DraftPathKind, color: string) => ({
       type: "Feature" as const,
       geometry: { type: "LineString" as const, coordinates },
@@ -569,7 +578,7 @@ async function build(
     case "stop-new":
       return {
         kind: draft.kind,
-        built: await createStop(db, draft.lon, draft.lat, draft.values, draft.stop_id ?? ""),
+        built: await createStop(db, draft.lon, draft.lat, draft.values, draft.stop_id ?? "", draft.platforms),
       };
     case "stop-delete":
       return { kind: draft.kind, built: await deleteStop(db, draft.stop_idx) };
@@ -754,7 +763,11 @@ function wordsFor(
             ...raw,
           }),
           impact:
-            locationKind(b.built.facts?.location_type) === "stop" ? t("explorer_not_served") : undefined,
+            locationKind(b.built.facts?.location_type) === "stop"
+              ? t("explorer_not_served")
+              : b.built.facts?.platforms
+                ? t("explorer_station_platforms_joining", { count: b.built.facts.platforms })
+                : undefined,
         },
         bar: { action: t(`explorer_create_${locationKind(b.built.facts?.location_type)}`) },
       };
