@@ -19,14 +19,14 @@ const layer = (id: number, name: string, group: number | null) => ({
 });
 
 const layers = [
-  layer(1, "Oberflächentemperatur", 11),
-  layer(2, "Beschirmungsgrad", 12),
-  layer(3, "Ortslage", null),
+  layer(1, "Bus stops", 11),
+  layer(2, "Parks", 12),
+  layer(3, "Districts", null),
 ];
 const groups = [
-  { id: 10, name: "Ergänzende Datensätze", order: 0, parent_id: null },
-  { id: 12, name: "Klimatische Entlastung", order: 1, parent_id: 10 },
-  { id: 11, name: "Klimatische Belastung", order: 0, parent_id: 10 },
+  { id: 10, name: "Base data", order: 0, parent_id: null },
+  { id: 12, name: "Green space", order: 1, parent_id: 10 },
+  { id: 11, name: "Transport", order: 0, parent_id: 10 },
 ];
 
 vi.mock("next/navigation", () => ({ useParams: () => ({ projectId: "p" }) }));
@@ -47,11 +47,11 @@ describe("LayersWidgetConfig", () => {
 
     const text = document.body.textContent ?? "";
     const order = [
-      "Ergänzende Datensätze",
-      "Klimatische Belastung",
-      "Oberflächentemperatur",
-      "Klimatische Entlastung",
-      "Beschirmungsgrad",
+      "Base data",
+      "Transport",
+      "Bus stops",
+      "Green space",
+      "Parks",
     ];
     const positions = order.map((name) => text.indexOf(name));
     expect(positions.every((p) => p >= 0)).toBe(true);
@@ -63,7 +63,7 @@ describe("LayersWidgetConfig", () => {
     const onChange = vi.fn();
     render(<LayersWidgetConfig config={config} onChange={onChange} />);
 
-    fireEvent.click(groupRow("Ergänzende Datensätze").querySelector("input[type=checkbox]") as HTMLElement);
+    fireEvent.click(groupRow("Base data").querySelector("input[type=checkbox]") as HTMLElement);
 
     expect(onChange.mock.calls[0][0].options.excluded_layers).toEqual([1, 2]);
   });
@@ -81,6 +81,6 @@ describe("LayersWidgetConfig", () => {
       />
     );
 
-    expect(groupRow("Klimatische Belastung").querySelector("img, [style*='sun.svg']")).not.toBeNull();
+    expect(groupRow("Transport").querySelector("img, [style*='sun.svg']")).not.toBeNull();
   });
 });
