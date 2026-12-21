@@ -63,7 +63,7 @@ The Travel Cost Matrix is designed for **batch computation across many origins a
 - Select the <code>Choose PT Modes</code> to analyze: Bus, Tram, Rail, Subway, Ferry, Cable Car, Gondola, and/or Funicular.
 - Select the <code>Day</code> (<code>Weekday</code>, <code>Saturday</code>, or <code>Sunday</code>) and set the <code>Start Time</code> and <code>End Time</code> for the analysis time window.
 - Set the <code>Travel time limit (min)</code>: the maximum journey duration to consider.
-- Optionally, enable <code>Advanced options</code> to configure <code>Maximum transfers</code>, <code>Access Mode</code>, and <code>Egress Mode</code>.
+- Optionally, enable <code>Advanced options</code> to configure <code>Maximum transfers</code>, <code>Access Mode</code>, <code>Boarding time (min)</code>, <code>Egress Mode</code>, and <code>Alighting time (min)</code>. Boarding and alighting time add the minutes for getting into and out of the station (`1 min` each by default, up to `10 min`). See [Access and Egress](../../routing/public_transport.md#access-and-egress) for details.
 
 </TabItem>
 </Tabs>
