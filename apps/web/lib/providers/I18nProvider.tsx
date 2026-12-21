@@ -34,6 +34,15 @@ i18next
     preload: runsOnServerSide ? languages : [],
   });
 
+// Keep <html lang> on the language shown, also when a published dashboard
+// switches to its own one: hyphenation and screen readers follow it.
+if (!runsOnServerSide) {
+  i18next.on("languageChanged", (lng) => {
+    document.documentElement.lang = lng;
+    document.documentElement.dir = i18next.dir(lng);
+  });
+}
+
 export function I18nProvider({ children, language }) {
   useMemo(() => {
     i18next.changeLanguage(language);

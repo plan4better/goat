@@ -217,7 +217,10 @@ const TruncatedLabel = ({ label }: { label: string }) => {
           display: "-webkit-box",
           WebkitBoxOrient: "vertical",
           WebkitLineClamp: 2,
-          overflowWrap: "anywhere",
+          // Wrap at spaces, then at hyphenation points in the page's language
+          // ("Oberflächen-temperatur"); split a word anywhere only if it still does not fit.
+          overflowWrap: "break-word",
+          hyphens: "auto",
           minWidth: 0,
         }}>
         {label}
