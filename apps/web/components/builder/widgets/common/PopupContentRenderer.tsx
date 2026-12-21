@@ -110,15 +110,15 @@ const PopupContentRenderer = ({
       <ClickAwayListener onClickAway={onClose}>
         <Tooltip
           open
-          title={stripMarkdown(content)}
+          // Scroll an inner box, not the tooltip itself: overflow on the tooltip
+          // would also clip the arrow and show a scrollbar for it.
+          title={<Box sx={{ maxHeight: POPOVER_MAX_HEIGHT, overflowY: "auto" }}>{stripMarkdown(content)}</Box>}
           placement={tooltipPlacement}
           arrow
           slotProps={{
             tooltip: {
               sx: {
                 maxWidth: popoverMaxWidth,
-                maxHeight: POPOVER_MAX_HEIGHT,
-                overflowY: "auto",
                 fontSize: 12,
                 lineHeight: 1.5,
               },
