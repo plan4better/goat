@@ -867,6 +867,9 @@ def test_xplan_role_styles():
         ("BP_AnpflanzungBindungErhaltung:point", "point", "marker", "#3f8f3f"),
         # Supply lines are no areas: PlanZV 8 gives them no yellow.
         ("RP_Energieversorgung:line", "line", "line", "#333333"),
+        ("RP_SonstigeInfrastruktur:line", "line", "line", "#333333"),
+        # Lies over other uses in a regional plan, so no fill.
+        ("RP_Klimaschutz", "polygon", "outline", "#8cc63f"),
         ("RP_Energieversorgung:point", "point", "marker", "#f2e14c"),
     ):
         symbol = bundle_role_style("xplan", role, geometry)["symbol"]
