@@ -270,6 +270,17 @@ export function PopupContent({
       }),
     [properties, layerFields, i18n.language, popup.mode],
   );
+  // Simple blocks that use a value as data (link, image, badge) need it unformatted
+  const { byColumn: plainByColumn } = useMemo(
+    () =>
+      formatFeatureProperties({
+        properties,
+        layerFields: layerFields as LayerField[],
+        lang: i18n.language,
+        plainNumbers: true,
+      }),
+    [properties, layerFields, i18n.language],
+  );
 
   const thumbColor = alpha(theme.palette.text.primary, 0.3);
 
@@ -319,6 +330,7 @@ export function PopupContent({
             key={b.id}
             block={b}
             valuesByColumn={byColumn}
+            plainValuesByColumn={plainByColumn}
             rawValues={properties}
             layerFields={layerFields as LayerField[]}
             lang={i18n.language}

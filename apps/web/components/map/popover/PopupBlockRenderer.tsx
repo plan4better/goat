@@ -23,6 +23,12 @@ export interface PopupBlockRendererProps {
   block: PopupBlock;
   valuesByColumn: Record<string, string>;
   /**
+   * The same values with numbers unformatted ("94.27"), for blocks that use a value as
+   * data: an image address, a button link, a badge's colour lookup. Falls back to
+   * `valuesByColumn`.
+   */
+  plainValuesByColumn?: Record<string, string>;
+  /**
    * Raw feature properties — needed by FieldList blocks that override
    * per-attribute number formatting (format_config). Other blocks only
    * read from `valuesByColumn`.
@@ -36,10 +42,12 @@ export interface PopupBlockRendererProps {
 export function PopupBlockRenderer({
   block,
   valuesByColumn,
+  plainValuesByColumn,
   rawValues,
   layerFields,
   lang,
 }: PopupBlockRendererProps) {
+  const plainValues = plainValuesByColumn ?? valuesByColumn;
   switch (block.type) {
     case "text": {
       const html = sanitizePopupHtml(substituteTokens(block.html, valuesByColumn));
@@ -75,7 +83,7 @@ export function PopupBlockRenderer({
 
     case "image": {
       const src =
-        block.source === "static" ? block.url : valuesByColumn[block.field ?? ""];
+        block.source === "static" ? block.url : plainValues[block.field ?? ""];
       if (!src) return null;
       const style: React.CSSProperties = {
         width: "100%",
@@ -94,7 +102,7 @@ export function PopupBlockRenderer({
     }
 
     case "button": {
-      const href = substituteTokens(block.url_template, valuesByColumn);
+      const href = substituteTokens(block.url_template, plainValues);
       const color = block.color || undefined; // fall back to MUI primary via sx
       const sxByStyle = {
         link: {
@@ -141,7 +149,7 @@ export function PopupBlockRenderer({
     }
 
     case "badge": {
-      const val = valuesByColumn[block.field] ?? "";
+      const val = plainValues[block.field] ?? "";
       // Single-color mode: one color for every value. Per-value mode:
       // look up the value in the palette (fallback gray for unmapped
       // values so the badge still renders).
