@@ -783,8 +783,8 @@ export default function WorkflowNodeSettings({
         // Use refs to get current values without them being dependencies
         const effectiveValues = {
           ...defaultValuesRef.current,
-          ...connectedLayerValuesRef.current,
           ...valuesRef.current,
+          ...connectedLayerValuesRef.current,
         };
         // Use layers directly since it's now a dependency
         const currentLayers = layers;

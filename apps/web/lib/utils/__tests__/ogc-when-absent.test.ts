@@ -20,7 +20,13 @@ const process = {
     },
     distance: { schema: { type: "number", default: 5 } },
     // only a run writes it, so no expected value below holds it
-    area_filters: { schema: { anyOf: [{ type: "object" }, { type: "null" }], default: null } },
+    area_filters: {
+      schema: {
+        anyOf: [{ type: "object" }, { type: "null" }],
+        default: null,
+        "x-ui": { section: "output", hidden: true },
+      },
+    },
   },
 } as unknown as OGCProcessDescription;
 
