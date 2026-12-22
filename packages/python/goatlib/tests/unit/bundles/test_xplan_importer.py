@@ -857,6 +857,20 @@ def test_xplan_role_styles():
 
     classes = {c for v in SUPPORTED_VERSIONS for c in version_classes(v)}
     assert set(XPLAN_CLASS_STYLES) <= classes
+    # Regional and landscape plans have looks too, whatever their geometry.
+    for role, geometry, part, color in (
+        ("RP_Forstwirtschaft", "polygon", "fill", "#2e8b7a"),
+        ("RP_NaturLandschaft:line", "line", "line", "#3f8f3f"),
+        ("RP_ZentralerOrt", "point", "marker", "#d7191c"),
+        ("LP_Biotopverbundflaeche", "polygon", "outline", "#3f8f3f"),
+        # Trees are points of a class whose sign is an area outline.
+        ("BP_AnpflanzungBindungErhaltung:point", "point", "marker", "#3f8f3f"),
+        # Supply lines are no areas: PlanZV 8 gives them no yellow.
+        ("RP_Energieversorgung:line", "line", "line", "#333333"),
+        ("RP_Energieversorgung:point", "point", "marker", "#f2e14c"),
+    ):
+        symbol = bundle_role_style("xplan", role, geometry)["symbol"]
+        assert symbol[part]["color"] == color, role
 
 
 def test_land_use_falls_back_to_the_general_use(tmp_path: Path):
@@ -891,7 +905,7 @@ def test_unstyled_class_is_a_grey_outline():
     """A class without a PlanZV look must not cover the plan in a random colour."""
     from goatlib.tools.style import bundle_role_style
 
-    doc = bundle_role_style("xplan", "BP_Immissionsschutz", "polygon")
+    doc = bundle_role_style("xplan", "BP_GenerischesObjekt", "polygon")
     assert doc["symbol"]["fill"] is False
     assert doc["symbol"]["outline"]["color"] == "#8c8c8c"
 
