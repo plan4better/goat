@@ -22,6 +22,9 @@ import type {
 // Inputs that are handled automatically (not shown in form)
 const HIDDEN_INPUT_NAMES = ["user_id", "project_id", "save_results"];
 
+// Input only a workflow run writes: a saved step that holds it, even as null, is refused as damaged
+const RUN_ONLY_INPUT_NAME = "area_filters";
+
 // Default section for fields without explicit section assignment
 const DEFAULT_SECTION_ID = "main";
 
@@ -617,6 +620,7 @@ export function getDefaultValues(
   const defaults: Record<string, unknown> = {};
 
   for (const [name, input] of Object.entries(process.inputs)) {
+    if (name === RUN_ONLY_INPUT_NAME) continue;
     const effectiveSchema = getEffectiveSchema(input.schema);
     if (effectiveSchema.default !== undefined) {
       defaults[name] = effectiveSchema.default;

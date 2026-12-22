@@ -1170,6 +1170,12 @@ export default function WorkflowNodeSettings({
       // Skip empty sections
       .filter((view) => view.visibleInputs.length > 0);
 
+    // A connected layer is used by the run even while the advanced options that
+    // hold its input are off, so the cards treat them as on.
+    const advancedLayerConnected = Object.keys(connectedLayerValues).some(
+      (name) => process.inputs[name]?.schema?.["x-ui"]?.visible_when?.show_advanced === true
+    );
+
     // Per-opportunity values and visible fields for heatmap tools
     const opportunityViews = connectedOpportunities.map((opp) => {
       const prefix = `opportunity_${opp.oppNum}_`;
@@ -1195,7 +1201,13 @@ export default function WorkflowNodeSettings({
 
       // Card fields resolve their conditions (visibility, per-mode
       // limits) against the node's own fields too, as in the toolbox.
-      const oppFormValues = { ...defaultValues, ...values, ...oppValues };
+      const oppFormValues = {
+        ...defaultValues,
+        ...values,
+        ...connectedLayerValues,
+        ...(advancedLayerConnected ? { show_advanced: true } : {}),
+        ...oppValues,
+      };
       return {
         opp,
         prefix,
