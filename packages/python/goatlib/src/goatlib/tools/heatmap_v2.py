@@ -393,7 +393,8 @@ class OpportunityV2PointClosestAverage(OpportunityV2PointBase):
 
     # A street-mode run with a reference area has no budget (the area bounds
     # the network), so the limit only shows without one, or for PT. The area
-    # sits behind show_advanced and is not submitted while that is off.
+    # sits behind show_advanced and is not submitted while that is off, except
+    # in a workflow, where a connected area ("__connected__") is always used.
     max_cost: int = Field(
         default=DEFAULT_MAX_TIME_ACTIVE_MIN,
         gt=0,
@@ -408,7 +409,12 @@ class OpportunityV2PointClosestAverage(OpportunityV2PointBase):
                 "$or": [
                     {"reference_area_layer_id": {"$exists": False}},
                     {"routing_mode": "pt"},
-                    {"show_advanced": {"$ne": True}},
+                    {
+                        "$and": [
+                            {"show_advanced": {"$ne": True}},
+                            {"reference_area_layer_id": {"$ne": "__connected__"}},
+                        ]
+                    },
                 ],
             },
             widget_options=budget_widget_options(),

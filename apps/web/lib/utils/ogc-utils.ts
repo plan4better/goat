@@ -618,6 +618,10 @@ export function getDefaultValues(
 
   for (const [name, input] of Object.entries(process.inputs)) {
     const effectiveSchema = getEffectiveSchema(input.schema);
+    // An empty hidden output input (node_id, area_filters) is the runner's to
+    // fill: a saved step that holds area_filters, even as null, is refused.
+    const uiMeta = input.schema?.["x-ui"];
+    if (uiMeta?.hidden && uiMeta.section === "output" && effectiveSchema.default === null) continue;
     if (effectiveSchema.default !== undefined) {
       defaults[name] = effectiveSchema.default;
     }

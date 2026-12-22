@@ -443,7 +443,7 @@ export default function WorkflowNodeSettings({
     if (!layers) return {};
 
     const computed: Record<string, boolean> = {};
-    const effectiveValues = { ...defaultValues, ...connectedLayerValues, ...values };
+    const effectiveValues = { ...defaultValues, ...values, ...connectedLayerValues };
 
     for (const input of allInputs) {
       if (input.inputType === "layer") {
@@ -500,7 +500,7 @@ export default function WorkflowNodeSettings({
     if (!layers) return {};
 
     const mapping: Record<string, string> = {};
-    const effectiveValues = { ...defaultValues, ...connectedLayerValues, ...values };
+    const effectiveValues = { ...defaultValues, ...values, ...connectedLayerValues };
 
     for (const input of allInputs) {
       if (input.inputType === "layer" || input.inputType === "starting-points") {
@@ -783,8 +783,8 @@ export default function WorkflowNodeSettings({
         // Use refs to get current values without them being dependencies
         const effectiveValues = {
           ...defaultValuesRef.current,
-          ...connectedLayerValuesRef.current,
           ...valuesRef.current,
+          ...connectedLayerValuesRef.current,
         };
         // Use layers directly since it's now a dependency
         const currentLayers = layers;
@@ -1124,8 +1124,8 @@ export default function WorkflowNodeSettings({
     // Include connectedLayerValues so depends_on conditions for connected inputs are satisfied
     const effectiveValues = {
       ...defaultValues,
-      ...connectedLayerValues,
       ...values,
+      ...connectedLayerValues,
       ...layerGeometryValues,
       ...connectedStartingPointValues,
       ...projectBundleValues,
@@ -1195,7 +1195,7 @@ export default function WorkflowNodeSettings({
 
       // Card fields resolve their conditions (visibility, per-mode
       // limits) against the node's own fields too, as in the toolbox.
-      const oppFormValues = { ...defaultValues, ...values, ...oppValues };
+      const oppFormValues = { ...effectiveValues, ...oppValues };
       return {
         opp,
         prefix,

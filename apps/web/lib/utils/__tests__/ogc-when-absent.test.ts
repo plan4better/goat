@@ -19,6 +19,14 @@ const process = {
       schema: { type: "boolean", default: true, "x-ui": { widget_options: { when_absent: false } } },
     },
     distance: { schema: { type: "number", default: 5 } },
+    // only a run writes it, so no expected value below holds it
+    area_filters: {
+      schema: {
+        anyOf: [{ type: "object" }, { type: "null" }],
+        default: null,
+        "x-ui": { section: "output", hidden: true },
+      },
+    },
   },
 } as unknown as OGCProcessDescription;
 
