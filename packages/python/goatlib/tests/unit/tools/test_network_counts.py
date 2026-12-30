@@ -22,6 +22,7 @@ from goatlib.analysis.accessibility import (
 from goatlib.analysis.accessibility.trip_count import TripCountStationTool
 from goatlib.analysis.schemas.base import PTTimeWindow
 from goatlib.analysis.schemas.trip_count import TripCountStationParams
+from goatlib.bundles.importers import base as importers_base
 from goatlib.bundles.importers.pt_network import store
 from goatlib.io.config import parquet_copy_options
 from goatlib.tools import pt_network
@@ -166,6 +167,39 @@ def test_tables_without_stop_sequence_are_told_to_update(
     (old / "tmp.parquet").replace(path)
     with pytest.raises(ValueError, match=r"stop_sequence.*sync_base_data"):
         cut_network_tables(old, area, TUESDAY, tmp_path / "cut")
+
+
+def test_a_detailed_outline_is_cut_within_the_memory_limit(
+    tables: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A country's outline over a continent's stops: joined to the stops, its
+    geometry is copied onto every candidate and passes the limit."""
+    network, area = tmp_path / "network", tmp_path / "area.parquet"
+    shutil.copytree(tables, network)
+    con = duckdb.connect()
+    con.execute("INSTALL spatial; LOAD spatial;")
+    con.execute(f"""
+        COPY (SELECT ST_Buffer(ST_Point(11.1, 48.1), 0.1, 5000) AS geometry)
+        TO '{area}' (FORMAT PARQUET)
+    """)
+    con.execute(f"""
+        COPY ({TABLES["stops"]} UNION ALL
+              SELECT 'X' || i, 'Stop', 48.0 + (i % 200) / 1000, 11.0 + (i // 200) / 1000,
+                     0, NULL
+              FROM range(40000) t(i))
+        TO '{network / "stops.parquet"}' (FORMAT PARQUET)
+    """)
+    inside = con.execute(f"""
+        SELECT count(*) FROM '{network / "stops.parquet"}'
+        WHERE (stop_lon - 11.1) ** 2 + (stop_lat - 48.1) ** 2 < 0.0999 ** 2
+    """).fetchone()[0]
+
+    monkeypatch.setattr(importers_base, "DUCKDB_MEMORY_LIMIT", "250MB")
+    cut = cut_network_tables(network, area, TUESDAY, tmp_path / "cut")
+
+    stops = _ids(cut["stops"], "stop_id")
+    assert {"S1", "S2", "P1"} <= stops
+    assert inside <= len(stops) <= inside * 1.01
 
 
 def test_a_date_the_feed_removes_keeps_no_trip(
