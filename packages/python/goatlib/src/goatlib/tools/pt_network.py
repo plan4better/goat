@@ -236,22 +236,36 @@ def cut_network_tables(
         )
         if geometry is None:
             raise ValueError("The reference area has no geometry.")
-        con.execute(f"""
-            CREATE TEMP TABLE area AS
-            SELECT ST_Union_Agg({geometry}) AS geom,
-                   ST_Extent_Agg({geometry}) AS box
-            FROM read_parquet('{area}')
-        """)
+        area_wkb, west, south, east, north = con.execute(f"""
+            SELECT CAST(ST_AsWKB(geom) AS BLOB),
+                   ST_XMin(box), ST_YMin(box), ST_XMax(box), ST_YMax(box)
+            FROM (SELECT ST_Union_Agg({geometry}) AS geom,
+                         ST_Extent_Agg({geometry}) AS box
+                  FROM read_parquet('{area}'))
+        """).fetchone()
         # The area's stops: by their coordinates' box first, which the stops'
-        # row groups skip on, then by the area itself.
-        con.execute(f"""
+        # row groups skip on, then by the area itself. The area goes in as a
+        # parameter, not as a joined table: a join copies its geometry onto
+        # every candidate stop, which a state's detailed outline can take
+        # over the connection's memory limit.
+        con.execute(
+            f"""
             CREATE TEMP TABLE area_stops AS
-            SELECT s.* FROM read_parquet('{src["stops"]}') s, area a
-            WHERE CAST(s.stop_lon AS DOUBLE) BETWEEN ST_XMin(a.box) AND ST_XMax(a.box)
-              AND CAST(s.stop_lat AS DOUBLE) BETWEEN ST_YMin(a.box) AND ST_YMax(a.box)
+            SELECT s.* FROM read_parquet('{src["stops"]}') s
+            WHERE CAST(s.stop_lon AS DOUBLE) BETWEEN $west AND $east
+              AND CAST(s.stop_lat AS DOUBLE) BETWEEN $south AND $north
               AND ST_Intersects(
-                  ST_Point(CAST(s.stop_lon AS DOUBLE), CAST(s.stop_lat AS DOUBLE)), a.geom)
-        """)
+                  ST_Point(CAST(s.stop_lon AS DOUBLE), CAST(s.stop_lat AS DOUBLE)),
+                  ST_GeomFromWKB($area))
+        """,
+            {
+                "west": west,
+                "south": south,
+                "east": east,
+                "north": north,
+                "area": area_wkb,
+            },
+        )
 
         # The network's stops matching `cond`, which reads only their ids: the
         # stops lie in no order a lookup by id skips on, so the matching
